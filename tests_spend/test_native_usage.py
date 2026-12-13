@@ -628,6 +628,8 @@ def test_burn_rate_and_plan_multiple_use_the_same_span(tmp_path):
 
     with connect(settings.database_path) as connection:
         accrued, _ = aggregate._subscription_cost(connection, start, now, settings.timezone, cap_date=now.date())
+    assert [(row["name"], row["monthlyEquivalent"]) for row in report["subscriptions"]] == [("Synthetic", 300)]
+    assert usage_report(settings, PRICING, now=now, period="today", machine="local")["subscriptions"] == []
     plans = report["plans"]
     assert plans["accruedUsd"] == pytest.approx(float(accrued)) and plans["accruedUsd"] > 0
     assert plans["basis"] == "ratio"

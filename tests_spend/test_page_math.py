@@ -481,6 +481,27 @@ def _plans_card(
 CODEX_20 = [_subscription("Codex", "codex", 20)]
 
 
+def test_plans_use_report_rows_even_when_spend_failed(tmp_path):
+    report = _plan_report(50, [_provider("codex", 50)], {"accruedUsd": 10, "multiple": 5})
+    report["subscriptions"] = CODEX_20
+    result = run_page(tmp_path, """
+        state.report = fixture;
+        state.tool = "codex";
+        showAnalysisNotice("Failed");
+        setActiveViewTab("plans");
+        renderPlans(fixture, fixture.providers);
+        const rows = document.getElementById("plansList").innerHTML;
+        const notice = document.getElementById("analysisNotice").hidden;
+        const needsSpend = h9NeedsSummary();
+        state.report.subscriptions = [];
+        const emptyNeedsSpend = h9NeedsSummary();
+        delete state.report.subscriptions;
+        return [rows, notice, needsSpend, emptyNeedsSpend, h9NeedsSummary()];
+    """, fixture=report, api=("get_plan_settings",))
+    assert "Codex" in result[0]
+    assert result[1:] == [True, False, False, True]
+
+
 def test_shared_plans_do_not_each_claim_the_whole_usage_value(tmp_path):
     report = _plan_report(
         70,

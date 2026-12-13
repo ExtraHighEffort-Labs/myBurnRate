@@ -564,13 +564,15 @@ async function submitPlanEdit(form) {
   }
   if (saved) {
     showToast(operation === "end" ? "Last active day saved" : "Plan saved");
-    ++state.h9Request;
+    clearClientViewCaches();
     await loadPlanSettings();
-    if (state.h9Summary && state.report && settings.data) {
+    if (state.report && settings.data && state.machine === "all" &&
+        !["local-fallback", "unavailable"].includes(state.report.scope)) {
       const subscriptions = settings.data.plans.flatMap(plan => plan.terms
         .filter(item => item.status === "active")
         .map(item => ({ toolKey: item.tool_key, name: item.name, amountUsd: Number(item.amount_usd) || null, cadence: item.cadence })));
-      state.h9Summary = { ...state.h9Summary, subscriptions };
+      if (state.h9Summary) state.h9Summary = { ...state.h9Summary, subscriptions };
+      if (Array.isArray(state.report.subscriptions)) state.report = { ...state.report, subscriptions };
       renderPlans(state.report, getNormalizedProviders(state.report).filter(p => !p.organization));
     }
     if (state.settingsOpen && state.settingsTab === "plans") document.getElementById("addPlanBtn")?.focus();

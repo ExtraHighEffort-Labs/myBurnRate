@@ -456,7 +456,7 @@ async function loadUsage(restart = false, animateChart = false, opts = {}) {
   }
   try {
     if (apiAvailable()) {
-      const res = await window.pywebview.api.fetch_usage(targetPeriod, targetMachine, restart);
+      const res = await window.pywebview.api.fetch_usage(targetPeriod, targetMachine, restart, !!opts.fromSwitch);
       if (request !== usageRequest) return;
       if (res && res.ok && res.report) {
         const scope = res.report.scope;
@@ -499,6 +499,7 @@ async function loadUsage(restart = false, animateChart = false, opts = {}) {
         } else if (h9NeedsSummary()) {
           loadH9Analytics(false, { fromSwitch: !!opts.fromSwitch });
         } else {
+          showAnalysisNotice();
           state.h9Deferred = true;
         }
       } else {

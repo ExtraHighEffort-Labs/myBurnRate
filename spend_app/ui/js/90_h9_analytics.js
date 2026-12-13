@@ -132,6 +132,8 @@ function h9ActiveTab() {
 function h9NeedsSummary() {
   // The standard Overview headline comes from fetch_usage. Its More
   // ranges and filtered totals require a summary even outside Spend.
+  // Older hubs only include plan rows in the Spend breakdown.
+  if (h9ActiveTab() === "plans") return !Array.isArray(state.report?.subscriptions);
   return h9ActiveTab() !== "limits" || (state.tool && state.tool !== "all") || isMoreWindowActive();
 }
 

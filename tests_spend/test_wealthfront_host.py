@@ -1971,6 +1971,35 @@ def test_merge_provider_entries_resolves_store_profiles_hud_provider_name_and_ra
     ]
 
 
+def test_period_switch_only_reads_selected_window_with_recent_supporting_data(monkeypatch):
+    calls = []
+
+    class RecordingClient(DemoClient):
+        def snapshot(self, period, machine):
+            calls.append(period)
+            return super().snapshot(period, machine)
+
+        def request(self, path, body=None):
+            calls.append(path.split("?")[0])
+            return super().request(path, body)
+
+    bridge = DesktopBridge(RecordingClient(), demo=True)
+    assert bridge.fetch_usage()["ok"]
+    calls.clear()
+    assert bridge.fetch_usage("month", from_switch=True)["report"]["period"] == "month"
+    assert calls == ["month"]
+    calls.clear()
+    assert bridge.fetch_usage("all", "example-laptop", from_switch=True)["ok"]
+    assert calls == ["all", "today", "week", "/api/spend/hud", "/api/spend/hud/usage"]
+    calls.clear()
+    monkeypatch.setattr(bridge, "_quota_session_scope", lambda: ("changed",))
+    assert bridge.fetch_usage("today", "example-laptop", from_switch=True)["ok"]
+    assert "week" in calls and "/api/spend/hud" in calls
+    calls.clear()
+    assert bridge.fetch_usage("week", "example-laptop")["ok"]
+    assert "today" in calls and "/api/spend/hud" in calls
+
+
 def test_fetch_usage_fetches_connections_in_non_demo_mode_and_passes_to_merge():
     connections = [
         {

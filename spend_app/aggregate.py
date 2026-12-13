@@ -3451,6 +3451,33 @@ def _waste_bundle(
     }
 
 
+def current_subscriptions(terms, today: date) -> list[dict]:
+    """Display active plans separately from inclusive end-day accrual."""
+    subscription_rows = []
+    for row in terms:
+        if row["start_date"] > today.isoformat() or (row["end_date"] and row["end_date"] < today.isoformat()):
+            continue
+        amount = Decimal(str(row["amount_usd"]))
+        monthly = _monthly_equivalent(amount, row["cadence"])
+        note = None
+        if row["cadence"] in ("quarterly", "annual"):
+            note = f"${float(amount):.2f} {row['cadence']}; ${float(monthly):.2f}/mo equivalent"
+        zero = amount <= 0
+        if not plan_has_ended(row["plan_end"], today):
+            subscription_rows.append(
+                {
+                    "name": row["name"],
+                    "toolKey": row["tool_key"],
+                    "amountUsd": None if zero else float(amount),
+                    "cadence": row["cadence"],
+                    "note": None if zero else note,
+                    "monthlyEquivalent": None if zero else float(monthly),
+                    "planState": "no paid plan" if zero else "paid",
+                }
+            )
+    return subscription_rows
+
+
 def aggregate_summary(
     *,
     database_path: Path,
@@ -3636,29 +3663,14 @@ def aggregate_summary(
             "opencode", True
         ) and month_usage_complete.get("zcode", True)
         monthly_plans: dict[str, tuple[str, Decimal]] = {}
-        subscription_rows = []
         plan_terms = effective_terms(connection, include_plan_end=True) if account_view else ()
+        subscription_rows = current_subscriptions(plan_terms, local_now.date())
         for row in plan_terms:
             if row["start_date"] > local_now.date().isoformat() or (row["end_date"] and row["end_date"] < local_now.date().isoformat()):
                 continue
             amount = Decimal(str(row["amount_usd"]))
             monthly = _monthly_equivalent(amount, row["cadence"])
-            note = None
-            if row["cadence"] in ("quarterly", "annual"):
-                note = f"${float(amount):.2f} {row['cadence']}; ${float(monthly):.2f}/mo equivalent"
             zero = amount <= 0
-            if not plan_has_ended(row["plan_end"], local_now.date()):
-                subscription_rows.append(
-                    {
-                        "name": row["name"],
-                        "toolKey": row["tool_key"],
-                        "amountUsd": None if zero else float(amount),
-                        "cadence": row["cadence"],
-                        "note": None if zero else note,
-                        "monthlyEquivalent": None if zero else float(monthly),
-                        "planState": "no paid plan" if zero else "paid",
-                    }
-                )
             if zero:
                 continue
             sub_tool = _subscription_tool_key(row["tool_key"])

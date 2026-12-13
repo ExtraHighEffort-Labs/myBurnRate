@@ -8345,8 +8345,7 @@ function paintSummary(data) {
   }
 }
 
-/* Plans: the configured subscriptions with their price when the analytics summary has them,
-   else the plan each provider reports. */
+/* Plans use the usage report, with a Spend fallback for older hubs. */
 const PLAN_CADENCE = { monthly: "/mo", annual: "/yr", yearly: "/yr", quarterly: "/qtr", weekly: "/wk" };
 
 function planPrice(sub) {
@@ -8444,7 +8443,8 @@ function renderPlans(data, providers) {
   const canManage = !state.demo && apiHas("get_plan_settings");
   document.getElementById("managePlansBtn").hidden = !canManage;
   card.classList.toggle("has-management", canManage);
-  const subs = (!state.h9SummaryScope || state.h9SummaryScope === h9ScopeKey()) && Array.isArray(state.h9Summary?.subscriptions)
+  const subs = Array.isArray(data?.subscriptions) ? data.subscriptions.filter(s => s && s.name)
+    : (!state.h9SummaryScope || state.h9SummaryScope === h9ScopeKey()) && Array.isArray(state.h9Summary?.subscriptions)
     ? state.h9Summary.subscriptions.filter(s => s && s.name) : [];
   const rows = [];
   const maxVal = providers.reduce((m, p) => Math.max(m, Number(p.valueUsd || 0)), 0);
@@ -8512,7 +8512,8 @@ function setActiveViewTab(view, animate = false) {
     if (on) btn.setAttribute("aria-current", "true");
     else btn.removeAttribute("aria-current");
   });
-  if (changed && next !== "limits" && !usageScopeChanging) h9EnterView();
+  if (changed && !h9NeedsSummary()) showAnalysisNotice();
+  else if (changed && !usageScopeChanging) h9EnterView();
   if (changed && next === "limits") renderUsageLeaders();
 }
 
@@ -10442,7 +10443,7 @@ async function loadUsage(restart = false, animateChart = false, opts = {}) {
   }
   try {
     if (apiAvailable()) {
-      const res = await window.pywebview.api.fetch_usage(targetPeriod, targetMachine, restart);
+      const res = await window.pywebview.api.fetch_usage(targetPeriod, targetMachine, restart, !!opts.fromSwitch);
       if (request !== usageRequest) return;
       if (res && res.ok && res.report) {
         const scope = res.report.scope;
@@ -10485,6 +10486,7 @@ async function loadUsage(restart = false, animateChart = false, opts = {}) {
         } else if (h9NeedsSummary()) {
           loadH9Analytics(false, { fromSwitch: !!opts.fromSwitch });
         } else {
+          showAnalysisNotice();
           state.h9Deferred = true;
         }
       } else {
@@ -11084,13 +11086,15 @@ async function submitPlanEdit(form) {
   }
   if (saved) {
     showToast(operation === "end" ? "Last active day saved" : "Plan saved");
-    ++state.h9Request;
+    clearClientViewCaches();
     await loadPlanSettings();
-    if (state.h9Summary && state.report && settings.data) {
+    if (state.report && settings.data && state.machine === "all" &&
+        !["local-fallback", "unavailable"].includes(state.report.scope)) {
       const subscriptions = settings.data.plans.flatMap(plan => plan.terms
         .filter(item => item.status === "active")
         .map(item => ({ toolKey: item.tool_key, name: item.name, amountUsd: Number(item.amount_usd) || null, cadence: item.cadence })));
-      state.h9Summary = { ...state.h9Summary, subscriptions };
+      if (state.h9Summary) state.h9Summary = { ...state.h9Summary, subscriptions };
+      if (Array.isArray(state.report.subscriptions)) state.report = { ...state.report, subscriptions };
       renderPlans(state.report, getNormalizedProviders(state.report).filter(p => !p.organization));
     }
     if (state.settingsOpen && state.settingsTab === "plans") document.getElementById("addPlanBtn")?.focus();
@@ -15285,6 +15289,8 @@ function h9ActiveTab() {
 function h9NeedsSummary() {
   // The standard Overview headline comes from fetch_usage. Its More
   // ranges and filtered totals require a summary even outside Spend.
+  // Older hubs only include plan rows in the Spend breakdown.
+  if (h9ActiveTab() === "plans") return !Array.isArray(state.report?.subscriptions);
   return h9ActiveTab() !== "limits" || (state.tool && state.tool !== "all") || isMoreWindowActive();
 }
 
