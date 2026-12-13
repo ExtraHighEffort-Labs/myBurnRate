@@ -375,6 +375,10 @@ def usage_report(
     with connect_readonly(settings.database_path) as connection:
         fingerprint = aggregate._range_fingerprint(connection, start, now, "all")
         machines = list_machines(connection, now=now)
+        subscriptions = aggregate.current_subscriptions(
+            aggregate.effective_terms(connection, include_plan_end=True),
+            now.astimezone(ZoneInfo(settings.timezone)).date(),
+        ) if machine == "all" else []
         key = (
             db_resolved,
             p_digest,
@@ -526,7 +530,7 @@ def usage_report(
 
     report = aggregate._memo("native_usage", key, compute)
     plans = _plan_comparison(settings, report, now=now, machine=machine)
-    return {**report, "machines": machines, "plans": plans}
+    return {**report, "machines": machines, "plans": plans, "subscriptions": subscriptions}
 
 
 def _burn_rate(total: dict, active_from: datetime | None, now: datetime) -> dict:

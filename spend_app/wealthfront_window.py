@@ -194,6 +194,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         self._pill_limit = normalize_pill_limit(saved.get(PILL_LIMIT_KEY))
         self._tab_model = TabModel(pill_limit=self._pill_limit)
         self._quota_auth_scope: tuple | None = None
+        self._usage_extras = None
         self._quota_capacity: dict[tuple[str, str], list[dict]] = {}
         self._published_usage_machine: str | None = None
         self._surfaces: SurfaceController | None = None
@@ -806,7 +807,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             return None
 
     def fetch_usage(
-        self, period: str = "today", machine: str = "all", restart: bool = False
+        self, period: str = "today", machine: str = "all", restart: bool = False, from_switch: bool = False
     ) -> dict:
         with self._refresh_state:
             self._usage_request += 1
@@ -814,7 +815,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             self._refreshes_running += 1
             self._refresh_idle.clear()
         try:
-            return self._fetch_usage(period, machine, restart, request)
+            return self._fetch_usage(period, machine, restart, request, from_switch)
         finally:
             with self._refresh_state:
                 self._refreshes_running -= 1
@@ -956,7 +957,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         return sync_meta
 
     def _fetch_usage(
-        self, period: str, machine: str, restart: bool, request: int
+        self, period: str, machine: str, restart: bool, request: int, from_switch: bool
     ) -> dict:
         use_period = period if period in PERIOD_LABELS else "today"
         use_machine = machine or "all"
@@ -968,8 +969,11 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         with self._lock:
             if auth_scope != self._quota_auth_scope:
                 self._quota_auth_scope = auth_scope
+                self._usage_extras = None
                 self._quota_capacity.clear()
                 self._published_usage_machine = None
+            if restart or auth_scope is None:
+                self._usage_extras = None
             need_ensure = (restart or not self._service_ready) and not self._database_upgraded
         try:
             if need_ensure:
@@ -987,36 +991,48 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                     self._health_cache = None
                 self._safe_request("/api/spend/quotas/refresh", {})
             query = urlencode({"machine": use_machine})
+
+            def read_usage():
+                # Always read the selected period. A quick switch can reuse the
+                # supporting readings from the last full refresh for 20 seconds.
+                with self._bounded_read_lock:
+                    report = self._client.snapshot(use_period, use_machine)
+                    scope = (auth_scope, use_machine, report.get("scope"), report.get("localMachineId"))
+                    with self._lock:
+                        cached = self._usage_extras if from_switch and not restart else None
+                    if cached and cached[0] == scope and time.monotonic() - cached[1] < 20:
+                        today, week, hud, hud_usage = cached[2:]
+                        if use_period == "today":
+                            today = report
+                        elif use_period == "week":
+                            week = report
+                        return report, today, week, hud, hud_usage
+                    today = report if use_period == "today" else self._safe_snapshot("today", use_machine)
+                    week = report if use_period == "week" else self._safe_snapshot("week", use_machine)
+                    hud = self._safe_request("/api/spend/hud?" + query)
+                    hud_usage = self._safe_request("/api/spend/hud/usage?" + query)
+                    with self._lock:
+                        self._usage_extras = None
+                        if (auth_scope is not None and auth_scope == self._quota_auth_scope
+                                and today and week and hud and hud_usage
+                                and today.get("scope") == week.get("scope") == report.get("scope")
+                                and report.get("scope") not in ("local-fallback", "unavailable")):
+                            # Keep only the fields used by provider cards and the tray.
+                            day_inputs = {key: today.get(key) for key in ("total", "rate", "tools")}
+                            week_inputs = {"tools": week.get("tools")}
+                            self._usage_extras = (scope, time.monotonic(), day_inputs, week_inputs, hud, hud_usage)
+                    return report, today, week, hud, hud_usage
+
             if isinstance(self._client, NativeClient) and not self._demo:
                 from concurrent.futures import ThreadPoolExecutor
 
-                # Overlap /api/connections (unbounded) while strictly serializing
-                # bounded-read endpoints (/api/spend/usage, /hud, /hud/usage) so
-                # we never collide with BoundedReadExecutor(max_workers=1).
+                # Overlap connections with the serialized bounded reads.
                 with ThreadPoolExecutor(max_workers=1) as pool:
                     fut_conns = pool.submit(self._safe_request, "/api/connections")
-                    with self._bounded_read_lock:
-                        report = self._client.snapshot(use_period, use_machine)
-                        today_report = (
-                            report if use_period == "today" else self._safe_snapshot("today", use_machine)
-                        )
-                        week_report = (
-                            report if use_period == "week" else self._safe_snapshot("week", use_machine)
-                        )
-                        hud = self._safe_request("/api/spend/hud?" + query)
-                        hud_usage = self._safe_request("/api/spend/hud/usage?" + query)
+                    report, today_report, week_report, hud, hud_usage = read_usage()
                     conns_res = fut_conns.result()
             else:
-                with self._bounded_read_lock:
-                    report = self._client.snapshot(use_period, use_machine)
-                    today_report = (
-                        report if use_period == "today" else self._safe_snapshot("today", use_machine)
-                    )
-                    week_report = (
-                        report if use_period == "week" else self._safe_snapshot("week", use_machine)
-                    )
-                    hud = self._safe_request("/api/spend/hud?" + query)
-                    hud_usage = self._safe_request("/api/spend/hud/usage?" + query)
+                report, today_report, week_report, hud, hud_usage = read_usage()
                 conns_res = self._safe_request("/api/connections") if not self._demo else None
             connections = (conns_res or {}).get("connections")
             if not isinstance(connections, list):
@@ -1144,6 +1160,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
     def _clear_quota_cache(self) -> None:
         with self._lock:
             self._quota_capacity.clear()
+            self._usage_extras = None
             self._published_usage_machine = None
             self._tab_model.publish_report({"providers": [], "quotaStatus": "unavailable"})
 

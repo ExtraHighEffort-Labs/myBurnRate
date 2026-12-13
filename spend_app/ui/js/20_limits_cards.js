@@ -618,8 +618,7 @@ function paintSummary(data) {
   }
 }
 
-/* Plans: the configured subscriptions with their price when the analytics summary has them,
-   else the plan each provider reports. */
+/* Plans use the usage report, with a Spend fallback for older hubs. */
 const PLAN_CADENCE = { monthly: "/mo", annual: "/yr", yearly: "/yr", quarterly: "/qtr", weekly: "/wk" };
 
 function planPrice(sub) {
@@ -717,7 +716,8 @@ function renderPlans(data, providers) {
   const canManage = !state.demo && apiHas("get_plan_settings");
   document.getElementById("managePlansBtn").hidden = !canManage;
   card.classList.toggle("has-management", canManage);
-  const subs = (!state.h9SummaryScope || state.h9SummaryScope === h9ScopeKey()) && Array.isArray(state.h9Summary?.subscriptions)
+  const subs = Array.isArray(data?.subscriptions) ? data.subscriptions.filter(s => s && s.name)
+    : (!state.h9SummaryScope || state.h9SummaryScope === h9ScopeKey()) && Array.isArray(state.h9Summary?.subscriptions)
     ? state.h9Summary.subscriptions.filter(s => s && s.name) : [];
   const rows = [];
   const maxVal = providers.reduce((m, p) => Math.max(m, Number(p.valueUsd || 0)), 0);
@@ -785,7 +785,8 @@ function setActiveViewTab(view, animate = false) {
     if (on) btn.setAttribute("aria-current", "true");
     else btn.removeAttribute("aria-current");
   });
-  if (changed && next !== "limits" && !usageScopeChanging) h9EnterView();
+  if (changed && !h9NeedsSummary()) showAnalysisNotice();
+  else if (changed && !usageScopeChanging) h9EnterView();
   if (changed && next === "limits") renderUsageLeaders();
 }
 

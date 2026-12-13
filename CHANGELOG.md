@@ -9,6 +9,13 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+## [0.6.29] - 2026-12-12
+
+### Fixed
+
+- Plans now receives subscription prices with the usage totals. A failed Spend breakdown no longer hides those prices on updated hubs.
+- Switching periods reuses recent quota and activity readings for up to 20 seconds while fetching the selected period. Saving a plan clears cached prices.
+
 ## [0.6.28] - 2026-12-12
 
 ### Changed
