@@ -213,7 +213,9 @@ def test_copilot_partial_detail_rate_and_measured_zero(tmp_path, pricing_engine)
     assert row["cost_usd"] is None
 
 
-def test_legacy_pair_repair_and_sync_tombstone(tmp_path, pricing_engine):
+def test_legacy_pair_repair_and_sync_tombstone(tmp_path, pricing_engine, monkeypatch):
+    # The repaired row must use the same clock as the receiving hub.
+    monkeypatch.setattr("spend_app.adapters.common.utc_now", lambda: NOW.isoformat())
     path = tmp_path / "spend.db"
     hub = tmp_path / "hub.db"
     db.initialize(path)
