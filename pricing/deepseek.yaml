@@ -1,12 +1,14 @@
 # DeepSeek API list prices from the official pricing page.
 # https://api-docs.deepseek.com/quick_start/pricing/
 #
-# deepseek-flash is served by DeepSeek-V4.1-Flash-1017. Off-peak rates below;
-# peak hours (01:00-04:00 and 06:00-10:00 UTC, Monday to Friday) bill 2x. The
-# page also treats Chinese public holidays as off-peak; a card cannot know
-# holidays, so a holiday weekday is priced as peak. DeepSeek bills no
-# cache-write class (0). The October 17 revision retained the existing prices.
+# deepseek-flash is served by DeepSeek-V4.1-Flash-1214 (previously -1017). Off-peak
+# rates below; peak hours (01:00-04:00 and 06:00-10:00 UTC, Monday to Friday)
+# bill 2x. The page also treats Chinese public holidays as off-peak; a card
+# cannot know holidays, so a holiday weekday is priced as peak. DeepSeek bills
+# no cache-write class (0). The October 17 and December 14 revisions retained
+# the existing prices.
 # https://api-docs.deepseek.com/updates/#deepseek-v41-flash-1017-update
+# https://api-docs.deepseek.com/news/news261214/
 provider: deepseek
 exactness: derived
 prices:
@@ -16,11 +18,15 @@ prices:
     # deepseek-v4-flash-vision-exp route to DeepSeek-V4.1-Flash-1017 at these rates.
     aliases:
       - deepseek-flash
+      - deepseek-v4.1-flash-1214
+      - deepseek:deepseek-v4.1-flash-1214
       - opencode:deepseek-flash
       - opencode:deepseek-v4.1-flash
       - opencode:deepseek-v4.1-flash-1017
+      - opencode:deepseek-v4.1-flash-1214
       - opencode:deepseek/deepseek-v4.1-flash
       - opencode:deepseek/deepseek-v4.1-flash-1017
+      - opencode:deepseek/deepseek-v4.1-flash-1214
       - deepseek:deepseek-v4-flash
       - opencode:deepseek-v4-flash
       - deepseek:deepseek-v4-flash-vision-exp

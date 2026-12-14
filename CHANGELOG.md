@@ -9,6 +9,12 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+## [0.6.30] - Unreleased
+
+### Added
+
+- **DeepSeek-V4.1-Flash-1214 pricing (`pricing/deepseek.yaml`, `pricing/openrouter.yaml`):** added official list rates (`$0.15` input / `$0.003` cache read / `$0.60` output per MTok, with DeepSeek's 2× peak-hour multiplier on direct/OpenCode aliases and OpenRouter's published card for `openrouter:deepseek/deepseek-v4.1-flash-1214`), display label in `spend_app/aggregate.py`, and regression coverage in `tests_spend/test_pricing.py`.
+
 ## [0.6.29] - 2026-12-12
 
 ### Fixed

@@ -155,6 +155,9 @@ PRICING_COMPUTE_CASES = [
     ("verified_kimi", "opencode-go:kimi-k3.1-pro", "2026-11-09T00:00:00Z", 110_000, 100_000, 1_000, 0, 120_000, Decimal("1.242"), None),
     ("verified_grok420", "opencode:grok-4.20-0309-non-reasoning", "2026-11-09T00:00:00Z", 110_000, 100_000, 1_000, 0, 120_000, Decimal("0.3325"), None),
     ("verified_or_ds", "openrouter:deepseek/deepseek-v4.1-flash", "2026-11-09T00:00:00Z", 110_000, 100_000, 1_000, 0, 120_000, Decimal("0.07035"), None),
+    ("ds_v41_flash_1214_offpeak", "opencode:deepseek/deepseek-v4.1-flash-1214", "2026-12-14T14:00:00Z", 1_000_000, 500_000, 0, 0, 1_000_000, Decimal("0.6765"), None),
+    ("ds_v41_flash_1214_peak", "opencode:deepseek/deepseek-v4.1-flash-1214", "2026-12-14T02:00:00Z", 1_000_000, 500_000, 0, 0, 1_000_000, Decimal("1.353"), None),
+    ("or_ds_v41_flash_1214", "openrouter:deepseek/deepseek-v4.1-flash-1214", "2026-12-14T14:00:00Z", 1_000_000, 500_000, 0, 0, 1_000_000, Decimal("0.6765"), None),
     ("verified_or_glm", "openrouter:glm-5.3-flash", "2026-11-09T00:00:00Z", 110_000, 100_000, 1_000, 0, 120_000, Decimal("0.0645"), None),
 ]
 
@@ -238,6 +241,10 @@ PRICING_ALIAS_AND_BOUNDARY_CASES = [
     # Pre-launch instants moved from the 2026-11-09 verification floor to the
     # evidenced launch dates (Spark 1.3: 2026-09-02, Wonder 1.0: 2026-10-12).
     ("muse:muse-spark-1.3", "2026-11-09T12:00:00Z", "muse:muse-spark-1.3", "meta", False, "2026-09-01T23:59:00Z"),
+    ("opencode:deepseek/deepseek-v4.1-flash-1214", "2026-12-14T14:00:00Z", "deepseek:deepseek-flash", "deepseek", False, None),
+    ("opencode:deepseek-v4.1-flash-1214", "2026-12-14T14:00:00Z", "deepseek:deepseek-flash", "deepseek", False, None),
+    ("deepseek-v4.1-flash-1214", "2026-12-14T14:00:00Z", "deepseek:deepseek-flash", "deepseek", False, None),
+    ("openrouter:deepseek/deepseek-v4.1-flash-1214", "2026-12-14T14:00:00Z", "openrouter:deepseek/deepseek-v4.1-flash-1214", "openrouter", False, "2026-12-13T23:59:59Z"),
     ("muse:muse-wonder-1.0", "2026-11-09T12:00:00Z", "muse:muse-wonder-1.0", "meta", False, "2026-10-11T23:59:00Z"),
     ("opencode:inception/mercury-3", "2026-10-19T00:00:00Z", "inception:mercury-3", "inception", False, "2026-10-18T23:59:59.999999Z"),
     ("opencode:glm-5.3", "2026-09-21T00:00:00Z", "zcode:glm-5.3", "zai", False, None),
