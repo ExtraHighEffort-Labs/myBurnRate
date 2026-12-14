@@ -589,6 +589,7 @@ MODEL_NAMES = {
     "qoder:mimo-v2.6-pro": "Qoder MiMo V2.6 Pro",
     "openrouter:xiaomi/mimo-v2.6-pro": "OpenRouter MiMo V2.6 Pro",
     "openrouter:xiaomi/mimo-v2.6-flash": "OpenRouter MiMo V2.6 Flash",
+    "openrouter:deepseek/deepseek-v4.1-flash-1214": "OpenRouter DeepSeek V4.1 Flash",
     "openrouter:deepseek/deepseek-v4.1-flash-1017": "OpenRouter DeepSeek V4.1 Flash",
 }
 MODEL_REPORTING_ALIASES = {

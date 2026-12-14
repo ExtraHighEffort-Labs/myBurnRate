@@ -266,6 +266,13 @@ prices:
     output_per_mtok: 0.40
     effective_from: 2026-11-19T00:00:00Z
     source_url: https://openrouter.ai/api/v1/models?q=qwen/qwen-2.5-72b-instruct
+  - model_key: openrouter:deepseek/deepseek-v4.1-flash-1214
+    input_per_mtok: 0.15
+    cached_input_per_mtok: 0.003
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.60
+    effective_from: 2026-12-14T00:00:00Z
+    source_url: https://openrouter.ai/api/v1/models?q=deepseek/deepseek-v4.1-flash-1214
   - model_key: openrouter:deepseek/deepseek-v4.1-flash-1017
     input_per_mtok: 0.15
     cached_input_per_mtok: 0.003
