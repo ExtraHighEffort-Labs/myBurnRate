@@ -37,6 +37,7 @@ _OFFICIAL_SOURCE_HOSTS = (
     "https://dev.meta.ai/",
     "https://research.meta.ai/",
     "https://docs.github.com/",
+    "https://isoquant.ai/",
 )
 
 
@@ -158,6 +159,9 @@ PRICING_COMPUTE_CASES = [
     ("ds_v41_flash_1214_offpeak", "opencode:deepseek/deepseek-v4.1-flash-1214", "2026-12-14T14:00:00Z", 1_000_000, 500_000, 0, 0, 1_000_000, Decimal("0.6765"), None),
     ("ds_v41_flash_1214_peak", "opencode:deepseek/deepseek-v4.1-flash-1214", "2026-12-14T02:00:00Z", 1_000_000, 500_000, 0, 0, 1_000_000, Decimal("1.353"), None),
     ("or_ds_v41_flash_1214", "openrouter:deepseek/deepseek-v4.1-flash-1214", "2026-12-14T14:00:00Z", 1_000_000, 500_000, 0, 0, 1_000_000, Decimal("0.6765"), None),
+    ("copilot_mai_code_2", "copilot:mai-code-2", "2026-12-14T19:00:00Z", 1_000_000, 500_000, 0, 0, 1_000_000, Decimal("2.7625"), None),
+    ("copilot_search_a_zero", "copilot:copilot-search-a", "2026-12-13T05:27:37Z", 10_000, 5_000, 0, 0, 1_000, Decimal("0"), None),
+    ("isoquant_ds_v41_flash_fast", "opencode:deepseek-v4.1-flash-1017-fast", "2026-12-14T20:07:20Z", 1_000_000, 500_000, 0, 0, 1_000_000, Decimal("0.39"), None),
     ("verified_or_glm", "openrouter:glm-5.3-flash", "2026-11-09T00:00:00Z", 110_000, 100_000, 1_000, 0, 120_000, Decimal("0.0645"), None),
 ]
 
@@ -245,6 +249,9 @@ PRICING_ALIAS_AND_BOUNDARY_CASES = [
     ("opencode:deepseek-v4.1-flash-1214", "2026-12-14T14:00:00Z", "deepseek:deepseek-flash", "deepseek", False, None),
     ("deepseek-v4.1-flash-1214", "2026-12-14T14:00:00Z", "deepseek:deepseek-flash", "deepseek", False, None),
     ("openrouter:deepseek/deepseek-v4.1-flash-1214", "2026-12-14T14:00:00Z", "openrouter:deepseek/deepseek-v4.1-flash-1214", "openrouter", False, "2026-12-13T23:59:59Z"),
+    ("mai-code-2", "2026-12-14T19:00:00Z", "copilot:mai-code-2", "copilot", False, "2026-11-16T23:59:59Z"),
+    ("copilot-search-a", "2026-12-13T05:27:37Z", "copilot:copilot-search-a", "copilot", False, "2026-11-16T23:59:59Z"),
+    ("opencode:deepseek-v4.1-flash-1017-fast", "2026-11-14T05:47:19Z", "isoquant:deepseek-v4.1-flash-1017-fast", "isoquant", False, "2026-11-13T23:59:59Z"),
     ("muse:muse-wonder-1.0", "2026-11-09T12:00:00Z", "muse:muse-wonder-1.0", "meta", False, "2026-10-11T23:59:00Z"),
     ("opencode:inception/mercury-3", "2026-10-19T00:00:00Z", "inception:mercury-3", "inception", False, "2026-10-18T23:59:59.999999Z"),
     ("opencode:glm-5.3", "2026-09-21T00:00:00Z", "zcode:glm-5.3", "zai", False, None),

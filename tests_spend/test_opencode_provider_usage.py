@@ -44,7 +44,7 @@ def test_message_provider_classification_and_pricing_namespace(format, provider,
     assert parsed.row.model_key == ("opencode-go:" if provider == "opencode-go" else "opencode:") + "unlisted-synthetic"
     assert parsed.row.raw_id == stable_id("opencode-message", provider or "unknown", "same")
     assert parsed.row.reasoning_tokens == 2
-    assert parsed.row.output_tokens == (7 if provider == "opencode-go" else 5)
+    assert parsed.row.output_tokens == (7 if provider in {"opencode-go", "isoquant"} else 5)
 
 
 def test_equal_message_ids_from_different_providers_remain_distinct():
@@ -183,17 +183,22 @@ def test_known_model_reference_value_survives_separate_provider_rows(tmp_path):
         rows = [dict(r) for r in db.execute("SELECT * FROM usage_events")]
     assert {r["tool_key"] for r in rows} == {"opencode-provider:isoquant", "opencode-provider:another"}
     assert {r["model_key"] for r in rows} == {"opencode:gpt-6-sol"}
-    expected = float(pricing.compute(model_key="opencode:gpt-6-sol", occurred_at=occurred,
-                                     input_tokens=13, cached_input_tokens=3,
-                                     cache_write_tokens=1, cache_write_1h_tokens=0, output_tokens=5))
-    assert expected > 0
-    assert all(r["computed_cost_usd"] == pytest.approx(expected) for r in rows)
+    expected_by_tool = {
+        "opencode-provider:isoquant": float(pricing.compute(model_key="opencode:gpt-6-sol", occurred_at=occurred,
+                                                            input_tokens=13, cached_input_tokens=3,
+                                                            cache_write_tokens=1, cache_write_1h_tokens=0, output_tokens=7)),
+        "opencode-provider:another": float(pricing.compute(model_key="opencode:gpt-6-sol", occurred_at=occurred,
+                                                           input_tokens=13, cached_input_tokens=3,
+                                                           cache_write_tokens=1, cache_write_1h_tokens=0, output_tokens=5)),
+    }
+    assert all(v > 0 for v in expected_by_tool.values())
+    assert all(r["computed_cost_usd"] == pytest.approx(expected_by_tool[r["tool_key"]]) for r in rows)
     report = usage_report(SimpleNamespace(database_path=dest, timezone="UTC"), pricing,
                           now=datetime(2026, 11, 1, tzinfo=UTC), period="all")
     tools = {r["key"]: r for r in report["tools"]}
     assert set(tools) == {"opencode-provider:isoquant", "opencode-provider:another"}
-    assert all(r["valueUsd"] == pytest.approx(expected) for r in tools.values())
-    assert report["total"]["valueUsd"] == pytest.approx(2 * expected)
+    assert all(tools[k]["valueUsd"] == pytest.approx(v) for k, v in expected_by_tool.items())
+    assert report["total"]["valueUsd"] == pytest.approx(sum(expected_by_tool.values()))
 
 
 def test_later_message_reattributes_coarse_delta_without_rewriting_it(tmp_path):

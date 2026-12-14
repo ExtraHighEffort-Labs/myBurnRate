@@ -9,6 +9,13 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+## [0.6.31] - 2026-12-14
+
+### Added
+
+- **GitHub Copilot CLI `mai-code-2` and `copilot-search-a` pricing (`pricing/copilot.yaml`):** added `copilot:mai-code-2` (`$0.50` input / `$0.025` cache read / `$2.50` output per MTok, matching Microsoft's published promotional rates and embedded `copilotUsage.totalNanoAiu`) and `copilot:copilot-search-a` (genuine `$0.00` internal Copilot Agent A search helper), display labels in `spend_app/aggregate.py`, and regression tests in `tests_spend/test_pricing.py`.
+- **Isoquant `deepseek-v4.1-flash-1017-fast` pricing & reasoning tokens (`pricing/isoquant.yaml`, `spend_app/adapters/opencode_schema.py`):** added Isoquant's published rates (`$0.035` input / `$0.005` cache read / `$0.37` output per MTok, `effective_from: 2026-11-14T00:00:00Z`) and added `"isoquant"` to `SEPARATE_REASONING_PROVIDERS` so separately stored reasoning tokens are included in billed output.
+
 ## [0.6.30] - 2026-12-14
 
 ### Added
