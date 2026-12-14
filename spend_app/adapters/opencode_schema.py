@@ -14,7 +14,7 @@ from spend_app.adapters.common import UsageRow, stable_id
 from spend_app.adapters.local_common import count, parse_millis, positive_cost, project_name
 from spend_app.opencode_providers import GO_PROVIDER, tool_key_for_provider
 
-PARSER_VERSION = "opencode-message-providers-v3"
+PARSER_VERSION = "opencode-message-providers-v4"
 # OpenCode Go is its own subscription (not the Z.AI plan the "opencode" tool
 # stands for). It bills reasoning on top of the reported output tokens: the
 # recorded cost reproduces exactly from published rates only that way.
@@ -24,7 +24,9 @@ PARSER_VERSION = "opencode-message-providers-v3"
 # - openrouter: verified against recorded session_message costs for
 #   qwen/qwen4-35b-a3b, xiaomi/mimo-v2.6-flash, deepseek/deepseek-v4.1-flash-1017,
 #   and z-ai/glm-5.3-flash where OpenRouter bills output + reasoning together.
-SEPARATE_REASONING_PROVIDERS = frozenset({GO_PROVIDER, "deepseek", "openrouter"})
+# - isoquant: verified against recorded session_message costs for
+#   deepseek-v4.1-flash-1017-fast where Isoquant bills output + reasoning together.
+SEPARATE_REASONING_PROVIDERS = frozenset({GO_PROVIDER, "deepseek", "openrouter", "isoquant"})
 LEGACY_COLUMNS = frozenset(("id", "project_id", "directory", "path", "model", "cost", "tokens_input", "tokens_output", "tokens_reasoning", "tokens_cache_read", "tokens_cache_write", "time_updated"))
 
 

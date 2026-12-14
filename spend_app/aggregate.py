@@ -578,7 +578,9 @@ MODEL_NAMES = {
     "muse:muse-glimmer": "Muse Glimmer",
     "muse:muse-ember-1.1": "Muse Ember 1.1",
     "muse:muse-ember-1.0": "Muse Ember 1.0",
+    "copilot:mai-code-2": "Copilot MAI Code 2",
     "copilot:mai-code-2-flash": "Copilot MAI Code 2 Flash",
+    "copilot:copilot-search-a": "Copilot Agent A",
     "openrouter:qwen/qwen4-35b-a3b": "OpenRouter Qwen4 35B A3B",
     "openrouter:qwen/qwen4-max": "OpenRouter Qwen4 Max",
     "openrouter:minimax/minimax-m4": "OpenRouter MiniMax M4",
@@ -591,6 +593,8 @@ MODEL_NAMES = {
     "openrouter:xiaomi/mimo-v2.6-flash": "OpenRouter MiMo V2.6 Flash",
     "openrouter:deepseek/deepseek-v4.1-flash-1214": "OpenRouter DeepSeek V4.1 Flash",
     "openrouter:deepseek/deepseek-v4.1-flash-1017": "OpenRouter DeepSeek V4.1 Flash",
+    "isoquant:deepseek-v4.1-flash-1017-fast": "Isoquant DeepSeek V4.1 Flash Fast",
+    "opencode:deepseek-v4.1-flash-1017-fast": "Isoquant DeepSeek V4.1 Flash Fast",
 }
 MODEL_REPORTING_ALIASES = {
     # Flash vs Flash High is a thinking/effort label on the same model.

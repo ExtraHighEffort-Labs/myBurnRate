@@ -7,11 +7,32 @@
 provider: copilot
 exactness: derived
 prices:
+  - model_key: copilot:mai-code-2
+    # Published promotional rates active from 2026-11-17 (scheduled to double to
+    # $1.00 / $5.00 on 2027-05-17); embedded copilotUsage.totalNanoAiu matches
+    # these rates and takes precedence when present.
+    aliases: [mai-code-2]
+    input_per_mtok: 0.50
+    cached_input_per_mtok: 0.025
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 2.50
+    effective_from: 2026-11-17T00:00:00Z
+    source_url: https://docs.github.com/en/copilot/concepts/billing/copilot-requests
   - model_key: copilot:mai-code-2-flash
     aliases: [mai-code-2-flash]
     input_per_mtok: 0.05
     cached_input_per_mtok: 0.005
     cache_write_per_mtok: 0.00
     output_per_mtok: 0.25
+    effective_from: 2026-11-17T00:00:00Z
+    source_url: https://docs.github.com/en/copilot/concepts/billing/copilot-requests
+  - model_key: copilot:copilot-search-a
+    # Internal Copilot CLI search helper ("Copilot Agent A"), billed at $0 across
+    # all token classes (costPerBatch: 0, totalNanoAiu: 0 in Copilot telemetry).
+    aliases: [copilot-search-a]
+    input_per_mtok: 0.00
+    cached_input_per_mtok: 0.00
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.00
     effective_from: 2026-11-17T00:00:00Z
     source_url: https://docs.github.com/en/copilot/concepts/billing/copilot-requests

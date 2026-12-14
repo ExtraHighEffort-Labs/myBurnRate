@@ -27,6 +27,7 @@ _OFFICIAL_SOURCE_PREFIXES = (
     "https://dev.meta.ai/",
     "https://research.meta.ai/",
     "https://docs.github.com/",
+    "https://isoquant.ai/",
 )
 _WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
