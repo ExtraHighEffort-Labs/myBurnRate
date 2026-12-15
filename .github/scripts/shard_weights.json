@@ -78,6 +78,7 @@
   "tests_spend/test_deepseek_balance.py": 0.7,
   "tests_spend/test_demo.py": 7.14,
   "tests_spend/test_desktop_interactions.py": 0.0,
+  "tests_spend/test_desktop_preferences.py": 1.78,
   "tests_spend/test_desktop_readings.py": 0.49,
   "tests_spend/test_desktop_security_remediation.py": 1.36,
   "tests_spend/test_desktop_self_healing.py": 10.21,

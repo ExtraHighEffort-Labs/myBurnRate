@@ -18,6 +18,11 @@ window.toggleTopmost = async function() {
     if (apiAvailable()) {
       const result = await window.pywebview.api.set_topmost(desired);
       if (!result || !result.ok) {
+        if (typeof result?.topmost === "boolean" && result.topmost !== state.topmost) {
+          state.topmost = result.topmost;
+          updatePinButton();
+          patchGeneralSettingsInPlace();
+        }
         showToast((result && result.error) || "Could not change the window pin");
         return;
       }
@@ -39,35 +44,49 @@ function renderGeneralTabIfOpen() {
   if (state.settingsOpen && state.settingsTab === "general") renderSettingsBody();
 }
 
+// The host may run calls concurrently. Serialize each preference independently,
+// skipping queued choices that have already been replaced. Keep the last
+// confirmed value for rollback even when its reply should no longer repaint.
+const preferenceWrites = new Map();
+function savePreference(key, previous, value, method, finish) {
+  const queue = preferenceWrites.get(key) || { saved: previous, tail: Promise.resolve() };
+  preferenceWrites.set(key, queue);
+  const write = queue.tail.then(async () => {
+    if (queue.tail !== write) return;
+    let result;
+    try { result = await window.pywebview.api[method](value); } catch { result = null; }
+    if (result?.ok) queue.saved = result[key] !== undefined ? result[key] : value;
+    if (queue.tail !== write) return;
+    preferenceWrites.delete(key);
+    finish(queue.saved, result);
+  });
+  queue.tail = write;
+  return write;
+}
+
+function changeSetting(key, method, value, failure) {
+  const previous = state[key];
+  function paint(next) {
+    state[key] = next;
+    if (key === "theme") window.burnrateTheme.apply(next);
+    if (!patchGeneralSettingsInPlace()) renderGeneralTabIfOpen();
+  }
+  paint(value);
+  if (!apiHas(method)) return Promise.resolve();
+  return savePreference(key, previous, value, method, (saved, result) => {
+    if (saved !== state[key]) paint(saved);
+    if (!result?.ok) showToast(result?.error || failure);
+  });
+}
+
 window.selectTheme = async function(pref) {
   if (pref !== "system" && pref !== "light" && pref !== "dark") return;
-  state.theme = pref;
-  window.burnrateTheme.apply(pref);
-  if (!patchGeneralSettingsInPlace()) renderGeneralTabIfOpen();
-  if (apiHas("set_theme")) {
-    try { await window.pywebview.api.set_theme(pref); } catch (err) { showToast("Could not save the theme"); }
-  }
+  return changeSetting("theme", "set_theme", pref, "Could not save the theme");
 };
 
-async function toggleHostFlag(stateKey, method, resultKey, failMessage) {
-  if (!apiHas(method)) return;
-  const desired = !state[stateKey];
-  state[stateKey] = desired;
-  if (!patchGeneralSettingsInPlace()) renderGeneralTabIfOpen();
-  let res = null;
-  try { res = await window.pywebview.api[method](desired); } catch (err) { res = null; }
-  if (res && res.ok) {
-    state[stateKey] = res[resultKey] !== undefined ? !!res[resultKey] : desired;
-  } else {
-    state[stateKey] = !desired;
-    showToast((res && res.error) || failMessage);
-  }
-  if (!patchGeneralSettingsInPlace()) renderGeneralTabIfOpen();
-}
-window.toggleCloseToTray = () => toggleHostFlag("closeToTray", "set_close_to_tray", "closeToTray", "Could not change tray behavior");
-window.toggleCloseToTab = () => toggleHostFlag("closeToTab", "set_close_to_tab", "closeToTab", "Could not change close behavior");
-window.toggleHideFromTaskbar = () => toggleHostFlag("hideFromTaskbar", "set_hide_from_taskbar", "hideFromTaskbar", "Could not change taskbar visibility");
-window.toggleLowQuotaAlerts = () => toggleHostFlag("lowQuotaAlerts", "set_low_quota_alerts", "lowQuotaAlerts", "Could not change notifications");
+window.toggleCloseToTray = () => changeSetting("closeToTray", "set_close_to_tray", !state.closeToTray, "Could not change tray behavior");
+window.toggleCloseToTab = () => changeSetting("closeToTab", "set_close_to_tab", !state.closeToTab, "Could not change close behavior");
+window.toggleHideFromTaskbar = () => changeSetting("hideFromTaskbar", "set_hide_from_taskbar", !state.hideFromTaskbar, "Could not change taskbar visibility");
 
 window.quitApp = function() {
   if (apiHas("quit_app")) window.pywebview.api.quit_app();
@@ -144,15 +163,10 @@ window.openUpdatePage = function(url) {
   return true;
 };
 
-window.toggleAutoFade = async function() {
-  state.autoFade = !state.autoFade;
-  if (!patchGeneralSettingsInPlace()) renderGeneralTabIfOpen();
-  if (apiAvailable() && window.pywebview.api.set_auto_fade) {
-    await window.pywebview.api.set_auto_fade(state.autoFade);
-  }
-};
+window.toggleAutoFade = () => changeSetting("autoFade", "set_auto_fade", !state.autoFade, "Could not save auto-fade");
 
 /* Glass window: html[data-glass] is "on" exactly when state.glass.active. */
+let pendingGlass = null;
 let glassApplied = { enabled: false, supported: false, active: false, reason: "" };
 function applyGlassState(raw) {
   const g = raw && typeof raw === "object" ? raw : {};
@@ -170,6 +184,7 @@ function applyGlassState(raw) {
     reason: typeof g.reason === "string" ? g.reason : ""
   };
   glassApplied = { ...state.glass };
+  if (pendingGlass !== null) state.glass.enabled = pendingGlass;
   document.documentElement.dataset.glass = state.glass.active ? "on" : "off";
   syncGlassSwitch();
   return true;
@@ -179,32 +194,29 @@ let glassQueue = Promise.resolve();
 window.toggleGlassWindow = function() {
   if (!apiHas("set_glass_window") || !state.glass.supported) return glassQueue;
   const next = !state.glass.enabled;
+  pendingGlass = next;
   state.glass.enabled = next;
   syncGlassSwitch();
-  glassQueue = glassQueue.then(async () => {
+  const write = glassQueue.then(async () => {
     let res = null;
-    try { res = await window.pywebview.api.set_glass_window(next); } catch (err) { res = null; }
-    if (res && res.glass && typeof res.glass === "object") {
-      /* A result older than what is already applied is dropped; show the applied state, not the optimistic flip. */
-      if (!applyGlassState(res.glass)) {
-        state.glass = { ...glassApplied };
-        syncGlassSwitch();
-      }
-    } else {
-      state.glass.enabled = !next;
+    try { res = await window.pywebview.api.set_glass_window(next); } catch { res = null; }
+    // A host push or earlier reply can update the actual effect while another
+    // choice is queued. Only the last reply may settle the switch.
+    const latest = glassQueue === write;
+    if (latest) pendingGlass = null;
+    const applied = res?.glass && typeof res.glass === "object" && applyGlassState(res.glass);
+    if (!latest) return;
+    if (!applied) {
+      state.glass = { ...glassApplied };
       syncGlassSwitch();
     }
+    if (!res?.ok || !res.glass) showToast(res?.error || "Could not save the glass setting");
   });
+  glassQueue = write;
   return glassQueue;
 };
 
-window.selectIdleOpacity = async function(val) {
-  state.idleOpacity = Number(val);
-  if (!patchGeneralSettingsInPlace()) renderGeneralTabIfOpen();
-  if (apiAvailable() && window.pywebview.api.set_idle_opacity) {
-    await window.pywebview.api.set_idle_opacity(state.idleOpacity);
-  }
-};
+window.selectIdleOpacity = val => changeSetting("idleOpacity", "set_idle_opacity", Number(val), "Could not save idle opacity");
 
 const CP_CHEVRON_SVG = '<svg class="cp-select-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 const CP_CHECK_SVG = '<svg class="cp-select-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>';
@@ -400,17 +412,24 @@ document.addEventListener("keydown", (e) => {
 });
 
 window.selectPillLimit = async function(val) {
+  if (!apiHas("set_pill_limit")) return;
+  const previous = state.pillLimit;
   state.pillLimit = val ? String(val) : null;
-  if (apiAvailable() && window.pywebview.api.set_pill_limit) {
-    const res = await window.pywebview.api.set_pill_limit(state.pillLimit);
-    if (res && "pillLimit" in res) state.pillLimit = res.pillLimit || null;
-  }
-  showToast(state.pillLimit ? "Pinned limit to floating pill" : "Floating pill set to Auto");
+  return savePreference("pillLimit", previous, state.pillLimit, "set_pill_limit", (saved, result) => {
+    if (state.pillLimit !== saved) window.syncPillLimitFromHost(saved);
+    if (!result?.ok) showToast(result?.error || "Could not save the pill limit");
+    else showToast(saved ? "Pinned limit to floating pill" : "Floating pill set to Auto");
+  });
 };
 
 window.syncPillLimitFromHost = function(val) {
+  if (preferenceWrites.has("pillLimit")) return;
   state.pillLimit = val ? String(val) : null;
-  if (state.settingsOpen && state.settingsTab === "general") renderSettingsBody();
+  if (state.settingsOpen && state.settingsTab === "general") {
+    const focused = document.activeElement?.closest('[data-cp-select="pillLimit"]');
+    renderSettingsBody();
+    if (focused) document.getElementById("pillLimitSelect")?.focus({preventScroll:true});
+  }
 };
 
 function applyHotkeyState(raw) {

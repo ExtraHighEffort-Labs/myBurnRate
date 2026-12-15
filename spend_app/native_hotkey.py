@@ -239,11 +239,11 @@ class HotkeyController:
         """Persist ``shortcut`` and (re)register or unregister the global hotkey on the UI thread."""
         normalized = normalize_shortcut(shortcut)
         with self._lock:
+            if self._store is not None and not self._store.update({PREF_KEY: normalized}):
+                return {**self.state(), "ok": False, "error": "Could not save the Quick Peek shortcut."}
             self._gen += 1
             gen = self._gen
             self._shortcut = normalized
-            if self._store is not None:
-                self._store.update({PREF_KEY: normalized})
             if not self._is_supported():
                 self._registered = False
                 self._conflict = False

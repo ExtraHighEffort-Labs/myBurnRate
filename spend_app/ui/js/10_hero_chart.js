@@ -137,7 +137,7 @@ function filteredHeroSeries(summary) {
     }
     complete &&= bucket.bucketUsdComplete !== false && bucketUsd != null;
     return {
-      label: bucket.label,
+      label: bucket.endLabel || bucket.label,
       tokens: bucketTokens,
       cumulativeTokens: tokens,
       bucketUsd,
@@ -284,7 +284,7 @@ function renderChart(animate = false) {
 }
 
 function axisStartLabel(report, series, summary) {
-  const iso = summary?.window?.from || report?.activeFrom || (state.period !== "all" ? report?.from : null);
+  const iso = summary?.window?.from || report?.seriesFrom || report?.activeFrom || (state.period !== "all" ? report?.from : null);
   const t = iso ? Date.parse(iso) : NaN;
   if (Number.isFinite(t) && new Date(t).getUTCFullYear() >= 2000) {
     const shortWindow = summary ? H9_SHORT_WINDOWS.has(summary.window?.key) : state.period === "today";
@@ -341,9 +341,19 @@ function scrubTo(idx) {
   document.querySelectorAll("#chartSvg .ch-bar").forEach((b, i) => b.classList.toggle("on", i === idx));
   const pt = best[2];
   cancelAnimationFrame(heroAnimId);
-  const value = fmtMoney(wrap._hasValue ? pt.cumulativeUsd : null);
-  const partial = wrap._hasValue && pt.cumulativeUsd != null && pt.cumulativeUsdComplete === false;
-  setHeroValue(partial ? "≥" + value : value);
+  // Older all-tool breakdowns have a priced total but only token intervals.
+  // Only the final point has a defensible cumulative dollar amount.
+  const totals = !wrap._hasValue && state.tool === "all" && isMoreWindowActive()
+    ? filteredHeroSummary()?.totals : null;
+  const known = h9Finite(totals?.trackedValue) ?? h9Finite(totals?.knownValue);
+  if (known != null) {
+    setHeroValue(idx === wrap._coords.length - 1
+      ? (totals.trackedValue == null ? "≥" : "") + fmtMoney(known) : "—");
+  } else {
+    const value = fmtMoney(wrap._hasValue ? pt.cumulativeUsd : null);
+    const partial = wrap._hasValue && pt.cumulativeUsd != null && pt.cumulativeUsdComplete === false;
+    setHeroValue(partial ? "≥" + value : value);
+  }
   document.getElementById("heroTokens").textContent = `${fmtTokens(pt.cumulativeTokens)} tokens`;
   const added = wrap._unit === "tokens"
     ? (pt.tokens != null ? ` (+${fmtTokens(pt.tokens)} tokens)` : "")

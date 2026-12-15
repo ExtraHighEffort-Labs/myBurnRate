@@ -245,6 +245,9 @@ function h9SyncHeroFromFilter(redrawChart = true) {
       if (state.machine !== "all" || report.scope === "local-fallback") {
         plansEl.textContent = "—";
         plansNoteEl.textContent = "all computers";
+      } else if (report.plans?.pending) {
+        plansEl.textContent = "—";
+        plansNoteEl.textContent = "refresh needed";
       } else if (activeTool) {
         plansEl.textContent = "—";
         plansNoteEl.textContent = "all tools";
@@ -252,12 +255,17 @@ function h9SyncHeroFromFilter(redrawChart = true) {
         const subs = Array.isArray(summary?.subscriptions) ? summary.subscriptions : [];
         // A monthly price alone cannot account for starts, stops or price changes.
         const accrued = finiteOrNull(totals?.subscriptionUsd);
-        if (accrued > 0 && val != null && records > 0) {
-          plansEl.textContent = fmtMultiple(val / accrued) + (totals?.trackedValue == null ? "+" : "");
+        const comparison = summary?.planComparison;
+        const multiple = comparison ? finiteOrNull(comparison.multiple)
+          : accrued > 0 && val != null && records > 0 ? val / accrued : null;
+        if (multiple != null) {
+          const partial = comparison ? comparison.basis === "lower_bound" : totals?.trackedValue == null;
+          plansEl.textContent = fmtMultiple(multiple) + (partial ? "+" : "");
           plansNoteEl.textContent = "of plan cost";
         } else {
           plansEl.textContent = "—";
-          plansNoteEl.textContent = subs.length ? "no plan data" : "no plans set";
+          plansNoteEl.textContent = comparison?.reference?.events === 0 && accrued > 0 ? "no comparison"
+            : subs.length ? "no plan data" : "no plans set";
         }
       }
     }
@@ -318,10 +326,9 @@ function positionH9RangePopover() {
   const preferred = r.right - width;
   const left = Math.max(margin, Math.min(Math.round(preferred), viewW - width - margin));
   pop.style.width = `${width}px`;
-  pop.style.top = `${Math.round(r.bottom + 5)}px`;
   pop.style.left = `${left}px`;
   pop.style.right = "auto";
-  pop.style.transformOrigin = "top right";
+  fitMenuHeight(pop, r);
 }
 
 function closeH9RangePopover(returnFocus = true) {
@@ -349,7 +356,6 @@ function openH9RangePopover(anchorId, includeMain = false) {
   }
   state.h9RangeAnchorId = anchorId;
   state.h9RangeIncludeMain = includeMain;
-  positionH9RangePopover();
   const items = includeMain ? H9_DETAIL_POPOVER_WINDOWS : H9_MORE_WINDOWS;
   pop.innerHTML = items.map(item => {
     const on = item.key === state.analyticsWindow;
@@ -358,6 +364,7 @@ function openH9RangePopover(anchorId, includeMain = false) {
       ${on ? '<span aria-hidden="true">&#10003;</span>' : ""}
     </button>`;
   }).join("");
+  positionH9RangePopover();
   pop.inert = false;
   pop.classList.add("open");
   back?.classList.add("open");
@@ -533,12 +540,61 @@ function renderH9Gutter(el, scale) {
   el.innerHTML = ticks.join("");
 }
 
+function h9BucketEnd(data, index) {
+  return data.series[index].bucketEnd || data.series[index + 1]?.bucketStart || data.window?.to;
+}
+
+function remapH9Pin(previous, data, index) {
+  const old = previous?.series?.[index];
+  if (index == null || !old) return null;
+  // Calendar buckets can split or merge. Their ordinal keys are then reused.
+  const match = (data.series || []).findIndex((b, i) => old.bucketStart
+    ? b.bucketStart === old.bucketStart && h9BucketEnd(previous, index) === h9BucketEnd(data, i)
+    : old.bucketKey != null ? b.bucketKey === old.bucketKey : i === index && b.label === old.label);
+  return match < 0 ? null : match;
+}
+
+function labelH9Intervals(data) {
+  if (!data.series?.length || !data.series[0].bucketStart) return data;
+  const short = H9_SHORT_WINDOWS.has(data.window?.key);
+  const timeZone = data.displayTimezone || state.h9Summary?.displayTimezone || state.report?.timezone || undefined;
+  const fmt = options => new Intl.DateTimeFormat("en-US", { timeZone, ...options });
+  let day, time;
+  try {
+    day = fmt({ month: "short", day: "numeric", ...(data.window?.key === "all" ? { year: "numeric" } : {}) });
+    const start = Date.parse(data.series[0].bucketStart);
+    const stop = Date.parse(data.window?.to);
+    const offset = fmt({ timeZoneName: "shortOffset" });
+    const zoneName = t => offset.formatToParts(t).find(part => part.type === "timeZoneName")?.value;
+    const changes = short && stop > start && zoneName(start) !== zoneName(stop);
+    time = fmt({ hour: "numeric", minute: "2-digit", ...(changes ? { timeZoneName: "short" } : {}) });
+  } catch { return data; }
+  const series = data.series.map((b, i) => {
+    const start = Date.parse(b.bucketStart);
+    const end = Date.parse(h9BucketEnd(data, i));
+    if (!(end > start)) return b;
+    if (short) {
+      const from = time.format(start);
+      const to = time.format(end);
+      return { ...b, label: from + " – " + to, axisLabel: from, endLabel: to };
+    }
+    const first = day.format(start);
+    const last = day.format(end - 1);
+    const split = end - start < 23 * 3600000;
+    const label = first !== last ? first + " – " + last
+      : split ? first + " · " + time.format(start) + " – " + time.format(end) : first;
+    return { ...b, label, axisLabel: first, endLabel: split ? first + " · " + time.format(end) : last };
+  });
+  return { ...data, series };
+}
+
 function renderH9Axis(el, series) {
   if (!el) return;
   if (!series.length) { el.innerHTML = ""; return; }
-  const first = series[0]?.label || "";
-  const mid = series[Math.floor(series.length / 2)]?.label || "";
-  const last = series[series.length - 1]?.label || "";
+  const tick = b => b?.axisLabel || b?.label || "";
+  const first = tick(series[0]);
+  const mid = tick(series[Math.floor(series.length / 2)]);
+  const last = tick(series[series.length - 1]);
   el.innerHTML = series.length > 2
     ? `<span>${esc(first)}</span><span>${esc(mid)}</span><span>${esc(last)}</span>`
     : `<span>${esc(first)}</span><span>${esc(last)}</span>`;
@@ -569,7 +625,7 @@ function renderH9ChartHover(data) {
   }
   const cumulative = state.h9Mode === "cumulative";
   const amount = cumulative ? hits._running?.[idx] : bucket.total;
-  const label = (cumulative ? "Through " : "") + (bucket.label || "");
+  const label = cumulative ? "Through " + (bucket.endLabel || bucket.label || "") : bucket.label || "";
   if (hoverLabel) hoverLabel.textContent = label;
   if (hoverVal) hoverVal.textContent = fmtTokens(amount) + " tokens";
   const live = document.getElementById("h9ChartLive");
@@ -673,7 +729,8 @@ function renderH9Chart(data) {
     const current = Math.min(series.length - 1, Number(focus?.dataset.h9Hit ?? state.h9Pinned ?? 0));
     hits.innerHTML = series.map((b, i) => {
       const cumulative = state.h9Mode === "cumulative";
-      const lbl = (cumulative ? "Through " : "") + (b.label || "Interval") + ": " + fmtTokens(cumulative ? cumVals[i] : b.total) + " tokens";
+      const stamp = cumulative ? "Through " + (b.endLabel || b.label || "interval") : b.label || "Interval";
+      const lbl = stamp + ": " + fmtTokens(cumulative ? cumVals[i] : b.total) + " tokens";
       return `<button type="button" class="h9-hit" tabindex="${i === current ? 0 : -1}" data-h9-hit="${i}" aria-label="${esc(lbl)}"></button>`;
     }).join("");
   }
@@ -1056,6 +1113,9 @@ function renderH9Detail(data) {
   const readTime = Date.parse(data.generatedAt) || Date.now() - (data.hubCacheAgeSeconds || 0) * 1000;
   state.h9DetailUpdatedAt = new Date(readTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   setH9DetailStatus(data.hubCached ? "Showing cached detail. The hub could not be reached." : "", true);
+  data = labelH9Intervals(data);
+  state.h9DetailPinned = remapH9Pin(state.h9EntityData, data, state.h9DetailPinned);
+  state.h9DetailHover = remapH9Pin(state.h9EntityData, data, state.h9DetailHover);
   state.h9EntityData = data;
   renderH9Ranges();
   const exact = data.isExact !== false;
@@ -1063,13 +1123,19 @@ function renderH9Detail(data) {
   document.getElementById("h9DetailKind").textContent = data.kind === "model" ? "Model detail" : "Tool detail";
   document.getElementById("h9DetailLogo").innerHTML = logoHtml(data.providerKey || data.key, "logo-badge", false);
   document.getElementById("h9DetailName").textContent = data.name || "—";
-  document.getElementById("h9DetailPlan").textContent = data.plan || "—";
+  const provider = data.selectedTool || data.providerKey || data.key;
+  const subs = state.report?.subscriptions;
+  const names = (subs || []).filter(s => matchProviders(s.toolKey, [{ key: provider }]).length)
+    .map(s => s.name).filter(Boolean);
+  const account = state.machine === "all" && state.report?.scope !== "local-fallback";
+  document.getElementById("h9DetailPlan").textContent = !account || !Array.isArray(subs)
+    ? "Plan unavailable" : names.join(", ") || "No configured plan";
   const cov = document.getElementById("h9DetailCov");
-  cov.textContent = exact ? "exact rates" : "published rates";
+  cov.textContent = data.value == null ? "Value unavailable" : exact ? "exact rates" : "estimated value";
   cov.className = "h9-chip " + (exact ? "good" : "warn");
   document.getElementById("h9DetailSub").textContent = data.kind === "model"
-    ? `Priced from ${data.providerName || "provider"} telemetry. ${h9Pct(data.shareOfTrackedValue)} of tracked value in this window.${exact ? "" : " Value is published-rate equivalent, not a billed amount."}`
-    : `All models routed through ${data.name}, including any amortised plan cost.${exact ? "" : " Value is published-rate equivalent."}`;
+    ? `Usage recorded by ${data.providerName || "this provider"}. Subscription fees are separate.`
+    : `All models routed through ${data.name}. Subscription fees are separate.`;
   const share = Math.max(0, Math.min(100, h9Finite(data.shareOfTrackedValue) || 0));
   const sBar = document.getElementById("h9DetailShareBar");
   sBar.style.width = `${share}%`;
@@ -1210,6 +1276,9 @@ function h9KeepPosition(paint) {
 function renderH9Summary(data) {
   if (!data) return;
   const previous = state.h9Summary;
+  data = labelH9Intervals(data);
+  state.h9Pinned = remapH9Pin(previous, data, state.h9Pinned);
+  state.h9Hover = remapH9Pin(previous, data, state.h9Hover);
   state.h9Summary = data;
   if (data.hubCached) showAnalysisNotice("Showing a cached breakdown. The hub could not be reached.");
   else showAnalysisNotice();
@@ -1237,15 +1306,7 @@ function renderH9Summary(data) {
     const pricing = h9PricingState(data);
     update("coverage", [data.totals, pricing.kind, pricing.unpriced, data.window?.label], () => renderH9Coverage(data, pricing));
     update("kpis", [pricing.kind, pricing.derived, data.mix, data.totals], () => renderH9Kpis(data, pricing));
-    if (sameScope && state.h9Pinned != null) {
-      const old = previous?.series?.[state.h9Pinned];
-      const key = old?.bucketKey ?? old?.bucketStart;
-      if (key != null) {
-        const index = (data.series || []).findIndex(b => (b.bucketKey ?? b.bucketStart) === key);
-        state.h9Pinned = index >= 0 ? index : null;
-      }
-    }
-    update("chart", [data.window?.key, data.series, data.tools, data.totals?.tokens, state.h9Mode], renderH9Chart);
+    update("chart", [data.window?.key, data.series, state.h9Pinned, data.tools, data.totals?.tokens, state.h9Mode], renderH9Chart);
     update("waste", [data.cacheSavings, data.projected, data.totals, data.waste], renderH9WasteAndForecast);
     update("mix", [data.mix, data.models, data.tools, state.h9MixOpen], renderH9MixAndPrices);
     update("models", [data.models, data.tools, state.h9SortKey, state.h9SortDir], renderH9Models);
@@ -1304,7 +1365,7 @@ async function fetchH9Summary(requestScope, reqId, showErrors, opts) {
     if (reqId === state.h9Request && requestScope === h9ScopeKey()) showAnalysisFailure(requestScope, showErrors);
   } finally {
     state.h9InFlight = Math.max(0, (state.h9InFlight || 1) - 1);
-    if (reqId === state.h9Request && !usageInFlight) setHeroSwitching(false);
+    if (!state.h9InFlight && !usageInFlight) setHeroSwitching(false);
   }
 }
 
@@ -1416,7 +1477,11 @@ function closeH9Detail(returnFocus = true) {
 }
 
 function setH9Window(winKey) {
-  if (!H9_WINDOW_KEYS.has(winKey) || winKey === state.analyticsWindow) return;
+  if (!H9_WINDOW_KEYS.has(winKey)) return;
+  if (winKey === state.analyticsWindow) {
+    if (rangeSaveFailed) saveSelectedRange();
+    return;
+  }
   state.analyticsWindow = winKey;
   state.period = h9PeriodForWindow(winKey);
   state.h9Hover = null;
@@ -1426,11 +1491,7 @@ function setH9Window(winKey) {
   updatePeriodIndicator();
   renderH9Ranges();
   renderUsageLeaders();
-  if (apiHas("save_analytics_window")) {
-    window.pywebview.api.save_analytics_window(winKey);
-  } else if (apiHas("save_period")) {
-    window.pywebview.api.save_period(state.period);
-  }
+  saveSelectedRange();
   if (state.h9View === "detail" && state.h9Entity) {
     const { kind, key, tool } = state.h9Entity;
     openH9Detail(kind, key, { preserveFocus: true, tool });

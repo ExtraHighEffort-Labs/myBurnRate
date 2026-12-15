@@ -307,7 +307,8 @@ function paintPlanSummary(data, hasPlans, canManage, shared) {
   const card = document.getElementById("planSummary");
   const empty = document.getElementById("plansEmpty");
   const accrued = finiteOrNull(data.plans?.accruedUsd);
-  const total = data.total;
+  const reference = data.plans?.reference;
+  const total = reference || data.total;
   const account = state.machine === "all" && data.scope !== "local-fallback";
   const visible = data.scope !== "unavailable" && !!total && (hasPlans || accrued > 0);
   card.hidden = !visible;
@@ -316,7 +317,8 @@ function paintPlanSummary(data, hasPlans, canManage, shared) {
   });
   empty.hidden = hasPlans;
   if (!hasPlans) {
-    empty.textContent = data.scope === "unavailable" ? "Plan usage is unavailable." :
+    empty.textContent = data.plans?.pending ? "Refresh usage to see the updated plans." :
+      data.scope === "unavailable" ? "Plan usage is unavailable." :
       canManage ? "Open Manage to review or add subscription prices." : "No plan details available for this selection.";
   }
   if (!visible) return;
@@ -326,14 +328,22 @@ function paintPlanSummary(data, hasPlans, canManage, shared) {
   const measured = finiteOrNull(total.valueUsd);
   const multiple = account && accrued > 0 && measured != null ? finiteOrNull(data.plans?.multiple) : null;
   document.getElementById("planRange").textContent = span + " · API value";
+  if (data.plans?.pending) {
+    document.getElementById("planValue").textContent = "—";
+    document.getElementById("planCost").textContent = "—";
+    document.getElementById("planContext").textContent = "Refresh usage to compare the updated plans.";
+    return;
+  }
   document.getElementById("planValue").textContent = measured != null
-    ? fmtMoney(measured) + (partial ? "+" : "") : total.events === 0 ? "$0.00" : "Unpriced";
+    ? fmtMoney(measured) + (partial ? "+" : "") : total.events === 0 ? (reference ? "—" : "$0.00") : "Unpriced";
   document.getElementById("planCost").textContent = account && accrued != null ? fmtMoney(accrued) : "—";
   const note = data.scope === "local-fallback" ? "Reconnect to the hub to compare plan costs." :
     !account ? "Select All computers to compare with plan costs." :
     multiple != null ? fmtMultiple(multiple) + (partial || data.plans.basis === "lower_bound" ? "+" : "") + " the accrued cost." :
+    reference && !reference.events && accrued > 0 ? "No comparable usage." :
     partial ? "Some usage could not be priced." : "No comparable plan cost for this period.";
   document.getElementById("planContext").textContent = note +
-    " Includes all tools. API value is an estimate, separate from your bill." +
+    (reference ? " Includes usage during paid plan dates." : " Includes all tools.") +
+    " API value is an estimate, separate from your bill." +
     (shared ? " Shared usage counts once in the total. The source cannot split it by subscription." : "");
 }

@@ -13,6 +13,7 @@ import threading
 import time
 from pathlib import Path
 from urllib.parse import urlencode
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from spend_app import __version__, native_geometry, native_glass, native_hotkey, native_recovery
 from spend_app.codex_speed import configured_codex_speed
@@ -42,6 +43,8 @@ from spend_app.tab_window import (
     load_tab_html,
     normalize_pill_limit,
 )
+
+from spend_app.timeutil import parse_utc
 
 LOGGER = logging.getLogger(__name__)
 
@@ -136,6 +139,9 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         # (checked_at, owned); None = never checked. A 0.0 timestamp would
         # read as fresh on a machine that booted within the recheck window.
         self._service_alerts: tuple[float, bool] | None = None
+        self._notification_lock = threading.Lock()
+        self._consent_lock = threading.Lock()
+        self._suggested_plan_requests: dict[tuple, dict] = {}
         self._last_update_info: dict | None = None
         self._health_cache: tuple[float, dict | None] | None = None
         self._prefs: PreferenceStore = store_for(preferences)
@@ -188,9 +194,10 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         surface = str(saved.get(SURFACE_KEY) or "").strip().lower()
         if surface not in SURFACES:
             surface = "tab" if saved.get("hudMini") else "full"
+        self._surface_lock = threading.Lock()
         self._surface = surface
-        if "hudMini" in saved:
-            self._prefs.update({SURFACE_KEY: surface, "hudMini": None})
+        self._surface_dirty = "hudMini" in saved
+        self._flush_surface()
         self._pill_limit = normalize_pill_limit(saved.get(PILL_LIMIT_KEY))
         self._tab_model = TabModel(pill_limit=self._pill_limit)
         self._quota_auth_scope: tuple | None = None
@@ -241,9 +248,22 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         return self._effective_dark
 
     def _remember_surface(self, surface: str) -> None:
-        if surface in SURFACES and surface != self._surface:
-            self._surface = surface
-            self._prefs.update({SURFACE_KEY: surface})
+        if surface not in SURFACES:
+            return
+        with self._surface_lock:
+            if surface != self._surface:
+                self._surface = surface
+                self._surface_dirty = True
+            self._save_surface_locked()
+
+    def _flush_surface(self) -> None:
+        with self._surface_lock:
+            self._save_surface_locked()
+
+    def _save_surface_locked(self) -> None:
+        # Keep the actual visible surface even if the file is temporarily busy.
+        if self._surface_dirty:
+            self._surface_dirty = not self._prefs.update({SURFACE_KEY: self._surface, "hudMini": None})
 
     def opacity_state(self) -> tuple[bool, float, bool]:
         # Pinning controls z-order; fading is an independent preference.
@@ -279,29 +299,6 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
     def _read_preferences(self) -> dict:
         return self._prefs.read()
 
-    def _write_preferences(self) -> None:
-        # Merges into the shared store so the geometry and alert-state writers
-        # (and keys this build does not know) are never overwritten.
-        self._prefs.update(
-            {
-                "period": self._period,
-                "topmost": self._topmost,
-                "autoFade": self._auto_fade,
-                "glassWindow": self._glass_enabled,
-                "idleOpacity": round(self._idle_opacity, 2),
-                "theme": self._theme,
-                "closeToTray": self._close_to_tray,
-                "closeToTab": self._close_to_tab,
-                "hideFromTaskbar": self._hide_from_taskbar,
-                "lowQuotaAlerts": self._low_quota_alerts,
-                "analyticsWindow": self._analytics_window,
-                "hudMini": None,
-                SURFACE_KEY: self._surface,
-                PILL_LIMIT_KEY: self._pill_limit,
-                "hudDensity": self._hud_density,
-            }
-        )
-
     def get_initial_state(self) -> dict:
         return {
             "period": self._period,
@@ -330,8 +327,10 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
     # -- theme -------------------------------------------------------------
 
     def set_theme(self, theme: str) -> dict:
-        self._theme = normalize_theme(theme)
-        self._write_preferences()
+        preference = normalize_theme(theme)
+        if not self._prefs.update({"theme": preference}):
+            return {"ok": False, "theme": self._theme, "error": "Could not save the theme."}
+        self._theme = preference
         # The page reports the effective result next; until then keep the
         # window chrome in step with what the choice resolves to.
         if self._host is not None:
@@ -353,42 +352,57 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
     # -- tray / lifecycle --------------------------------------------------
 
     def set_close_to_tray(self, enabled: bool) -> dict:
-        self._close_to_tray = bool(enabled)
-        self._write_preferences()
+        requested = bool(enabled)
+        if not self._prefs.update({"closeToTray": requested}):
+            return {"ok": False, "closeToTray": self._close_to_tray, "error": "Could not save tray behavior."}
+        self._close_to_tray = requested
         return {"ok": True, "closeToTray": self._close_to_tray}
 
     def set_close_to_tab(self, enabled: bool) -> dict:
-        self._close_to_tab = bool(enabled)
-        self._write_preferences()
+        requested = bool(enabled)
+        if not self._prefs.update({"closeToTab": requested}):
+            return {"ok": False, "closeToTab": self._close_to_tab, "error": "Could not save the floating pill preference."}
+        self._close_to_tab = requested
         return {"ok": True, "closeToTab": self._close_to_tab}
 
     def set_hide_from_taskbar(self, enabled: bool) -> dict:
-        self._hide_from_taskbar = bool(enabled)
-        self._write_preferences()
+        requested = bool(enabled)
+        if not self._prefs.update({"hideFromTaskbar": requested}):
+            return {"ok": False, "hideFromTaskbar": self._hide_from_taskbar, "error": "Could not save taskbar visibility."}
+        self._hide_from_taskbar = requested
         if self._host is not None:
             self._host.apply_taskbar_visibility(not self._hide_from_taskbar)
         return {"ok": True, "hideFromTaskbar": self._hide_from_taskbar}
 
     def set_low_quota_alerts(self, enabled: bool) -> dict:
-        self._low_quota_alerts = bool(enabled)
-        self._write_preferences()
-        if not self._demo:
-            # One switch for the user: mirror it to the service notifier's
-            # plan-window kinds. Best effort; the native preference is saved.
+        requested = bool(enabled)
+        with self._notification_lock:
+            if not self._prefs.update({"lowQuotaAlerts": requested}):
+                return {"ok": False, "lowQuotaAlerts": self._low_quota_alerts, "error": "Could not save low-quota alerts."}
+            self._low_quota_alerts = requested
+            result = {"ok": True, "lowQuotaAlerts": requested}
+            if self._demo:
+                return result
+            # The local fallback must still work while the service is offline.
+            self._service_alerts = None
             try:
-                self._client.request(
+                saved = self._client.request(
                     "/api/setup/notifications",
-                    {
-                        "kinds": {
-                            "threshold": self._low_quota_alerts,
-                            "dry": self._low_quota_alerts,
-                        }
-                    },
+                    {"kinds": {"threshold": requested, "dry": requested}},
                 )
-                self._service_alerts = None  # force a re-ask
+                if isinstance(saved.get("kinds"), list):
+                    result["kinds"] = saved["kinds"]
+                if saved.get("ok") is False:
+                    raise ValueError("Notification service declined the change")
             except Exception:
-                LOGGER.debug("Service notification mirror skipped", exc_info=True)
-        return {"ok": True, "lowQuotaAlerts": self._low_quota_alerts}
+                LOGGER.debug("Service notification update failed", exc_info=True)
+                return {
+                    **result,
+                    "ok": False,
+                    "servicePending": True,
+                    "error": "Saved on this computer. The notification service could not confirm the change.",
+                }
+            return result
 
     def _service_owns_plan_alerts(self) -> bool:
         """Whether the service notifier raises plan-window alerts right now.
@@ -676,10 +690,9 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         return merge_provider_entries({"tools": []}, hud=hud)
 
     def save_period(self, period: str) -> dict:
-        if period in PERIOD_LABELS:
-            if not self._prefs.update({"period": period}):
-                return {"ok": False, "error": "Could not save the selected period."}
-            self._period = period
+        # Older pages save only a period. Keep the restored range in sync.
+        if period in PERIOD_LABELS and not self.save_analytics_window(period)["ok"]:
+            return {"ok": False, "error": "Could not save the selected period."}
         return {"ok": True}
 
     def save_provider_order(self, order: list[str]) -> dict:
@@ -715,13 +728,22 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                     "topmost": self._topmost,
                     "error": "Could not change the window pin.",
                 }
+        if not self._prefs.update({"topmost": requested}):
+            if self._window is not None and requested != self._topmost:
+                try:
+                    _set_window_topmost(self._window, self._hwnd_getter, self._topmost)
+                except (OSError, AttributeError, RuntimeError):
+                    LOGGER.warning("Could not restore the previous window pin.")
+                    self._topmost = requested
+            return {"ok": False, "topmost": self._topmost, "error": "Could not save the window pin."}
         self._topmost = requested
-        self._write_preferences()
         return {"ok": True, "topmost": self._topmost}
 
     def set_auto_fade(self, enabled: bool) -> dict:
-        self._auto_fade = bool(enabled)
-        self._write_preferences()
+        requested = bool(enabled)
+        if not self._prefs.update({"autoFade": requested}):
+            return {"ok": False, "autoFade": self._auto_fade, "error": "Could not save auto-fade."}
+        self._auto_fade = requested
         return {"ok": True, "autoFade": self._auto_fade}
 
     @property
@@ -767,8 +789,10 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
 
     def set_glass_window(self, enabled: bool) -> dict:
         with self._glass_lock:
-            self._glass_enabled = bool(enabled)
-            self._write_preferences()
+            requested = bool(enabled)
+            if not self._prefs.update({"glassWindow": requested}):
+                return {"ok": False, "glass": self.glass_state(), "error": "Could not save the glass setting."}
+            self._glass_enabled = requested
             if self._host is not None:
                 self._host.set_glass(self._glass_enabled)
             return {"ok": True, "glass": self.glass_state()}
@@ -779,13 +803,17 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         except (TypeError, ValueError):
             val = 0.38
         if math.isfinite(val):
-            self._idle_opacity = max(0.20, min(0.85, val))
-            self._write_preferences()
+            requested = round(max(0.20, min(0.85, val)), 2)
+            if not self._prefs.update({"idleOpacity": requested}):
+                return {"ok": False, "idleOpacity": self._idle_opacity, "error": "Could not save idle opacity."}
+            self._idle_opacity = requested
         return {"ok": True, "idleOpacity": round(self._idle_opacity, 2)}
 
     def set_pill_limit(self, value: str | None = None) -> dict:
-        self._pill_limit = normalize_pill_limit(value)
-        self._write_preferences()
+        requested = normalize_pill_limit(value)
+        if not self._prefs.update({PILL_LIMIT_KEY: requested}):
+            return {"ok": False, "pillLimit": self._pill_limit, "error": "Could not save the pill limit."}
+        self._pill_limit = requested
         self._tab_model.set_pill_limit(self._pill_limit)
         if self._window is not None:
             self._enqueue_page_call(
@@ -1005,15 +1033,29 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                 # supporting readings from the last full refresh for 20 seconds.
                 with self._bounded_read_lock:
                     report = self._client.snapshot(use_period, use_machine)
-                    scope = (auth_scope, use_machine, report.get("scope"), report.get("localMachineId"))
+                    # A warm read across midnight must not carry yesterday's
+                    # Today counters into a new local calendar day.
+                    stamp = parse_utc(report.get("to") or report.get("generatedAt"))
+                    timezone = report.get("timezone") or "UTC"
+                    try:
+                        day = stamp.astimezone(ZoneInfo(timezone)).date() if stamp else None
+                    except (ZoneInfoNotFoundError, TypeError, ValueError):
+                        day = stamp.date() if stamp else None
+                    scope = (auth_scope, use_machine, report.get("scope"), report.get("localMachineId"), timezone, day)
                     with self._lock:
                         cached = self._usage_extras if from_switch and not restart else None
-                    if cached and cached[0] == scope and time.monotonic() - cached[1] < 20:
+                    if (cached and cached[0] == scope and time.monotonic() - cached[1] < 20
+                            and not report.get("hubCached") and report.get("ok") is not False):
                         today, week, hud, hud_usage = cached[2:]
                         if use_period == "today":
-                            today = report
+                            today = {key: report.get(key) for key in ("total", "rate", "tools")}
                         elif use_period == "week":
-                            week = report
+                            week = {"tools": report.get("tools")}
+                        # Keep the newest reading without renewing the lifetime of
+                        # the other period or the quota readings.
+                        with self._lock:
+                            if self._usage_extras is cached:
+                                self._usage_extras = (scope, cached[1], today, week, hud, hud_usage)
                         return report, today, week, hud, hud_usage
                     # These endpoints have independent caches and can fall back to
                     # this computer at different times. Validate before merging,
@@ -1045,7 +1087,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                         if (auth_scope is not None and auth_scope == self._quota_auth_scope
                                 and today and week and hud and hud_usage
                                 and isinstance(hud.get("capacity"), list) and hud.get("ok") is not False
-                                and not any(value.get("hubCached") for value in (today, week, hud, hud_usage))
+                                and not any(value.get("hubCached") for value in (report, today, week, hud, hud_usage))
                                 and today.get("scope") == week.get("scope") == report.get("scope")
                                 and report.get("scope") not in ("local-fallback", "unavailable")):
                             # Keep only the fields used by provider cards and the tray.
@@ -1185,6 +1227,8 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             and hud.get("ok") is not False
             and (hud_scope == scope or (not hud_scope and scope != "local-fallback"))
         ):
+            if hud.get("hubCached"):
+                return capacity, "stale"
             if can_reuse:
                 self._quota_capacity[key] = capacity
             return capacity, "fresh"

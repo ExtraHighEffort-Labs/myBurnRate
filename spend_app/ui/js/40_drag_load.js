@@ -9,7 +9,13 @@ function toggleProviderByKey(key) {
     state.expandedTools.delete(key);
     item.classList.remove("open");
     // Let the height transition finish before releasing the breakdown.
-    const clear = () => { if (!item.classList.contains("open")) drawer.replaceChildren(); };
+    const clear = () => {
+      if (item.classList.contains("open") || !item.isConnected) return;
+      // A reorder can pause the collapse until the pointer is released.
+      const motion = drawer.getAnimations().find(a => a.transitionProperty === "grid-template-rows");
+      if (motion && motion.playState !== "finished") motion.finished.then(clear, () => {});
+      else drawer.replaceChildren();
+    };
     if (prefersReducedMotion()) clear();
     else setTimeout(clear, 300);
   } else {
@@ -25,7 +31,7 @@ function toggleProviderByKey(key) {
     // A disclosure opened next to the dock can be completely below the fold.
     // Reveal the breakdown without moving its button out of view.
     requestAnimationFrame(() => {
-      if (!item.isConnected || !item.classList.contains("open") || !item.getClientRects().length) return;
+      if (dragState.pointerId !== null || !item.isConnected || !item.classList.contains("open") || !item.getClientRects().length) return;
       const scroller = document.getElementById("scrollBody");
       const bounds = scroller.getBoundingClientRect();
       const box = item.querySelector(".drawer-box").getBoundingClientRect();
@@ -39,7 +45,8 @@ function toggleProviderByKey(key) {
 /* Keep every card in its original layout slot until the pointer is released. */
 const dragState = {
   pointerId: null, item: null, row: null, active: false, pendingRender: false,
-  startY: 0, grabY: 0, lastClientY: 0, before: null, autoScrollRaf: 0
+  startX: 0, startY: 0, startScroll: 0, grabY: 0, lastClientY: 0, before: null, autoScrollRaf: 0,
+  motions: [], moved: false, width: 0, height: 0
 };
 
 let orderWrite = Promise.resolve();
@@ -163,9 +170,16 @@ function bindProviderInteractions() {
     const row = e.target.closest(".provider-row");
     if (!row) return;
     const item = row.closest(".provider-item");
+    // Keep the hit targets stationary even if a neighboring disclosure was
+    // still changing height at pointerdown. Resume only transitions we paused.
+    const motions = list.getAnimations({ subtree: true }).filter(a =>
+      a.transitionProperty === "grid-template-rows" && a.playState === "running" &&
+      a.effect?.target?.classList.contains("drawer-collapse"));
+    for (const motion of motions) motion.pause();
     // Preserve the grab point even when catching an in-flight drop.
     const grabY = e.clientY - item.getBoundingClientRect().top;
     Object.assign(dragState, { pointerId: e.pointerId, row, item, grabY,
+      motions, moved: false, width: window.innerWidth, height: window.innerHeight, startX: e.clientX, startScroll: scroller.scrollTop,
       startY: e.clientY, lastClientY: e.clientY, before: item.nextElementSibling });
     if (e.isTrusted) row.setPointerCapture(e.pointerId);
   });
@@ -211,6 +225,7 @@ function bindProviderInteractions() {
 
   scroller.addEventListener("scroll", () => {
     if (dragState.active) updateDraggedPosition();
+    else if (dragState.pointerId !== null && scroller.scrollTop !== dragState.startScroll) dragState.moved = true;
   }, { passive: true });
 
   function track(e) {
@@ -220,6 +235,7 @@ function bindProviderInteractions() {
       return;
     }
     if (!dragState.active) {
+      if (Math.abs(e.clientX - dragState.startX) >= 6) dragState.moved = true;
       if (Math.abs(e.clientY - dragState.startY) < 6) return;
       stopProviderMotion(dragState.item);
       dragState.active = true;
@@ -235,13 +251,15 @@ function bindProviderInteractions() {
   function finishDrag(commit) {
     if (dragState.pointerId === null) return;
     const { item, row, pointerId, before, active } = dragState;
+    const motions = dragState.motions;
+    dragState.motions = [];
+    state.suppressNextClick = active || !commit || dragState.moved || scroller.scrollTop !== dragState.startScroll;
     const hadPendingRender = dragState.pendingRender;
     cancelAnimationFrame(dragState.autoScrollRaf);
     Object.assign(dragState, { pointerId: null, item: null, row: null, before: null,
       active: false, pendingRender: false, autoScrollRaf: 0 });
     if (row.hasPointerCapture(pointerId)) row.releasePointerCapture(pointerId);
     if (active) {
-      state.suppressNextClick = true;
       document.body.classList.remove("dragging-active");
       list.removeAttribute("data-drop");
       list.style.removeProperty("--drop-y");
@@ -259,6 +277,9 @@ function bindProviderInteractions() {
       }
       syncUiBusy();
     }
+    for (const motion of motions) {
+      if (motion.playState === "paused") motion.play();
+    }
     function flushPendingRender() {
       if (state.report) renderReport(state.report, false);
     }
@@ -266,9 +287,15 @@ function bindProviderInteractions() {
     if (hadPendingRender) setTimeout(flushPendingRender, 0);
   }
 
+  // A layout change can move the whole list to another column while held.
+  const resized = () => dragState.width !== window.innerWidth || dragState.height !== window.innerHeight;
+  window.addEventListener("resize", () => {
+    if (dragState.pointerId !== null && resized()) finishDrag(false);
+  });
   window.addEventListener("pointermove", track);
   window.addEventListener("pointerup", e => {
     if (e.pointerId !== dragState.pointerId) return;
+    if (resized()) return finishDrag(false);
     track(e);
     finishDrag(true);
   });
@@ -290,6 +317,18 @@ function showUsageFailure(res) {
   const parts = loadErrorParts(res, fallback);
   showLoadError(res, fallback);
   if (upgradeStateLatched()) return;
+  if (state.h9View === "detail" && !state.h9EntityData) {
+    setH9DetailStatus("Could not load this computer’s usage. ");
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "btn-secondary";
+    retry.textContent = "Retry";
+    retry.addEventListener("click", () => {
+      setH9DetailStatus("Loading detail…");
+      loadUsage(false, true, { fromSwitch: true });
+    });
+    document.getElementById("h9DetailStatus").append(retry);
+  }
   showToast(res?.error || fallback);
   const badge = document.getElementById("liveBadge");
   badge.classList.remove("pending");
@@ -329,6 +368,7 @@ function showReportChange(phase = "") {
   const loading = phase === "loading";
   const wasRetrying = document.activeElement === retry;
   usageScopeChanging = !!phase;
+  if (phase && state.settingsOpen && state.settingsTab === "plans") refreshPlanBadges();
   stack.classList.toggle("is-changing-report", usageScopeChanging);
   notice.hidden = !phase;
   notice.dataset.loading = String(loading);
@@ -494,7 +534,7 @@ async function loadUsage(restart = false, animateChart = false, opts = {}) {
         else showReportChange("failed");
       }
       btn.classList.remove("spinning");
-      if (!state.h9InFlight) setHeroSwitching(false);
     }
+    if (!usageInFlight && !state.h9InFlight) setHeroSwitching(false);
   }
 }

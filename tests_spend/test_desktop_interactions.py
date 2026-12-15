@@ -79,6 +79,40 @@ report({before, travel, positions, targets, indicator, drift, after, saved: save
     assert result["saved"] == [expected]
 
 
+def test_drag_during_neighbor_transition_and_below_threshold_cancel(tmp_path):
+    html = build_page(
+        probe=GESTURE
+        + """
+const original = keys(), drift = [];
+for (let i = 0; i < 2; ++i) {
+  toggleProviderByKey(original[0]);
+  const item = cards()[1], send = gesture(item);
+  send('pointermove', 8);
+  const top = item.getBoundingClientRect().top;
+  await wait(370);
+  drift.push(item.getBoundingClientRect().top - top);
+  send('pointerup', 8);
+  await wait(340);
+}
+for (const kind of ['escape', 'horizontal', 'scroll']) {
+  const send = gesture(cards()[1]);
+  send('pointermove', 2, kind === 'horizontal' ? {clientX: 0} : {});
+  if (kind === 'escape') window.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape'}));
+  if (kind === 'scroll') scroller.scrollBy({top:100,behavior:'instant'});
+  send('pointerup', 2);
+  cards()[1].querySelector('.provider-row').dispatchEvent(new MouseEvent('click', {bubbles:true, detail:1}));
+  if (state.expandedTools.has(original[1])) throw Error(kind);
+}
+await orderWrite;
+report({original, after:keys(), drift, writes:saves()});
+"""
+    )
+    result = probe(html, 380, tmp_path, height=640)
+    assert result["original"] == result["after"]
+    assert result["drift"] == pytest.approx([0, 0], abs=1)
+    assert not result["writes"]
+
+
 def test_first_reorder_in_short_report_preserves_unavailable_provider_slots(tmp_path):
     html = build_page(
         probe=GESTURE
@@ -215,6 +249,200 @@ report({points, cache:metricCache.textContent});
     ]
 
 
+def test_expired_readings_and_hidden_profiles_do_not_rewrite_plan_history(tmp_path):
+    html = build_page(
+        probe="""
+await until(() => state.report);
+const quota = {limitKey:'5h', label:'5-hour', remainingPct:0, resetsAt:new Date(Date.now()-5000).toISOString()};
+const provider = {key:'grok', name:'Grok', windows:[quota], urgency:{limitKey:'5h',level:'out'}};
+const expired = cardSummary(provider, provider.windows);
+const current = limitInfo({...quota, resetsAt:new Date(Date.now()+3600000).toISOString()});
+const plan = {name:'Work', amountUsd:30, toolKey:'codex', cadence:'monthly',
+    comparison:{accruedUsd:0.54, valueUsd:0.24, events:1, complete:true}};
+const data = {...state.report, subscriptions:[plan], plans:{reference:plan.comparison, accruedUsd:0.54,
+  multiple:0.24/0.54}, tools:[{key:'codex-work', valueUsd:2.75}]};
+renderPlans(data, []);
+const paid = [plansList.textContent, planValue.textContent];
+renderPlans({...data, subscriptions:[{...plan, amountUsd:null, comparison:{accruedUsd:0, events:0}}]}, []);
+const free = plansList.textContent;
+renderPlans({...data, plans:{pending:true}, subscriptions:[{...plan,comparison:null}]}, []);
+report({expired, current:current.rem, drawer:renderWindowItem(quota), paid, free,
+    pending:[plansList.textContent, planValue.textContent, planCost.textContent, planContext.textContent]});
+"""
+    )
+    result = probe(html, 380, tmp_path)
+    assert result["expired"]["sub"] == "Awaiting reading" and result["current"] == 0
+    assert "0% left" not in result["drawer"]
+    assert "$0.24" in result["paid"][0] and result["paid"][1] == "$0.24"
+    assert "0.4×" in result["paid"][0] and "×" not in result["free"]
+    assert result["pending"][:3] == ["Work$30/mo", "—", "—"]
+    assert "Refresh usage" in result["pending"][3]
+
+
+def test_small_window_menus_fit_and_all_options_can_receive_focus(tmp_path):
+    html = build_page(
+        probe="""
+await until(() => state.report);
+state.report.machines = Array.from({length:16}, (_,i) => ({id:'pc'+i, name:'PC '+i}));
+const failures = [];
+for (const pop of [h9RangePopover, scopePopover]) {
+  if (pop === scopePopover) toggleScopePopover();
+  else openH9RangePopover('h9MoreRangeBtn');
+  await wait(310);
+  const bounds = pop.getBoundingClientRect();
+  if (bounds.top < 0 || bounds.bottom > innerHeight) failures.push(pop.id);
+  for (const option of pop.children) {
+    option.focus();
+    const r = option.getBoundingClientRect();
+    if (!option.contains(document.elementFromPoint(r.left+r.width/2, r.top+r.height/2))) failures.push(option.innerText);
+  }
+  closeH9RangePopover();
+}
+report({failures, computers:scopePopover.children.length});
+"""
+    )
+    assert probe(html, 380, tmp_path, height=520) == {"failures": [], "computers": 17}
+
+
+def test_calendar_intervals_and_pins_match_across_spend_detail_and_keyboard(tmp_path):
+    summary = demo_summary("1mo")
+    detail = demo_entity("tool", "codex", "1mo")
+    for data in (summary, detail):
+        data["window"]["to"] = "2026-10-12T16:00:00Z"
+        data["series"] = [
+            {
+                "label": "Oct 10",
+                "bucketKey": "Oct 10#0",
+                "bucketStart": "2026-10-10T04:00:00Z",
+                "total": 43000,
+                "tokens": 43000,
+                "byTool": {"codex": 43000},
+            },
+            {
+                "label": "Oct 12",
+                "bucketKey": "Oct 12#0",
+                "bucketStart": "2026-10-12T04:00:00Z",
+                "total": 5000,
+                "tokens": 5000,
+                "byTool": {"codex": 5000},
+            },
+        ]
+    summary["displayTimezone"] = "America/New_York"
+    summary["totals"].update(
+        records=2, trackedValue=0.24, knownValue=0.24, tokens=48000
+    )
+    html = build_page(
+        init={"demo": False},
+        api_js=f"""
+window.summaryData={json.dumps(summary)};
+window.detailData={json.dumps(detail)};
+api.fetch_analytics_summary = async () => ({{ok:true, summary:structuredClone(summaryData)}});
+api.fetch_entity_detail = async () => ({{ok:true, entity:structuredClone(detailData)}});
+""",
+        probe="""
+await until(() => state.report);
+switchReportView('spend');
+setH9Window('1mo');
+await until(() => state.h9Summary?.window.key === '1mo');
+chartWrap.dispatchEvent(new KeyboardEvent('keydown', {key:'End', bubbles:true}));
+const endValue = heroValue.textContent;
+endScrub();
+h9ChartHits.children[0].click();
+const labels = [h9HoverLabel.textContent,h9ChartHits.children[0].ariaLabel,
+                h9ChartTableBody.rows[0].cells[0].textContent,h9ChartTooltip.innerText];
+summaryData.series[0].bucketStart = '2026-10-11T04:00:00Z';
+await loadH9Analytics(false);
+const pinned = state.h9Pinned;
+await openH9Detail('tool','codex');
+h9DetailHits.children[0].click();
+labels.push(h9DetailHoverLabel.textContent, h9DetailHits.children[0].ariaLabel);
+detailData.series[1].bucketStart = '2026-10-11T12:00:00Z';
+await loadH9Detail(false);
+report({labels, endValue, pinned, detail:state.h9DetailPinned, fees:h9DetailSub.textContent});
+""",
+    )
+    result = probe(html, 440, tmp_path)
+    assert result["endValue"] == "$0.24"
+    assert all("Oct 10" in text and "Oct 11" in text for text in result["labels"])
+    assert result["pinned"] is result["detail"] is None
+    assert "Subscription fees are separate" in result["fees"]
+
+
+def test_custom_plan_comparison_and_week_share_ignore_unrelated_usage(tmp_path):
+    summary = demo_summary("1mo")
+    summary["totals"].update(subscriptionUsd=0.54, trackedValue=40.08, records=1)
+    summary["planComparison"] = {"multiple": None, "basis": "unavailable"}
+    html = build_page(
+        api_js=f"api.fetch_analytics_summary = async () => ({{ok:true, summary:{json.dumps(summary)}}});",
+        probe="""
+await until(() => state.report);
+setH9Window('1mo');
+await until(() => state.h9Summary?.planComparison);
+const lines = [], raw = CanvasRenderingContext2D.prototype.fillText;
+CanvasRenderingContext2D.prototype.fillText = function(text, x, y, ...args) {
+  if (y === 352 || y === 108) lines.push(text);
+  return raw.call(this, text, x, y, ...args);
+};
+drawWeekCard({usd:40.08, planUsd:0.54, planMultiple:null, tokens:100, scope:'all-computers',
+              from:'2026-12-09T03:25:00Z', to:'2026-12-16T03:25:00Z', timezone:'America/New_York'});
+const hours = labelH9Intervals({
+  window:{key:'3h',to:'2026-11-01T06:30:00Z'}, displayTimezone:'America/New_York',
+  series:[{bucketStart:'2026-11-01T05:20:00Z'}, {bucketStart:'2026-11-01T06:20:00Z'}]
+}).series;
+report({amount:heroValue.textContent, multiple:metricPlans.textContent, lines, labels:hours.map(b=>b.label)});
+""",
+    )
+    result = probe(html, 440, tmp_path)
+    assert result["amount"] == "$40.08" and result["multiple"] == "—"
+    assert any("Dec 8 – Dec 15" in text for text in result["lines"])
+    assert "Plan cost $0.54" in result["lines"]
+    assert "EDT" in result["labels"][0] and "EST" in result["labels"][1]
+
+
+def test_late_period_reply_and_failed_detail_switch_both_finish_loading(tmp_path):
+    reports = {key: demo_report(key) for key in ("today", "week", "month")}
+    html = build_page(
+        init={"demo": False},
+        api_js=f"""
+const reports = {json.dumps(reports)}, detail = {json.dumps(demo_entity("tool", "codex", "mtd"))};
+api.fetch_usage = async (p, m) => {{
+  if (p === 'week') await new Promise(resolve => window.release = resolve);
+  if (window.fail) return {{ok:false, error:'Offline'}};
+  return {{ok:true, report:{{...reports[p], machine:m, scope:m==='all'?'all-computers':'computer',subscriptions:[]}}}};
+}};
+api.fetch_entity_detail = async (_,k,w,m) => ({{ok:true,entity:{{...detail,scope:m==='all'?'all-computers':'computer'}}}});
+""",
+        probe="""
+await until(() => state.report);
+switchReportView('spend');
+setH9Window('1w');
+await until(() => window.release);
+setH9Window('mtd');
+await until(() => state.report.period==='month' && !state.h9InFlight);
+window.release();
+await until(() => !usageInFlight);
+const dim = heroSection.classList.contains('is-switching');
+await openH9Detail('tool','codex');
+const plan = h9DetailPlan.textContent;
+window.fail = true;
+selectScope('other');
+await until(() => h9DetailStatus.querySelector('button'));
+const retry = h9DetailStatus.querySelector('button');
+const safe = !state.h9EntityData && retry.offsetHeight > 0;
+window.fail = false;
+retry.click();
+await until(() => state.h9EntityData && h9DetailStatus.hidden);
+report({dim, plan, safe, scope:state.h9EntityData?.scope});
+""",
+    )
+    assert probe(html, 380, tmp_path, height=520) == {
+        "dim": False,
+        "plan": "No configured plan",
+        "safe": True,
+        "scope": "computer",
+    }
+
+
 def test_generic_fallback_offers_retry_and_only_rejection_requests_sign_in(tmp_path):
     html = build_page(
         init={"demo": False},
@@ -240,7 +468,7 @@ def test_share_suppresses_stale_data_and_keeps_long_amount_inside_column(tmp_pat
         probe="""
 await until(() => state.report);
 const week = {usd: 123456.78, planUsd: 19, tokens: 20000, complete: false,
-              tools: [{name: 'OpenCode Go', usd: 123456.78}], scope: 'all-computers'};
+              tools: [{name: 'OpenCode Go', usd: 123456.78, complete:false}], scope: 'all-computers'};
 const api = window.pywebview.api;
 let copies = 0;
 api.copy_image_to_clipboard = async () => { copies++; return {ok:true}; };
@@ -257,6 +485,7 @@ CanvasRenderingContext2D.prototype.fillText = function(text, x, y, ...args) {
 api.get_week_share_data = async () => ({ok:true, week});
 await shareWeek();
 report({blocked, copies, headline:calls.find(c=>c.y===265), tool:calls.find(c=>c.text==='OpenCode Go'),
+        amount:calls.find(c=>c.x===1120 && c.y===240).text, caption:calls.find(c=>c.y===312).text,
         ratio:calls.find(c=>c.y===352).text, footer:calls.find(c=>c.y===572).text});
 """
     )
@@ -264,6 +493,8 @@ report({blocked, copies, headline:calls.find(c=>c.y===265), tool:calls.find(c=>c
     assert result["blocked"] and result["copies"] == 1
     assert result["headline"]["right"] < result["tool"]["x"]
     assert result["headline"]["text"].startswith("≥$")
+    assert result["amount"].startswith("≥$")
+    assert result["caption"] == "in recorded usage value"
     assert "≥6497.7×" in result["ratio"]
     assert "All computers" in result["footer"]
 

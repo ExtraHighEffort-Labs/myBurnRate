@@ -88,6 +88,38 @@ def test_spoke_hud_serves_the_last_hub_copy_while_renewing_it(tmp_path, monkeypa
     assert fetch(settings, "/api/spend/hud", ttl_seconds=60, stale_seconds=300)["read"] == 2
 
 
+def test_failed_background_quota_read_marks_only_the_retained_copy_until_recovery(tmp_path, monkeypatch):
+    from spend_app.wealthfront_window import DesktopBridge
+    from tests_spend.test_wealthfront_host import ProfileRecordingClient
+
+    replies = iter([
+        FakeResponse({"capacity": [], "read": 1, "lastIngestAgeSeconds": 50}),
+        FakeResponse({}, 503),
+        FakeResponse({"capacity": [], "read": 2}),
+    ])
+
+    class Hub:
+        def get(self, path, params=None, headers=None):
+            return next(replies)
+
+    config = _spoke(tmp_path, monkeypatch, Hub())
+    fetch = sync_module.fetch_from_configured_hub
+    original = fetch(config, "/api/spend/hud")
+    fetch(config, "/api/spend/hud", ttl_seconds=0, stale_seconds=300)
+    _wait_for_hub_renewal()
+    client = ProfileRecordingClient()
+    bridge = DesktopBridge(client)
+    client.hud = fetch(config, "/api/spend/hud", stale_seconds=300)
+    _wait_for_hub_renewal()
+    assert not original.get("hubCached")
+    assert client.hud["read"] == 1 and client.hud["hubCached"]
+    assert client.hud["lastIngestAgeSeconds"] == 50 + client.hud["hubCacheAgeSeconds"]
+    assert bridge.fetch_usage("today", "all")["report"]["quotaStatus"] == "stale"
+    client.hud = fetch(config, "/api/spend/hud", stale_seconds=300)
+    assert client.hud["read"] == 2 and not client.hud.get("hubCached")
+    assert bridge.fetch_usage("month", "all", from_switch=True)["report"]["quotaStatus"] == "fresh"
+
+
 def test_a_hung_hub_does_not_block_a_hud_fetch(tmp_path, monkeypatch):
     started_read = threading.Event()
     release = threading.Event()

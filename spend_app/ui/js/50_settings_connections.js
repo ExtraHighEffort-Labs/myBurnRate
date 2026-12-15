@@ -15,6 +15,19 @@ function closeScopePopover(returnFocus = true) {
 /* Anchor the menu to whichever edge of the trigger keeps it on screen. In the
    narrow layout the trigger wraps to the left of a second row, so right-edge
    anchoring would push the 194px menu past the window's left edge. */
+function fitMenuHeight(pop, rect, alignLeft = false) {
+  const height = document.documentElement.clientHeight || window.innerHeight;
+  const below = Math.max(0, Math.floor(height - rect.bottom - 13));
+  const above = Math.max(0, Math.floor(rect.top - 13));
+  const flip = above > below && pop.scrollHeight + 2 > below;
+  const available = Math.min(340, flip ? above : below);
+  pop.style.maxHeight = available + "px";
+  pop.style.overflowY = "auto";
+  pop.style.top = flip ? "auto" : Math.round(rect.bottom + 5) + "px";
+  pop.style.bottom = flip ? Math.round(height - rect.top + 5) + "px" : "auto";
+  pop.style.transformOrigin = (flip ? "bottom " : "top ") + (alignLeft ? "left" : "right");
+}
+
 function positionScopePopover() {
   const pop = document.getElementById("scopePopover");
   const btnRect = document.getElementById("scopeBtn").getBoundingClientRect();
@@ -25,10 +38,9 @@ function positionScopePopover() {
   const preferred = alignLeft ? btnRect.left : btnRect.right - width;
   const left = Math.max(margin, Math.min(Math.round(preferred), viewW - width - margin));
   pop.style.width = `${width}px`;
-  pop.style.top = `${Math.round(btnRect.bottom + 5)}px`;
   pop.style.left = `${left}px`;
   pop.style.right = "auto";
-  pop.style.transformOrigin = alignLeft ? "top left" : "top right";
+  fitMenuHeight(pop, btnRect, alignLeft);
 }
 
 function toggleScopePopover() {
@@ -39,8 +51,6 @@ function toggleScopePopover() {
     closeScopePopover(true);
     return;
   }
-  positionScopePopover();
-
   const machines = state.report?.machines || [];
   const items = [{ id: "all", name: "All computers", online: true }, ...machines];
   pop.innerHTML = items.map(m => `
@@ -52,6 +62,7 @@ function toggleScopePopover() {
       ${state.machine === m.id ? '<span aria-hidden="true">✓</span>' : ""}
     </button>
   `).join("");
+  positionScopePopover();
   pop.inert = false;
   pop.classList.add("open");
   back.classList.add("open");
@@ -107,11 +118,21 @@ window.openSettings = async function(tab = "sources", trigger = null) {
   await refreshSettingsData();
 };
 
+function rememberPlanDraft() {
+  const { editor, saving } = state.planSettings;
+  const form = document.getElementById("planEditor");
+  if (form && editor && !editor.preview && !saving) {
+    Object.assign(editor.values, Object.fromEntries(new FormData(form)));
+  }
+}
+
 window.closeSettings = function(returnFocus = true) {
   if (!state.settingsOpen) return;
+  rememberPlanDraft();
   /* H11 settings */
-  h11StopScanPollIfIdle();
   state.settingsOpen = false;
+  h11StopScanPollIfIdle();
+  settingsRequest++;
   state.forceReauthSignIn = false;
   const sheet = document.getElementById("settingsSheet");
   sheet.classList.remove("open");
@@ -126,6 +147,7 @@ window.closeSettings = function(returnFocus = true) {
 
 function setSettingsTab(tab, rerender = true) {
   const changed = tab !== state.settingsTab;
+  if (state.settingsTab === "plans") rememberPlanDraft();
   state.settingsTab = tab;
   const tabBar = document.querySelector(".sheet-tabs");
   const tabs = Array.from(document.querySelectorAll(".sheet-tab"));
@@ -149,7 +171,7 @@ function setSettingsTab(tab, rerender = true) {
   }
   if (tab === "plans" && !state.planSettings.editor) loadPlanSettings();
   /* H11 settings */
-  h11EnsureSettingsTabExtras(tab);
+  h11EnsureSettingsTabExtras(tab, true);
 }
 
 function sourcesEditorHasActiveDraft() {
@@ -182,15 +204,18 @@ function sourcesEditorHasActiveDraft() {
   return false;
 }
 
+let settingsRequest = 0;
 async function refreshSettingsData() {
   if (!apiAvailable()) return;
+  const request = ++settingsRequest;
   let res = null;
   try {
     res = await window.pywebview.api.get_settings_data();
   } catch (err) {
-    showToast("Could not load settings.");
+    if (request === settingsRequest) showToast("Could not load settings.");
     return;
   }
+  if (request !== settingsRequest) return;
   if (res && res.ok) {
     state.settingsData = res;
     if (state.settingsOpen && state.settingsTab !== "plans" && !sourcesEditorHasActiveDraft()) renderSettingsBody();
@@ -436,6 +461,40 @@ function planEditorHtml(editor, data, busy) {
     </div></form></div>`;
 }
 
+function planSettingsBadges(data) {
+  const report = state.report;
+  const badges = new Map();
+  if (!report || state.machine !== "all" || usageScopeChanging ||
+      ["local-fallback", "unavailable"].includes(report.scope) || report.plans?.pending) return badges;
+  const terms = data.plans.flatMap(plan => plan.terms.filter(t => t.status === "active" && Number(t.amount_usd) > 0));
+  const subs = Array.isArray(report.subscriptions) ? report.subscriptions.filter(s => s?.name)
+    : terms.map(t => ({ name: t.name, toolKey: t.tool_key, amountUsd: Number(t.amount_usd), cadence: t.cadence }));
+  const providers = getNormalizedProviders(report).filter(p => !p.organization);
+  const { roi } = planComparisons(report, subs, providers);
+  for (const term of terms) {
+    // The settings and usage reads can straddle a price change. Never show
+    // the old term's value against the new price while waiting for usage.
+    const sub = subs.find(s => s.toolKey === term.tool_key && s.name === term.name &&
+      Number(s.amountUsd) === Number(term.amount_usd) && s.cadence === term.cadence);
+    if (sub) badges.set(String(term.id), roi(sub, true));
+  }
+  return badges;
+}
+
+function refreshPlanBadges() {
+  const { data, loading, editor } = state.planSettings;
+  if (!data || loading || editor) return;
+  // Keep the user's focus and expanded history intact on a background refresh.
+  const badges = planSettingsBadges(data);
+  for (const head of document.querySelectorAll("#sheetBody [data-plan-badge]")) {
+    const html = badges.get(head.dataset.planBadge) || "";
+    const old = head.querySelector(".plan-roi-badge");
+    if ((old?.outerHTML || "") === html) continue;
+    old?.remove();
+    if (html) head.insertAdjacentHTML("beforeend", html);
+  }
+}
+
 function planSettingsHtml() {
   const { data, loading, saving, editor, error } = state.planSettings;
   if (state.demo || !apiHas("get_plan_settings")) return '<div class="setting-note">Plan editing is unavailable here.</div>';
@@ -444,9 +503,7 @@ function planSettingsHtml() {
   if (!data) return `${status}<div><button class="btn-secondary" id="reloadPlansBtn" type="button">Reload plans</button></div>`;
   const rows = [];
   const endedRows = [];
-  const activeTerms = data.plans.map(plan => plan.terms.find(term => term.status === "active")).filter(Boolean);
-  const shared = sharedPlanSources(activeTerms.map(item => item.tool_key));
-  const provList = state.report ? getNormalizedProviders(state.report).filter(p => !p.organization) : [];
+  const badges = planSettingsBadges(data);
   for (const plan of data.plans) {
     const current = plan.terms.find(term => term.status === "active");
     const term = current || plan.terms.find(item => item.status === "scheduled") || plan.terms.at(-1);
@@ -455,21 +512,9 @@ function planSettingsHtml() {
     const where = term.status === "ended" ? endedRows : rows;
     const lastDay = plan.end_date || (term.status === "ended" ? term.end_date : null);
     const statusText = lastDay ? `${term.status} · last active ${lastDay}` : term.status;
-    const roiChip = current && state.machine === "all" && state.report?.scope !== "local-fallback" && !usageScopeChanging
-      ? (() => {
-          if (shared.has(planSourceKey(term.tool_key))) return '<span class="plan-roi-badge">Shared usage</span>';
-          const pCost = planAccruedCost(state.report?.plans, term.tool_key, activeTerms.length, term.amount_usd);
-          const val = matchProvidersValue(term.tool_key, provList);
-          if (pCost === null) return "";
-          const partial = matchProvidersUnpriced(term.tool_key, provList);
-          if (val <= 0 && partial) return '<span class="plan-roi-badge">—</span>';
-          const mult = val / pCost;
-          const cls = mult >= 1 ? "is-good" : "is-warn";
-          return `<span class="plan-roi-badge ${cls}">${esc(val > 0 ? `${fmtMultiple(mult)}${partial ? "+" : ""} · ${fmtMoney(val)}` : "0×")}</span>`;
-        })()
-      : "";
+    const badgeAttr = current ? ` data-plan-badge="${Number(term.id)}"` : "";
     where.push(`<div class="plan-settings-row">
-      <div class="plan-settings-head"><div class="source-name">${esc(term.name)}</div>${roiChip}</div>
+      <div class="plan-settings-head"${badgeAttr}><div class="source-name">${esc(term.name)}</div>${badges.get(String(term.id)) || ""}</div>
       <div class="source-meta">${esc(price(term))} · ${esc(statusText)}</div>
       <div class="editor-actions">${current ? action("schedule", "Change price") : ""}${term.status !== "ended" ? action("end", "End plan") : ""}</div>
       <details><summary>History</summary>${plan.terms.map(item => `<div class="editor-actions">
@@ -522,6 +567,18 @@ function cancelPlanEdit() {
   (document.querySelector("#planEditor input") || document.getElementById("addPlanBtn"))?.focus();
 }
 
+// A committed edit invalidates the preceding comparison even if both
+// follow-up reads fail. Only a fresh usage report can restore the amounts.
+function markPlanReportPending(subscriptions = []) {
+  if (!state.report || state.machine !== "all" ||
+      ["local-fallback", "unavailable"].includes(state.report.scope)) return;
+  if (state.h9Summary) state.h9Summary = { ...state.h9Summary, subscriptions };
+  state.report = { ...state.report, subscriptions, plans: { pending: true } };
+  document.getElementById("metricPlans").textContent = "—";
+  document.getElementById("metricPlansNote").textContent = "refresh needed";
+  renderPlans(state.report, getNormalizedProviders(state.report).filter(p => !p.organization));
+}
+
 async function submitPlanEdit(form) {
   const settings = state.planSettings;
   const editor = settings.editor;
@@ -563,18 +620,18 @@ async function submitPlanEdit(form) {
   if (saved) {
     showToast(operation === "end" ? "Last active day saved" : "Plan saved");
     clearClientViewCaches();
+    markPlanReportPending();
+    invalidatePlanSuggestion(tool_key);
+    checkSuggestedPlan(true);
+    loadUsage(false, false);
     await loadPlanSettings();
-    if (state.report && settings.data && state.machine === "all" &&
-        !["local-fallback", "unavailable"].includes(state.report.scope)) {
+    if (settings.data && state.report?.plans?.pending) {
       const subscriptions = settings.data.plans.flatMap(plan => plan.terms
         .filter(item => item.status === "active")
         .map(item => ({ toolKey: item.tool_key, name: item.name, amountUsd: Number(item.amount_usd) || null, cadence: item.cadence })));
-      if (state.h9Summary) state.h9Summary = { ...state.h9Summary, subscriptions };
-      if (Array.isArray(state.report.subscriptions)) state.report = { ...state.report, subscriptions };
-      renderPlans(state.report, getNormalizedProviders(state.report).filter(p => !p.organization));
+      markPlanReportPending(subscriptions);
     }
     if (state.settingsOpen && state.settingsTab === "plans") document.getElementById("addPlanBtn")?.focus();
-    loadUsage(false, false);
   } else if (editor.preview && body.preview) {
     document.querySelector('#planEditor button[type="submit"]')?.focus();
   }
@@ -686,7 +743,11 @@ function paintSettingsBody() {
         </div>
       ` : ""}
       ${apiHas("set_hide_from_taskbar") ? switchRow("sw_hide_taskbar", "Hide full window from Windows taskbar", "Keep BURNRATE on your desktop without a taskbar icon", state.hideFromTaskbar, "toggleHideFromTaskbar") : ""}
-      ${showAlerts ? switchRow("sw_alerts", "Low-quota notifications", "Warn when a plan or balance is about to run out", state.lowQuotaAlerts, "toggleLowQuotaAlerts") : ""}
+      ${showAlerts ? switchRow("sw_alerts", "Low-quota notifications", "Warn when a plan or balance is about to run out", h11NotificationView().master, "toggleLowQuotaAlerts") : ""}
+      ${showAlerts ? `<div id="alertSyncWarning" ${state.notifications.servicePending ? "" : "hidden"}><div class="h11-card-block">
+        <div class="h11-status-line err" role="alert">The notification service may have different settings. Retry to apply this switch to both plan alerts.</div>
+        <button type="button" id="retryAlertSync" class="btn-secondary" onclick="retryAlertSyncSave()">Retry sync</button>
+      </div></div>` : ""}
       ${apiHas("set_pill_limit") ? `
         <div class="toggle-row wrap">
           <div>
@@ -763,7 +824,14 @@ function patchGeneralSettingsInPlace() {
   setSw("sw_tray", state.closeToTray);
   setSw("sw_close_to_tab", state.closeToTab);
   setSw("sw_hide_taskbar", state.hideFromTaskbar);
-  setSw("sw_alerts", state.lowQuotaAlerts);
+  setSw("sw_alerts", h11NotificationView().master);
+  const warning = document.getElementById("alertSyncWarning");
+  if (warning) {
+    const retry = document.getElementById("retryAlertSync");
+    if (!state.notifications.servicePending && document.activeElement === retry) document.getElementById("sw_alerts")?.focus({ preventScroll: true });
+    warning.hidden = !state.notifications.servicePending;
+    retry.setAttribute("aria-disabled", String(state.notifications.pending.length > 0));
+  }
 
   const opDrawer = document.getElementById("idleOpacityDrawer");
   if (opDrawer) opDrawer.classList.toggle("open", !!state.autoFade);

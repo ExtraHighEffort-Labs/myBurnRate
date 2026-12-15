@@ -851,6 +851,7 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
   "use strict";
   var HIDE_DELAY = 220, SHOW_DELAY = 150, CLOSE_MS = 120;
   var state = null, cardOpen = false, restExpanded = false, pickerExpanded = false;
+  var pickError = false, savingPick = false;
   var showTimer = 0, hideTimer = 0, closeTimer = 0, enterTimer = 0, spinTimer = 0, rafMeasure = 0, ready = false;
   var lastSig = null, restoring = false, rebuilding = false, refreshing = false;
   var lastRevision = 0;
@@ -1156,6 +1157,7 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
           '<span class="pill-cfg-lbl">' + PIN_SVG + "<span>Pill limit</span></span>" +
           '<span class="pill-cfg-val' + pinCls + '"><span>' + esc(pillLbl) + "</span>" + CHEV_SVG + "</span>" +
         "</button>";
+      if (pickError) pickerHtml += '<div class="card-err" role="alert">Could not save the pill limit. Try again.</div>';
       if (pickerExpanded) {
         var autoActive = !activeId;
         var itemsHtml = '<button class="pick-row' + (autoActive ? " is-active" : "") + '" type="button" data-pick-limit="">' +
@@ -1262,6 +1264,7 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
     document.body.classList.remove("up");
     restExpanded = false;
     pickerExpanded = false;
+    pickError = false;
   }
   function hideCard(instant) {
     clearTimeout(showTimer);
@@ -1349,12 +1352,20 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
       return;
     }
     var pickBtn = e.target.closest("[data-pick-limit]");
-    if (pickBtn) {
+    if (pickBtn && !savingPick) {
       var val = pickBtn.getAttribute("data-pick-limit") || "";
-      pickerExpanded = false;
+      savingPick = true;
       call("set_pill_limit", val || null).then(function (res) {
-        if (res && res.state) applyUpdate(res.state);
-        else if (cardOpen) fillCard(false);
+        savingPick = false;
+        pickError = cardOpen && !(res && res.ok);
+        pickerExpanded = pickError;
+        if (res && res.state) {
+          // A rejected save or picking the current limit leaves the payload
+          // unchanged. The local picker still needs to show the outcome.
+          var previousFill = fillSeq;
+          applyUpdate(res.state);
+          if (cardOpen && previousFill === fillSeq) fillCard(false);
+        } else if (cardOpen) fillCard(false);
       });
     }
   });
