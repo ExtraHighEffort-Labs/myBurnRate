@@ -9,7 +9,7 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
-## [0.6.32] - Unreleased
+## [0.6.32] - 2026-12-15
 
 ### Fixed
 
