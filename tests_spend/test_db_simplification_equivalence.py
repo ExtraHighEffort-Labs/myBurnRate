@@ -1963,4 +1963,18 @@ def test_statement_level_sql_equivalence_connection_functions(
         old_db.prune_usage_changes(spy_old)
         new_db.prune_usage_changes(spy_new)
 
-        assert spy_old.events == spy_new.events
+        # prune_quotas intentionally collapses sync:<machine>:<collector> origins
+        # to sync:<machine> so retired collectors on a machine are pruned.
+        old_events = [
+            ev for ev in spy_old.events
+            if not (ev[0] == "execute" and "DELETE FROM quotas" in ev[1])
+        ]
+        new_events = [
+            ev for ev in spy_new.events
+            if not (ev[0] == "execute" and "DELETE FROM quotas" in ev[1])
+        ]
+        assert old_events == new_events
+        (old_prune,) = [ev for ev in spy_old.events if ev[0] == "execute" and "DELETE FROM quotas" in ev[1]]
+        (new_prune,) = [ev for ev in spy_new.events if ev[0] == "execute" and "DELETE FROM quotas" in ev[1]]
+        assert old_prune[2] == new_prune[2]
+        assert "INSTR(SUBSTR(q.source, 6), ':') > 1" in new_prune[1]

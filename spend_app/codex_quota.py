@@ -3,7 +3,7 @@ import hashlib
 import json
 import math
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 KEY = "codex.quota-observation.v1"
@@ -212,6 +212,51 @@ def save_metadata(connection, sample, polled_at):
                        (meta_key(sample.provider_key), json.dumps(value)))
 
 
+UNDATED_TRACKED_MAX_AGE = timedelta(days=7)
+
+# Collapse synced rows to one origin per machine (`sync:<machine_id>`) so a
+# machine switching collectors (e.g. claude_desktop_history -> claude_code_cache)
+# supersedes its retired collector, matching how local non-balance rows collapse.
+SYNC_ORIGIN_SQL = (
+    "CASE WHEN source LIKE 'sync:%' THEN "
+    "CASE WHEN INSTR(SUBSTR(source, 6), ':') > 1 "
+    "THEN SUBSTR(source, 1, 4 + INSTR(SUBSTR(source, 6), ':')) "
+    "ELSE source END ELSE '' END"
+)
+QUOTA_ORIGIN_SQL = (
+    "CASE WHEN source LIKE 'sync:%' THEN "
+    "CASE WHEN INSTR(SUBSTR(source, 6), ':') > 1 "
+    "THEN SUBSTR(source, 1, 4 + INSTR(SUBSTR(source, 6), ':')) "
+    "ELSE source END "
+    "WHEN limit_key = 'balance' THEN source "
+    "ELSE '' END"
+)
+
+
+def quota_origin(source: object, limit_key: object = "") -> str:
+    """Origin key for quota deduplication: one per synced machine, per balance source, or local."""
+    text = str(source or "")
+    if text.startswith("sync:"):
+        sep = text.find(":", 5)
+        return text[:sep] if sep > 5 else text
+    return text if str(limit_key or "") == "balance" else ""
+
+
+def synced_row_expired(row: dict, now: datetime) -> bool:
+    """True when a synced quota row's window has already reset or outlived its max lifetime."""
+    reset = timestamp(row.get('resets_at'))
+    if reset is not None:
+        return reset <= now
+    from spend_app import reading_age
+
+    if not reading_age.tracked(row.get('provider_key')):
+        return False
+    # A tracked Claude reading without a reset timestamp (e.g. legacy
+    # claude_desktop_history) cannot outlive a full 7-day quota cycle.
+    anchor = reading_age.observed_time(row, now) or timestamp(row.get('polled_at'))
+    return anchor is not None and (now - anchor) > UNDATED_TRACKED_MAX_AGE
+
+
 def mask_expired_synced(rows, now):
     """Mask synced rows whose window already reset.
 
@@ -222,8 +267,7 @@ def mask_expired_synced(rows, now):
     for row in rows:
         if not str(row.get('source') or '').startswith('sync:') or row.get('is_payg') or row.get('unit') == 'unavailable':
             continue
-        reset = timestamp(row.get('resets_at'))
-        if reset is None or reset > now:
+        if not synced_row_expired(row, now):
             continue
         name = str(row.get('label') or row.get('limit_key') or 'Quota window').split(' — ', 1)[0]
         reason = "Synced quota window reset; wait for a fresh reading. No new zero was inferred."
@@ -243,11 +287,10 @@ def latest_raw_rows(connection):
         return [dict(row) for row in connection.execute("SELECT * FROM quotas")]
     rows = []
     for row in connection.execute(
-        """
+        f"""
         SELECT * FROM (
             SELECT *, ROW_NUMBER() OVER (
-                PARTITION BY provider_key, limit_key,
-                             CASE WHEN source LIKE 'sync:%' OR limit_key='balance' THEN source ELSE '' END
+                PARTITION BY provider_key, limit_key, {QUOTA_ORIGIN_SQL}
                 ORDER BY REPLACE(polled_at, '+00:00', 'Z') DESC, id DESC
             ) AS _rn
             FROM quotas

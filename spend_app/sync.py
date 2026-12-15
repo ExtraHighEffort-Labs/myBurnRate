@@ -44,6 +44,7 @@ from spend_app.db import (
     UnpricedUsageEvent,
     UsageEvent,
     connect,
+    connect_readonly,
     initialize,
     prune_ingest_runs,
     prune_usage_changes,
@@ -1411,7 +1412,8 @@ def export_sync_batch(
                 FROM quotas q
                 JOIN (
                     SELECT id, ROW_NUMBER() OVER (
-                        PARTITION BY provider_key, limit_key, source
+                        PARTITION BY provider_key, limit_key,
+                                     CASE WHEN limit_key = 'balance' THEN source ELSE '' END
                         ORDER BY julianday(polled_at) DESC, id DESC
                     ) AS rank
                     FROM quotas
@@ -2653,26 +2655,41 @@ def _mask_expired_hub_quotas(data: dict, now: datetime) -> dict:
     (capacity rows and /api/spend/limits windows) without inferring a zero.
     Returns a copy; the cached Hub payload is never mutated.
     """
-    from spend_app.codex_quota import timestamp
+    from spend_app.codex_quota import UNDATED_TRACKED_MAX_AGE, timestamp
 
-    def expired(value) -> bool:
+    def expired(value, *, provider_key: object = None, row: dict | None = None) -> bool:
         reset = timestamp(value)
-        return reset is not None and reset <= now
+        if reset is not None:
+            return reset <= now
+        if row is None or not reading_age.tracked(provider_key):
+            return False
+        age = row.get("readingAge") if isinstance(row.get("readingAge"), dict) else {}
+        polled = timestamp(row.get("polledAt"))
+        observed = reading_age.believable(age.get("observedAt"), row.get("polledAt"), now)
+        anchor = observed or polled
+        return anchor is not None and (now - anchor) > UNDATED_TRACKED_MAX_AGE
 
     result = dict(data)
     if isinstance(data.get("capacity"), list):
         cards = []
         for card in data["capacity"]:
             rows = card.get("rows") if isinstance(card, dict) else None
+            provider_key = card.get("providerKey") if isinstance(card, dict) else None
             if not isinstance(rows, list) or not any(
-                isinstance(row, dict) and not row.get("isPayg") and row.get("unit") != "unavailable" and expired(row.get("resetsAt"))
+                isinstance(row, dict) and not row.get("isPayg") and row.get("unit") != "unavailable"
+                and expired(row.get("resetsAt"), provider_key=provider_key, row=row)
                 for row in rows
             ):
                 cards.append(card)
                 continue
             new_rows = []
             for row in rows:
-                if isinstance(row, dict) and not row.get("isPayg") and row.get("unit") != "unavailable" and expired(row.get("resetsAt")):
+                if (
+                    isinstance(row, dict)
+                    and not row.get("isPayg")
+                    and row.get("unit") != "unavailable"
+                    and expired(row.get("resetsAt"), provider_key=provider_key, row=row)
+                ):
                     name = str(row.get("label") or row.get("limitKey") or "Quota window").split(" — ", 1)[0]
                     row = {
                         **row,
@@ -2685,6 +2702,7 @@ def _mask_expired_hub_quotas(data: dict, now: datetime) -> dict:
                         "etaLabel": None,
                         "forecast": None,
                     }
+                    row.pop("readingAge", None)
                 new_rows.append(row)
             updated = {**card, "rows": new_rows}
             if not updated.get("isPayg"):
@@ -2731,7 +2749,7 @@ def _overlay_fresher_local_quotas(database_path: Path, capacity: list[dict]) -> 
 
     active_tools: set[str] = set()
     try:
-        with connect(database_path) as connection:
+        with connect_readonly(database_path) as connection:
             raw_quotas = [
                 dict(row)
                 for row in connection.execute(
@@ -2875,7 +2893,7 @@ def _overlay_fresher_local_quotas(database_path: Path, capacity: list[dict]) -> 
         )
         local_balances |= keys
     if local_balances:
-        with suppress(Exception), connect(database_path) as connection:
+        with suppress(Exception), connect_readonly(database_path) as connection:
             apply_balance_runway(merged_cards, connection, now=now_utc, providers=local_balances, local_only=True)
     return merged_cards
 

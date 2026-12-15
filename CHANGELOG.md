@@ -9,6 +9,13 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+## [0.6.32] - Unreleased
+
+### Fixed
+
+- **Multi-computer Claude quota freshness (`spend_app/codex_quota.py`, `spend_app/aggregate.py`, `spend_app/limits.py`, `spend_app/db.py`, `spend_app/sync.py`):** collapse synced quota origins to one per machine (`sync:<machine>`) across reads, limits, spoke export, and pruning so retired collectors (such as legacy `claude_desktop_history`) are superseded and pruned instead of disabling observation-time ranking; mask undated (`resets_at = NULL`) synced Claude rows older than 7 days on both hub and spoke so an idle or offline computer cannot hold an old reading over a live one.
+- **Large Codex rollout SQLite write lock (`spend_app/adapters/event_identity.py`, `spend_app/adapters/codex_append.py`, `spend_app/sync.py`):** replace the O(N^2) interval overlap scan in `guard_counter_fragments()` with an indexed O(log N) overlap check, raise `codex_append._MAX_KEYS` from 16,384 to 131,072 so long active Codex sessions remain on incremental append reads, and open `_overlay_fresher_local_quotas()` read-only to prevent `database is locked` contention.
+
 ## [0.6.31] - 2026-12-14
 
 ### Added
