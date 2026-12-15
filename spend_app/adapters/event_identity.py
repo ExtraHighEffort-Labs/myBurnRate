@@ -1,4 +1,5 @@
 """Atomic, exact-ID compatibility for repaired event parsers."""
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from dataclasses import dataclass, replace
 
@@ -236,6 +237,68 @@ def reconcile(connection, observations, issues=None, *, claude_models=None):
     return rows
 
 
+_MISSING = object()
+
+
+class _IntervalIndex:
+    """Overlap index for counter intervals, preserving exact linear-scan semantics."""
+
+    def __init__(self, intervals):
+        positive = []
+        for start, end in intervals:
+            if end > start:
+                positive.append((start, end))
+        unique = sorted(set(positive))
+        if all(unique[i - 1][1] <= unique[i][0] for i in range(1, len(unique))):
+            self._disjoint = True
+            self._starts = [a for a, _ in unique]
+            self._ends = [b for _, b in unique]
+            self._exact = set(unique)
+            self._max_end = self._ends[-1] if self._ends else 0
+            self._raw = ()
+        else:
+            self._disjoint = False
+            self._starts = ()
+            self._ends = ()
+            self._exact = ()
+            self._raw = positive
+            self._max_end = max((b for _, b in positive), default=0)
+
+    def overlaps(self, start, end) -> bool:
+        if start >= end or start >= self._max_end:
+            return False
+        if not self._disjoint:
+            return any(
+                max(start, a) < min(end, b) and (start != a or end != b)
+                for a, b in self._raw
+            )
+        if (start, end) in self._exact:
+            return False
+        idx = bisect_right(self._starts, start)
+        if idx > 0 and self._ends[idx - 1] > start:
+            return True
+        return bool(idx < len(self._starts) and self._starts[idx] < end)
+
+    def add(self, start, end) -> None:
+        if start >= end:
+            return
+        self._max_end = max(self._max_end, end)
+        if not self._disjoint:
+            self._raw.append((start, end))
+            return
+        pair = (start, end)
+        if pair in self._exact:
+            return
+        self._exact.add(pair)
+        if not self._starts or start >= self._starts[-1]:
+            self._starts.append(start)
+            self._ends.append(end)
+        else:
+            idx = bisect_left(self._starts, start)
+            self._starts.insert(idx, start)
+            self._ends.insert(idx, end)
+
+
 def guard_counter_fragments(connection, observations, issues):
     """Do not layer truncated cumulative prefixes over accepted intervals.
 
@@ -245,7 +308,7 @@ def guard_counter_fragments(connection, observations, issues):
     this limitation explicit instead of fabricating a granular allocation.
     """
     observations = list(observations)
-    states, accepted = {}, []
+    states, dirty, accepted = {}, set(), []
     grouped = {}
     for observation in observations:
         scope = dict(observation.components).get("counter_scope")
@@ -253,7 +316,14 @@ def guard_counter_fragments(connection, observations, issues):
             grouped.setdefault("codex.counter-ranges.v1:" + scope, []).append(observation)
     replacements, ignored = {}, set()
     for key, group in grouped.items():
-        ranges = states.setdefault(key, read_meta(connection, key, {}))
+        if key not in states:
+            stored_ranges = read_meta(connection, key, _MISSING)
+            if stored_ranges is _MISSING:
+                states[key] = {}
+                dirty.add(key)
+            else:
+                states[key] = stored_ranges
+        ranges = states[key]
         # A chain may only continue at its exact previous endpoint. Avoid
         # scanning every incoming record for each interval already on disk.
         by_start = defaultdict(list)
@@ -263,6 +333,7 @@ def guard_counter_fragments(connection, observations, issues):
             alias = details.get("request_equivalent_counter")
             if alias in ranges and ranges[alias] == [details["counter_start"], details["counter_end"]]:
                 ranges[item.row.raw_id] = ranges.pop(alias)
+                dirty.add(key)
         for old_id, span in list(ranges.items()):
             cursor, chain = span[0], []
             while cursor < span[1]:
@@ -293,6 +364,7 @@ def guard_counter_fragments(connection, observations, issues):
             # endpoint keeps the old canonical/0.3.0 ID; preceding endpoints
             # supply the uncovered pieces, never another baseline on top.
             del ranges[old_id]
+            dirty.add(key)
             for item in chain:
                 details = dict(item.components)
                 ranges[item.row.raw_id] = [details["counter_start"], details["counter_end"]]
@@ -303,10 +375,9 @@ def guard_counter_fragments(connection, observations, issues):
                 details = dict(item.components)
                 if [details["counter_start"], details["counter_end"]] == span:
                     ignored.add(id(item))
-    # A high-water bound can only prove absence of overlap. Replayed,
-    # corrected or interleaved intervals still get the full evidence check.
-    bounds = {key: max((span[1] for span in ranges.values()), default=0)
-              for key, ranges in states.items()}
+    # Index intervals per counter scope so replays and out-of-order checks stay
+    # O(log N) inside the SQLite write transaction instead of O(N^2).
+    indices = {key: _IntervalIndex(ranges.values()) for key, ranges in states.items()}
     observations = [replacements.get(id(item), item) for item in observations if id(item) not in ignored]
     observations.sort(key=lambda item: (dict(item.components).get("counter_scope", ""), dict(item.components).get("counter_end", 0), -dict(item.components).get("counter_start", 0)))
     for observation in observations:
@@ -330,13 +401,15 @@ def guard_counter_fragments(connection, observations, issues):
                 issues.append("codex_legacy_fragment_requires_full_replay")
                 continue
         interval = [start, end]
-        overlap = start < bounds[key] and any(max(start, known[0]) < min(end, known[1]) and interval != known for known in ranges.values())
-        if overlap:
+        index = indices[key]
+        if index.overlaps(start, end):
             issues.append("codex_overlapping_counter_fragment_requires_complete_history")
             continue
-        ranges[observation.row.raw_id] = interval
-        bounds[key] = max(bounds[key], end)
+        if ranges.get(observation.row.raw_id) != interval:
+            ranges[observation.row.raw_id] = interval
+            dirty.add(key)
+        index.add(start, end)
         accepted.append(observation)
-    for key, ranges in states.items():
-        write_meta(connection, key, ranges)
+    for key in dirty:
+        write_meta(connection, key, states[key])
     return accepted

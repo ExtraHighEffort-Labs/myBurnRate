@@ -25,7 +25,7 @@ from spend_app.source_health import SourceHealth, parse_jsonl_record
 
 MIN_BYTES = 64 * 1024
 _MAX_ACTIVE = 12
-_MAX_KEYS = 16384
+_MAX_KEYS = 131072
 _BLOCK = 1024 * 1024
 
 

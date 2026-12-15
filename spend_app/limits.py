@@ -2729,7 +2729,7 @@ def snapshot_limits(database_path: Path | None = None, *, now: datetime | None =
     if database_path is None:
         return {"providers": [], "snapshot": True, "activeAgents": [], "unmeteredTurns": []}
     with connect(database_path) as connection:
-        from spend_app.codex_quota import read_rows
+        from spend_app.codex_quota import quota_origin, read_rows
         rows = sorted(read_rows(connection, now=now), key=lambda row: (row["polled_at"], row["id"]))
     latest = {}
     by_computer: dict[tuple[str, str], dict[str, dict]] = {}
@@ -2739,8 +2739,7 @@ def snapshot_limits(database_path: Path | None = None, *, now: datetime | None =
             continue
         lane = (row["provider_key"], row["limit_key"])
         latest[lane] = row
-        source = str(row.get("source") or "")
-        by_computer.setdefault(lane, {})[source if source.startswith("sync:") else ""] = row
+        by_computer.setdefault(lane, {})[quota_origin(row.get("source"), row.get("limit_key"))] = row
     # On a hub a limit has a row per computer. Choose between their latest rows the
     # way the capacity card does (reading_age.newest), so both answers agree.
     from spend_app import reading_age

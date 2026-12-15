@@ -161,6 +161,7 @@
   "tests_spend/test_provider_connections.py": 0.57,
   "tests_spend/test_provider_review_fixes_unit.py": 0.05,
   "tests_spend/test_provider_urgency.py": 0.06,
+  "tests_spend/test_quota_origin_and_counter_guard_regressions.py": 1.34,
   "tests_spend/test_quota_pollers.py": 8.96,
   "tests_spend/test_ram_optimization.py": 5.03,
   "tests_spend/test_recorded_usage_equivalence.py": 20.26,

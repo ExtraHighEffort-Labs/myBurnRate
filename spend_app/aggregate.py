@@ -2549,6 +2549,8 @@ def _capacity_from_rows(
     ``active`` (active_provider_keys: tools with usage in the last five minutes)
     marks an old reading as flagged; without it an old reading is only old.
     """
+    from spend_app.codex_quota import quota_origin
+
     latest_by_origin: dict[tuple[str, str, str], dict] = {}
     oldest = datetime.min.replace(tzinfo=UTC)
     for row in rows:
@@ -2556,9 +2558,7 @@ def _capacity_from_rows(
             continue
         if in_use is not None and row["provider_key"] not in in_use:
             continue
-        source = str(row.get("source") or "")
-        independent = source.startswith("sync:") or row["limit_key"] == "balance"
-        key = (row["provider_key"], row["limit_key"], source if independent else "")
+        key = (row["provider_key"], row["limit_key"], quota_origin(row.get("source"), row.get("limit_key")))
         previous = latest_by_origin.get(key)
         if previous is None or (parse_utc(row["polled_at"]) or oldest) >= (
             parse_utc(previous["polled_at"]) or oldest

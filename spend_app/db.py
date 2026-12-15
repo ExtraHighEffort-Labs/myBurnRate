@@ -1943,8 +1943,22 @@ def prune_quotas(
                   SELECT q.id FROM quotas AS q
                   WHERE q.provider_key = quotas.provider_key
                     AND q.limit_key = quotas.limit_key
-                    AND (CASE WHEN q.source LIKE 'sync:%' THEN q.source ELSE '' END)
-                        = (CASE WHEN quotas.source LIKE 'sync:%' THEN quotas.source ELSE '' END)
+                    AND (CASE
+                             WHEN q.source LIKE 'sync:%' THEN
+                                 CASE WHEN INSTR(SUBSTR(q.source, 6), ':') > 1
+                                      THEN SUBSTR(q.source, 1, 4 + INSTR(SUBSTR(q.source, 6), ':'))
+                                      ELSE q.source
+                                 END
+                             ELSE ''
+                         END)
+                        = (CASE
+                               WHEN quotas.source LIKE 'sync:%' THEN
+                                   CASE WHEN INSTR(SUBSTR(quotas.source, 6), ':') > 1
+                                        THEN SUBSTR(quotas.source, 1, 4 + INSTR(SUBSTR(quotas.source, 6), ':'))
+                                        ELSE quotas.source
+                                   END
+                               ELSE ''
+                           END)
                   ORDER BY q.id DESC LIMIT ?
               )
             """,
