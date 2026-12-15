@@ -9,6 +9,14 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+## [0.6.33] - 2026-12-15
+
+### Fixed
+
+- **Spoke sync recovery after hub/Tailscale reconnects (`spend_app/sync_backoff.py`, `spend_app/sync.py`):** automatically clear an active `hub_unreachable` backoff as soon as any live hub read succeeds with HTTP `200 OK` (while strictly preserving `hub_rejected` circuits and `sync_failed` / `Retry-After` backoffs), so spokes recover on the next 15-second tick instead of staying stuck on a 4–15 minute retry timer; cap hub HTTP client TCP connect timeouts at 5 seconds without cutting read timeouts on connected responses.
+- **Usage and HUD offline fallback alignment (`spend_app/api.py`, `spend_app/sync.py`):** bound stale hub cache fallback on `/api/spend/usage` and `/api/spend/summary` to `HUD_HUB_STALE_SECONDS` (5 minutes) to match `/api/spend/hud`, preventing the contradictory green `Live` badge alongside `"Could not refresh limits"` once a spoke has been offline for over 5 minutes.
+- **Sync failure diagnostics and banner copy (`spend_app/setup_wizard.py`, `spend_app/ui/js/20_limits_cards.js`, `spend_app/wealthfront_ui.html`):** log safe non-secret spoke sync failure metadata (`code`, exception type, HTTP status) to `burnrate.sync`, and label non-transport `sync_failed` errors as `"Hub sync failed. Usage stays saved locally."` instead of `"Could not reach the hub"`.
+
 ## [0.6.32] - 2026-12-15
 
 ### Fixed

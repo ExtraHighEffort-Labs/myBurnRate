@@ -888,7 +888,11 @@ function renderNoticeBanner(data, providers = null) {
   if (isHubRejected && !(data && data.warning)) {
     notices.push("Hub rejected this computer's sync credential.");
   } else if (isHubUnreachable && !(data && data.warning)) {
-    notices.push("Could not reach the hub. Usage stays saved locally.");
+    notices.push(
+      syncErrRaw === "sync_failed"
+        ? "Hub sync failed. Usage stays saved locally."
+        : "Could not reach the hub. Usage stays saved locally."
+    );
   }
   const badgesHtml = (isHubUnreachable && syncMeta)
     ? syncBackoffBadgeHtml(syncMeta)

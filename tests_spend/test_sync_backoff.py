@@ -1462,5 +1462,259 @@ def test_manual_spoke_sync_reset_backoff_inside_lock_beats_just_failed_backgroun
         assert call_count == 2
 
 
+def test_hub_read_200_clears_hub_unreachable_backoff_but_preserves_rejected_and_sync_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from spend_app import connection_secrets
+
+    settings = _settings(tmp_path, "hub_reach_recovery.db")
+    other_settings = _settings(tmp_path, "other_hub_reach.db")
+    initialize(settings.database_path)
+    initialize(other_settings.database_path)
+    pricing = PricingEngine.load(ROOT / "pricing")
+    owner_session = "synthetic-owner-session-recovery-token"
+    fp = sync_backoff.token_fingerprint(TOKEN_A)
+    other_fp = sync_backoff.token_fingerprint(TOKEN_B)
+
+    def _apply(_conn, st):
+        st["role"] = "spoke"
+        st["computerName"] = "RecoverySpoke"
+        st["spokeConfig"] = {
+            **st.get("spokeConfig", {}),
+            "enabled": True,
+            "hubUrl": HUB_URL,
+            "lastSyncError": "hub_unreachable",
+        }
+
+    connection_secrets.publish_spoke_credentials(
+        settings.database_path,
+        machine_token=TOKEN_A,
+        owner_session=owner_session,
+        authenticated_origin=HUB_URL,
+        apply_state=_apply,
+    )
+    _seed_spoke(other_settings.database_path, hub_url=HUB_URL, token=TOKEN_B)
+
+    hub_state = {"status": 503, "reads": 0}
+
+    class _ToggleHub:
+        def get(self, _path, params=None, headers=None):
+            del params, headers
+            hub_state["reads"] += 1
+            if hub_state["status"] != 200:
+                return httpx.Response(hub_state["status"], json={"error": "down"})
+            return httpx.Response(200, json={"capacity": [], "providers": [], "read": hub_state["reads"]})
+
+    monkeypatch.setitem(sync._HUB_TEST_CLIENTS, HUB_URL, _ToggleHub())
+    sync.clear_hub_proxy_cache()
+    try:
+        # 1. Simulate 4 consecutive hub_unreachable failures (enters 300s / ~4m backoff).
+        for _ in range(4):
+            sync_backoff.record_spoke_sync_failure(
+                settings.database_path, HUB_URL, fp, "hub_unreachable", jitter=lambda: 1.0
+            )
+        sync_backoff.record_spoke_sync_failure(
+            other_settings.database_path, HUB_URL, other_fp, "hub_unreachable", jitter=lambda: 1.0
+        )
+        assert sync_backoff.should_skip_spoke_sync(settings.database_path, HUB_URL, fp)
+
+        # Failed hub read (503) must NOT clear hub_unreachable backoff.
+        assert sync.fetch_from_configured_hub(settings, "/api/spend/usage", {"period": "today"}, ttl_seconds=60) is None
+        assert sync_backoff.should_skip_spoke_sync(settings.database_path, HUB_URL, fp)
+
+        # Live 200 OK hub read clears hub_unreachable backoff ONLY for this DB/hub.
+        hub_state["status"] = 200
+        res = sync.fetch_from_configured_hub(settings, "/api/spend/usage", {"period": "today"}, ttl_seconds=60)
+        assert res is not None and res["read"] == 2
+        assert not sync_backoff.should_skip_spoke_sync(settings.database_path, HUB_URL, fp)
+        assert sync_backoff.spoke_sync_backoff_status(settings.database_path, HUB_URL, fp)["nextRetrySeconds"] is None
+        # Unrelated DB's backoff stays intact.
+        assert sync_backoff.should_skip_spoke_sync(other_settings.database_path, HUB_URL, other_fp)
+
+        # Next scheduled spoke sync immediately runs instead of waiting 4 minutes.
+        pushed = []
+        monkeypatch.setattr(setup_wizard, "sync_once", lambda *_a, **_k: (pushed.append(1) or {"ok": True, "eventsWritten": 1}))
+        sync_out = setup_wizard.maybe_run_configured_spoke_sync(settings, pricing)
+        assert sync_out == {"ok": True, "eventsWritten": 1}
+        assert len(pushed) == 1
+
+        # 2. A cached hit (no live HTTP 200) must NOT clear a newly recorded hub_unreachable backoff.
+        # Prime the cache first (maybe_run_configured_spoke_sync expired it above).
+        primed = sync.fetch_from_configured_hub(settings, "/api/spend/usage", {"period": "today"}, ttl_seconds=60)
+        assert primed is not None
+        sync_backoff.record_spoke_sync_failure(
+            settings.database_path, HUB_URL, fp, "hub_unreachable", jitter=lambda: 1.0
+        )
+        reads_before = hub_state["reads"]
+        cached_res = sync.fetch_from_configured_hub(settings, "/api/spend/usage", {"period": "today"}, ttl_seconds=60)
+        assert cached_res is not None
+        assert hub_state["reads"] == reads_before
+        assert sync_backoff.should_skip_spoke_sync(settings.database_path, HUB_URL, fp)
+
+        # 3. Live 200 OK owner-session read must NEVER clear hub_rejected (circuitOpen=True).
+        sync_backoff.reset_spoke_sync_backoff(settings.database_path)
+        sync_backoff.record_spoke_sync_failure(settings.database_path, HUB_URL, fp, "hub_rejected")
+        sync.clear_hub_proxy_cache()
+        assert sync.fetch_from_configured_hub(settings, "/api/spend/usage", {"period": "today"}, ttl_seconds=0) is not None
+        rej_status = sync_backoff.spoke_sync_backoff_status(settings.database_path, HUB_URL, fp)
+        assert rej_status["circuitOpen"] is True
+        assert sync_backoff.should_skip_spoke_sync(settings.database_path, HUB_URL, fp)
+
+        # 4. Live 200 OK read must NEVER bypass sync_failed (e.g. 429 Retry-After or usageRefused).
+        sync_backoff.reset_spoke_sync_backoff(settings.database_path)
+        sync_backoff.record_spoke_sync_failure(
+            settings.database_path, HUB_URL, fp, "sync_failed", retry_after=120
+        )
+        sync.clear_hub_proxy_cache()
+        assert sync.fetch_from_configured_hub(settings, "/api/spend/usage", {"period": "today"}, ttl_seconds=0) is not None
+        fail_status = sync_backoff.spoke_sync_backoff_status(settings.database_path, HUB_URL, fp)
+        assert fail_status["lastError"] == "sync_failed"
+        assert fail_status["nextRetrySeconds"] is not None and fail_status["nextRetrySeconds"] > 0
+        assert sync_backoff.should_skip_spoke_sync(settings.database_path, HUB_URL, fp)
+    finally:
+        sync.clear_hub_proxy_cache()
+
+
+def test_spoke_sync_failure_logs_redacted_metadata_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import logging
+
+    settings = _settings(tmp_path, "sync_log_redaction.db")
+    _seed_spoke(settings.database_path, hub_url=HUB_URL, token=TOKEN_A)
+    pricing = PricingEngine.load(ROOT / "pricing")
+    secret_url = "https://private-tailnet.example:8449/api/sync/push?token=br_m_super_secret"
+    secret_body = "sk-proj_do_not_log_this_secret"
+
+    with caplog.at_level(logging.WARNING, logger="burnrate.sync"):
+        monkeypatch.setattr(
+            setup_wizard,
+            "sync_once",
+            lambda *_a, **_k: (_ for _ in ()).throw(httpx.ConnectTimeout(f"timed out talking to {secret_url}")),
+        )
+        assert setup_wizard.maybe_run_configured_spoke_sync(settings, pricing) == {
+            "ok": False,
+            "error": "hub_unreachable",
+        }
+
+        sync_backoff.reset_spoke_sync_backoff(settings.database_path)
+        monkeypatch.setattr(
+            setup_wizard,
+            "sync_once",
+            lambda *_a, **_k: (_ for _ in ()).throw(
+                sync.SyncPushError(f"Sync push failed (502): {secret_body}", status_code=502)
+            ),
+        )
+        assert setup_wizard.maybe_run_configured_spoke_sync(settings, pricing) == {
+            "ok": False,
+            "error": "sync_failed",
+        }
+
+        sync_backoff.reset_spoke_sync_backoff(settings.database_path)
+        monkeypatch.setattr(
+            setup_wizard,
+            "sync_once",
+            lambda *_a, **_k: {"ok": False, "error": "sync_failed", "usageRefused": True},
+        )
+        assert setup_wizard.maybe_run_configured_spoke_sync(settings, pricing)["ok"] is False
+
+    messages = [rec.getMessage() for rec in caplog.records if rec.name == "burnrate.sync"]
+    assert any("hub_unreachable" in m and "ConnectTimeout" in m for m in messages), messages
+    assert any("sync_failed" in m and "SyncPushError" in m and "status=502" in m for m in messages), messages
+    assert any("usageRefused=True" in m for m in messages), messages
+    joined = "\n".join(messages)
+    for forbidden in (secret_url, secret_body, "br_m_super_secret", HUB_URL, TOKEN_A):
+        assert forbidden not in joined
+
+
+def test_hub_timeout_bounds_connect_without_cutting_read_timeout() -> None:
+    t60 = sync._hub_timeout(60.0)
+    assert isinstance(t60, httpx.Timeout)
+    assert t60.read == 60.0
+    assert t60.connect == 5.0
+
+    t20 = sync._hub_timeout(20.0)
+    assert t20.read == 20.0
+    assert t20.connect == 5.0
+
+    t2 = sync._hub_timeout(2.0)
+    assert t2.read == 2.0
+    assert t2.connect == 2.0
+
+
+def test_notice_banner_distinguishes_hub_unreachable_and_sync_failed() -> None:
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node is unavailable")
+    script = ROOT / "spend_app" / "ui" / "js" / "20_limits_cards.js"
+    harness = r"""
+const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
+const banner = {
+  innerHTML: '',
+  textContent: '',
+  visible: false,
+  classList: { toggle(cls, flag) { if (cls === 'visible') banner.visible = !!flag; } },
+};
+const ctx = {
+  window: {},
+  state: { diagnosticsData: null, settingsData: null, diagnosticsOpen: false },
+  document: { getElementById(id) { return id === 'noticeBanner' ? banner : null; } },
+  getNormalizedProviders: () => [],
+  esc: (s) => String(s),
+  syncBackoffBadgeHtml: (meta) => meta && meta.nextRetrySeconds ? `<span class="pill">Next retry in ${Math.round(meta.nextRetrySeconds / 60)}m</span>` : '',
+  renderDiagnosticsView: () => {},
+};
+vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);
+
+// 1. hub_unreachable -> "Could not reach the hub" + Retry sync now
+ctx.renderNoticeBanner({
+  scope: 'all-computers',
+  quotaStatus: 'fresh',
+  sync: { role: 'spoke', failing: true, lastError: 'hub_unreachable', nextRetrySeconds: 240, circuitOpen: false },
+}, []);
+assert.equal(banner.visible, true);
+assert.ok(banner.innerHTML.includes('Could not reach the hub. Usage stays saved locally.'), banner.innerHTML);
+assert.ok(banner.innerHTML.includes('Next retry in 4m'), banner.innerHTML);
+assert.ok(banner.innerHTML.includes('Retry sync now'), banner.innerHTML);
+
+// 2. sync_failed -> honest "Hub sync failed" wording (not "Could not reach the hub")
+ctx.renderNoticeBanner({
+  scope: 'all-computers',
+  quotaStatus: 'fresh',
+  sync: { role: 'spoke', failing: true, lastError: 'sync_failed', nextRetrySeconds: 120, circuitOpen: false },
+}, []);
+assert.equal(banner.visible, true);
+assert.ok(banner.innerHTML.includes('Hub sync failed. Usage stays saved locally.'), banner.innerHTML);
+assert.ok(!banner.innerHTML.includes('Could not reach the hub'), banner.innerHTML);
+assert.ok(banner.innerHTML.includes('Retry sync now'), banner.innerHTML);
+
+// 3. hub_rejected -> Sign in again CTA
+ctx.renderNoticeBanner({
+  scope: 'all-computers',
+  quotaStatus: 'fresh',
+  sync: { role: 'spoke', failing: true, lastError: 'hub_rejected', circuitOpen: true },
+}, []);
+assert.equal(banner.visible, true);
+assert.ok(banner.innerHTML.includes("Hub rejected this computer's sync credential."), banner.innerHTML);
+assert.ok(banner.innerHTML.includes('Sign in again'), banner.innerHTML);
+
+// 4. Healthy sync + fresh limits -> banner hidden
+banner.innerHTML = '';
+banner.textContent = '';
+ctx.renderNoticeBanner({
+  scope: 'all-computers',
+  quotaStatus: 'fresh',
+  sync: { role: 'spoke', failing: false, lastError: null, circuitOpen: false },
+}, []);
+assert.equal(banner.visible, false);
+"""
+    res = subprocess.run([node, "-e", harness, str(script)], capture_output=True, text=True, timeout=15)
+    assert res.returncode == 0, res.stderr
+
+
+
 
 

@@ -366,3 +366,113 @@ def test_stale_cache_return_is_fenced_when_background_refresh_rejects(tmp_path, 
             assert not [k for k in sync_module._HUB_PROXY_CACHE if len(k) > 3 and k[3] == token_digest]
     finally:
         sync_module.clear_hub_proxy_cache()
+
+
+def test_usage_and_hud_fallback_align_past_stale_seconds_and_avoid_stale_limits_clash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+    from spend_app.wealthfront_window import DesktopBridge
+    from tests_spend.test_wealthfront_host import DemoClient
+
+    clock = [1000.0]
+    hub_online = {"flag": True}
+    monkeypatch.setattr(sync_module.time, "monotonic", lambda: clock[0])
+
+    class _SwitchingHub:
+        def get(self, path, params=None, headers=None):
+            del params, headers
+            if not hub_online["flag"]:
+                raise httpx.ConnectError("tailscale route down")
+            if path == "/api/spend/usage":
+                return FakeResponse({
+                    "period": "today",
+                    "machine": "all",
+                    "total": {"costUsd": 12.5, "tokens": 1000},
+                    "tools": [],
+                    "machines": [{"id": "hub-1", "name": "Hub"}],
+                })
+            if path == "/api/spend/hud":
+                return FakeResponse({
+                    "capacity": [{"providerKey": "claude-code", "rows": []}],
+                    "activity": [],
+                })
+            if path == "/api/spend/summary":
+                return FakeResponse({
+                    "window": {"key": "1d", "from": "2026-10-22T00:00:00Z", "to": "2026-10-22T16:00:00Z", "buckets": 1},
+                    "totals": {"costUsd": 12.5},
+                    "series": [],
+                    "scope": "all-computers",
+                })
+            return FakeResponse({}, status_code=404)
+
+    settings = _spoke(tmp_path, monkeypatch, _SwitchingHub())
+    app = create_app(settings, enable_scheduler=False)
+    bridge = DesktopBridge(DemoClient(), demo=True)
+    try:
+        with local_client(app, settings.database_path) as client:
+            # Prime /api/spend/usage, /api/spend/hud (cold SWR + bg fill), and /api/spend/summary while online.
+            r_usage = client.get("/api/spend/usage?period=today&machine=all")
+            assert r_usage.status_code == 200
+            assert r_usage.json()["scope"] == "all-computers"
+
+            assert client.get("/api/spend/hud?machine=all").status_code == 200
+            _wait_for_hub_renewal()
+            r_hud = client.get("/api/spend/hud?machine=all")
+            assert r_hud.status_code == 200
+            assert r_hud.json()["scope"] == "all-computers"
+
+            r_sum = client.get("/api/spend/summary?window=1d&machine=all")
+            assert r_sum.status_code == 200
+            assert r_sum.json()["scope"] == "all-computers"
+
+            _, status_online = bridge._resolve_quota_capacity(
+                "all", r_usage.json()["scope"], r_hud.json(), can_reuse=True
+            )
+            assert status_online == "fresh"
+
+            # Hub goes offline; within HUD_HUB_STALE_SECONDS (+120s), both stay on cached all-computers.
+            hub_online["flag"] = False
+            clock[0] += 120.0
+            r_usage_grace = client.get("/api/spend/usage?period=today&machine=all")
+            r_hud_grace = client.get("/api/spend/hud?machine=all")
+            _wait_for_hub_renewal()
+            r_sum_grace = client.get("/api/spend/summary?window=1d&machine=all")
+            assert r_usage_grace.json()["scope"] == "all-computers"
+            assert r_hud_grace.json()["scope"] == "all-computers"
+            assert r_sum_grace.json()["scope"] == "all-computers"
+            _, status_grace = bridge._resolve_quota_capacity(
+                "all", r_usage_grace.json()["scope"], r_hud_grace.json(), can_reuse=True
+            )
+            assert status_grace == "fresh"
+
+            # Past HUD_HUB_STALE_SECONDS (+305s total), BOTH /api/spend/usage and /api/spend/hud
+            # (and /api/spend/summary) fall back cleanly to local-fallback together — no fake
+            # green Live + "Could not refresh limits" scope mismatch!
+            clock[0] += HUD_HUB_STALE_SECONDS - 115.0
+            r_usage_stale = client.get("/api/spend/usage?period=today&machine=all")
+            r_hud_stale = client.get("/api/spend/hud?machine=all")
+            r_sum_stale = client.get("/api/spend/summary?window=1d&machine=all")
+            assert r_usage_stale.json()["scope"] == "local-fallback"
+            assert r_hud_stale.json()["scope"] == "local-fallback"
+            assert r_sum_stale.json()["scope"] == "local-fallback"
+            _, status_fallback = bridge._resolve_quota_capacity(
+                "all", r_usage_stale.json()["scope"], r_hud_stale.json(), can_reuse=True
+            )
+            assert status_fallback == "fresh"
+
+            # Hub returns online -> all endpoints immediately recover to all-computers.
+            hub_online["flag"] = True
+            clock[0] += 5.0
+            r_usage_back = client.get("/api/spend/usage?period=today&machine=all")
+            r_hud_back = client.get("/api/spend/hud?machine=all")
+            r_sum_back = client.get("/api/spend/summary?window=1d&machine=all")
+            assert r_usage_back.json()["scope"] == "all-computers"
+            assert r_hud_back.json()["scope"] == "all-computers"
+            assert r_sum_back.json()["scope"] == "all-computers"
+            _, status_recovered = bridge._resolve_quota_capacity(
+                "all", r_usage_back.json()["scope"], r_hud_back.json(), can_reuse=True
+            )
+            assert status_recovered == "fresh"
+    finally:
+        sync_module.clear_hub_proxy_cache()
