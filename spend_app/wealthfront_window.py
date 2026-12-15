@@ -174,7 +174,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         )
         raw_order = saved.get("providerOrder")
         self._provider_order: list[str] = (
-            [str(k) for k in raw_order if isinstance(k, str) and k.strip()]
+            list(dict.fromkeys(k.strip() for k in raw_order if isinstance(k, str) and k.strip()))
             if isinstance(raw_order, list)
             else []
         )
@@ -289,7 +289,6 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                 "autoFade": self._auto_fade,
                 "glassWindow": self._glass_enabled,
                 "idleOpacity": round(self._idle_opacity, 2),
-                "providerOrder": self._provider_order,
                 "theme": self._theme,
                 "closeToTray": self._close_to_tray,
                 "closeToTab": self._close_to_tab,
@@ -678,22 +677,31 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
 
     def save_period(self, period: str) -> dict:
         if period in PERIOD_LABELS:
+            if not self._prefs.update({"period": period}):
+                return {"ok": False, "error": "Could not save the selected period."}
             self._period = period
-            self._write_preferences()
         return {"ok": True}
 
     def save_provider_order(self, order: list[str]) -> dict:
-        if isinstance(order, list):
-            cleaned: list[str] = []
-            seen: set[str] = set()
-            for item in order:
-                key = str(item or "").strip()
-                if key and key not in seen:
-                    seen.add(key)
-                    cleaned.append(key)
-            self._provider_order = cleaned
-            self._write_preferences()
-        return {"ok": True, "providerOrder": list(self._provider_order)}
+        if not isinstance(order, list):
+            return {"ok": False, "error": "Invalid provider order."}
+        keys = list(dict.fromkeys(k.strip() for k in order if isinstance(k, str) and k.strip()))
+        if order and not keys:
+            return {"ok": False, "error": "Invalid provider order."}
+        with self._lock:
+            if keys:
+                # A scoped report may omit providers. Keep their slots until explicit reset.
+                visible = set(keys)
+                remaining = iter(keys)
+                merged = [next(remaining) if k in visible else k for k in self._provider_order]
+                keys = [*merged, *remaining]
+            if not self._prefs.update({"providerOrder": keys}):
+                return {
+                    "ok": False, "error": "Could not save provider order. Try again.",
+                    "providerOrder": list(self._provider_order),
+                }
+            self._provider_order = keys
+            return {"ok": True, "providerOrder": list(keys)}
 
     def set_topmost(self, enabled: bool) -> dict:
         requested = bool(enabled)
@@ -1007,14 +1015,37 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                         elif use_period == "week":
                             week = report
                         return report, today, week, hud, hud_usage
-                    today = report if use_period == "today" else self._safe_snapshot("today", use_machine)
-                    week = report if use_period == "week" else self._safe_snapshot("week", use_machine)
-                    hud = self._safe_request("/api/spend/hud?" + query)
-                    hud_usage = self._safe_request("/api/spend/hud/usage?" + query)
+                    # These endpoints have independent caches and can fall back to
+                    # this computer at different times. Validate before merging,
+                    # publishing to the tray, or retaining any supporting values.
+                    def matching(data):
+                        selection = report.get("scope")
+                        if not data or data.get("ok") is False or selection == "unavailable":
+                            return None
+                        if data.get("scope") != selection and (
+                            data.get("scope") or selection == "local-fallback"
+                        ):
+                            return None
+                        if (report.get("localMachineId") and data.get("localMachineId")
+                                and report["localMachineId"] != data["localMachineId"]):
+                            return None
+                        machine_id = data.get("machine") or data.get("selectedMachine")
+                        if machine_id and machine_id != use_machine and not (
+                            selection == "local-fallback" and machine_id == "local"
+                        ):
+                            return None
+                        return data
+
+                    today = report if use_period == "today" else matching(self._safe_snapshot("today", use_machine))
+                    week = report if use_period == "week" else matching(self._safe_snapshot("week", use_machine))
+                    hud = matching(self._safe_request("/api/spend/hud?" + query))
+                    hud_usage = matching(self._safe_request("/api/spend/hud/usage?" + query))
                     with self._lock:
                         self._usage_extras = None
                         if (auth_scope is not None and auth_scope == self._quota_auth_scope
                                 and today and week and hud and hud_usage
+                                and isinstance(hud.get("capacity"), list) and hud.get("ok") is not False
+                                and not any(value.get("hubCached") for value in (today, week, hud, hud_usage))
                                 and today.get("scope") == week.get("scope") == report.get("scope")
                                 and report.get("scope") not in ("local-fallback", "unavailable")):
                             # Keep only the fields used by provider cards and the tray.
@@ -1067,10 +1098,14 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                     if speed is not None:
                         codex["configuredSpeed"] = speed
             activity = (hud or {}).get("activity")
-            report["activity"] = activity if isinstance(activity, list) else (_demo_activity() if self._demo else [])
+            if not isinstance(activity, list):
+                activity = _demo_activity() if self._demo and hud is not None else []
+            report["activity"] = activity
             today_total = (today_report or {}).get("total")
             if isinstance(today_total, dict):
                 report["todayTotal"] = today_total
+            else:
+                report.pop("todayTotal", None)
             if not self._demo and not isinstance(report.get("sync"), dict):
                 sync_meta = self._local_spoke_sync_meta(report)
                 if sync_meta is not None:
@@ -1168,11 +1203,12 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
     # H9 analytics
     def save_analytics_window(self, window: str) -> dict:
         win = normalize_analytics_window(window)
-        self._analytics_window = win
         mapped_period = period_for_analytics_window(win)
-        if mapped_period in PERIOD_LABELS:
-            self._period = mapped_period
-        self._write_preferences()
+        period = mapped_period if mapped_period in PERIOD_LABELS else self._period
+        if not self._prefs.update({"analyticsWindow": win, "period": period}):
+            return {"ok": False, "error": "Could not save the selected range."}
+        self._analytics_window = win
+        self._period = period
         return {"ok": True, "analyticsWindow": self._analytics_window, "period": self._period}
 
     def fetch_analytics_summary(

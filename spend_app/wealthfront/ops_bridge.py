@@ -470,6 +470,10 @@ class _OpsBridgeMixin:
             data = client.request(
                 "/api/spend/share/week?" + urlencode({"machine": use_machine})
             )
+            if not isinstance(data, dict) or data.get("scope") == "unavailable" or data.get("hubCached"):
+                return {"ok": False, "error": "Weekly usage is unavailable. Reconnect and try again."}
+            if use_machine != "all" and data.get("planUsd") is not None:
+                data = {**data, "planUsd": None}
             return {"ok": True, "week": data}
         except DesktopError as exc:
             return {"ok": False, "error": str(exc)}

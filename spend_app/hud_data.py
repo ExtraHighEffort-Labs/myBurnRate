@@ -440,7 +440,9 @@ def week_card(settings, pricing, *, now: datetime, machine: str = "all") -> dict
     mix = aggregate.TokenMix()
     by_tool: dict[str, Decimal] = defaultdict(Decimal)
     with connect_readonly(settings.database_path) as connection, aggregate._report_snapshot(connection):
-        subscriptions, _ = aggregate._subscription_cost(connection, start, now, settings.timezone)
+        subscriptions = Decimal(0)
+        if machine == "all":
+            subscriptions, _ = aggregate._subscription_cost(connection, start, now, settings.timezone)
         slices = aggregate._usage_slices(
             connection, pricing, start, now, machine, ZoneInfo(settings.timezone)
         )
@@ -465,6 +467,7 @@ def week_card(settings, pricing, *, now: datetime, machine: str = "all") -> dict
     tools = sorted(by_tool.items(), key=lambda item: item[1], reverse=True)[:4]
     return {
         "from": aggregate._iso(start), "to": aggregate._iso(now), "days": 7,
+        "scope": "all-computers" if machine == "all" else "computer",
         "usd": aggregate._money(parts.usage_value),
         "complete": parts.complete,
         "planUsd": float(parts.subscriptions) if parts.subscriptions else None,

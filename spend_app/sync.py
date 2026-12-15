@@ -3001,7 +3001,10 @@ def fetch_from_configured_hub(
                 if fallback_age < stale_seconds:
                     return _fenced_display(cached[1])
             elif max_fallback_seconds is None or (max_fallback_seconds > 0 and fallback_age < max_fallback_seconds):
-                return _fenced_display(cached[1])
+                payload = cached[1]
+                if path in ("/api/spend/usage", "/api/spend/entity", "/api/spend/summary"):
+                    payload = {**payload, "hubCached": True, "hubCacheAgeSeconds": int(fallback_age)}
+                return _fenced_display(payload)
         return None
     return _fenced_display(data)
 

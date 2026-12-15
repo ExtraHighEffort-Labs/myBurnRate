@@ -209,7 +209,13 @@ const finiteOrNull = (v) => (v !== null && v !== undefined && v !== "" && Number
 /* The service decides the order (provider.displayRank, 0 first) so this window and the tab can never drift apart.
    Without it (an older service) the service's own order stays; a saved custom order always wins. */
 function orderProviders(providers) {
-  const ranked = !state.providerOrder.length && providers.length > 0 && providers.every(p => finiteOrNull(p.displayRank) !== null);
+  if (state.providerOrder.length) {
+    // Cached reports and replies already in flight can predate the last drop.
+    const rank = new Map(state.providerOrder.map((key, i) => [key, i]));
+    return { list: [...providers].sort((a, b) =>
+      (rank.get(a.key) ?? rank.size) - (rank.get(b.key) ?? rank.size)), byUrgency: false };
+  }
+  const ranked = providers.length > 0 && providers.every(p => finiteOrNull(p.displayRank) !== null);
   if (!ranked) return { list: providers, byUrgency: false };
   const list = providers.map((p, i) => ({ p, i })).sort((a, b) => Number(a.p.displayRank) - Number(b.p.displayRank) || a.i - b.i).map(x => x.p);
   return { list, byUrgency: true };
@@ -488,6 +494,8 @@ function renderLimits(providers) {
   state.firstRender = false;
   const focusedKey = list.contains(document.activeElement) ? document.activeElement.dataset.rowKey : null;
   const { list: ordered, byUrgency } = orderProviders(providers);
+  const previousOrder = state.providerOrder.length ? state.providerOrder : list._knownOrder || [];
+  list._knownOrder = mergeProviderOrder(previousOrder, ordered.map(p => String(p.key)));
   const emptyCard = !ordered.some(hasReading) ? `
     <div class="limits-empty">
       <b>Waiting for the first readings</b>
@@ -602,7 +610,10 @@ function paintSummary(data) {
     writes += Math.max(0, Number(t.writes || 0));
   });
   const prompt = cached + fresh + writes;
-  set("metricCache", prompt > 0 ? `${Math.round((cached / prompt) * 100)}%` : "—");
+  const pct = Object.hasOwn(data.total || {}, "cacheReusePct")
+    ? finiteOrNull(data.total.cacheReusePct)
+    : prompt > 0 && !data.total?.unclassified ? cached / prompt * 100 : null;
+  set("metricCache", pct === null ? "—" : Math.round(pct) + "%");
   set("metricCacheNote", data.total?.unclassified > 0 ? "of known input" : "of input");
 
   const plans = data.plans || null;
@@ -626,17 +637,6 @@ function planPrice(sub) {
   if (amount === null) return sub.planState ? String(sub.planState) : "no paid plan";
   const text = "$" + amount.toLocaleString(undefined, { minimumFractionDigits: amount % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 });
   return text + (PLAN_CADENCE[sub.cadence] || (sub.cadence ? "/" + sub.cadence : ""));
-}
-
-function planMonthlyEquiv(sub) {
-  const direct = finiteOrNull(sub.monthlyEquivalent);
-  if (direct !== null && direct > 0) return direct;
-  const amt = finiteOrNull(sub.amountUsd);
-  if (amt === null || amt <= 0) return null;
-  if (sub.cadence === "annual" || sub.cadence === "yearly") return amt / 12;
-  if (sub.cadence === "quarterly") return amt / 3;
-  if (sub.cadence === "weekly") return amt * 4.333;
-  return amt;
 }
 
 function planSourceKey(toolKey) {
@@ -678,14 +678,13 @@ function matchProvidersUnpriced(toolKey, providers) {
     || ((p.valueUsd === null || p.valueUsd === undefined) && Number(p.tokens || 0) > 0));
 }
 
-/* One plan's part of the plan cost the server accrued over the selected span
-   (plans.accruedUsd, the denominator of "of plan cost"), split between the plans
-   by monthly price. Null when the server sent no accrual to compare against. */
-function planAccruedCost(monthlyEquiv, monthlyTotal, plans) {
-  const accrued = plans ? finiteOrNull(plans.accruedUsd) : null;
-  if (accrued === null || accrued <= 0) return null;
-  if (!(monthlyEquiv > 0) || !(monthlyTotal > 0)) return null;
-  return accrued * (monthlyEquiv / monthlyTotal);
+/* The ledger includes actual start/end dates and price changes. A legacy
+   account total can only be used directly for a single paid plan. */
+function planAccruedCost(plans, toolKey, count, amount) {
+  const cost = plans?.accruedByTool
+    ? finiteOrNull(plans.accruedByTool[planSourceKey(toolKey)])
+    : count === 1 && Number(amount) > 0 ? finiteOrNull(plans?.accruedUsd) : null;
+  return cost > 0 ? cost : null;
 }
 
 function planRoiHtml(toolKey, periodCost, providers, maxVal) {
@@ -724,14 +723,13 @@ function renderPlans(data, providers) {
   const plans = data && data.plans || null;
   const shared = sharedPlanSources(subs.map(s => s.toolKey));
   if (subs.length) {
-    const monthlyTotal = subs.reduce((sum, s) => sum + (planMonthlyEquiv(s) || 0), 0);
     for (const s of subs) {
       rows.push({
         label: String(s.name),
         price: planPrice(s),
         roi: shared.has(planSourceKey(s.toolKey))
           ? '<div class="plan-roi"><span class="plan-roi-badge">Shared usage</span></div>'
-          : planRoiHtml(s.toolKey, planAccruedCost(planMonthlyEquiv(s), monthlyTotal, plans), providers, maxVal),
+          : planRoiHtml(s.toolKey, planAccruedCost(plans, s.toolKey, subs.length, s.amountUsd), providers, maxVal),
       });
     }
   } else if (!canManage) {
@@ -875,14 +873,13 @@ function renderNoticeBanner(data, providers = null) {
       || null);
   const syncErrRaw = String((syncMeta && (syncMeta.lastError || syncMeta.lastSyncError)) || "").trim();
   const warningStr = String((data && data.warning) || "");
-  const explicitRejected = syncErrRaw === "hub_rejected";
   const explicitUnreachable = syncErrRaw === "hub_unreachable"
     || syncErrRaw === "sync_failed"
     || !!(syncMeta && syncMeta.circuitOpen);
-  const isHubRejected = explicitRejected
-    || (!explicitUnreachable && !!warningStr && /sign in|rejected/i.test(warningStr));
+  // The generic fallback message mentions signing in even on a network outage.
+  const isHubRejected = syncErrRaw === "hub_rejected";
   const isHubUnreachable = !isHubRejected && (
-    explicitUnreachable
+    explicitUnreachable || data?.hubCached || data?.scope === "local-fallback"
     || (!!warningStr && /until the hub reconnects|could not reach|reconnect your hub/i.test(warningStr))
   );
   if (isHubRejected && !(data && data.warning)) {

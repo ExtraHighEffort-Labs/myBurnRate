@@ -129,6 +129,7 @@
   --chart-bar-opacity: 0.20;
   --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.045);
   --shadow-pop: 0 18px 40px rgba(15, 23, 42, 0.15), 0 4px 10px rgba(15, 23, 42, 0.07);
+  --drop-y: 0px;
   --shadow-drag: 0 22px 44px rgba(15, 23, 42, 0.18), 0 6px 14px rgba(37, 99, 235, 0.14);
   --shadow-brand: 0 2px 8px rgba(37, 99, 235, 0.28);
   --shadow-seg-inset: inset 0 1px 2px rgba(15, 23, 42, 0.06);
@@ -834,7 +835,7 @@ button, input {
 }
 
 .provider-item.enter-anim {
-  animation: rowEnter 0.32s var(--spring) both;
+  animation: rowEnter 0.32s var(--spring) backwards;
 }
 
 @keyframes rowEnter {
@@ -842,10 +843,22 @@ button, input {
   to { opacity: 1; transform: translateY(0); }
 }
 
-.provider-item.dragging {
-  z-index: 45;
-  border-radius: 11px;
-  padding: 9px 10px 10px;
+#providerList[data-drop]::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: 61;
+  inset-inline: 3px;
+  top: var(--drop-y);
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+#providerList > .provider-item.dragging {
+  z-index: 60;
+  pointer-events: none;
+  transition: none;
   box-shadow: var(--shadow-drag);
   background: var(--surface-raised);
 }
@@ -4518,31 +4531,13 @@ html.is-diagnostics #scrollBody { display: none !important; }
   color: var(--accent);
 }
 
-/* 100% Opaque Elevated FLIP Drag-and-Drop */
-.provider-item.dragging {
-  opacity: 1 !important;
-  z-index: 60;
-  border-radius: 12px !important;
-  padding: 9px 11px 10px !important;
-  background: var(--surface-raised) !important;
-  border: 1px solid var(--accent-border) !important;
-  box-shadow: var(--shadow-drag), 0 0 0 1px var(--accent-border), var(--inner-hi) !important;
+#providerList > .provider-item.dragging {
+  border-color: var(--accent-border) !important;
+  box-shadow: var(--shadow-drag), var(--inner-hi) !important;
 }
 .provider-item.dragging .drag-grip {
   opacity: 1;
   color: var(--accent);
-}
-.provider-item.just-dropped {
-  animation: cpDropSettle 0.44s var(--spring) both;
-}
-@keyframes cpDropSettle {
-  0% {
-    box-shadow: var(--shadow-drop-settle);
-    border-color: var(--accent);
-  }
-  100% {
-    box-shadow: 0 0 0 0 transparent;
-  }
 }
 
 /* Custom Copilot Pulse Premium Dropdown (.cp-select) */
@@ -7298,6 +7293,7 @@ function filteredHeroSeries(summary) {
       tokens: bucketTokens,
       cumulativeTokens: tokens,
       bucketUsd,
+      bucketUsdComplete: bucket.bucketUsdComplete,
       cumulativeUsd: hasPricing && (!tokens || hasPricedUsage) ? value : null,
       cumulativeUsdComplete: complete
     };
@@ -7499,11 +7495,12 @@ function scrubTo(idx) {
   cancelAnimationFrame(heroAnimId);
   const value = fmtMoney(wrap._hasValue ? pt.cumulativeUsd : null);
   const partial = wrap._hasValue && pt.cumulativeUsd != null && pt.cumulativeUsdComplete === false;
-  setHeroValue(partial ? "≈" + value : value);
+  setHeroValue(partial ? "≥" + value : value);
   document.getElementById("heroTokens").textContent = `${fmtTokens(pt.cumulativeTokens)} tokens`;
   const added = wrap._unit === "tokens"
     ? (pt.tokens != null ? ` (+${fmtTokens(pt.tokens)} tokens)` : "")
-    : (pt.bucketUsd == null ? "" : ` (+${fmtMoney(Math.max(0, Number(pt.bucketUsd)))})`);
+    : pt.bucketUsd == null ? (pt.bucketUsdComplete === false ? " (unpriced)" : "")
+    : ` (+${pt.bucketUsdComplete === false ? "≥" : ""}${fmtMoney(Math.max(0, Number(pt.bucketUsd)))})`;
   document.getElementById("heroTokensContext").textContent = `through ${pt.label}${added}`;
   return true;
 }
@@ -7715,14 +7712,18 @@ function paintHeroText(data, animate = true) {
     ? (H9_WINDOW_TITLES[state.analyticsWindow] || "Spend")
     : (({ today: "Today", week: "Last 7 days", month: "This month", all: "All time" })[state.period] || "Spend");
 
-  const warn = data.scope === "unavailable" || data.scope === "local-fallback";
+  const sync = data.sync;
+  const cached = data.hubCached || sync?.failing || sync?.circuitOpen || sync?.lastError || sync?.lastSyncError;
+  const limited = data.quotaStatus === "stale" || data.quotaStatus === "unavailable";
+  const warn = !!(cached || limited || data.scope === "unavailable" || data.scope === "local-fallback");
   const badge = document.getElementById("liveBadge");
   badge.classList.remove("pending");
   badge.classList.toggle("warn", warn);
   document.getElementById("liveText").textContent =
     state.demo ? "Sample" :
     data.scope === "unavailable" ? "Offline" :
-    data.scope === "local-fallback" ? "Local copy" : "Live";
+    data.scope === "local-fallback" ? "Local copy" :
+    cached ? "Cached" : limited ? "Partial" : "Live";
 }
 
 /* ---------- Limits: one card per provider or profile, one level bar per limit ---------- */
@@ -7936,7 +7937,13 @@ const finiteOrNull = (v) => (v !== null && v !== undefined && v !== "" && Number
 /* The service decides the order (provider.displayRank, 0 first) so this window and the tab can never drift apart.
    Without it (an older service) the service's own order stays; a saved custom order always wins. */
 function orderProviders(providers) {
-  const ranked = !state.providerOrder.length && providers.length > 0 && providers.every(p => finiteOrNull(p.displayRank) !== null);
+  if (state.providerOrder.length) {
+    // Cached reports and replies already in flight can predate the last drop.
+    const rank = new Map(state.providerOrder.map((key, i) => [key, i]));
+    return { list: [...providers].sort((a, b) =>
+      (rank.get(a.key) ?? rank.size) - (rank.get(b.key) ?? rank.size)), byUrgency: false };
+  }
+  const ranked = providers.length > 0 && providers.every(p => finiteOrNull(p.displayRank) !== null);
   if (!ranked) return { list: providers, byUrgency: false };
   const list = providers.map((p, i) => ({ p, i })).sort((a, b) => Number(a.p.displayRank) - Number(b.p.displayRank) || a.i - b.i).map(x => x.p);
   return { list, byUrgency: true };
@@ -8215,6 +8222,8 @@ function renderLimits(providers) {
   state.firstRender = false;
   const focusedKey = list.contains(document.activeElement) ? document.activeElement.dataset.rowKey : null;
   const { list: ordered, byUrgency } = orderProviders(providers);
+  const previousOrder = state.providerOrder.length ? state.providerOrder : list._knownOrder || [];
+  list._knownOrder = mergeProviderOrder(previousOrder, ordered.map(p => String(p.key)));
   const emptyCard = !ordered.some(hasReading) ? `
     <div class="limits-empty">
       <b>Waiting for the first readings</b>
@@ -8329,7 +8338,10 @@ function paintSummary(data) {
     writes += Math.max(0, Number(t.writes || 0));
   });
   const prompt = cached + fresh + writes;
-  set("metricCache", prompt > 0 ? `${Math.round((cached / prompt) * 100)}%` : "—");
+  const pct = Object.hasOwn(data.total || {}, "cacheReusePct")
+    ? finiteOrNull(data.total.cacheReusePct)
+    : prompt > 0 && !data.total?.unclassified ? cached / prompt * 100 : null;
+  set("metricCache", pct === null ? "—" : Math.round(pct) + "%");
   set("metricCacheNote", data.total?.unclassified > 0 ? "of known input" : "of input");
 
   const plans = data.plans || null;
@@ -8353,17 +8365,6 @@ function planPrice(sub) {
   if (amount === null) return sub.planState ? String(sub.planState) : "no paid plan";
   const text = "$" + amount.toLocaleString(undefined, { minimumFractionDigits: amount % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 });
   return text + (PLAN_CADENCE[sub.cadence] || (sub.cadence ? "/" + sub.cadence : ""));
-}
-
-function planMonthlyEquiv(sub) {
-  const direct = finiteOrNull(sub.monthlyEquivalent);
-  if (direct !== null && direct > 0) return direct;
-  const amt = finiteOrNull(sub.amountUsd);
-  if (amt === null || amt <= 0) return null;
-  if (sub.cadence === "annual" || sub.cadence === "yearly") return amt / 12;
-  if (sub.cadence === "quarterly") return amt / 3;
-  if (sub.cadence === "weekly") return amt * 4.333;
-  return amt;
 }
 
 function planSourceKey(toolKey) {
@@ -8405,14 +8406,13 @@ function matchProvidersUnpriced(toolKey, providers) {
     || ((p.valueUsd === null || p.valueUsd === undefined) && Number(p.tokens || 0) > 0));
 }
 
-/* One plan's part of the plan cost the server accrued over the selected span
-   (plans.accruedUsd, the denominator of "of plan cost"), split between the plans
-   by monthly price. Null when the server sent no accrual to compare against. */
-function planAccruedCost(monthlyEquiv, monthlyTotal, plans) {
-  const accrued = plans ? finiteOrNull(plans.accruedUsd) : null;
-  if (accrued === null || accrued <= 0) return null;
-  if (!(monthlyEquiv > 0) || !(monthlyTotal > 0)) return null;
-  return accrued * (monthlyEquiv / monthlyTotal);
+/* The ledger includes actual start/end dates and price changes. A legacy
+   account total can only be used directly for a single paid plan. */
+function planAccruedCost(plans, toolKey, count, amount) {
+  const cost = plans?.accruedByTool
+    ? finiteOrNull(plans.accruedByTool[planSourceKey(toolKey)])
+    : count === 1 && Number(amount) > 0 ? finiteOrNull(plans?.accruedUsd) : null;
+  return cost > 0 ? cost : null;
 }
 
 function planRoiHtml(toolKey, periodCost, providers, maxVal) {
@@ -8451,14 +8451,13 @@ function renderPlans(data, providers) {
   const plans = data && data.plans || null;
   const shared = sharedPlanSources(subs.map(s => s.toolKey));
   if (subs.length) {
-    const monthlyTotal = subs.reduce((sum, s) => sum + (planMonthlyEquiv(s) || 0), 0);
     for (const s of subs) {
       rows.push({
         label: String(s.name),
         price: planPrice(s),
         roi: shared.has(planSourceKey(s.toolKey))
           ? '<div class="plan-roi"><span class="plan-roi-badge">Shared usage</span></div>'
-          : planRoiHtml(s.toolKey, planAccruedCost(planMonthlyEquiv(s), monthlyTotal, plans), providers, maxVal),
+          : planRoiHtml(s.toolKey, planAccruedCost(plans, s.toolKey, subs.length, s.amountUsd), providers, maxVal),
       });
     }
   } else if (!canManage) {
@@ -8602,14 +8601,13 @@ function renderNoticeBanner(data, providers = null) {
       || null);
   const syncErrRaw = String((syncMeta && (syncMeta.lastError || syncMeta.lastSyncError)) || "").trim();
   const warningStr = String((data && data.warning) || "");
-  const explicitRejected = syncErrRaw === "hub_rejected";
   const explicitUnreachable = syncErrRaw === "hub_unreachable"
     || syncErrRaw === "sync_failed"
     || !!(syncMeta && syncMeta.circuitOpen);
-  const isHubRejected = explicitRejected
-    || (!explicitUnreachable && !!warningStr && /sign in|rejected/i.test(warningStr));
+  // The generic fallback message mentions signing in even on a network outage.
+  const isHubRejected = syncErrRaw === "hub_rejected";
   const isHubUnreachable = !isHubRejected && (
-    explicitUnreachable
+    explicitUnreachable || data?.hubCached || data?.scope === "local-fallback"
     || (!!warningStr && /until the hub reconnects|could not reach|reconnect your hub/i.test(warningStr))
   );
   if (isHubRejected && !(data && data.warning)) {
@@ -10027,299 +10025,266 @@ function toggleProviderByKey(key) {
   }
 }
 
-/* Tactile 2D Pointer Drag-and-Drop with Real-Time FLIP Sibling Glide */
+/* Keep every card in its original layout slot until the pointer is released. */
 const dragState = {
-  pointerId: null,
-  item: null,
-  row: null,
-  startX: 0,
-  startY: 0,
-  anchorX: 0,
-  anchorY: 0,
-  lastClientX: 0,
-  lastClientY: 0,
-  scrollStart: 0,
-  active: false,
-  pendingRender: false,
-  autoScrollRaf: 0
+  pointerId: null, item: null, row: null, active: false, pendingRender: false,
+  startY: 0, grabY: 0, lastClientY: 0, before: null, autoScrollRaf: 0
 };
 
-/* Read the DOM order back into state and persist it (shared by drag and Alt+Arrow). */
-function commitProviderOrder() {
-  const list = document.getElementById("providerList");
-  list._limitsMarkup = null;
-  const newOrder = Array.from(list.querySelectorAll(".provider-item"))
-    .map(el => el.dataset.key)
-    .filter(Boolean);
-  state.providerOrder = newOrder;
-  list.classList.add("is-custom-order");
-  document.getElementById("providersSub").textContent = newOrder.length + " providers · your order";
-  if (state.report && Array.isArray(state.report.providers)) {
-    const idxMap = new Map(newOrder.map((k, i) => [k, i]));
-    state.report.providers.sort((a, b) => (idxMap.get(a.key) ?? 999) - (idxMap.get(b.key) ?? 999));
-  }
-  if (apiAvailable() && window.pywebview.api.save_provider_order) {
-    window.pywebview.api.save_provider_order(newOrder);
-  }
-  return newOrder;
+let orderWrite = Promise.resolve();
+let savedOrder = null;
+
+function saveProviderOrder(order) {
+  // Serialize quick keyboard moves. Only the latest failed write rolls the UI back.
+  if (savedOrder === null) savedOrder = state.providerOrder;
+  state.providerOrder = order;
+  orderWrite = orderWrite.then(async () => {
+    try {
+      const res = apiHas("save_provider_order") && await window.pywebview.api.save_provider_order(order);
+      if (!res?.ok) throw new Error();
+      savedOrder = Array.isArray(res.providerOrder) ? res.providerOrder : order;
+      if (state.providerOrder === order) state.providerOrder = savedOrder;
+      return true;
+    } catch {
+      if (state.providerOrder === order) {
+        state.providerOrder = savedOrder;
+        if (state.report) renderLimits(getNormalizedProviders(state.report));
+        renderGeneralTabIfOpen();
+        showToast("Could not save provider order. Try again.");
+        announce("Provider order could not be saved.");
+      }
+      return false;
+    }
+  });
+  return orderWrite;
 }
 
-function moveProviderByKeyboard(row, dir) {
-  const item = row.closest(".provider-item");
-  const list = document.getElementById("providerList");
-  if (!item || !list) return;
-  const sibling = dir < 0 ? item.previousElementSibling : item.nextElementSibling;
-  if (!sibling || !sibling.classList.contains("provider-item")) return;
-  const oldRect = sibling.getBoundingClientRect();
-  if (dir < 0) list.insertBefore(item, sibling);
-  else list.insertBefore(sibling, item);
-  if (!prefersReducedMotion()) animateFlipSibling(sibling, oldRect.left, oldRect.top);
-  row.focus({ focusVisible: true });
-  const order = commitProviderOrder();
+// A provider missing from a shorter report still owns its previous slot.
+// Remember automatic slots too, in case the first reorder is in a short list.
+function mergeProviderOrder(previous, keys) {
+  const visible = new Set(keys);
+  let index = 0;
+  const order = [...new Set(previous)].map(key => visible.has(key) ? keys[index++] : key);
+  return order.concat(keys.slice(index));
+}
+
+function commitProviderOrder(list) {
+  list._limitsMarkup = null;
+  const keys = Array.from(list.querySelectorAll(".provider-item"), item => item.dataset.key);
+  saveProviderOrder(mergeProviderOrder(list._knownOrder || state.providerOrder, keys));
+  list.classList.add("is-custom-order");
+  applyProviderView();
+}
+
+function stopProviderMotion(item) {
+  item.classList.remove("enter-anim");
+  for (const motion of item.getAnimations()) {
+    if (motion.id === "provider-move") motion.cancel();
+  }
+}
+
+function settleProvider(item, distance) {
+  if (Math.abs(distance) < 1 || prefersReducedMotion()) return;
+  item.animate([{ translate: "0 " + distance + "px" }, { translate: "0 0" }],
+    { id: "provider-move", duration: 165, easing: "ease-out" });
+}
+
+function moveProvider(item, before, keyboard = false) {
+  const list = item.parentElement;
+  const row = item.querySelector(".provider-row");
+  const items = Array.from(list.querySelectorAll(".provider-item"));
+  const animate = !prefersReducedMotion();
+  const oldTops = animate ? items.map(el => el.getBoundingClientRect().top) : [];
+  for (const el of items) stopProviderMotion(el);
+  item.style.translate = "";
+  if (list.moveBefore) list.moveBefore(item, before);
+  else list.insertBefore(item, before);
+  commitProviderOrder(list);
+  if (keyboard || document.activeElement === document.body) row.focus({ preventScroll: true });
+  if (keyboard) row.scrollIntoView({ block: "nearest", behavior: "instant" });
+  if (animate) {
+    const shift = items.map((el, i) => oldTops[i] - el.getBoundingClientRect().top);
+    items.forEach((el, i) => settleProvider(el, shift[i]));
+  }
+  const position = Array.from(list.querySelectorAll(".provider-item")).indexOf(item) + 1;
   const name = [item.querySelector(".provider-name")?.textContent, item.querySelector(".pc-nameline .acct-tag")?.textContent]
     .map(t => (t || "").trim()).filter(Boolean).join(", ") || "Provider";
-  announce(`${name} moved to position ${order.indexOf(item.dataset.key) + 1} of ${order.length}`);
+  announce(name + " moved to position " + position + " of " + items.length);
 }
 
 function bindProviderInteractions() {
   const list = document.getElementById("providerList");
   const scroller = document.getElementById("scrollBody");
 
-  list.addEventListener("keydown", (e) => {
+  list.addEventListener("keydown", e => {
     if (!e.altKey || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
     const row = e.target.closest(".provider-row");
     if (!row) return;
     e.preventDefault();
+    if (dragState.pointerId !== null) return;
     if (filteredProviders()) {
       announce("Show all providers to change their order");
       return;
     }
-    const dir = (e.key === "ArrowUp" || e.key === "ArrowLeft") ? -1 : 1;
-    moveProviderByKeyboard(row, dir);
+    const up = e.key === "ArrowUp" || e.key === "ArrowLeft";
+    const item = row.closest(".provider-item");
+    const neighbor = up ? item.previousElementSibling : item.nextElementSibling;
+    if (neighbor?.classList.contains("provider-item")) {
+      moveProvider(item, up ? neighbor : neighbor.nextElementSibling, true);
+    }
   });
 
-  list.addEventListener("click", (e) => {
+  list.addEventListener("click", e => {
     const row = e.target.closest(".provider-row");
     if (!row) return;
-    if (state.suppressNextClick) {
+    if (state.suppressNextClick && e.detail) {
       state.suppressNextClick = false;
       e.preventDefault();
-      e.stopPropagation();
       return;
     }
     toggleProviderByKey(row.dataset.rowKey);
   });
 
-  list.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || filteredProviders()) return;
-    if (e.pointerType === "touch" && !e.target.closest(".drag-grip")) return;
+  list.addEventListener("pointerdown", e => {
+    if (dragState.pointerId !== null || e.button !== 0 || !e.isPrimary) return;
+    state.suppressNextClick = false;
+    if (filteredProviders() || (e.pointerType === "touch" && !e.target.closest(".drag-grip"))) return;
     const row = e.target.closest(".provider-row");
     if (!row) return;
     const item = row.closest(".provider-item");
-    if (!item) return;
-
-    dragState.pointerId = e.pointerId;
-    dragState.item = item;
-    dragState.row = row;
-    dragState.startX = e.clientX;
-    dragState.startY = e.clientY;
-    dragState.anchorX = e.clientX;
-    dragState.anchorY = e.clientY;
-    dragState.lastClientX = e.clientX;
-    dragState.lastClientY = e.clientY;
-    dragState.scrollStart = scroller.scrollTop;
-    dragState.active = false;
+    // Preserve the grab point even when catching an in-flight drop.
+    const grabY = e.clientY - item.getBoundingClientRect().top;
+    Object.assign(dragState, { pointerId: e.pointerId, row, item, grabY,
+      startY: e.clientY, lastClientY: e.clientY, before: item.nextElementSibling });
+    if (e.isTrusted) row.setPointerCapture(e.pointerId);
   });
 
-  window.addEventListener("pointermove", (e) => {
-    if (dragState.pointerId === null || e.pointerId !== dragState.pointerId || !dragState.item) return;
-    if (!dragState.item.isConnected) {
-      finishDrag();
-      return;
+  function updateDraggedPosition() {
+    const { item, lastClientY, grabY } = dragState;
+    const top = list.getBoundingClientRect().top + list.clientTop;
+    const y = lastClientY - top;
+    const siblings = Array.from(list.querySelectorAll(".provider-item")).filter(el => el !== item);
+    // Cross a neighbor's midpoint with the leading edge of the held card.
+    // Layout offsets stay fixed, independent of grab point and animation.
+    // Constrain the visual bounds too. Otherwise the transformed last row
+    // increases scrollHeight and keeps the edge scroller running indefinitely.
+    const liftedTop = Math.max(0, Math.min(y - grabY, list.clientHeight - item.offsetHeight));
+    const edge = liftedTop > item.offsetTop ? liftedTop + item.offsetHeight : liftedTop;
+    const before = siblings.find(el => edge < el.offsetTop + el.offsetHeight / 2) || null;
+    dragState.before = before;
+    const changed = before !== item.nextElementSibling;
+    if (changed) {
+      const last = siblings.at(-1);
+      const line = before ? Math.max(0, before.offsetTop - 5) : last.offsetTop + last.offsetHeight - 2;
+      list.style.setProperty("--drop-y", line + "px");
     }
-    const dyRaw = e.clientY - dragState.startY;
-    const dxRaw = e.clientX - dragState.startX;
-
-    if (!dragState.active) {
-      if (Math.hypot(dxRaw, dyRaw) < 6) return;
-      dragState.active = true;
-      dragState.anchorX = e.clientX;
-      dragState.anchorY = e.clientY;
-      dragState.scrollStart = scroller.scrollTop;
-      state.suppressNextClick = true;
-      document.body.classList.add("dragging-active");
-      dragState.item.classList.add("dragging");
-      dragState.item.style.transition = "none";
-      if (apiAvailable() && window.pywebview.api.set_ui_busy) {
-        window.pywebview.api.set_ui_busy(true);
-      }
-      startDragAutoScroll();
-    }
-
-    e.preventDefault();
-    dragState.lastClientX = e.clientX;
-    dragState.lastClientY = e.clientY;
-    updateDraggedPosition();
-  }, { passive: false });
-
-  function finishDrag() {
-    if (dragState.pointerId === null) return;
-    cancelAnimationFrame(dragState.autoScrollRaf);
-    const item = dragState.item;
-    const wasActive = dragState.active;
-    const hadPendingRender = dragState.pendingRender;
-
-    dragState.pointerId = null;
-    dragState.item = null;
-    dragState.row = null;
-    dragState.active = false;
-    dragState.pendingRender = false;
-
-    function flushPendingRender() {
-      if (!hadPendingRender || !state.report) return;
-      if (dragState.active || dragState.pointerId !== null) {
-        dragState.pendingRender = true;
-        return;
-      }
-      renderReport(state.report, false);
-    }
-
-    if (!wasActive || !item) {
-      if (hadPendingRender) {
-        setTimeout(flushPendingRender, 0);
-      }
-      return;
-    }
-
-    document.body.classList.remove("dragging-active");
-    if (!item.isConnected) {
-      syncUiBusy();
-      setTimeout(() => { state.suppressNextClick = false; }, 60);
-      if (hadPendingRender) {
-        setTimeout(flushPendingRender, 0);
-      }
-      return;
-    }
-
-    const reduced = prefersReducedMotion();
-    item.style.transition = reduced ? "none" : "transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease";
-    item.style.transform = "translate3d(0, 0, 0) scale(1) rotate(0deg)";
-    setTimeout(() => {
-      item.classList.remove("dragging");
-      item.style.transition = "";
-      item.style.transform = "";
-      if (hadPendingRender) {
-        flushPendingRender();
-        return;
-      }
-      if (!reduced) {
-        item.classList.remove("just-dropped");
-        void item.offsetWidth;
-        item.classList.add("just-dropped");
-        setTimeout(() => item.classList.remove("just-dropped"), 460);
-      }
-    }, reduced ? 0 : 240);
-
-    commitProviderOrder();
-    syncUiBusy();
-    setTimeout(() => { state.suppressNextClick = false; }, 60);
+    list.toggleAttribute("data-drop", changed);
+    item.style.translate = "0 " + (liftedTop - item.offsetTop) + "px";
   }
 
-  window.addEventListener("pointerup", finishDrag);
-  window.addEventListener("pointercancel", finishDrag);
-}
-
-function updateDraggedPosition() {
-  const item = dragState.item;
-  if (!item || !dragState.active) return;
-  const list = document.getElementById("providerList");
-  const scroller = document.getElementById("scrollBody");
-
-  const scrollDelta = scroller.scrollTop - dragState.scrollStart;
-  let offsetX = dragState.lastClientX - dragState.anchorX;
-  let offsetY = (dragState.lastClientY - dragState.anchorY) + scrollDelta;
-  const tilt = prefersReducedMotion() ? 0 : Math.max(-1.6, Math.min(1.6, offsetX * 0.035));
-  item.style.transform = `translate3d(${offsetX.toFixed(1)}px, ${offsetY.toFixed(1)}px, 0) scale(1.028) rotate(${tilt.toFixed(2)}deg)`;
-
-  const px = dragState.lastClientX;
-  const py = dragState.lastClientY;
-  const items = Array.from(list.querySelectorAll(".provider-item"));
-  const fromIdx = items.indexOf(item);
-  if (fromIdx < 0) return;
-
-  let target = null;
-  let toIdx = -1;
-  for (let i = 0; i < items.length; i++) {
-    const el = items[i];
-    if (el === item) continue;
-    const r = el.getBoundingClientRect();
-    const mx = r.width * 0.12;
-    const my = r.height * 0.12;
-    if (px >= r.left + mx && px <= r.right - mx && py >= r.top + my && py <= r.bottom - my) {
-      target = el;
-      toIdx = i;
-      break;
-    }
-  }
-  if (!target || toIdx < 0) return;
-
-  const beforeRects = new Map();
-  items.forEach(el => {
-    if (el !== item) {
-      const r = el.getBoundingClientRect();
-      beforeRects.set(el, { left: r.left, top: r.top });
-    }
-  });
-  const itemBeforeLeft = item.offsetLeft;
-  const itemBeforeTop = item.offsetTop;
-
-  if (fromIdx < toIdx) {
-    list.insertBefore(item, target.nextElementSibling);
-  } else {
-    list.insertBefore(item, target);
-  }
-
-  dragState.anchorX += item.offsetLeft - itemBeforeLeft;
-  dragState.anchorY += item.offsetTop - itemBeforeTop;
-  offsetX = dragState.lastClientX - dragState.anchorX;
-  offsetY = (dragState.lastClientY - dragState.anchorY) + scrollDelta;
-  item.style.transform = `translate3d(${offsetX.toFixed(1)}px, ${offsetY.toFixed(1)}px, 0) scale(1.02)`;
-
-  if (!prefersReducedMotion()) {
-    beforeRects.forEach((oldPos, el) => animateFlipSibling(el, oldPos.left, oldPos.top));
-  }
-}
-
-function animateFlipSibling(el, oldLeft, oldTop) {
-  const rect = el.getBoundingClientRect();
-  const dx = oldLeft - rect.left;
-  const dy = oldTop - rect.top;
-  if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
-  el.style.transition = "none";
-  el.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
-  requestAnimationFrame(() => {
-    el.style.transition = "transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)";
-    el.style.transform = "translate3d(0, 0, 0)";
-  });
-}
-
-function startDragAutoScroll() {
-  const scroller = document.getElementById("scrollBody");
-  function tick() {
+  function scrollAtEdge() {
     if (!dragState.active) return;
+    if (!dragState.item.isConnected) {
+      finishDrag(false);
+      return;
+    }
     const rect = scroller.getBoundingClientRect();
     const y = dragState.lastClientY;
-    const edge = 44;
-    if (y < rect.top + edge && scroller.scrollTop > 0) {
-      scroller.scrollTop -= Math.ceil(((rect.top + edge - y) / edge) * 6);
-      updateDraggedPosition();
-    } else if (y > rect.bottom - edge && scroller.scrollTop < scroller.scrollHeight - scroller.clientHeight) {
-      scroller.scrollTop += Math.ceil(((y - (rect.bottom - edge)) / edge) * 6);
+    const speed = Math.min(0, y - rect.top - 44) + Math.max(0, y - rect.bottom + 44);
+    if (speed) {
+      scroller.scrollBy({ top: Math.sign(speed) * Math.min(12, Math.ceil(Math.abs(speed) / 6)), behavior: "instant" });
       updateDraggedPosition();
     }
-    dragState.autoScrollRaf = requestAnimationFrame(tick);
+    dragState.autoScrollRaf = requestAnimationFrame(scrollAtEdge);
   }
-  dragState.autoScrollRaf = requestAnimationFrame(tick);
+
+  scroller.addEventListener("scroll", () => {
+    if (dragState.active) updateDraggedPosition();
+  }, { passive: true });
+
+  function track(e) {
+    if (dragState.pointerId !== e.pointerId) return;
+    if (!dragState.item.isConnected || (e.type === "pointermove" && e.pointerType === "mouse" && !(e.buttons & 1))) {
+      finishDrag(false);
+      return;
+    }
+    if (!dragState.active) {
+      if (Math.abs(e.clientY - dragState.startY) < 6) return;
+      stopProviderMotion(dragState.item);
+      dragState.active = true;
+      document.body.classList.add("dragging-active");
+      dragState.item.classList.add("dragging");
+      if (apiHas("set_ui_busy")) window.pywebview.api.set_ui_busy(true);
+      dragState.autoScrollRaf = requestAnimationFrame(scrollAtEdge);
+    }
+    dragState.lastClientY = e.clientY;
+    updateDraggedPosition();
+  }
+
+  function finishDrag(commit) {
+    if (dragState.pointerId === null) return;
+    const { item, row, pointerId, before, active } = dragState;
+    const hadPendingRender = dragState.pendingRender;
+    cancelAnimationFrame(dragState.autoScrollRaf);
+    Object.assign(dragState, { pointerId: null, item: null, row: null, before: null,
+      active: false, pendingRender: false, autoScrollRaf: 0 });
+    if (row.hasPointerCapture(pointerId)) row.releasePointerCapture(pointerId);
+    if (active) {
+      state.suppressNextClick = true;
+      document.body.classList.remove("dragging-active");
+      list.removeAttribute("data-drop");
+      list.style.removeProperty("--drop-y");
+      item.classList.remove("dragging");
+      if (!item.isConnected) {
+        commit = false;
+      }
+      if (commit && !filteredProviders() && before !== item.nextElementSibling) {
+        moveProvider(item, before);
+      } else {
+        const top = item.getBoundingClientRect().top;
+        item.style.translate = "";
+        if (item.isConnected) settleProvider(item, top - item.getBoundingClientRect().top);
+        if (!commit) announce("Reorder canceled");
+      }
+      syncUiBusy();
+    }
+    function flushPendingRender() {
+      if (state.report) renderReport(state.report, false);
+    }
+    // Let an ordinary click toggle the current disclosure before replacing its row.
+    if (hadPendingRender) setTimeout(flushPendingRender, 0);
+  }
+
+  window.addEventListener("pointermove", track);
+  window.addEventListener("pointerup", e => {
+    if (e.pointerId !== dragState.pointerId) return;
+    track(e);
+    finishDrag(true);
+  });
+  const cancel = e => { if (e.pointerId === dragState.pointerId) finishDrag(false); };
+  window.addEventListener("pointercancel", cancel);
+  list.addEventListener("lostpointercapture", cancel);
+  window.addEventListener("blur", () => finishDrag(false));
+  document.addEventListener("visibilitychange", () => { if (document.hidden) finishDrag(false); });
+  window.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || dragState.pointerId === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    finishDrag(false);
+  }, true);
+}
+
+function showUsageFailure(res) {
+  const fallback = "Could not refresh usage";
+  const parts = loadErrorParts(res, fallback);
+  showLoadError(res, fallback);
+  if (upgradeStateLatched()) return;
+  showToast(res?.error || fallback);
+  const badge = document.getElementById("liveBadge");
+  badge.classList.remove("pending");
+  badge.classList.add("warn");
+  document.getElementById("liveText").textContent = "Unavailable";
+  showFirstLoadFailure(parts.code || "");
 }
 
 function showFirstLoadFailure(code = "") {
@@ -10390,6 +10355,7 @@ function setHeroSwitching(active) {
 }
 
 function clearClientViewCaches() {
+  delete document.getElementById("providerList")._knownOrder;
   usageReportCache.clear();
   if (typeof h9SummaryCache !== "undefined") h9SummaryCache.clear();
   state.h9Request++;
@@ -10488,28 +10454,26 @@ async function loadUsage(restart = false, animateChart = false, opts = {}) {
         } else if (state.h9View === "detail" && state.h9Entity) {
           loadH9Detail(restart);
         } else if (h9NeedsSummary()) {
-          loadH9Analytics(false, { fromSwitch: !!opts.fromSwitch });
+          const summary = loadH9Analytics(false, { fromSwitch: !!opts.fromSwitch });
+          if (opts.restoreSpendScroll != null) {
+            // A new period hides the old stack until both reports are ready.
+            // Restoring earlier clamps the scroll position to the loading screen.
+            await summary;
+            if (request === usageRequest && state.h9View === "overview" && h9ActiveTab() === "spend") {
+              h9JumpScroll(document.getElementById("scrollBody"), opts.restoreSpendScroll);
+            }
+          }
         } else {
           showAnalysisNotice();
           state.h9Deferred = true;
         }
       } else {
-        const errParts = loadErrorParts(res, "Could not refresh usage");
-        showLoadError(res, "Could not refresh usage");
-        if (upgradeStateLatched()) return;
-        showToast((res && res.error) || "Could not refresh usage");
-        document.getElementById("liveBadge").classList.remove("pending");
-        document.getElementById("liveBadge").classList.add("warn");
-        document.getElementById("liveText").textContent = "Unavailable";
-        showFirstLoadFailure(errParts.code || "");
+        showUsageFailure(res);
       }
     }
   } catch (err) {
     if (request !== usageRequest) return;
-    showLoadError(null, "Could not refresh usage");
-    if (upgradeStateLatched()) return;
-    showToast("Refresh failed");
-    showFirstLoadFailure("");
+    showUsageFailure(null);
   } finally {
     if (startStatePoll) window.clearInterval(startStatePoll);
     usageInFlight = Math.max(0, usageInFlight - 1);
@@ -10970,9 +10934,7 @@ function planSettingsHtml() {
   if (!data) return `${status}<div><button class="btn-secondary" id="reloadPlansBtn" type="button">Reload plans</button></div>`;
   const rows = [];
   const endedRows = [];
-  const termMonthly = term => planMonthlyEquiv({ amountUsd: Number(term.amount_usd) || null, cadence: term.cadence });
   const activeTerms = data.plans.map(plan => plan.terms.find(term => term.status === "active")).filter(Boolean);
-  const activeMonthlyTotal = activeTerms.reduce((sum, item) => sum + (termMonthly(item) || 0), 0);
   const shared = sharedPlanSources(activeTerms.map(item => item.tool_key));
   const provList = state.report ? getNormalizedProviders(state.report).filter(p => !p.organization) : [];
   for (const plan of data.plans) {
@@ -10986,7 +10948,7 @@ function planSettingsHtml() {
     const roiChip = current && state.machine === "all" && state.report?.scope !== "local-fallback" && !usageScopeChanging
       ? (() => {
           if (shared.has(planSourceKey(term.tool_key))) return '<span class="plan-roi-badge">Shared usage</span>';
-          const pCost = planAccruedCost(termMonthly(term), activeMonthlyTotal, state.report && state.report.plans);
+          const pCost = planAccruedCost(state.report?.plans, term.tool_key, activeTerms.length, term.amount_usd);
           const val = matchProvidersValue(term.tool_key, provList);
           if (pCost === null) return "";
           const partial = matchProvidersUnpriced(term.tool_key, provList);
@@ -14123,10 +14085,10 @@ window.selectQuickPeekHotkey = async function(shortcut) {
 };
 
 window.resetProviderOrder = async function() {
-  state.providerOrder = [];
-  if (apiAvailable() && window.pywebview.api.save_provider_order) {
-    await window.pywebview.api.save_provider_order([]);
-  }
+  if (!await saveProviderOrder([])) return;
+  delete document.getElementById("providerList")._knownOrder;
+  usageReportCache.clear();
+  if (state.report) renderLimits(getNormalizedProviders(state.report));
   renderGeneralTabIfOpen();
   loadUsage(false, false);
   showToast("Provider order reset");
@@ -15105,7 +15067,8 @@ document.querySelectorAll(".period-pill").forEach(btn => {
   btn.addEventListener("click", () => {
     const nextPeriod = btn.dataset.period;
     const nextWindow = h9WindowForPeriod(nextPeriod);
-    if (nextPeriod === state.period && nextWindow === state.analyticsWindow && !isMoreWindowActive()) return;
+    if (nextPeriod === state.period && nextWindow === state.analyticsWindow &&
+        state.report?.period === nextPeriod && !usageScopeChanging && !isMoreWindowActive()) return;
     state.period = nextPeriod;
     state.analyticsWindow = nextWindow;
     document.querySelectorAll(".period-pill").forEach(b => {
@@ -15411,15 +15374,14 @@ function h9SyncHeroFromFilter(redrawChart = true) {
         plansNoteEl.textContent = "all tools";
       } else {
         const subs = Array.isArray(summary?.subscriptions) ? summary.subscriptions : [];
-        const monthlyTotal = subs.reduce((acc, s) => acc + (planMonthlyEquiv(s) || 0), 0);
-        const spanDays = spanHours != null ? (spanHours / 24) : null;
-        const accrued = monthlyTotal > 0 && spanDays != null ? monthlyTotal * (spanDays / 30) : 0;
+        // A monthly price alone cannot account for starts, stops or price changes.
+        const accrued = finiteOrNull(totals?.subscriptionUsd);
         if (accrued > 0 && val != null && records > 0) {
           plansEl.textContent = fmtMultiple(val / accrued) + (totals?.trackedValue == null ? "+" : "");
           plansNoteEl.textContent = "of plan cost";
         } else {
           plansEl.textContent = "—";
-          plansNoteEl.textContent = monthlyTotal === 0 ? "no plans set" : "no plan data";
+          plansNoteEl.textContent = subs.length ? "no plan data" : "no plans set";
         }
       }
     }
@@ -16199,10 +16161,10 @@ function renderH9DetailHover(data) {
   document.getElementById("h9DetailHoverVal").textContent = bucket ? fmtTokens(bucket.tokens) : fmtTokens(data.tokens);
 }
 
-function setH9DetailStatus(message) {
+function setH9DetailStatus(message, keepDetail = false) {
   const view = document.getElementById("h9DetailView");
   const status = document.getElementById("h9DetailStatus");
-  view.toggleAttribute("data-unavailable", !!message);
+  view.toggleAttribute("data-unavailable", !!message && !keepDetail);
   status.textContent = message;
   status.hidden = !message;
 }
@@ -16215,7 +16177,9 @@ function resetH9DetailData() {
 }
 
 function renderH9Detail(data) {
-  setH9DetailStatus("");
+  const readTime = Date.parse(data.generatedAt) || Date.now() - (data.hubCacheAgeSeconds || 0) * 1000;
+  state.h9DetailUpdatedAt = new Date(readTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  setH9DetailStatus(data.hubCached ? "Showing cached detail. The hub could not be reached." : "", true);
   state.h9EntityData = data;
   renderH9Ranges();
   const exact = data.isExact !== false;
@@ -16371,7 +16335,8 @@ function renderH9Summary(data) {
   if (!data) return;
   const previous = state.h9Summary;
   state.h9Summary = data;
-  showAnalysisNotice();
+  if (data.hubCached) showAnalysisNotice("Showing a cached breakdown. The hub could not be reached.");
+  else showAnalysisNotice();
   const tab = h9ActiveTab();
   if (tab === "plans" && state.report) {
     renderPlans(state.report, getNormalizedProviders(state.report).filter(p => !p.organization));
@@ -16509,7 +16474,11 @@ async function loadH9Detail(showErrors = false) {
   const isCurrent = () => reqId === state.h9DetailRequest && state.h9Entity === entity
     && state.analyticsWindow === win && (state.machine || "all") === machine;
   function showFailure(message) {
-    if (!state.h9EntityData) setH9DetailStatus(message);
+    if (state.h9EntityData) {
+      setH9DetailStatus("Could not refresh detail. Showing the last reading from " + state.h9DetailUpdatedAt + ".", true);
+    } else {
+      setH9DetailStatus(message);
+    }
     if (showErrors) showToast(message);
   }
 
@@ -16562,7 +16531,11 @@ function closeH9Detail(returnFocus = true) {
   }
   h9JumpScroll(scrollEl, savedScroll);
   state.h9DetailReturnFocus = null;
-  loadH9Analytics(false);
+  if (state.report?.scope !== "unavailable" && state.report?.period !== state.period) {
+    loadUsage(false, true, { fromSwitch: true, restoreSpendScroll: savedScroll });
+  } else {
+    loadH9Analytics(false);
+  }
   return true;
 }
 
@@ -16585,7 +16558,7 @@ function setH9Window(winKey) {
   if (state.h9View === "detail" && state.h9Entity) {
     const { kind, key, tool } = state.h9Entity;
     openH9Detail(kind, key, { preserveFocus: true, tool });
-  } else if (!H9_MAIN_WINDOWS.has(winKey) && state.report && !usageScopeChanging) {
+  } else if (!H9_MAIN_WINDOWS.has(winKey) && state.report?.period === state.period && !usageScopeChanging) {
     loadH9Analytics(true, { fromSwitch: true });
   } else {
     loadUsage(false, true, { fromSwitch: true });
@@ -17655,6 +17628,7 @@ window.closeDiagnostics = function(returnFocus = true) {
 };
 
 function drawWeekCard(week) {
+  if (!week || week.scope === "unavailable" || week.hubCached) return null;
   /* The exported PNG must use the solid theme colours, not the translucent glass ones. */
   const rootEl = document.documentElement;
   const glassWasOn = rootEl.dataset.glass === "on";
@@ -17708,20 +17682,25 @@ function drawWeekCard(week) {
   ctx.textAlign = "left";
 
   ctx.fillStyle = ink;
-  ctx.font = "700 112px " + displayFont;
   const valuePrefix = week.complete === false && week.usd != null ? "≥" : "";
-  ctx.fillText(valuePrefix + fmtMoney(week.usd), 80, 265);
+  const headline = valuePrefix + fmtMoney(week.usd);
+  // Leave a gutter before the tools column, including for six-figure subtotals.
+  ctx.font = "700 112px " + displayFont;
+  const headlineWidth = ctx.measureText(headline).width;
+  if (headlineWidth > 650) ctx.font = "700 " + Math.floor(112 * 650 / headlineWidth) + "px " + displayFont;
+  ctx.fillText(headline, 80, 265, 650);
   ctx.fillStyle = muted;
   ctx.font = "25px " + bodyFont;
   ctx.fillText("of AI coding at published API rates", 84, 312);
-  if (week.planUsd && week.usd != null) {
+  if (week.planUsd > 0 && week.usd != null && week.scope !== "computer" && week.scope !== "local-fallback") {
     ctx.fillStyle = accent;
     ctx.font = "600 25px " + bodyFont;
     const times = Number(week.usd) / Number(week.planUsd);
     ctx.fillText(
-      "on " + fmtMoney(week.planUsd) + " of plans" + (times >= 1.5 ? " · " + times.toFixed(1) + "× the plan cost" : ""),
+      "on " + fmtMoney(week.planUsd) + " of plans" + (times >= 1.5 ? " · " + valuePrefix + times.toFixed(1) + "× the plan cost" : ""),
       84,
-      352
+      352,
+      650
     );
   }
 
@@ -17753,11 +17732,16 @@ function drawWeekCard(week) {
     const y = 240 + index * 70;
     ctx.fillStyle = ink;
     ctx.font = "600 22px " + bodyFont;
-    ctx.fillText(String(tool.name || ""), 760, y);
+    const cost = fmtMoney(tool.usd);
+    ctx.save();
+    ctx.font = "20px " + bodyFont;
+    const costWidth = Math.min(170, ctx.measureText(cost).width);
+    ctx.restore();
+    ctx.fillText(String(tool.name || ""), 760, y, 344 - costWidth);
     ctx.fillStyle = muted;
     ctx.font = "20px " + bodyFont;
     ctx.textAlign = "right";
-    ctx.fillText(fmtMoney(tool.usd), 1120, y);
+    ctx.fillText(cost, 1120, y, 170);
     ctx.textAlign = "left";
     ctx.fillStyle = track;
     ctx.fillRect(760, y + 14, 360, 6);
@@ -17772,7 +17756,10 @@ function drawWeekCard(week) {
   ctx.stroke();
   ctx.fillStyle = muted;
   ctx.font = "18px " + bodyFont;
-  ctx.fillText("Measured locally with BURNRATE · nothing left my computer", 80, 572);
+  const source = week.scope === "local-fallback" ? "This computer only" :
+    week.scope === "computer" ? "Selected computer" :
+    week.scope === "all-computers" ? "All computers" : "Weekly usage";
+  ctx.fillText("Measured with BURNRATE · " + source, 80, 572);
   ctx.textAlign = "right";
   ctx.fillText("github.com/kamol-nazarov/myBurnRate", 1120, 572);
   ctx.textAlign = "left";
@@ -17787,12 +17774,23 @@ async function shareWeek() {
   const btn = document.getElementById("shareWeekBtn");
   if (btn) btn.disabled = true;
   try {
-    const res = await window.pywebview.api.get_week_share_data(state.machine || "all");
+    const machine = state.machine || "all";
+    const res = await window.pywebview.api.get_week_share_data(machine);
     if (!res || !res.ok || !res.week) {
       showToast((res && res.error) || "This week's card could not be made");
       return;
     }
-    const canvas = drawWeekCard(res.week);
+    const week = res.week;
+    if ((state.machine || "all") !== machine || state.report?.scope === "unavailable" ||
+        week.hubCached || !matchesReportScope(week) ||
+        (week.scope === "computer" && machine === "all") ||
+        (week.scope === "all-computers" && machine !== "all")) {
+      showToast("Weekly usage is unavailable for this selection. Refresh and try again.");
+      return;
+    }
+    const canvas = drawWeekCard(machine === "all" ? week :
+      { ...week, scope: week.scope || "computer", planUsd: null });
+    if (!canvas) return;
     const dataUrl = canvas.toDataURL("image/png");
     if (apiHas("copy_image_to_clipboard")) {
       const clipRes = await window.pywebview.api.copy_image_to_clipboard(dataUrl);

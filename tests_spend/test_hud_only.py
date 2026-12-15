@@ -384,6 +384,10 @@ def test_usage_and_hud_fallback_align_past_stale_seconds_and_avoid_stale_limits_
             del params, headers
             if not hub_online["flag"]:
                 raise httpx.ConnectError("tailscale route down")
+            if path == "/api/spend/share/week":
+                return FakeResponse({"usd": 19.5, "tokens": 391, "planUsd": 7.5})
+            if path == "/api/spend/entity":
+                return FakeResponse({"scope": "all-computers", "name": "Codex", "tokens": 391})
             if path == "/api/spend/usage":
                 return FakeResponse({
                     "period": "today",
@@ -431,6 +435,11 @@ def test_usage_and_hud_fallback_align_past_stale_seconds_and_avoid_stale_limits_
             )
             assert status_online == "fresh"
 
+            weekly = "/api/spend/share/week?machine=all"
+            detail = "/api/spend/entity?kind=tool&key=codex&window=1d&machine=all"
+            assert client.get(weekly).json()["usd"] == 19.5
+            assert client.get(detail).json()["tokens"] == 391
+
             # Hub goes offline; within HUD_HUB_STALE_SECONDS (+120s), both stay on cached all-computers.
             hub_online["flag"] = False
             clock[0] += 120.0
@@ -439,6 +448,10 @@ def test_usage_and_hud_fallback_align_past_stale_seconds_and_avoid_stale_limits_
             _wait_for_hub_renewal()
             r_sum_grace = client.get("/api/spend/summary?window=1d&machine=all")
             assert r_usage_grace.json()["scope"] == "all-computers"
+            assert r_usage_grace.json()["hubCached"] is True
+            assert r_usage_grace.json()["hubCacheAgeSeconds"] == 120
+            assert client.get(detail).json()["hubCached"] is True
+            assert client.get(weekly).json()["scope"] == "local-fallback"
             assert r_hud_grace.json()["scope"] == "all-computers"
             assert r_sum_grace.json()["scope"] == "all-computers"
             _, status_grace = bridge._resolve_quota_capacity(
@@ -456,6 +469,8 @@ def test_usage_and_hud_fallback_align_past_stale_seconds_and_avoid_stale_limits_
             assert r_usage_stale.json()["scope"] == "local-fallback"
             assert r_hud_stale.json()["scope"] == "local-fallback"
             assert r_sum_stale.json()["scope"] == "local-fallback"
+            assert client.get(detail).json()["scope"] == "local-fallback"
+            assert client.get(weekly).json()["planUsd"] is None
             _, status_fallback = bridge._resolve_quota_capacity(
                 "all", r_usage_stale.json()["scope"], r_hud_stale.json(), can_reuse=True
             )

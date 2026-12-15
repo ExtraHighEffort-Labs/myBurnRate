@@ -1,11 +1,12 @@
 """Compact usage projection for the native desktop client.
 
-Reference value always comes from measured token classes and the effective
-rate card. Reported charges, plans, balances and quotas are not added to it.
+Use the same source-specific valuation as Spend for metered calls and tool
+estimates. Account costs, subscription payments and balances stay separate.
 """
 
 from __future__ import annotations
 
+import math
 from array import array
 from collections import defaultdict
 from collections.abc import Iterable
@@ -54,6 +55,7 @@ def _empty() -> dict:
         "reasoning": 0,
         "reasoningEvents": 0,
         "knownValue": Decimal(0),
+        "telemetryComplete": True,
     }
 
 
@@ -61,6 +63,8 @@ def _add(target: dict, parts: dict, value: Decimal | None) -> None:
     for key in ("tokens", "input", "cached", "writes", "output", "unclassified"):
         target[key] += parts[key]
     target["events"] += 1
+    if not parts["telemetryComplete"]:
+        target["telemetryComplete"] = False
     if "creditEvents" in parts:
         _merge_credits(target, parts)
     if parts.get("reasoning") is not None:
@@ -82,6 +86,9 @@ def _public(parts: dict) -> dict:
     value = parts["knownValue"]
     out = {key: val for key, val in parts.items() if key != "knownValue"} | {
         "valueUsd": float(value) if parts["pricedEvents"] else None,
+        "cacheReusePct": aggregate._cache_hit_pct(
+            parts["cached"], parts["input"], parts["writes"], complete=parts["telemetryComplete"]
+        ),
         "complete": parts["unpricedEvents"] == 0,
         "reasoning": parts["reasoning"] if parts["reasoningEvents"] else None,
         "reasoningComplete": parts["reasoningEvents"] == parts["events"],
@@ -125,6 +132,7 @@ def _merge_parts(target: dict, src: dict) -> None:
     ):
         target[key] += src[key]
     target["knownValue"] += src["knownValue"]
+    target["telemetryComplete"] &= src["telemetryComplete"]
     if "creditEvents" in src:
         _merge_credits(target, src)
 
@@ -168,6 +176,7 @@ def _accumulate_rows(
             "unclassified": unknown,
             "tokens": tokens,
             "reasoning": row.get("reasoning_tokens"),
+            "telemetryComplete": bool(row.get("telemetry_complete", True)) and not unknown,
         }
         when: datetime | None = None
         try:
@@ -175,7 +184,7 @@ def _accumulate_rows(
         except Exception:
             when = parse_utc(row.get("occurred_at"))
         value = None
-        if row.get("telemetry_complete", True) and when is not None:
+        if parts["telemetryComplete"] and when is not None:
             try:
                 value = compute_price(
                     model_key=row["model_key"],
@@ -190,11 +199,11 @@ def _accumulate_rows(
             except (UnpricedModelError, ValueError):
                 pass
         src = row.get("source")
-        if src == "copilot_local":
-            # An independently metered call remains valued when tokens are incomplete.
-            stored = aggregate._stored_cost(row.get("cost_usd"))
-            if stored is not None:
-                value = stored
+        # Metered adapters provide call-level amounts. Repricing a Grok turn
+        # after merging its calls can cross a context tier. OpenCode's estimate
+        # is only a fallback, subject to Spend's telemetry and rate-card rules.
+        if src in {"grok_local", "traycer_local", "copilot_local", "minimax_local", "opencode_local"}:
+            value = aggregate._reported_value(row, value)
         elif src == "qoder_local":
             from spend_app.credit_usage import decode_credit, QODER_USD_PER_CREDIT
 
@@ -231,7 +240,8 @@ def _accumulate_rows(
         if not org and when is not None:
             ts = when.timestamp()
             sample_ts.append(ts)
-            sample_usd.append(float(value) if value is not None else 0.0)
+            # NaN is internal to the packed array. A real zero stays measured.
+            sample_usd.append(float(value) if value is not None else math.nan)
             sample_tok.append(tokens)
             if earliest_ts is None or ts < earliest_ts:
                 earliest_ts = ts
@@ -289,7 +299,9 @@ def _build_series_from_arrays(
         span_start = min(earliest, now - timedelta(days=1))
     else:
         span_start = start
-    total_seconds = max(3600.0, (now - span_start).total_seconds())
+    total_seconds = (now - span_start).total_seconds()
+    if total_seconds <= 0:
+        return []
     if period == "today":
         hours = max(4, int(total_seconds // 3600) + 1)
         bucket_count = min(24, hours)
@@ -308,6 +320,8 @@ def _build_series_from_arrays(
     span_start_ts = span_start.timestamp()
     bucket_usd = [0.0] * bucket_count
     bucket_tok = [0] * bucket_count
+    priced = [0] * bucket_count
+    missing = [0] * bucket_count
     last_bucket = bucket_count - 1
     for ts_arr, usd_arr, tok_arr in chunks:
         # Most ordered hours or days fit entirely into one chart bucket.
@@ -319,8 +333,14 @@ def _build_series_from_arrays(
             if first == last:
                 idx = min(last_bucket, max(0, first))
                 value = bucket_usd[idx]
+                unknown = 0
                 for amount in usd_arr:
-                    value += amount
+                    if math.isnan(amount):
+                        unknown += 1
+                    else:
+                        value += amount
+                missing[idx] += unknown
+                priced[idx] += len(usd_arr) - unknown
                 bucket_usd[idx] = value
                 bucket_tok[idx] += sum(tok_arr)
                 continue
@@ -330,12 +350,17 @@ def _build_series_from_arrays(
                 idx = 0
             elif idx > last_bucket:
                 idx = last_bucket
-            bucket_usd[idx] += usd_arr[i]
+            if math.isnan(usd_arr[i]):
+                missing[idx] += 1
+            else:
+                priced[idx] += 1
+                bucket_usd[idx] += usd_arr[i]
             bucket_tok[idx] += tok_arr[i]
 
     points: list[dict] = []
     running_usd = 0.0
     running_tok = 0
+    priced_so_far = missing_so_far = 0
     for idx in range(bucket_count):
         point_end = span_start + timedelta(seconds=step * (idx + 1))
         local_end = point_end.astimezone(zone)
@@ -343,15 +368,21 @@ def _build_series_from_arrays(
             label = local_end.strftime("%I:%M %p").lstrip("0")
         elif period in {"week", "month"}:
             label = local_end.strftime("%b %d").replace(" 0", " ")
+            if step < 86400:
+                label += " " + local_end.strftime("%I:%M %p").lstrip("0")
         else:
             label = local_end.strftime("%b %d, %Y").replace(" 0", " ")
         running_usd += bucket_usd[idx]
         running_tok += bucket_tok[idx]
+        priced_so_far += priced[idx]
+        missing_so_far += missing[idx]
         points.append(
             {
                 "label": label,
-                "bucketUsd": float(bucket_usd[idx]),
-                "cumulativeUsd": float(running_usd),
+                "bucketUsd": bucket_usd[idx] if priced[idx] or not missing[idx] else None,
+                "bucketUsdComplete": not missing[idx],
+                "cumulativeUsd": running_usd if priced_so_far or not missing_so_far else None,
+                "cumulativeUsdComplete": not missing_so_far,
                 "tokens": bucket_tok[idx],
                 "cumulativeTokens": running_tok,
             }
@@ -570,7 +601,7 @@ def _plan_comparison(settings, report: dict, *, now: datetime, machine: str) -> 
         return None
     local_today = now.astimezone(ZoneInfo(settings.timezone)).date()
     with connect_readonly(settings.database_path) as connection:
-        accrual, _ = aggregate._subscription_cost(
+        accrual, by_tool = aggregate._subscription_cost(
             connection, active_from, now, settings.timezone, cap_date=local_today
         )
     total = report.get("total") or {}
@@ -580,6 +611,7 @@ def _plan_comparison(settings, report: dict, *, now: datetime, machine: str) -> 
     )
     return {
         "accruedUsd": float(accrual),
+        "accruedByTool": {key: float(cost) for key, cost in by_tool.items()},
         "multiple": multiple,
         "basis": basis,
         "method": "Reference value versus configured plan cost accrued over the same span.",

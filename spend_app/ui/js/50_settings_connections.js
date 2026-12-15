@@ -444,9 +444,7 @@ function planSettingsHtml() {
   if (!data) return `${status}<div><button class="btn-secondary" id="reloadPlansBtn" type="button">Reload plans</button></div>`;
   const rows = [];
   const endedRows = [];
-  const termMonthly = term => planMonthlyEquiv({ amountUsd: Number(term.amount_usd) || null, cadence: term.cadence });
   const activeTerms = data.plans.map(plan => plan.terms.find(term => term.status === "active")).filter(Boolean);
-  const activeMonthlyTotal = activeTerms.reduce((sum, item) => sum + (termMonthly(item) || 0), 0);
   const shared = sharedPlanSources(activeTerms.map(item => item.tool_key));
   const provList = state.report ? getNormalizedProviders(state.report).filter(p => !p.organization) : [];
   for (const plan of data.plans) {
@@ -460,7 +458,7 @@ function planSettingsHtml() {
     const roiChip = current && state.machine === "all" && state.report?.scope !== "local-fallback" && !usageScopeChanging
       ? (() => {
           if (shared.has(planSourceKey(term.tool_key))) return '<span class="plan-roi-badge">Shared usage</span>';
-          const pCost = planAccruedCost(termMonthly(term), activeMonthlyTotal, state.report && state.report.plans);
+          const pCost = planAccruedCost(state.report?.plans, term.tool_key, activeTerms.length, term.amount_usd);
           const val = matchProvidersValue(term.tool_key, provList);
           if (pCost === null) return "";
           const partial = matchProvidersUnpriced(term.tool_key, provList);
