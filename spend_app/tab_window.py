@@ -994,6 +994,8 @@ class TabBridge:
         """Pin a specific provider/limit to the corner pill (or ``None`` for Auto)."""
         if hasattr(self._bridge, "set_pill_limit"):
             result = self._bridge.set_pill_limit(value)
+            if isinstance(result, dict) and result.get("ok") is False:
+                return {**result, "state": self._build_payload()}
             chosen = result.get("pillLimit") if isinstance(result, dict) else normalize_pill_limit(value)
         else:
             chosen = self._model.set_pill_limit(value)

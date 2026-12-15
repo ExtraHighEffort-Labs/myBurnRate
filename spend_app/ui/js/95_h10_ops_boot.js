@@ -830,8 +830,12 @@ function drawWeekCard(week) {
 
   const from = new Date(week.from || Date.now());
   const to = new Date(week.to || Date.now());
-  const range = from.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " – " +
-    to.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const formatDay = (date, year) => {
+    const opts = { month: "short", day: "numeric", year };
+    try { return date.toLocaleDateString("en-US", { ...opts, timeZone: week.timezone }); }
+    catch { return date.toLocaleDateString("en-US", opts); }
+  };
+  const range = formatDay(from) + " – " + formatDay(to, "numeric");
   ctx.fillStyle = muted;
   ctx.font = "20px " + bodyFont;
   ctx.textAlign = "right";
@@ -848,13 +852,15 @@ function drawWeekCard(week) {
   ctx.fillText(headline, 80, 265, 650);
   ctx.fillStyle = muted;
   ctx.font = "25px " + bodyFont;
-  ctx.fillText("of AI coding at published API rates", 84, 312);
+  ctx.fillText("in recorded usage value", 84, 312);
   if (week.planUsd > 0 && week.usd != null && week.scope !== "computer" && week.scope !== "local-fallback") {
     ctx.fillStyle = accent;
     ctx.font = "600 25px " + bodyFont;
-    const times = Number(week.usd) / Number(week.planUsd);
+    const legacy = !Object.hasOwn(week, "planMultiple");
+    const times = legacy ? Number(week.usd) / Number(week.planUsd) : finiteOrNull(week.planMultiple);
+    const prefix = legacy ? valuePrefix : week.planBasis === "lower_bound" ? "≥" : "";
     ctx.fillText(
-      "on " + fmtMoney(week.planUsd) + " of plans" + (times >= 1.5 ? " · " + valuePrefix + times.toFixed(1) + "× the plan cost" : ""),
+      "Plan cost " + fmtMoney(week.planUsd) + (times >= 1.5 ? " · " + prefix + times.toFixed(1) + "× in comparable usage" : ""),
       84,
       352,
       650
@@ -889,7 +895,7 @@ function drawWeekCard(week) {
     const y = 240 + index * 70;
     ctx.fillStyle = ink;
     ctx.font = "600 22px " + bodyFont;
-    const cost = fmtMoney(tool.usd);
+    const cost = (tool.complete === false ? "≥" : "") + fmtMoney(tool.usd);
     ctx.save();
     ctx.font = "20px " + bodyFont;
     const costWidth = Math.min(170, ctx.measureText(cost).width);
@@ -975,16 +981,32 @@ function getDismissedPlans() {
   }
 }
 
+// An older setup read can return after a save, a dismissal or a newer read.
+let suggestionRevision = 0;
+function invalidatePlanSuggestion(toolKey) {
+  ++suggestionRevision;
+  state.lastPlanCheckAt = 0;
+  const banner = document.getElementById("hudQuickPlan");
+  if (banner && banner.dataset.planTool === toolKey && !state.savingQuickPlan) {
+    banner.hidden = true;
+    banner.replaceChildren();
+    delete banner.dataset.planKey;
+    delete banner.dataset.planTool;
+  }
+}
+
 async function checkSuggestedPlan(force = false) {
   const banner = document.getElementById("hudQuickPlan");
   if (!banner || !apiHas("get_setup_check")) return;
   if (state.savingQuickPlan) return;
   if (!force && Date.now() - state.lastPlanCheckAt < 60000) return;
-  state.lastPlanCheckAt = Date.now();
+  const revision = ++suggestionRevision;
+  state.lastPlanCheckAt = 0;
   try {
     const res = await window.pywebview.api.get_setup_check();
-    if (state.savingQuickPlan) return;
-    if (!res || !res.ok || !res.check) return;
+    if (revision !== suggestionRevision || state.savingQuickPlan) return;
+    if (!res?.ok || !res.check) return;
+    state.lastPlanCheckAt = Date.now();
     const suggestions = res.check.plans?.suggestions || [];
     const dismissed = new Set(getDismissedPlans());
     const sug = suggestions.find(item => !dismissed.has(String(item.lane || item.tool_key || "")));
@@ -997,7 +1019,7 @@ async function checkSuggestedPlan(force = false) {
     const laneKey = String(sug.lane || sug.tool_key || "");
     const existingInput = banner.querySelector("#quickPlanPriceInput");
     const samePlan = !banner.hidden && banner.dataset.planKey === laneKey;
-    if (!force && samePlan && existingInput && (banner.contains(document.activeElement) || existingInput.dataset.dirty === "1")) {
+    if (samePlan && existingInput && (banner.contains(document.activeElement) || existingInput.dataset.dirty === "1")) {
       return;
     }
     const amount = Number(sug.amount_usd || 0);
@@ -1005,6 +1027,7 @@ async function checkSuggestedPlan(force = false) {
     const cadence = String(sug.cadence || "monthly");
     const cadenceShort = cadence === "monthly" ? "mo" : cadence;
     banner.dataset.planKey = laneKey;
+    banner.dataset.planTool = sug.tool_key;
     banner.innerHTML = `
       <div class="quick-plan-copy">
         <span>Track <strong>${esc(sug.name)}</strong>${amountVal ? ` ($${esc(amountVal)}/${esc(cadence)})` : ""}?</span>
@@ -1059,6 +1082,10 @@ async function checkSuggestedPlan(force = false) {
         errEl.hidden = true;
       }
       state.savingQuickPlan = true;
+      ++suggestionRevision;
+      const dismiss = document.getElementById("quickPlanDismissBtn");
+      priceEl.readOnly = true;
+      dismiss.disabled = true;
       btn.disabled = true;
       btn.textContent = "Saving…";
       try {
@@ -1070,8 +1097,8 @@ async function checkSuggestedPlan(force = false) {
           banner.innerHTML = "";
           delete banner.dataset.planKey;
           showToast(`Added ${sug.name}`);
+          markPlanReportPending();
           await loadUsage(true, false);
-          state.savingQuickPlan = false;
           setTimeout(() => checkSuggestedPlan(true), 250);
         } else {
           const msg = (saveRes && saveRes.error) || "Could not save plan";
@@ -1089,7 +1116,9 @@ async function checkSuggestedPlan(force = false) {
         showToast("Could not save plan");
       } finally {
         state.savingQuickPlan = false;
-        if (btn && btn.isConnected) {
+        if (btn.isConnected) {
+          priceEl.readOnly = false;
+          dismiss.disabled = false;
           btn.disabled = false;
           btn.textContent = "Confirm";
         }
@@ -1097,6 +1126,8 @@ async function checkSuggestedPlan(force = false) {
     });
 
     document.getElementById("quickPlanDismissBtn").addEventListener("click", () => {
+      if (state.savingQuickPlan) return;
+      ++suggestionRevision;
       const next = [...new Set([...getDismissedPlans(), laneKey])];
       try { localStorage.setItem("burnrate:hud-dismissed-plans", JSON.stringify(next)); } catch (err) {}
       banner.hidden = true;

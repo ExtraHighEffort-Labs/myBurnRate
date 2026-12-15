@@ -71,12 +71,23 @@ function cardReadingAge(infos) {
 }
 
 
+function currentWindow(w) {
+  const hours = hoursUntil(w.resetsAt);
+  return !w.unavailable && !w.stale && (hours === null || hours > 0);
+}
+
+function currentUrgency(prov) {
+  const ranked = prov.windows?.find(w => w.limitKey === prov.urgency?.limitKey);
+  if (ranked && !currentWindow(ranked)) return "idle";
+  return String(prov.urgency?.level || "");
+}
+
 /* One limit as the card shows it: share left, tone, and the forecast and refill text.
    Tone thresholds are the page's long-standing ones (10% left, or dry within 2h, is "about to run out"). */
 function limitInfo(w) {
   const name = limitName(w);
   const key = String(w.limitKey || "");
-  const hasPct = !w.unavailable && w.remainingPct !== null && w.remainingPct !== undefined && Number.isFinite(Number(w.remainingPct));
+  const hasPct = currentWindow(w) && w.remainingPct !== null && w.remainingPct !== undefined && Number.isFinite(Number(w.remainingPct));
   if (!hasPct) {
     return { key, name, muted: true, why: String(w.reason || "").trim() || "Awaiting reading", rem: null, tone: "", dry: "", reset: "", detail: "" };
   }
@@ -144,9 +155,9 @@ function fundsRunwayText(prov, w) {
 
 /* Anything to read a limit or a balance from: a measured window, funds, or an older service's headline. */
 function hasReading(prov) {
-  const measured = (prov.windows || []).some(w => !w.unavailable && (finiteOrNull(w.remainingPct) !== null || (w.unit === "usd" && finiteOrNull(w.remainingUsd) !== null)));
+  const measured = (prov.windows || []).some(w => currentWindow(w) && (finiteOrNull(w.remainingPct) !== null || (w.unit === "usd" && finiteOrNull(w.remainingUsd) !== null)));
   const kind = prov.remaining && prov.remaining.kind;
-  return measured || finiteOrNull(prov.fundsRemainingUsd) !== null || kind === "quota" || kind === "balance";
+  return measured || (!prov.windows?.length && (finiteOrNull(prov.fundsRemainingUsd) !== null || kind === "quota" || kind === "balance"));
 }
 
 /* The provider's headline limit: the one the service ranked most urgent (urgency.limitKey, the same
@@ -167,9 +178,9 @@ function cardSummary(prov, windows) {
   if (prov.quotaNote) {
     return { head: "—", tone: "is-muted", sub: "", bars: [], note: String(prov.quotaNote), extra: "", age: null };
   }
-  const level = prov.urgency && prov.urgency.level ? String(prov.urgency.level) : "";
+  const level = currentUrgency(prov);
   const rem = prov.remaining || {};
-  const isBalance = (w) => w.unit === "usd" && w.remainingUsd !== null && w.remainingUsd !== undefined;
+  const isBalance = (w) => currentWindow(w) && w.unit === "usd" && w.remainingUsd !== null && w.remainingUsd !== undefined;
   const balWin = windows.find(isBalance);
   const infos = windows.filter(w => !isBalance(w)).map(limitInfo);
   const head = headlineLimit(infos, prov);
@@ -223,11 +234,11 @@ function orderProviders(providers) {
 
 const CALM_LEVELS = new Set(["ok", "balance", "idle"]);
 function isCalmProvider(prov) {
-  const level = prov.urgency && prov.urgency.level ? String(prov.urgency.level) : "";
+  const level = currentUrgency(prov);
   if (!CALM_LEVELS.has(level)) return false;
   const windows = Array.isArray(prov.windows) ? prov.windows : [];
   for (const w of windows) {
-    if (w.unit === "usd" || w.unavailable) continue;
+    if (w.unit === "usd" || !currentWindow(w)) continue;
     const rem = finiteOrNull(w.remainingPct);
     const resetH = hoursUntil(w.resetsAt);
     if (rem !== null && resetH !== null && resetH > 0 && (rem <= 0 || paceOf(w) || paceState(w) === "safe")) {
@@ -241,7 +252,7 @@ function renderLimitGroup(prov, idx, allowCalm = false) {
   const key = String(prov.key || "");
   const isOpen = state.expandedTools.has(key);
   const burn = prov.burn || {};
-  const level = prov.urgency && prov.urgency.level ? String(prov.urgency.level) : "";
+  const level = currentUrgency(prov);
   const isCalm = allowCalm && isCalmProvider(prov);
   const windows = Array.isArray(prov.windows) ? prov.windows : [];
   const profile = prov.profile ? String(prov.profile) : "";
@@ -262,7 +273,7 @@ function renderLimitGroup(prov, idx, allowCalm = false) {
       ? (creditMetered ? "No credits recorded today" : "No tokens recorded today")
       : creditMetered ? `Today: ${fmtCredits(dayValue)} credits` : `Today: ${fmtTokens(dayValue)} tokens`;
   const summary = cardSummary(prov, windows);
-  const creditWin = windows.find(w => w.unit === "credits" && w.remainingCredits !== null && w.remainingCredits !== undefined);
+  const creditWin = windows.find(w => currentWindow(w) && w.unit === "credits" && w.remainingCredits !== null && w.remainingCredits !== undefined);
   /* The reading's age is always in the quiet line; an old reading on a tool in use gets its own warning line instead. */
   const age = summary.age || null;
   const oldReading = age && age.flagged ? `Old reading · taken ${age.span}` : "";
@@ -532,19 +543,20 @@ function renderLimits(providers) {
 }
 
 function renderWindowItem(w) {
-  const cd = fmtCountdown(w.resetsAt);
+  const current = currentWindow(w);
+  const cd = current ? fmtCountdown(w.resetsAt) : "";
   const resetText = cd ? (cd === "resets soon" ? "Resets soon" : `Resets in ${cd}`) : "";
   let rightHtml = "";
   let usedText = "";
   let barPct = null;
   let barTone = "accent";
 
-  if (w.unit === "usd" && w.remainingUsd !== null && w.remainingUsd !== undefined) {
+  if (current && w.unit === "usd" && w.remainingUsd !== null && w.remainingUsd !== undefined) {
     const bal = Number(w.remainingUsd);
     rightHtml = `${esc(fmtMoney(bal))} left`;
     barPct = bal >= 25 ? 100 : Math.max(8, (bal / 25) * 100);
     barTone = bal < 1 ? "danger" : bal < 5 ? "warn" : "mint";
-  } else if (!w.unavailable && w.remainingPct !== null && w.remainingPct !== undefined) {
+  } else if (current && w.remainingPct !== null && w.remainingPct !== undefined) {
     const rem = Number(w.remainingPct);
     const used = Number(w.usedPct ?? (100 - rem));
     usedText = `${used.toFixed(0)}% used`;
@@ -559,8 +571,8 @@ function renderWindowItem(w) {
     rightHtml = `<span class="used-muted">Awaiting reading</span>`;
   }
 
-  const note = w.runway || w.forecast || w.reason || "";
-  const winTok = (w.windowTokens !== null && w.windowTokens !== undefined && w.windowTokens > 0)
+  const note = current ? w.runway || w.forecast || w.reason || "" : w.reason || "";
+  const winTok = (current && w.windowTokens !== null && w.windowTokens !== undefined && w.windowTokens > 0)
     ? `${fmtTokens(w.windowTokens)} tok in window`
     : "";
   const combinedNote = [winTok, note].filter(Boolean).join(" · ");
@@ -625,7 +637,8 @@ function paintSummary(data) {
     set("metricPlansNote", "of plan cost");
   } else {
     set("metricPlans", "—");
-    set("metricPlansNote", plans && Number(plans.accruedUsd) === 0 ? "no plans set" : "no plan data");
+    set("metricPlansNote", plans?.reference?.events === 0 && plans.accruedUsd > 0 ? "no comparison"
+      : plans && Number(plans.accruedUsd) === 0 ? "no plans set" : "no plan data");
   }
 }
 
@@ -681,32 +694,57 @@ function matchProvidersUnpriced(toolKey, providers) {
 /* The ledger includes actual start/end dates and price changes. A legacy
    account total can only be used directly for a single paid plan. */
 function planAccruedCost(plans, toolKey, count, amount) {
+  if (!(Number(amount) > 0)) return null;
   const cost = plans?.accruedByTool
     ? finiteOrNull(plans.accruedByTool[planSourceKey(toolKey)])
     : count === 1 && Number(amount) > 0 ? finiteOrNull(plans?.accruedUsd) : null;
   return cost > 0 ? cost : null;
 }
 
-function planRoiHtml(toolKey, periodCost, providers, maxVal) {
-  const val = matchProvidersValue(toolKey, providers);
-  if (periodCost !== null && periodCost > 0 && state.machine === "all" && state.report?.scope !== "local-fallback") {
-    if (val <= 0 && matchProvidersUnpriced(toolKey, providers)) {
-      return `<div class="plan-roi"><div class="plan-roi-track"></div><span class="plan-roi-badge">—</span></div>`;
-    }
+function planRoiHtml(toolKey, periodCost, providers, maxVal, comparison = null, compact = false) {
+  const val = comparison ? comparison.valueUsd : matchProvidersValue(toolKey, providers);
+  const incomplete = comparison ? !comparison.complete : matchProvidersUnpriced(toolKey, providers);
+  if (periodCost > 0 && state.machine === "all" && state.report?.scope !== "local-fallback") {
     const mult = val / periodCost;
+    const missing = comparison && !comparison.events;
+    const unknown = val <= 0 && incomplete;
+    const cls = missing || unknown ? "" : mult >= 1 ? "is-good" : "is-warn";
+    const label = missing ? "No comparable usage" : unknown ? "—"
+      : val > 0 ? `${fmtMultiple(mult)}${incomplete ? "+" : ""} · ${fmtMoney(val)}${compact ? "" : " value"}`
+      : compact ? "0×"
+      : comparison?.events || matchProviders(toolKey, providers).some(p => p.tokens > 0 || p.creditEvents > 0) ? "0× · $0.00 value" : "0× · unused";
+    const badge = `<span class="plan-roi-badge${cls ? " " + cls : ""}">${esc(label)}</span>`;
+    if (compact) return badge;
     const pct = Math.max(0, Math.min(100, mult * 100));
-    const good = mult >= 1;
-    const cls = good ? "is-good" : "is-warn";
-    const label = val > 0
-      ? `${fmtMultiple(mult)}${matchProvidersUnpriced(toolKey, providers) ? "+" : ""} · ${fmtMoney(val)} value`
-      : matchProviders(toolKey, providers).some(p => p.tokens > 0 || p.creditEvents > 0) ? "0× · $0.00 value" : "0× · unused";
-    return `<div class="plan-roi"><div class="plan-roi-track"><span class="plan-roi-fill ${cls}" style="width:${pct.toFixed(1)}%"></span></div><span class="plan-roi-badge ${cls}">${esc(label)}</span></div>`;
+    const fill = cls ? `<span class="plan-roi-fill ${cls}" style="width:${pct.toFixed(1)}%"></span>` : "";
+    const track = missing ? "" : `<div class="plan-roi-track">${fill}</div>`;
+    return `<div class="plan-roi">${track}${badge}</div>`;
   }
-  if (val > 0 && maxVal > 0) {
+  if (!compact && val > 0 && maxVal > 0) {
     const pct = Math.min(100, (val / maxVal) * 100);
-    return `<div class="plan-roi"><div class="plan-roi-track"><span class="plan-roi-fill" style="width:${pct.toFixed(1)}%"></span></div><span class="plan-roi-badge">${esc(fmtMoney(val))}${matchProvidersUnpriced(toolKey, providers) ? "+" : ""} API value</span></div>`;
+    return `<div class="plan-roi"><div class="plan-roi-track"><span class="plan-roi-fill" style="width:${pct.toFixed(1)}%"></span></div><span class="plan-roi-badge">${esc(fmtMoney(val))}${incomplete ? "+" : ""} API value</span></div>`;
   }
   return "";
+}
+
+function planComparisons(data, subs, providers) {
+  const paid = subs.filter(s => Number(s.amountUsd) > 0);
+  const shared = sharedPlanSources(paid.map(s => s.toolKey));
+  // Only older reports lack per-term comparisons. Keep hidden providers in
+  // historical amounts when the report supplies an unfiltered tool list.
+  const history = Array.isArray(data?.subscriptions) && data.tools?.length
+    ? data.tools.filter(t => !t.organization) : providers;
+  const maxVal = providers.reduce((m, p) => Math.max(m, Number(p.valueUsd || 0)), 0);
+  function roi(s, compact = false) {
+    if (data?.plans?.pending) return "";
+    if (Number(s.amountUsd) > 0 && shared.has(planSourceKey(s.toolKey))) {
+      const badge = '<span class="plan-roi-badge">Shared usage</span>';
+      return compact ? badge : `<div class="plan-roi">${badge}</div>`;
+    }
+    const cost = s.comparison?.accruedUsd ?? planAccruedCost(data?.plans, s.toolKey, paid.length, s.amountUsd);
+    return planRoiHtml(s.toolKey, cost, history, maxVal, s.comparison, compact);
+  }
+  return { shared, roi, maxVal };
 }
 
 function renderPlans(data, providers) {
@@ -719,17 +757,14 @@ function renderPlans(data, providers) {
     : (!state.h9SummaryScope || state.h9SummaryScope === h9ScopeKey()) && Array.isArray(state.h9Summary?.subscriptions)
     ? state.h9Summary.subscriptions.filter(s => s && s.name) : [];
   const rows = [];
-  const maxVal = providers.reduce((m, p) => Math.max(m, Number(p.valueUsd || 0)), 0);
-  const plans = data && data.plans || null;
-  const shared = sharedPlanSources(subs.map(s => s.toolKey));
+  const plans = data?.plans;
+  const { shared, roi, maxVal } = planComparisons(data, subs, providers);
   if (subs.length) {
     for (const s of subs) {
       rows.push({
         label: String(s.name),
         price: planPrice(s),
-        roi: shared.has(planSourceKey(s.toolKey))
-          ? '<div class="plan-roi"><span class="plan-roi-badge">Shared usage</span></div>'
-          : planRoiHtml(s.toolKey, planAccruedCost(plans, s.toolKey, subs.length, s.amountUsd), providers, maxVal),
+        roi: roi(s),
       });
     }
   } else if (!canManage) {
@@ -760,6 +795,7 @@ function renderPlans(data, providers) {
   if (plansMeta) plansMeta.textContent = hasAccrued ? `· ${fmtMoney(accrued)}` : "";
   card.classList.toggle("has-rows", rows.length > 0);
   paintPlanSummary(data, rows.length > 0, canManage, shared.size > 0);
+  if (state.settingsOpen && state.settingsTab === "plans") refreshPlanBadges();
 }
 
 function setActiveViewTab(view, animate = false) {

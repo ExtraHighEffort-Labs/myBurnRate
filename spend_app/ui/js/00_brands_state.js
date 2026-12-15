@@ -225,8 +225,12 @@ const state = {
   removeBusyId: null,
   signOutBusy: false,
   /* H11 settings */
-  setupScan: { status: "idle", data: null, scanning: false, startedAt: "", pollTimer: 0, pollStarted: 0, progressText: "", error: "", completeBusy: false, deferBusy: false },
-  notifications: { status: "idle", available: true, kinds: [], busyKey: "", testing: false, testStatus: "", testError: false },
+  setupScan: {
+    status: "idle", data: null, readId: 0, scanning: false, startedAt: "",
+    pollTimer: 0, pollStarted: 0, pollId: 0, appliedPoll: 0, progressText: "",
+    pendingConsent: [], consentRevision: 0, error: "", completeBusy: false, deferBusy: false
+  },
+  notifications: { status: "idle", available: true, kinds: [], pending: [], servicePending: false, testing: false, testStatus: "", testError: false },
   diagnostics: { busy: false, text: "", status: "", showBox: false, isError: false },
   syncTrigger: { busy: false, status: "", code: "", isError: false },
   forceReauthSignIn: false,

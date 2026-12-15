@@ -130,12 +130,30 @@ document.addEventListener("keydown", (e) => {
     closeH9Detail(true);
   }
 });
+let rangeSaveFailed = false;
+function saveSelectedRange() {
+  // Modern hosts persist analyticsWindow and its matching period atomically.
+  const full = apiHas("save_analytics_window");
+  if (!full && !apiHas("save_period")) return;
+  const warning = "Range not saved. Select it again to retry.";
+  rangeSaveFailed = false;
+  return savePreference("analyticsWindow", null, full ? state.analyticsWindow : state.period,
+    full ? "save_analytics_window" : "save_period", (saved, result) => {
+      rangeSaveFailed = !result?.ok;
+      if (rangeSaveFailed) showToast(warning);
+      else if (document.querySelector("#toast.show")?.textContent === warning) showToast("Range saved.");
+    });
+}
+
 document.querySelectorAll(".period-pill").forEach(btn => {
   btn.addEventListener("click", () => {
     const nextPeriod = btn.dataset.period;
     const nextWindow = h9WindowForPeriod(nextPeriod);
     if (nextPeriod === state.period && nextWindow === state.analyticsWindow &&
-        state.report?.period === nextPeriod && !usageScopeChanging && !isMoreWindowActive()) return;
+        state.report?.period === nextPeriod && !usageScopeChanging && !isMoreWindowActive()) {
+      if (rangeSaveFailed) saveSelectedRange();
+      return;
+    }
     state.period = nextPeriod;
     state.analyticsWindow = nextWindow;
     document.querySelectorAll(".period-pill").forEach(b => {
@@ -144,8 +162,7 @@ document.querySelectorAll(".period-pill").forEach(btn => {
       b.setAttribute("aria-pressed", String(on));
     });
     updatePeriodIndicator();
-    if (apiAvailable()) window.pywebview.api.save_period(state.period);
-    if (apiHas("save_analytics_window")) window.pywebview.api.save_analytics_window(state.analyticsWindow);
+    saveSelectedRange();
     renderH9Ranges();
     loadUsage(false, true, { fromSwitch: true });
   });

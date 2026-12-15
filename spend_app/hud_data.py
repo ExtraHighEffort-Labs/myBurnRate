@@ -38,7 +38,7 @@ def _burn_tools(provider_key: str) -> tuple[str, ...] | None:
     """Tool keys whose usage burns a plan card; an extra profile's card has its own."""
     if provider_key in BURN_TOOL_KEYS:
         return BURN_TOOL_KEYS[provider_key]
-    if provider_key.startswith(("claude-code-", "opencode-go-")):
+    if provider_key.startswith(("claude-code-", "opencode-go-", "codex-", "grok-", "muse-", "antigravity-")):
         return (provider_key,)
     return None
 
@@ -439,13 +439,15 @@ def week_card(settings, pricing, *, now: datetime, machine: str = "all") -> dict
     start = now - timedelta(days=7)
     mix = aggregate.TokenMix()
     by_tool: dict[str, Decimal] = defaultdict(Decimal)
+    incomplete: set[str] = set()
+    zone = ZoneInfo(settings.timezone)
+    comparison = None
+    events = []
     with connect_readonly(settings.database_path) as connection, aggregate._report_snapshot(connection):
         subscriptions = Decimal(0)
         if machine == "all":
             subscriptions, _ = aggregate._subscription_cost(connection, start, now, settings.timezone)
-        slices = aggregate._usage_slices(
-            connection, pricing, start, now, machine, ZoneInfo(settings.timezone)
-        )
+        slices = aggregate._usage_slices(connection, pricing, start, now, machine, zone)
         if slices is None:
             events = aggregate.usage_projection(connection, pricing, start, now, machine=machine)
             parts = aggregate._tracked_from_loaded(
@@ -455,25 +457,33 @@ def week_card(settings, pricing, *, now: datetime, machine: str = "all") -> dict
                 mix.add_event(event)
                 if event["spend"] is not None:
                     by_tool[event["tool_key"]] += event["spend"]
+                else:
+                    incomplete.add(event["tool_key"])
         else:
             parts = aggregate.TrackedParts(subscriptions=subscriptions)
             for _, groups in slices:
                 for (_, key), group in groups.items():
                     aggregate._combine_parts(parts, group.parts)
                     aggregate._combine_mix(mix, group.mix)
+                    if not group.parts.complete:
+                        incomplete.add(key)
                     if group.parts.valued_records:
                         by_tool[key] += group.parts.priced + group.parts.published
+        if subscriptions > 0:
+            comparison = aggregate.plan_comparison_for_window(connection, start, now, zone, slices, events)
     total = sum(by_tool.values(), Decimal(0))
     tools = sorted(by_tool.items(), key=lambda item: item[1], reverse=True)[:4]
     return {
         "from": aggregate._iso(start), "to": aggregate._iso(now), "days": 7,
+        "timezone": settings.timezone,
+        **({"planMultiple": comparison["multiple"], "planBasis": comparison["basis"]} if comparison else {}),
         "scope": "all-computers" if machine == "all" else "computer",
         "usd": aggregate._money(parts.usage_value),
         "complete": parts.complete,
         "planUsd": float(parts.subscriptions) if parts.subscriptions else None,
         "tokens": int(parts.tokens), "sessions": parts.sessions,
         "cacheReusePct": aggregate._cache_reuse(mix),
-        "tools": [{"name": aggregate.tool_name(key), "usd": float(value),
+        "tools": [{"name": aggregate.tool_name(key), "usd": float(value), "complete": key not in incomplete,
                    "sharePct": float(value / total * 100) if total else None} for key, value in tools if value > 0],
     }
 
@@ -535,9 +545,10 @@ def _window_start(limit_key: str, resets_at: str | None) -> datetime | None:
 
 def _lane_takes(provider_key: str, limit_key: str):
     """Antigravity and scoped Claude weekly pools meter subsets of models."""
-    if provider_key == "antigravity" and limit_key.startswith("gemini-"):
+    antigravity = provider_key == "antigravity" or provider_key.startswith("antigravity-")
+    if antigravity and limit_key.startswith("gemini-"):
         return lambda model: "gemini" in model
-    if provider_key == "antigravity" and limit_key.startswith("3p-"):
+    if antigravity and limit_key.startswith("3p-"):
         return lambda model: "gemini" not in model
     if (provider_key == "claude-code" or provider_key.startswith("claude-code-")) and limit_key.startswith("weekly-"):
         scope = limit_key[len("weekly-"):].lower()
@@ -570,7 +581,7 @@ def _model_name(provider_key: str, model_key: str) -> str:
     if model_key not in aggregate.MODEL_NAMES and (name == model_key or generic):
         client = "" if name == model_key else name[: -len(generic)].strip()
         name = " ".join(filter(None, [client, _pretty_slug(slug)]))
-    base = next((key for key in ("claude-code", "opencode-go") if provider_key.startswith(key + "-")), provider_key)
+    base = next((key for key in MODEL_PREFIXES if provider_key.startswith(key + "-")), provider_key)
     prefix = MODEL_PREFIXES.get(provider_key) or MODEL_PREFIXES.get(base)
     return name[len(prefix):] if prefix and name.startswith(prefix) and len(name) > len(prefix) else name
 

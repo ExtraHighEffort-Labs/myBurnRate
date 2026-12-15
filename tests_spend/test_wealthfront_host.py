@@ -608,7 +608,7 @@ def test_service_ownership_is_checked_cached_and_falls_back_on_failure():
     assert DesktopBridge(client, demo=True)._service_owns_plan_alerts() is False
 
 
-def test_low_quota_switch_mirrors_to_the_service_but_never_fails(tmp_path):
+def test_low_quota_switch_preserves_local_save_and_reports_service_failure(tmp_path):
     client = AlertClient({"available": True})
     bridge = DesktopBridge(client, preferences=tmp_path / "p.json")
     assert bridge.set_low_quota_alerts(False) == {"ok": True, "lowQuotaAlerts": False}
@@ -623,7 +623,10 @@ def test_low_quota_switch_mirrors_to_the_service_but_never_fails(tmp_path):
         raise DesktopError("service down")
 
     client.request = failing
-    assert bridge.set_low_quota_alerts(True) == {"ok": True, "lowQuotaAlerts": True}
+    failed = bridge.set_low_quota_alerts(True)
+    assert failed["ok"] is False and failed["servicePending"] and failed["error"]
+    assert failed["lowQuotaAlerts"] is True
+    assert json.loads((tmp_path / "p.json").read_text())["lowQuotaAlerts"] is True
     demo_client = AlertClient()
     demo = DesktopBridge(demo_client, demo=True)
     assert demo.set_low_quota_alerts(False)["ok"] is True

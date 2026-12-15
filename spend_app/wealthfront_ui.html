@@ -7073,8 +7073,12 @@ const state = {
   removeBusyId: null,
   signOutBusy: false,
   /* H11 settings */
-  setupScan: { status: "idle", data: null, scanning: false, startedAt: "", pollTimer: 0, pollStarted: 0, progressText: "", error: "", completeBusy: false, deferBusy: false },
-  notifications: { status: "idle", available: true, kinds: [], busyKey: "", testing: false, testStatus: "", testError: false },
+  setupScan: {
+    status: "idle", data: null, readId: 0, scanning: false, startedAt: "",
+    pollTimer: 0, pollStarted: 0, pollId: 0, appliedPoll: 0, progressText: "",
+    pendingConsent: [], consentRevision: 0, error: "", completeBusy: false, deferBusy: false
+  },
+  notifications: { status: "idle", available: true, kinds: [], pending: [], servicePending: false, testing: false, testStatus: "", testError: false },
   diagnostics: { busy: false, text: "", status: "", showBox: false, isError: false },
   syncTrigger: { busy: false, status: "", code: "", isError: false },
   forceReauthSignIn: false,
@@ -7289,7 +7293,7 @@ function filteredHeroSeries(summary) {
     }
     complete &&= bucket.bucketUsdComplete !== false && bucketUsd != null;
     return {
-      label: bucket.label,
+      label: bucket.endLabel || bucket.label,
       tokens: bucketTokens,
       cumulativeTokens: tokens,
       bucketUsd,
@@ -7436,7 +7440,7 @@ function renderChart(animate = false) {
 }
 
 function axisStartLabel(report, series, summary) {
-  const iso = summary?.window?.from || report?.activeFrom || (state.period !== "all" ? report?.from : null);
+  const iso = summary?.window?.from || report?.seriesFrom || report?.activeFrom || (state.period !== "all" ? report?.from : null);
   const t = iso ? Date.parse(iso) : NaN;
   if (Number.isFinite(t) && new Date(t).getUTCFullYear() >= 2000) {
     const shortWindow = summary ? H9_SHORT_WINDOWS.has(summary.window?.key) : state.period === "today";
@@ -7493,9 +7497,19 @@ function scrubTo(idx) {
   document.querySelectorAll("#chartSvg .ch-bar").forEach((b, i) => b.classList.toggle("on", i === idx));
   const pt = best[2];
   cancelAnimationFrame(heroAnimId);
-  const value = fmtMoney(wrap._hasValue ? pt.cumulativeUsd : null);
-  const partial = wrap._hasValue && pt.cumulativeUsd != null && pt.cumulativeUsdComplete === false;
-  setHeroValue(partial ? "≥" + value : value);
+  // Older all-tool breakdowns have a priced total but only token intervals.
+  // Only the final point has a defensible cumulative dollar amount.
+  const totals = !wrap._hasValue && state.tool === "all" && isMoreWindowActive()
+    ? filteredHeroSummary()?.totals : null;
+  const known = h9Finite(totals?.trackedValue) ?? h9Finite(totals?.knownValue);
+  if (known != null) {
+    setHeroValue(idx === wrap._coords.length - 1
+      ? (totals.trackedValue == null ? "≥" : "") + fmtMoney(known) : "—");
+  } else {
+    const value = fmtMoney(wrap._hasValue ? pt.cumulativeUsd : null);
+    const partial = wrap._hasValue && pt.cumulativeUsd != null && pt.cumulativeUsdComplete === false;
+    setHeroValue(partial ? "≥" + value : value);
+  }
   document.getElementById("heroTokens").textContent = `${fmtTokens(pt.cumulativeTokens)} tokens`;
   const added = wrap._unit === "tokens"
     ? (pt.tokens != null ? ` (+${fmtTokens(pt.tokens)} tokens)` : "")
@@ -7799,12 +7813,23 @@ function cardReadingAge(infos) {
 }
 
 
+function currentWindow(w) {
+  const hours = hoursUntil(w.resetsAt);
+  return !w.unavailable && !w.stale && (hours === null || hours > 0);
+}
+
+function currentUrgency(prov) {
+  const ranked = prov.windows?.find(w => w.limitKey === prov.urgency?.limitKey);
+  if (ranked && !currentWindow(ranked)) return "idle";
+  return String(prov.urgency?.level || "");
+}
+
 /* One limit as the card shows it: share left, tone, and the forecast and refill text.
    Tone thresholds are the page's long-standing ones (10% left, or dry within 2h, is "about to run out"). */
 function limitInfo(w) {
   const name = limitName(w);
   const key = String(w.limitKey || "");
-  const hasPct = !w.unavailable && w.remainingPct !== null && w.remainingPct !== undefined && Number.isFinite(Number(w.remainingPct));
+  const hasPct = currentWindow(w) && w.remainingPct !== null && w.remainingPct !== undefined && Number.isFinite(Number(w.remainingPct));
   if (!hasPct) {
     return { key, name, muted: true, why: String(w.reason || "").trim() || "Awaiting reading", rem: null, tone: "", dry: "", reset: "", detail: "" };
   }
@@ -7872,9 +7897,9 @@ function fundsRunwayText(prov, w) {
 
 /* Anything to read a limit or a balance from: a measured window, funds, or an older service's headline. */
 function hasReading(prov) {
-  const measured = (prov.windows || []).some(w => !w.unavailable && (finiteOrNull(w.remainingPct) !== null || (w.unit === "usd" && finiteOrNull(w.remainingUsd) !== null)));
+  const measured = (prov.windows || []).some(w => currentWindow(w) && (finiteOrNull(w.remainingPct) !== null || (w.unit === "usd" && finiteOrNull(w.remainingUsd) !== null)));
   const kind = prov.remaining && prov.remaining.kind;
-  return measured || finiteOrNull(prov.fundsRemainingUsd) !== null || kind === "quota" || kind === "balance";
+  return measured || (!prov.windows?.length && (finiteOrNull(prov.fundsRemainingUsd) !== null || kind === "quota" || kind === "balance"));
 }
 
 /* The provider's headline limit: the one the service ranked most urgent (urgency.limitKey, the same
@@ -7895,9 +7920,9 @@ function cardSummary(prov, windows) {
   if (prov.quotaNote) {
     return { head: "—", tone: "is-muted", sub: "", bars: [], note: String(prov.quotaNote), extra: "", age: null };
   }
-  const level = prov.urgency && prov.urgency.level ? String(prov.urgency.level) : "";
+  const level = currentUrgency(prov);
   const rem = prov.remaining || {};
-  const isBalance = (w) => w.unit === "usd" && w.remainingUsd !== null && w.remainingUsd !== undefined;
+  const isBalance = (w) => currentWindow(w) && w.unit === "usd" && w.remainingUsd !== null && w.remainingUsd !== undefined;
   const balWin = windows.find(isBalance);
   const infos = windows.filter(w => !isBalance(w)).map(limitInfo);
   const head = headlineLimit(infos, prov);
@@ -7951,11 +7976,11 @@ function orderProviders(providers) {
 
 const CALM_LEVELS = new Set(["ok", "balance", "idle"]);
 function isCalmProvider(prov) {
-  const level = prov.urgency && prov.urgency.level ? String(prov.urgency.level) : "";
+  const level = currentUrgency(prov);
   if (!CALM_LEVELS.has(level)) return false;
   const windows = Array.isArray(prov.windows) ? prov.windows : [];
   for (const w of windows) {
-    if (w.unit === "usd" || w.unavailable) continue;
+    if (w.unit === "usd" || !currentWindow(w)) continue;
     const rem = finiteOrNull(w.remainingPct);
     const resetH = hoursUntil(w.resetsAt);
     if (rem !== null && resetH !== null && resetH > 0 && (rem <= 0 || paceOf(w) || paceState(w) === "safe")) {
@@ -7969,7 +7994,7 @@ function renderLimitGroup(prov, idx, allowCalm = false) {
   const key = String(prov.key || "");
   const isOpen = state.expandedTools.has(key);
   const burn = prov.burn || {};
-  const level = prov.urgency && prov.urgency.level ? String(prov.urgency.level) : "";
+  const level = currentUrgency(prov);
   const isCalm = allowCalm && isCalmProvider(prov);
   const windows = Array.isArray(prov.windows) ? prov.windows : [];
   const profile = prov.profile ? String(prov.profile) : "";
@@ -7990,7 +8015,7 @@ function renderLimitGroup(prov, idx, allowCalm = false) {
       ? (creditMetered ? "No credits recorded today" : "No tokens recorded today")
       : creditMetered ? `Today: ${fmtCredits(dayValue)} credits` : `Today: ${fmtTokens(dayValue)} tokens`;
   const summary = cardSummary(prov, windows);
-  const creditWin = windows.find(w => w.unit === "credits" && w.remainingCredits !== null && w.remainingCredits !== undefined);
+  const creditWin = windows.find(w => currentWindow(w) && w.unit === "credits" && w.remainingCredits !== null && w.remainingCredits !== undefined);
   /* The reading's age is always in the quiet line; an old reading on a tool in use gets its own warning line instead. */
   const age = summary.age || null;
   const oldReading = age && age.flagged ? `Old reading · taken ${age.span}` : "";
@@ -8260,19 +8285,20 @@ function renderLimits(providers) {
 }
 
 function renderWindowItem(w) {
-  const cd = fmtCountdown(w.resetsAt);
+  const current = currentWindow(w);
+  const cd = current ? fmtCountdown(w.resetsAt) : "";
   const resetText = cd ? (cd === "resets soon" ? "Resets soon" : `Resets in ${cd}`) : "";
   let rightHtml = "";
   let usedText = "";
   let barPct = null;
   let barTone = "accent";
 
-  if (w.unit === "usd" && w.remainingUsd !== null && w.remainingUsd !== undefined) {
+  if (current && w.unit === "usd" && w.remainingUsd !== null && w.remainingUsd !== undefined) {
     const bal = Number(w.remainingUsd);
     rightHtml = `${esc(fmtMoney(bal))} left`;
     barPct = bal >= 25 ? 100 : Math.max(8, (bal / 25) * 100);
     barTone = bal < 1 ? "danger" : bal < 5 ? "warn" : "mint";
-  } else if (!w.unavailable && w.remainingPct !== null && w.remainingPct !== undefined) {
+  } else if (current && w.remainingPct !== null && w.remainingPct !== undefined) {
     const rem = Number(w.remainingPct);
     const used = Number(w.usedPct ?? (100 - rem));
     usedText = `${used.toFixed(0)}% used`;
@@ -8287,8 +8313,8 @@ function renderWindowItem(w) {
     rightHtml = `<span class="used-muted">Awaiting reading</span>`;
   }
 
-  const note = w.runway || w.forecast || w.reason || "";
-  const winTok = (w.windowTokens !== null && w.windowTokens !== undefined && w.windowTokens > 0)
+  const note = current ? w.runway || w.forecast || w.reason || "" : w.reason || "";
+  const winTok = (current && w.windowTokens !== null && w.windowTokens !== undefined && w.windowTokens > 0)
     ? `${fmtTokens(w.windowTokens)} tok in window`
     : "";
   const combinedNote = [winTok, note].filter(Boolean).join(" · ");
@@ -8353,7 +8379,8 @@ function paintSummary(data) {
     set("metricPlansNote", "of plan cost");
   } else {
     set("metricPlans", "—");
-    set("metricPlansNote", plans && Number(plans.accruedUsd) === 0 ? "no plans set" : "no plan data");
+    set("metricPlansNote", plans?.reference?.events === 0 && plans.accruedUsd > 0 ? "no comparison"
+      : plans && Number(plans.accruedUsd) === 0 ? "no plans set" : "no plan data");
   }
 }
 
@@ -8409,32 +8436,57 @@ function matchProvidersUnpriced(toolKey, providers) {
 /* The ledger includes actual start/end dates and price changes. A legacy
    account total can only be used directly for a single paid plan. */
 function planAccruedCost(plans, toolKey, count, amount) {
+  if (!(Number(amount) > 0)) return null;
   const cost = plans?.accruedByTool
     ? finiteOrNull(plans.accruedByTool[planSourceKey(toolKey)])
     : count === 1 && Number(amount) > 0 ? finiteOrNull(plans?.accruedUsd) : null;
   return cost > 0 ? cost : null;
 }
 
-function planRoiHtml(toolKey, periodCost, providers, maxVal) {
-  const val = matchProvidersValue(toolKey, providers);
-  if (periodCost !== null && periodCost > 0 && state.machine === "all" && state.report?.scope !== "local-fallback") {
-    if (val <= 0 && matchProvidersUnpriced(toolKey, providers)) {
-      return `<div class="plan-roi"><div class="plan-roi-track"></div><span class="plan-roi-badge">—</span></div>`;
-    }
+function planRoiHtml(toolKey, periodCost, providers, maxVal, comparison = null, compact = false) {
+  const val = comparison ? comparison.valueUsd : matchProvidersValue(toolKey, providers);
+  const incomplete = comparison ? !comparison.complete : matchProvidersUnpriced(toolKey, providers);
+  if (periodCost > 0 && state.machine === "all" && state.report?.scope !== "local-fallback") {
     const mult = val / periodCost;
+    const missing = comparison && !comparison.events;
+    const unknown = val <= 0 && incomplete;
+    const cls = missing || unknown ? "" : mult >= 1 ? "is-good" : "is-warn";
+    const label = missing ? "No comparable usage" : unknown ? "—"
+      : val > 0 ? `${fmtMultiple(mult)}${incomplete ? "+" : ""} · ${fmtMoney(val)}${compact ? "" : " value"}`
+      : compact ? "0×"
+      : comparison?.events || matchProviders(toolKey, providers).some(p => p.tokens > 0 || p.creditEvents > 0) ? "0× · $0.00 value" : "0× · unused";
+    const badge = `<span class="plan-roi-badge${cls ? " " + cls : ""}">${esc(label)}</span>`;
+    if (compact) return badge;
     const pct = Math.max(0, Math.min(100, mult * 100));
-    const good = mult >= 1;
-    const cls = good ? "is-good" : "is-warn";
-    const label = val > 0
-      ? `${fmtMultiple(mult)}${matchProvidersUnpriced(toolKey, providers) ? "+" : ""} · ${fmtMoney(val)} value`
-      : matchProviders(toolKey, providers).some(p => p.tokens > 0 || p.creditEvents > 0) ? "0× · $0.00 value" : "0× · unused";
-    return `<div class="plan-roi"><div class="plan-roi-track"><span class="plan-roi-fill ${cls}" style="width:${pct.toFixed(1)}%"></span></div><span class="plan-roi-badge ${cls}">${esc(label)}</span></div>`;
+    const fill = cls ? `<span class="plan-roi-fill ${cls}" style="width:${pct.toFixed(1)}%"></span>` : "";
+    const track = missing ? "" : `<div class="plan-roi-track">${fill}</div>`;
+    return `<div class="plan-roi">${track}${badge}</div>`;
   }
-  if (val > 0 && maxVal > 0) {
+  if (!compact && val > 0 && maxVal > 0) {
     const pct = Math.min(100, (val / maxVal) * 100);
-    return `<div class="plan-roi"><div class="plan-roi-track"><span class="plan-roi-fill" style="width:${pct.toFixed(1)}%"></span></div><span class="plan-roi-badge">${esc(fmtMoney(val))}${matchProvidersUnpriced(toolKey, providers) ? "+" : ""} API value</span></div>`;
+    return `<div class="plan-roi"><div class="plan-roi-track"><span class="plan-roi-fill" style="width:${pct.toFixed(1)}%"></span></div><span class="plan-roi-badge">${esc(fmtMoney(val))}${incomplete ? "+" : ""} API value</span></div>`;
   }
   return "";
+}
+
+function planComparisons(data, subs, providers) {
+  const paid = subs.filter(s => Number(s.amountUsd) > 0);
+  const shared = sharedPlanSources(paid.map(s => s.toolKey));
+  // Only older reports lack per-term comparisons. Keep hidden providers in
+  // historical amounts when the report supplies an unfiltered tool list.
+  const history = Array.isArray(data?.subscriptions) && data.tools?.length
+    ? data.tools.filter(t => !t.organization) : providers;
+  const maxVal = providers.reduce((m, p) => Math.max(m, Number(p.valueUsd || 0)), 0);
+  function roi(s, compact = false) {
+    if (data?.plans?.pending) return "";
+    if (Number(s.amountUsd) > 0 && shared.has(planSourceKey(s.toolKey))) {
+      const badge = '<span class="plan-roi-badge">Shared usage</span>';
+      return compact ? badge : `<div class="plan-roi">${badge}</div>`;
+    }
+    const cost = s.comparison?.accruedUsd ?? planAccruedCost(data?.plans, s.toolKey, paid.length, s.amountUsd);
+    return planRoiHtml(s.toolKey, cost, history, maxVal, s.comparison, compact);
+  }
+  return { shared, roi, maxVal };
 }
 
 function renderPlans(data, providers) {
@@ -8447,17 +8499,14 @@ function renderPlans(data, providers) {
     : (!state.h9SummaryScope || state.h9SummaryScope === h9ScopeKey()) && Array.isArray(state.h9Summary?.subscriptions)
     ? state.h9Summary.subscriptions.filter(s => s && s.name) : [];
   const rows = [];
-  const maxVal = providers.reduce((m, p) => Math.max(m, Number(p.valueUsd || 0)), 0);
-  const plans = data && data.plans || null;
-  const shared = sharedPlanSources(subs.map(s => s.toolKey));
+  const plans = data?.plans;
+  const { shared, roi, maxVal } = planComparisons(data, subs, providers);
   if (subs.length) {
     for (const s of subs) {
       rows.push({
         label: String(s.name),
         price: planPrice(s),
-        roi: shared.has(planSourceKey(s.toolKey))
-          ? '<div class="plan-roi"><span class="plan-roi-badge">Shared usage</span></div>'
-          : planRoiHtml(s.toolKey, planAccruedCost(plans, s.toolKey, subs.length, s.amountUsd), providers, maxVal),
+        roi: roi(s),
       });
     }
   } else if (!canManage) {
@@ -8488,6 +8537,7 @@ function renderPlans(data, providers) {
   if (plansMeta) plansMeta.textContent = hasAccrued ? `· ${fmtMoney(accrued)}` : "";
   card.classList.toggle("has-rows", rows.length > 0);
   paintPlanSummary(data, rows.length > 0, canManage, shared.size > 0);
+  if (state.settingsOpen && state.settingsTab === "plans") refreshPlanBadges();
 }
 
 function setActiveViewTab(view, animate = false) {
@@ -8996,7 +9046,8 @@ function paintPlanSummary(data, hasPlans, canManage, shared) {
   const card = document.getElementById("planSummary");
   const empty = document.getElementById("plansEmpty");
   const accrued = finiteOrNull(data.plans?.accruedUsd);
-  const total = data.total;
+  const reference = data.plans?.reference;
+  const total = reference || data.total;
   const account = state.machine === "all" && data.scope !== "local-fallback";
   const visible = data.scope !== "unavailable" && !!total && (hasPlans || accrued > 0);
   card.hidden = !visible;
@@ -9005,7 +9056,8 @@ function paintPlanSummary(data, hasPlans, canManage, shared) {
   });
   empty.hidden = hasPlans;
   if (!hasPlans) {
-    empty.textContent = data.scope === "unavailable" ? "Plan usage is unavailable." :
+    empty.textContent = data.plans?.pending ? "Refresh usage to see the updated plans." :
+      data.scope === "unavailable" ? "Plan usage is unavailable." :
       canManage ? "Open Manage to review or add subscription prices." : "No plan details available for this selection.";
   }
   if (!visible) return;
@@ -9015,15 +9067,23 @@ function paintPlanSummary(data, hasPlans, canManage, shared) {
   const measured = finiteOrNull(total.valueUsd);
   const multiple = account && accrued > 0 && measured != null ? finiteOrNull(data.plans?.multiple) : null;
   document.getElementById("planRange").textContent = span + " · API value";
+  if (data.plans?.pending) {
+    document.getElementById("planValue").textContent = "—";
+    document.getElementById("planCost").textContent = "—";
+    document.getElementById("planContext").textContent = "Refresh usage to compare the updated plans.";
+    return;
+  }
   document.getElementById("planValue").textContent = measured != null
-    ? fmtMoney(measured) + (partial ? "+" : "") : total.events === 0 ? "$0.00" : "Unpriced";
+    ? fmtMoney(measured) + (partial ? "+" : "") : total.events === 0 ? (reference ? "—" : "$0.00") : "Unpriced";
   document.getElementById("planCost").textContent = account && accrued != null ? fmtMoney(accrued) : "—";
   const note = data.scope === "local-fallback" ? "Reconnect to the hub to compare plan costs." :
     !account ? "Select All computers to compare with plan costs." :
     multiple != null ? fmtMultiple(multiple) + (partial || data.plans.basis === "lower_bound" ? "+" : "") + " the accrued cost." :
+    reference && !reference.events && accrued > 0 ? "No comparable usage." :
     partial ? "Some usage could not be priced." : "No comparable plan cost for this period.";
   document.getElementById("planContext").textContent = note +
-    " Includes all tools. API value is an estimate, separate from your bill." +
+    (reference ? " Includes usage during paid plan dates." : " Includes all tools.") +
+    " API value is an estimate, separate from your bill." +
     (shared ? " Shared usage counts once in the total. The source cannot split it by subscription." : "");
 }
 
@@ -9184,6 +9244,8 @@ async function loadOnboarding(opts = {}) {
   const run = (async () => {
     let next = null;
     let scanRes = null;
+    const scanRead = ++state.setupScan.readId;
+    const consentRevision = state.setupScan.consentRevision;
     try {
       const [obSettled, scanSettled] = await Promise.allSettled([
         window.pywebview.api.get_onboarding_data(),
@@ -9193,7 +9255,10 @@ async function loadOnboarding(opts = {}) {
       if (res && res.ok && (Array.isArray(res.tools) || Array.isArray(res.apiSources))) next = res;
       scanRes = scanSettled.status === "fulfilled" ? scanSettled.value : null;
     } catch (err) { next = null; }
-    if (scanRes && scanRes.ok) {
+    if (scanRead !== state.setupScan.readId) {
+      if (next && state.setupScan.data) next.scan = state.setupScan.data;
+    } else if (scanRes && scanRes.ok) {
+      h11PreserveConsent(scanRes, consentRevision);
       state.setupScan.data = scanRes;
       state.setupScan.status = "ready";
       state.setupScan.error = "";
@@ -9832,7 +9897,8 @@ async function confirmOnboardingPlan(laneKey) {
       delete ob.planDrafts[laneKey];
       showToast(`Added ${sug.name || "plan"}`);
       announce(`Added ${sug.name || "plan"}`);
-      state.lastPlanCheckAt = 0;
+      invalidatePlanSuggestion(sug.tool_key);
+      markPlanReportPending();
       await h11RefreshSetupScan(true);
       await checkSuggestedPlan(true);
       await loadUsage(true, false);
@@ -9998,7 +10064,13 @@ function toggleProviderByKey(key) {
     state.expandedTools.delete(key);
     item.classList.remove("open");
     // Let the height transition finish before releasing the breakdown.
-    const clear = () => { if (!item.classList.contains("open")) drawer.replaceChildren(); };
+    const clear = () => {
+      if (item.classList.contains("open") || !item.isConnected) return;
+      // A reorder can pause the collapse until the pointer is released.
+      const motion = drawer.getAnimations().find(a => a.transitionProperty === "grid-template-rows");
+      if (motion && motion.playState !== "finished") motion.finished.then(clear, () => {});
+      else drawer.replaceChildren();
+    };
     if (prefersReducedMotion()) clear();
     else setTimeout(clear, 300);
   } else {
@@ -10014,7 +10086,7 @@ function toggleProviderByKey(key) {
     // A disclosure opened next to the dock can be completely below the fold.
     // Reveal the breakdown without moving its button out of view.
     requestAnimationFrame(() => {
-      if (!item.isConnected || !item.classList.contains("open") || !item.getClientRects().length) return;
+      if (dragState.pointerId !== null || !item.isConnected || !item.classList.contains("open") || !item.getClientRects().length) return;
       const scroller = document.getElementById("scrollBody");
       const bounds = scroller.getBoundingClientRect();
       const box = item.querySelector(".drawer-box").getBoundingClientRect();
@@ -10028,7 +10100,8 @@ function toggleProviderByKey(key) {
 /* Keep every card in its original layout slot until the pointer is released. */
 const dragState = {
   pointerId: null, item: null, row: null, active: false, pendingRender: false,
-  startY: 0, grabY: 0, lastClientY: 0, before: null, autoScrollRaf: 0
+  startX: 0, startY: 0, startScroll: 0, grabY: 0, lastClientY: 0, before: null, autoScrollRaf: 0,
+  motions: [], moved: false, width: 0, height: 0
 };
 
 let orderWrite = Promise.resolve();
@@ -10152,9 +10225,16 @@ function bindProviderInteractions() {
     const row = e.target.closest(".provider-row");
     if (!row) return;
     const item = row.closest(".provider-item");
+    // Keep the hit targets stationary even if a neighboring disclosure was
+    // still changing height at pointerdown. Resume only transitions we paused.
+    const motions = list.getAnimations({ subtree: true }).filter(a =>
+      a.transitionProperty === "grid-template-rows" && a.playState === "running" &&
+      a.effect?.target?.classList.contains("drawer-collapse"));
+    for (const motion of motions) motion.pause();
     // Preserve the grab point even when catching an in-flight drop.
     const grabY = e.clientY - item.getBoundingClientRect().top;
     Object.assign(dragState, { pointerId: e.pointerId, row, item, grabY,
+      motions, moved: false, width: window.innerWidth, height: window.innerHeight, startX: e.clientX, startScroll: scroller.scrollTop,
       startY: e.clientY, lastClientY: e.clientY, before: item.nextElementSibling });
     if (e.isTrusted) row.setPointerCapture(e.pointerId);
   });
@@ -10200,6 +10280,7 @@ function bindProviderInteractions() {
 
   scroller.addEventListener("scroll", () => {
     if (dragState.active) updateDraggedPosition();
+    else if (dragState.pointerId !== null && scroller.scrollTop !== dragState.startScroll) dragState.moved = true;
   }, { passive: true });
 
   function track(e) {
@@ -10209,6 +10290,7 @@ function bindProviderInteractions() {
       return;
     }
     if (!dragState.active) {
+      if (Math.abs(e.clientX - dragState.startX) >= 6) dragState.moved = true;
       if (Math.abs(e.clientY - dragState.startY) < 6) return;
       stopProviderMotion(dragState.item);
       dragState.active = true;
@@ -10224,13 +10306,15 @@ function bindProviderInteractions() {
   function finishDrag(commit) {
     if (dragState.pointerId === null) return;
     const { item, row, pointerId, before, active } = dragState;
+    const motions = dragState.motions;
+    dragState.motions = [];
+    state.suppressNextClick = active || !commit || dragState.moved || scroller.scrollTop !== dragState.startScroll;
     const hadPendingRender = dragState.pendingRender;
     cancelAnimationFrame(dragState.autoScrollRaf);
     Object.assign(dragState, { pointerId: null, item: null, row: null, before: null,
       active: false, pendingRender: false, autoScrollRaf: 0 });
     if (row.hasPointerCapture(pointerId)) row.releasePointerCapture(pointerId);
     if (active) {
-      state.suppressNextClick = true;
       document.body.classList.remove("dragging-active");
       list.removeAttribute("data-drop");
       list.style.removeProperty("--drop-y");
@@ -10248,6 +10332,9 @@ function bindProviderInteractions() {
       }
       syncUiBusy();
     }
+    for (const motion of motions) {
+      if (motion.playState === "paused") motion.play();
+    }
     function flushPendingRender() {
       if (state.report) renderReport(state.report, false);
     }
@@ -10255,9 +10342,15 @@ function bindProviderInteractions() {
     if (hadPendingRender) setTimeout(flushPendingRender, 0);
   }
 
+  // A layout change can move the whole list to another column while held.
+  const resized = () => dragState.width !== window.innerWidth || dragState.height !== window.innerHeight;
+  window.addEventListener("resize", () => {
+    if (dragState.pointerId !== null && resized()) finishDrag(false);
+  });
   window.addEventListener("pointermove", track);
   window.addEventListener("pointerup", e => {
     if (e.pointerId !== dragState.pointerId) return;
+    if (resized()) return finishDrag(false);
     track(e);
     finishDrag(true);
   });
@@ -10279,6 +10372,18 @@ function showUsageFailure(res) {
   const parts = loadErrorParts(res, fallback);
   showLoadError(res, fallback);
   if (upgradeStateLatched()) return;
+  if (state.h9View === "detail" && !state.h9EntityData) {
+    setH9DetailStatus("Could not load this computer’s usage. ");
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "btn-secondary";
+    retry.textContent = "Retry";
+    retry.addEventListener("click", () => {
+      setH9DetailStatus("Loading detail…");
+      loadUsage(false, true, { fromSwitch: true });
+    });
+    document.getElementById("h9DetailStatus").append(retry);
+  }
   showToast(res?.error || fallback);
   const badge = document.getElementById("liveBadge");
   badge.classList.remove("pending");
@@ -10318,6 +10423,7 @@ function showReportChange(phase = "") {
   const loading = phase === "loading";
   const wasRetrying = document.activeElement === retry;
   usageScopeChanging = !!phase;
+  if (phase && state.settingsOpen && state.settingsTab === "plans") refreshPlanBadges();
   stack.classList.toggle("is-changing-report", usageScopeChanging);
   notice.hidden = !phase;
   notice.dataset.loading = String(loading);
@@ -10483,8 +10589,8 @@ async function loadUsage(restart = false, animateChart = false, opts = {}) {
         else showReportChange("failed");
       }
       btn.classList.remove("spinning");
-      if (!state.h9InFlight) setHeroSwitching(false);
     }
+    if (!usageInFlight && !state.h9InFlight) setHeroSwitching(false);
   }
 }
 
@@ -10505,6 +10611,19 @@ function closeScopePopover(returnFocus = true) {
 /* Anchor the menu to whichever edge of the trigger keeps it on screen. In the
    narrow layout the trigger wraps to the left of a second row, so right-edge
    anchoring would push the 194px menu past the window's left edge. */
+function fitMenuHeight(pop, rect, alignLeft = false) {
+  const height = document.documentElement.clientHeight || window.innerHeight;
+  const below = Math.max(0, Math.floor(height - rect.bottom - 13));
+  const above = Math.max(0, Math.floor(rect.top - 13));
+  const flip = above > below && pop.scrollHeight + 2 > below;
+  const available = Math.min(340, flip ? above : below);
+  pop.style.maxHeight = available + "px";
+  pop.style.overflowY = "auto";
+  pop.style.top = flip ? "auto" : Math.round(rect.bottom + 5) + "px";
+  pop.style.bottom = flip ? Math.round(height - rect.top + 5) + "px" : "auto";
+  pop.style.transformOrigin = (flip ? "bottom " : "top ") + (alignLeft ? "left" : "right");
+}
+
 function positionScopePopover() {
   const pop = document.getElementById("scopePopover");
   const btnRect = document.getElementById("scopeBtn").getBoundingClientRect();
@@ -10515,10 +10634,9 @@ function positionScopePopover() {
   const preferred = alignLeft ? btnRect.left : btnRect.right - width;
   const left = Math.max(margin, Math.min(Math.round(preferred), viewW - width - margin));
   pop.style.width = `${width}px`;
-  pop.style.top = `${Math.round(btnRect.bottom + 5)}px`;
   pop.style.left = `${left}px`;
   pop.style.right = "auto";
-  pop.style.transformOrigin = alignLeft ? "top left" : "top right";
+  fitMenuHeight(pop, btnRect, alignLeft);
 }
 
 function toggleScopePopover() {
@@ -10529,8 +10647,6 @@ function toggleScopePopover() {
     closeScopePopover(true);
     return;
   }
-  positionScopePopover();
-
   const machines = state.report?.machines || [];
   const items = [{ id: "all", name: "All computers", online: true }, ...machines];
   pop.innerHTML = items.map(m => `
@@ -10542,6 +10658,7 @@ function toggleScopePopover() {
       ${state.machine === m.id ? '<span aria-hidden="true">✓</span>' : ""}
     </button>
   `).join("");
+  positionScopePopover();
   pop.inert = false;
   pop.classList.add("open");
   back.classList.add("open");
@@ -10597,11 +10714,21 @@ window.openSettings = async function(tab = "sources", trigger = null) {
   await refreshSettingsData();
 };
 
+function rememberPlanDraft() {
+  const { editor, saving } = state.planSettings;
+  const form = document.getElementById("planEditor");
+  if (form && editor && !editor.preview && !saving) {
+    Object.assign(editor.values, Object.fromEntries(new FormData(form)));
+  }
+}
+
 window.closeSettings = function(returnFocus = true) {
   if (!state.settingsOpen) return;
+  rememberPlanDraft();
   /* H11 settings */
-  h11StopScanPollIfIdle();
   state.settingsOpen = false;
+  h11StopScanPollIfIdle();
+  settingsRequest++;
   state.forceReauthSignIn = false;
   const sheet = document.getElementById("settingsSheet");
   sheet.classList.remove("open");
@@ -10616,6 +10743,7 @@ window.closeSettings = function(returnFocus = true) {
 
 function setSettingsTab(tab, rerender = true) {
   const changed = tab !== state.settingsTab;
+  if (state.settingsTab === "plans") rememberPlanDraft();
   state.settingsTab = tab;
   const tabBar = document.querySelector(".sheet-tabs");
   const tabs = Array.from(document.querySelectorAll(".sheet-tab"));
@@ -10639,7 +10767,7 @@ function setSettingsTab(tab, rerender = true) {
   }
   if (tab === "plans" && !state.planSettings.editor) loadPlanSettings();
   /* H11 settings */
-  h11EnsureSettingsTabExtras(tab);
+  h11EnsureSettingsTabExtras(tab, true);
 }
 
 function sourcesEditorHasActiveDraft() {
@@ -10672,15 +10800,18 @@ function sourcesEditorHasActiveDraft() {
   return false;
 }
 
+let settingsRequest = 0;
 async function refreshSettingsData() {
   if (!apiAvailable()) return;
+  const request = ++settingsRequest;
   let res = null;
   try {
     res = await window.pywebview.api.get_settings_data();
   } catch (err) {
-    showToast("Could not load settings.");
+    if (request === settingsRequest) showToast("Could not load settings.");
     return;
   }
+  if (request !== settingsRequest) return;
   if (res && res.ok) {
     state.settingsData = res;
     if (state.settingsOpen && state.settingsTab !== "plans" && !sourcesEditorHasActiveDraft()) renderSettingsBody();
@@ -10926,6 +11057,40 @@ function planEditorHtml(editor, data, busy) {
     </div></form></div>`;
 }
 
+function planSettingsBadges(data) {
+  const report = state.report;
+  const badges = new Map();
+  if (!report || state.machine !== "all" || usageScopeChanging ||
+      ["local-fallback", "unavailable"].includes(report.scope) || report.plans?.pending) return badges;
+  const terms = data.plans.flatMap(plan => plan.terms.filter(t => t.status === "active" && Number(t.amount_usd) > 0));
+  const subs = Array.isArray(report.subscriptions) ? report.subscriptions.filter(s => s?.name)
+    : terms.map(t => ({ name: t.name, toolKey: t.tool_key, amountUsd: Number(t.amount_usd), cadence: t.cadence }));
+  const providers = getNormalizedProviders(report).filter(p => !p.organization);
+  const { roi } = planComparisons(report, subs, providers);
+  for (const term of terms) {
+    // The settings and usage reads can straddle a price change. Never show
+    // the old term's value against the new price while waiting for usage.
+    const sub = subs.find(s => s.toolKey === term.tool_key && s.name === term.name &&
+      Number(s.amountUsd) === Number(term.amount_usd) && s.cadence === term.cadence);
+    if (sub) badges.set(String(term.id), roi(sub, true));
+  }
+  return badges;
+}
+
+function refreshPlanBadges() {
+  const { data, loading, editor } = state.planSettings;
+  if (!data || loading || editor) return;
+  // Keep the user's focus and expanded history intact on a background refresh.
+  const badges = planSettingsBadges(data);
+  for (const head of document.querySelectorAll("#sheetBody [data-plan-badge]")) {
+    const html = badges.get(head.dataset.planBadge) || "";
+    const old = head.querySelector(".plan-roi-badge");
+    if ((old?.outerHTML || "") === html) continue;
+    old?.remove();
+    if (html) head.insertAdjacentHTML("beforeend", html);
+  }
+}
+
 function planSettingsHtml() {
   const { data, loading, saving, editor, error } = state.planSettings;
   if (state.demo || !apiHas("get_plan_settings")) return '<div class="setting-note">Plan editing is unavailable here.</div>';
@@ -10934,9 +11099,7 @@ function planSettingsHtml() {
   if (!data) return `${status}<div><button class="btn-secondary" id="reloadPlansBtn" type="button">Reload plans</button></div>`;
   const rows = [];
   const endedRows = [];
-  const activeTerms = data.plans.map(plan => plan.terms.find(term => term.status === "active")).filter(Boolean);
-  const shared = sharedPlanSources(activeTerms.map(item => item.tool_key));
-  const provList = state.report ? getNormalizedProviders(state.report).filter(p => !p.organization) : [];
+  const badges = planSettingsBadges(data);
   for (const plan of data.plans) {
     const current = plan.terms.find(term => term.status === "active");
     const term = current || plan.terms.find(item => item.status === "scheduled") || plan.terms.at(-1);
@@ -10945,21 +11108,9 @@ function planSettingsHtml() {
     const where = term.status === "ended" ? endedRows : rows;
     const lastDay = plan.end_date || (term.status === "ended" ? term.end_date : null);
     const statusText = lastDay ? `${term.status} · last active ${lastDay}` : term.status;
-    const roiChip = current && state.machine === "all" && state.report?.scope !== "local-fallback" && !usageScopeChanging
-      ? (() => {
-          if (shared.has(planSourceKey(term.tool_key))) return '<span class="plan-roi-badge">Shared usage</span>';
-          const pCost = planAccruedCost(state.report?.plans, term.tool_key, activeTerms.length, term.amount_usd);
-          const val = matchProvidersValue(term.tool_key, provList);
-          if (pCost === null) return "";
-          const partial = matchProvidersUnpriced(term.tool_key, provList);
-          if (val <= 0 && partial) return '<span class="plan-roi-badge">—</span>';
-          const mult = val / pCost;
-          const cls = mult >= 1 ? "is-good" : "is-warn";
-          return `<span class="plan-roi-badge ${cls}">${esc(val > 0 ? `${fmtMultiple(mult)}${partial ? "+" : ""} · ${fmtMoney(val)}` : "0×")}</span>`;
-        })()
-      : "";
+    const badgeAttr = current ? ` data-plan-badge="${Number(term.id)}"` : "";
     where.push(`<div class="plan-settings-row">
-      <div class="plan-settings-head"><div class="source-name">${esc(term.name)}</div>${roiChip}</div>
+      <div class="plan-settings-head"${badgeAttr}><div class="source-name">${esc(term.name)}</div>${badges.get(String(term.id)) || ""}</div>
       <div class="source-meta">${esc(price(term))} · ${esc(statusText)}</div>
       <div class="editor-actions">${current ? action("schedule", "Change price") : ""}${term.status !== "ended" ? action("end", "End plan") : ""}</div>
       <details><summary>History</summary>${plan.terms.map(item => `<div class="editor-actions">
@@ -11012,6 +11163,18 @@ function cancelPlanEdit() {
   (document.querySelector("#planEditor input") || document.getElementById("addPlanBtn"))?.focus();
 }
 
+// A committed edit invalidates the preceding comparison even if both
+// follow-up reads fail. Only a fresh usage report can restore the amounts.
+function markPlanReportPending(subscriptions = []) {
+  if (!state.report || state.machine !== "all" ||
+      ["local-fallback", "unavailable"].includes(state.report.scope)) return;
+  if (state.h9Summary) state.h9Summary = { ...state.h9Summary, subscriptions };
+  state.report = { ...state.report, subscriptions, plans: { pending: true } };
+  document.getElementById("metricPlans").textContent = "—";
+  document.getElementById("metricPlansNote").textContent = "refresh needed";
+  renderPlans(state.report, getNormalizedProviders(state.report).filter(p => !p.organization));
+}
+
 async function submitPlanEdit(form) {
   const settings = state.planSettings;
   const editor = settings.editor;
@@ -11053,18 +11216,18 @@ async function submitPlanEdit(form) {
   if (saved) {
     showToast(operation === "end" ? "Last active day saved" : "Plan saved");
     clearClientViewCaches();
+    markPlanReportPending();
+    invalidatePlanSuggestion(tool_key);
+    checkSuggestedPlan(true);
+    loadUsage(false, false);
     await loadPlanSettings();
-    if (state.report && settings.data && state.machine === "all" &&
-        !["local-fallback", "unavailable"].includes(state.report.scope)) {
+    if (settings.data && state.report?.plans?.pending) {
       const subscriptions = settings.data.plans.flatMap(plan => plan.terms
         .filter(item => item.status === "active")
         .map(item => ({ toolKey: item.tool_key, name: item.name, amountUsd: Number(item.amount_usd) || null, cadence: item.cadence })));
-      if (state.h9Summary) state.h9Summary = { ...state.h9Summary, subscriptions };
-      if (Array.isArray(state.report.subscriptions)) state.report = { ...state.report, subscriptions };
-      renderPlans(state.report, getNormalizedProviders(state.report).filter(p => !p.organization));
+      markPlanReportPending(subscriptions);
     }
     if (state.settingsOpen && state.settingsTab === "plans") document.getElementById("addPlanBtn")?.focus();
-    loadUsage(false, false);
   } else if (editor.preview && body.preview) {
     document.querySelector('#planEditor button[type="submit"]')?.focus();
   }
@@ -11176,7 +11339,11 @@ function paintSettingsBody() {
         </div>
       ` : ""}
       ${apiHas("set_hide_from_taskbar") ? switchRow("sw_hide_taskbar", "Hide full window from Windows taskbar", "Keep BURNRATE on your desktop without a taskbar icon", state.hideFromTaskbar, "toggleHideFromTaskbar") : ""}
-      ${showAlerts ? switchRow("sw_alerts", "Low-quota notifications", "Warn when a plan or balance is about to run out", state.lowQuotaAlerts, "toggleLowQuotaAlerts") : ""}
+      ${showAlerts ? switchRow("sw_alerts", "Low-quota notifications", "Warn when a plan or balance is about to run out", h11NotificationView().master, "toggleLowQuotaAlerts") : ""}
+      ${showAlerts ? `<div id="alertSyncWarning" ${state.notifications.servicePending ? "" : "hidden"}><div class="h11-card-block">
+        <div class="h11-status-line err" role="alert">The notification service may have different settings. Retry to apply this switch to both plan alerts.</div>
+        <button type="button" id="retryAlertSync" class="btn-secondary" onclick="retryAlertSyncSave()">Retry sync</button>
+      </div></div>` : ""}
       ${apiHas("set_pill_limit") ? `
         <div class="toggle-row wrap">
           <div>
@@ -11253,7 +11420,14 @@ function patchGeneralSettingsInPlace() {
   setSw("sw_tray", state.closeToTray);
   setSw("sw_close_to_tab", state.closeToTab);
   setSw("sw_hide_taskbar", state.hideFromTaskbar);
-  setSw("sw_alerts", state.lowQuotaAlerts);
+  setSw("sw_alerts", h11NotificationView().master);
+  const warning = document.getElementById("alertSyncWarning");
+  if (warning) {
+    const retry = document.getElementById("retryAlertSync");
+    if (!state.notifications.servicePending && document.activeElement === retry) document.getElementById("sw_alerts")?.focus({ preventScroll: true });
+    warning.hidden = !state.notifications.servicePending;
+    retry.setAttribute("aria-disabled", String(state.notifications.pending.length > 0));
+  }
 
   const opDrawer = document.getElementById("idleOpacityDrawer");
   if (opDrawer) opDrawer.classList.toggle("open", !!state.autoFade);
@@ -13517,6 +13691,11 @@ window.toggleTopmost = async function() {
     if (apiAvailable()) {
       const result = await window.pywebview.api.set_topmost(desired);
       if (!result || !result.ok) {
+        if (typeof result?.topmost === "boolean" && result.topmost !== state.topmost) {
+          state.topmost = result.topmost;
+          updatePinButton();
+          patchGeneralSettingsInPlace();
+        }
         showToast((result && result.error) || "Could not change the window pin");
         return;
       }
@@ -13538,35 +13717,49 @@ function renderGeneralTabIfOpen() {
   if (state.settingsOpen && state.settingsTab === "general") renderSettingsBody();
 }
 
+// The host may run calls concurrently. Serialize each preference independently,
+// skipping queued choices that have already been replaced. Keep the last
+// confirmed value for rollback even when its reply should no longer repaint.
+const preferenceWrites = new Map();
+function savePreference(key, previous, value, method, finish) {
+  const queue = preferenceWrites.get(key) || { saved: previous, tail: Promise.resolve() };
+  preferenceWrites.set(key, queue);
+  const write = queue.tail.then(async () => {
+    if (queue.tail !== write) return;
+    let result;
+    try { result = await window.pywebview.api[method](value); } catch { result = null; }
+    if (result?.ok) queue.saved = result[key] !== undefined ? result[key] : value;
+    if (queue.tail !== write) return;
+    preferenceWrites.delete(key);
+    finish(queue.saved, result);
+  });
+  queue.tail = write;
+  return write;
+}
+
+function changeSetting(key, method, value, failure) {
+  const previous = state[key];
+  function paint(next) {
+    state[key] = next;
+    if (key === "theme") window.burnrateTheme.apply(next);
+    if (!patchGeneralSettingsInPlace()) renderGeneralTabIfOpen();
+  }
+  paint(value);
+  if (!apiHas(method)) return Promise.resolve();
+  return savePreference(key, previous, value, method, (saved, result) => {
+    if (saved !== state[key]) paint(saved);
+    if (!result?.ok) showToast(result?.error || failure);
+  });
+}
+
 window.selectTheme = async function(pref) {
   if (pref !== "system" && pref !== "light" && pref !== "dark") return;
-  state.theme = pref;
-  window.burnrateTheme.apply(pref);
-  if (!patchGeneralSettingsInPlace()) renderGeneralTabIfOpen();
-  if (apiHas("set_theme")) {
-    try { await window.pywebview.api.set_theme(pref); } catch (err) { showToast("Could not save the theme"); }
-  }
+  return changeSetting("theme", "set_theme", pref, "Could not save the theme");
 };
 
-async function toggleHostFlag(stateKey, method, resultKey, failMessage) {
-  if (!apiHas(method)) return;
-  const desired = !state[stateKey];
-  state[stateKey] = desired;
-  if (!patchGeneralSettingsInPlace()) renderGeneralTabIfOpen();
-  let res = null;
-  try { res = await window.pywebview.api[method](desired); } catch (err) { res = null; }
-  if (res && res.ok) {
-    state[stateKey] = res[resultKey] !== undefined ? !!res[resultKey] : desired;
-  } else {
-    state[stateKey] = !desired;
-    showToast((res && res.error) || failMessage);
-  }
-  if (!patchGeneralSettingsInPlace()) renderGeneralTabIfOpen();
-}
-window.toggleCloseToTray = () => toggleHostFlag("closeToTray", "set_close_to_tray", "closeToTray", "Could not change tray behavior");
-window.toggleCloseToTab = () => toggleHostFlag("closeToTab", "set_close_to_tab", "closeToTab", "Could not change close behavior");
-window.toggleHideFromTaskbar = () => toggleHostFlag("hideFromTaskbar", "set_hide_from_taskbar", "hideFromTaskbar", "Could not change taskbar visibility");
-window.toggleLowQuotaAlerts = () => toggleHostFlag("lowQuotaAlerts", "set_low_quota_alerts", "lowQuotaAlerts", "Could not change notifications");
+window.toggleCloseToTray = () => changeSetting("closeToTray", "set_close_to_tray", !state.closeToTray, "Could not change tray behavior");
+window.toggleCloseToTab = () => changeSetting("closeToTab", "set_close_to_tab", !state.closeToTab, "Could not change close behavior");
+window.toggleHideFromTaskbar = () => changeSetting("hideFromTaskbar", "set_hide_from_taskbar", !state.hideFromTaskbar, "Could not change taskbar visibility");
 
 window.quitApp = function() {
   if (apiHas("quit_app")) window.pywebview.api.quit_app();
@@ -13643,15 +13836,10 @@ window.openUpdatePage = function(url) {
   return true;
 };
 
-window.toggleAutoFade = async function() {
-  state.autoFade = !state.autoFade;
-  if (!patchGeneralSettingsInPlace()) renderGeneralTabIfOpen();
-  if (apiAvailable() && window.pywebview.api.set_auto_fade) {
-    await window.pywebview.api.set_auto_fade(state.autoFade);
-  }
-};
+window.toggleAutoFade = () => changeSetting("autoFade", "set_auto_fade", !state.autoFade, "Could not save auto-fade");
 
 /* Glass window: html[data-glass] is "on" exactly when state.glass.active. */
+let pendingGlass = null;
 let glassApplied = { enabled: false, supported: false, active: false, reason: "" };
 function applyGlassState(raw) {
   const g = raw && typeof raw === "object" ? raw : {};
@@ -13669,6 +13857,7 @@ function applyGlassState(raw) {
     reason: typeof g.reason === "string" ? g.reason : ""
   };
   glassApplied = { ...state.glass };
+  if (pendingGlass !== null) state.glass.enabled = pendingGlass;
   document.documentElement.dataset.glass = state.glass.active ? "on" : "off";
   syncGlassSwitch();
   return true;
@@ -13678,32 +13867,29 @@ let glassQueue = Promise.resolve();
 window.toggleGlassWindow = function() {
   if (!apiHas("set_glass_window") || !state.glass.supported) return glassQueue;
   const next = !state.glass.enabled;
+  pendingGlass = next;
   state.glass.enabled = next;
   syncGlassSwitch();
-  glassQueue = glassQueue.then(async () => {
+  const write = glassQueue.then(async () => {
     let res = null;
-    try { res = await window.pywebview.api.set_glass_window(next); } catch (err) { res = null; }
-    if (res && res.glass && typeof res.glass === "object") {
-      /* A result older than what is already applied is dropped; show the applied state, not the optimistic flip. */
-      if (!applyGlassState(res.glass)) {
-        state.glass = { ...glassApplied };
-        syncGlassSwitch();
-      }
-    } else {
-      state.glass.enabled = !next;
+    try { res = await window.pywebview.api.set_glass_window(next); } catch { res = null; }
+    // A host push or earlier reply can update the actual effect while another
+    // choice is queued. Only the last reply may settle the switch.
+    const latest = glassQueue === write;
+    if (latest) pendingGlass = null;
+    const applied = res?.glass && typeof res.glass === "object" && applyGlassState(res.glass);
+    if (!latest) return;
+    if (!applied) {
+      state.glass = { ...glassApplied };
       syncGlassSwitch();
     }
+    if (!res?.ok || !res.glass) showToast(res?.error || "Could not save the glass setting");
   });
+  glassQueue = write;
   return glassQueue;
 };
 
-window.selectIdleOpacity = async function(val) {
-  state.idleOpacity = Number(val);
-  if (!patchGeneralSettingsInPlace()) renderGeneralTabIfOpen();
-  if (apiAvailable() && window.pywebview.api.set_idle_opacity) {
-    await window.pywebview.api.set_idle_opacity(state.idleOpacity);
-  }
-};
+window.selectIdleOpacity = val => changeSetting("idleOpacity", "set_idle_opacity", Number(val), "Could not save idle opacity");
 
 const CP_CHEVRON_SVG = '<svg class="cp-select-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 const CP_CHECK_SVG = '<svg class="cp-select-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>';
@@ -13899,17 +14085,24 @@ document.addEventListener("keydown", (e) => {
 });
 
 window.selectPillLimit = async function(val) {
+  if (!apiHas("set_pill_limit")) return;
+  const previous = state.pillLimit;
   state.pillLimit = val ? String(val) : null;
-  if (apiAvailable() && window.pywebview.api.set_pill_limit) {
-    const res = await window.pywebview.api.set_pill_limit(state.pillLimit);
-    if (res && "pillLimit" in res) state.pillLimit = res.pillLimit || null;
-  }
-  showToast(state.pillLimit ? "Pinned limit to floating pill" : "Floating pill set to Auto");
+  return savePreference("pillLimit", previous, state.pillLimit, "set_pill_limit", (saved, result) => {
+    if (state.pillLimit !== saved) window.syncPillLimitFromHost(saved);
+    if (!result?.ok) showToast(result?.error || "Could not save the pill limit");
+    else showToast(saved ? "Pinned limit to floating pill" : "Floating pill set to Auto");
+  });
 };
 
 window.syncPillLimitFromHost = function(val) {
+  if (preferenceWrites.has("pillLimit")) return;
   state.pillLimit = val ? String(val) : null;
-  if (state.settingsOpen && state.settingsTab === "general") renderSettingsBody();
+  if (state.settingsOpen && state.settingsTab === "general") {
+    const focused = document.activeElement?.closest('[data-cp-select="pillLimit"]');
+    renderSettingsBody();
+    if (focused) document.getElementById("pillLimitSelect")?.focus({preventScroll:true});
+  }
 };
 
 function applyHotkeyState(raw) {
@@ -14158,7 +14351,7 @@ function h11ScanBodyHtml(scan, prefix) {
   const lanes = Array.isArray(scan.lanes) ? scan.lanes : [];
   const usageOnly = Array.isArray(scan.usageOnly) ? scan.usageOnly : [];
   const notFound = Array.isArray(scan.notFound) ? scan.notFound : [];
-  const consentList = Array.isArray(scan.consent) ? scan.consent : [];
+  const consentList = h11VisibleConsent(scan);
   const sources = Array.isArray(scan.sources) ? scan.sources : [];
   const renderedConsent = new Set();
 
@@ -14294,7 +14487,7 @@ function h11SyncCardHtml() {
 
 function h11NotificationsCardHtml() {
   const nf = state.notifications;
-  const kinds = Array.isArray(nf.kinds) ? nf.kinds : [];
+  const { kinds } = h11NotificationView();
   let rows = "";
   if (nf.status === "loading" && !kinds.length) {
     rows = '<div class="ob-loading" role="status">Loading Windows notification settings…</div>';
@@ -14311,7 +14504,7 @@ function h11NotificationsCardHtml() {
             <div class="source-name" id="${id}Label">${esc(k.label || key)}</div>
             <div class="source-meta" id="${id}Desc">Windows desktop alert</div>
           </div>
-          <button class="switch ${on ? "on" : ""}" id="${id}" type="button" role="switch" aria-checked="${on ? "true" : "false"}" aria-labelledby="${id}Label" aria-describedby="${id}Desc" data-notify-key="${esc(key)}" onclick="h11ToggleNotificationKind(this.dataset.notifyKey)" ${nf.busyKey === key ? "disabled" : ""}></button>
+          <button class="switch ${on ? "on" : ""}" id="${id}" type="button" role="switch" aria-checked="${on ? "true" : "false"}" aria-labelledby="${id}Label" aria-describedby="${id}Desc" data-notify-key="${esc(key)}" onclick="h11ToggleNotificationKind(this.dataset.notifyKey)" ${nf.pending.some(edit => edit.key === key) ? "disabled" : ""}></button>
         </div>`;
     }).join("");
   }
@@ -14401,18 +14594,37 @@ function h11RenderScanSurfaces(opts = {}) {
   }
 }
 
-function h11StopScanPollIfIdle() {
+function h11ScanVisible() {
+  return (state.settingsOpen && state.settingsTab === "sources") ||
+    !state.report || !getNormalizedProviders(state.report).length;
+}
+
+function h11StopScanPoll(paused = false) {
   const ss = state.setupScan;
-  const obVisible = !state.report || !getNormalizedProviders(state.report).length;
-  if (!state.settingsOpen && !obVisible && ss.pollTimer) {
-    clearInterval(ss.pollTimer);
-    ss.pollTimer = 0;
-  }
+  clearInterval(ss.pollTimer);
+  ss.pollTimer = 0;
+  // Invalidate outstanding replies, including ones from a previous scan.
+  ss.appliedPoll = ++ss.pollId;
+  if (!paused) ss.pollStarted = 0;
+}
+
+function h11StopScanPollIfIdle() {
+  if (state.setupScan.pollTimer && !h11ScanVisible()) h11StopScanPoll(true);
+}
+
+function h11ResumeScanPoll() {
+  const ss = state.setupScan;
+  if (!ss.pollStarted || ss.pollTimer || !h11ScanVisible()) return;
+  ss.pollTimer = setInterval(h11PollSetupProgress, 2500);
+  h11RenderScanSurfaces({ force: true });
+  return h11PollSetupProgress({ force: true });
 }
 
 async function h11RefreshSetupScan(silent = false, opts = {}) {
   if (!apiHas("get_setup_scan")) return;
   const ss = state.setupScan;
+  const request = ++ss.readId;
+  const consentRevision = ss.consentRevision;
   if (!silent && !ss.data) {
     ss.status = "loading";
     h11RenderScanSurfaces(opts);
@@ -14423,7 +14635,9 @@ async function h11RefreshSetupScan(silent = false, opts = {}) {
   } catch (err) {
     res = { ok: false, error: "Could not check this computer." };
   }
+  if (request !== ss.readId) return;
   if (res && res.ok) {
+    h11PreserveConsent(res, consentRevision);
     ss.data = res;
     ss.status = "ready";
     ss.error = "";
@@ -14443,34 +14657,40 @@ async function h11PollSetupProgress(opts = {}) {
   const force = !!(opts && typeof opts === "object" && opts.force);
   const renderOpts = force ? { force: true } : {};
   const ss = state.setupScan;
+  if (!ss.pollStarted) return;
+  const request = ++ss.pollId;
+  const expired = () => ss.pollStarted && Date.now() - ss.pollStarted >= 10 * 60 * 1000;
   let data = null;
-  try {
-    data = await window.pywebview.api.get_setup_progress();
-  } catch (err) {
+  if (!expired()) {
+    try { data = await window.pywebview.api.get_setup_progress(); } catch { data = null; }
+  }
+  if (request <= ss.appliedPoll) return;
+  if (expired()) {
+    h11StopScanPoll();
+    ss.progressText = "Could not confirm scan completion. Select Recheck to try again.";
+    h11RenderScanSurfaces(renderOpts);
+    await h11RefreshSetupScan(true, renderOpts);
     return;
   }
-  if (!data || !data.ok) return;
+  if (!data?.ok) return;
+  ss.appliedPoll = request;
   const since = Date.parse(ss.startedAt || "") || 0;
   const sources = Array.isArray(data.sources) ? data.sources : [];
   const beat = data.heartbeat && typeof data.heartbeat === "object" ? data.heartbeat : {};
   const done = sources.filter(item => item.status !== "running" && Date.parse(item.finishedAt || "") >= since);
-  const failed = sources.filter(item => item.status === "failed").map(item => item.name || item.source);
+  const failed = done.filter(item => item.status === "failed").map(item => item.name || item.source);
   const passDone = Date.parse(beat.lastPassAt || "") >= since;
-  const gaveUp = Date.now() - ss.pollStarted > 10 * 60 * 1000;
   let msg = passDone
-    ? `Checked ${sources.length} tools.`
+    ? `Checked ${done.length} ${done.length === 1 ? "tool" : "tools"}.`
     : `Reading your tools… ${done.length} of ${sources.length} done.`;
   if (failed.length) msg += ` Could not read ${failed.join(", ")}.`;
-  if (gaveUp && !passDone) msg = "Still reading your tools in the background. Latest results shown below.";
   ss.progressText = msg;
   if (ss.data) {
     ss.data = Object.assign({}, ss.data, { progress: { heartbeat: beat, sources } });
   }
-  if (passDone || gaveUp) {
-    if (ss.pollTimer) {
-      clearInterval(ss.pollTimer);
-      ss.pollTimer = 0;
-    }
+  if (passDone) {
+    h11StopScanPoll();
+    h11RenderScanSurfaces(renderOpts);
     await h11RefreshSetupScan(true, renderOpts);
   } else {
     h11RenderScanSurfaces(renderOpts);
@@ -14480,7 +14700,8 @@ async function h11PollSetupProgress(opts = {}) {
 window.h11RunSetupScan = async function() {
   if (!apiHas("run_setup_scan")) return;
   const ss = state.setupScan;
-  if (ss.scanning) return;
+  if (ss.scanning || ss.pollTimer) return;
+  h11StopScanPoll();
   ss.scanning = true;
   ss.error = "";
   ss.progressText = "Starting tool check…";
@@ -14500,44 +14721,61 @@ window.h11RunSetupScan = async function() {
   }
   ss.startedAt = res.started || "";
   if (apiHas("get_setup_progress")) {
-    if (ss.pollTimer) clearInterval(ss.pollTimer);
     ss.pollStarted = Date.now();
-    ss.pollTimer = setInterval(() => { h11PollSetupProgress(); }, 2500);
-    await h11PollSetupProgress({ force: true });
+    await h11ResumeScanPoll();
   } else {
     await h11RefreshSetupScan(true, { force: true });
   }
 };
 
-window.h11ToggleConsent = async function(key) {
+// Each save returns the entire switch list. Draw pending clicks on top of
+// the last confirmed list so an earlier response can't undo a newer choice.
+let consentQueue = Promise.resolve();
+let consentRefreshTimer = 0;
+function h11VisibleConsent(scan) {
+  const list = Array.isArray(scan?.consent) ? scan.consent : [];
+  const pending = state.setupScan.pendingConsent;
+  if (!pending.length) return list;
+  const latest = new Map(pending.map(edit => [edit.key, edit.enabled]));
+  return list.map(item => latest.has(item.key) ? { ...item, enabled: latest.get(item.key) } : item);
+}
+
+function h11PreserveConsent(scan, revision) {
+  const ss = state.setupScan;
+  if (revision !== ss.consentRevision && ss.data?.consent) scan.consent = ss.data.consent;
+}
+
+window.h11ToggleConsent = function(key) {
   if (!key || !apiHas("set_setup_consent")) return;
   const ss = state.setupScan;
-  const list = (ss.data && Array.isArray(ss.data.consent)) ? ss.data.consent : [];
-  const current = list.find(item => item.key === key);
-  const nextVal = !(current && current.enabled);
-  const patchConsent = (enabled) => {
-    if (!ss.data || !Array.isArray(ss.data.consent)) return;
-    ss.data.consent = ss.data.consent.map(item => item.key === key ? Object.assign({}, item, { enabled }) : item);
-  };
-  patchConsent(nextVal);
+  const current = h11VisibleConsent(ss.data).find(item => item.key === key);
+  if (!current) return;
+  const enabled = !current.enabled;
+  ss.pendingConsent.push({ key, enabled });
   ss.error = "";
   h11RenderScanSurfaces({ force: true });
-  let res = null;
-  try {
-    res = await window.pywebview.api.set_setup_consent(key, nextVal);
-  } catch (err) {
-    res = { ok: false, error: "Could not change that setting." };
-  }
-  if (res && res.ok) {
-    if (Array.isArray(res.consent) && ss.data) ss.data.consent = res.consent;
-    if (res.warning) ss.progressText = String(res.warning);
+
+  async function save() {
+    let res;
+    try { res = await window.pywebview.api.set_setup_consent(key, enabled); } catch { res = null; }
+    ss.pendingConsent.shift();
+    if (res?.ok) {
+      ss.consentRevision++;
+      if (ss.data) {
+        ss.data.consent = Array.isArray(res.consent) ? res.consent :
+          ss.data.consent.map(item => item.key === key ? { ...item, enabled } : item);
+        if (state.onboarding.data?.scan) state.onboarding.data.scan.consent = ss.data.consent;
+      }
+      if (res.warning) ss.progressText = String(res.warning);
+      clearTimeout(consentRefreshTimer);
+      consentRefreshTimer = setTimeout(() => h11RefreshSetupScan(true), 3000);
+    } else if (!ss.pendingConsent.some(edit => edit.key === key)) {
+      ss.error = res?.error || "Could not change that setting.";
+    }
     h11RenderScanSurfaces({ force: true });
-    setTimeout(() => { h11RefreshSetupScan(true); }, 3000);
-  } else {
-    patchConsent(!nextVal);
-    ss.error = (res && res.error) || "Could not change that setting.";
-    h11RenderScanSurfaces({ force: true });
   }
+  consentQueue = consentQueue.then(save, save);
+  return consentQueue;
 };
 
 window.h11CompleteOnboarding = async function() {
@@ -14593,15 +14831,16 @@ function h11PatchNotificationsCard() {
   if (!slot) return false;
   const nf = state.notifications;
   const existing = document.getElementById("h11NotificationsCard");
-  const kinds = Array.isArray(nf.kinds) ? nf.kinds : [];
-  if (existing && kinds.length && existing.querySelector("[data-notify-key]")) {
+  const { kinds } = h11NotificationView();
+  if (existing && kinds.length && kinds.length === existing.querySelectorAll("[data-notify-key]").length &&
+      kinds.every(k => existing.querySelector(`[data-notify-key="${CSS.escape(k.key)}"]`))) {
     kinds.forEach(k => {
       const key = String(k.key || "");
       const sw = existing.querySelector(`[data-notify-key="${CSS.escape(key)}"]`);
       if (sw) {
         sw.classList.toggle("on", !!k.on);
         sw.setAttribute("aria-checked", k.on ? "true" : "false");
-        sw.disabled = nf.busyKey === key;
+        sw.disabled = nf.pending.some(edit => edit.key === key);
       }
     });
     const testBtn = document.getElementById("notifyTestBtn");
@@ -14631,6 +14870,7 @@ function h11PatchNotificationsCard() {
     return true;
   }
   slot.innerHTML = h11NotificationsCardHtml();
+  patchGeneralSettingsInPlace();
   return true;
 }
 
@@ -14665,55 +14905,114 @@ function h11PatchDiagnosticsCard() {
   return true;
 }
 
+// Reads and writes return complete snapshots. Apply them in order and draw
+// pending choices over the confirmed values, even across a sheet re-render.
+let notificationQueue = Promise.resolve();
+const planAlert = key => key === "threshold" || key === "dry";
+
+function applyNotificationChoice(kinds, key, value) {
+  return kinds.map(item => {
+    const affected = key ? key === item.key : planAlert(item.key);
+    return affected ? { ...item, on: value } : item;
+  });
+}
+
+function h11NotificationView() {
+  const nf = state.notifications;
+  let master = state.lowQuotaAlerts;
+  let kinds = nf.kinds;
+  for (const { key, value } of nf.pending) {
+    if (!key) master = value;
+    kinds = applyNotificationChoice(kinds, key, value);
+    if (planAlert(key)) master = kinds.some(item => planAlert(item.key) && item.on);
+  }
+  return { master, kinds };
+}
+
+function h11PaintNotifications() {
+  if (state.settingsOpen && state.settingsTab === "general" && !h11PatchNotificationsCard()) {
+    if (!patchGeneralSettingsInPlace()) renderSettingsBody();
+  }
+}
+
+function queueNotification(task) {
+  notificationQueue = notificationQueue.then(task, task);
+  return notificationQueue;
+}
+
 async function h11LoadNotifications(force = false) {
   if (!apiHas("get_notification_settings")) return;
   const nf = state.notifications;
   if (nf.status === "loading" || (nf.status === "ready" && !force)) return;
   nf.status = "loading";
-  if (state.settingsOpen && state.settingsTab === "general" && !h11PatchNotificationsCard()) renderSettingsBody();
-  let res = null;
-  try {
-    res = await window.pywebview.api.get_notification_settings();
-  } catch (err) {
-    res = { ok: false };
-  }
-  if (res && res.ok) {
-    nf.status = "ready";
-    nf.available = !!res.available;
-    nf.kinds = Array.isArray(res.kinds) ? res.kinds : [];
-  } else {
-    nf.status = "failed";
-  }
-  if (state.settingsOpen && state.settingsTab === "general" && !h11PatchNotificationsCard()) renderSettingsBody();
+  h11PaintNotifications();
+  return queueNotification(async () => {
+    let res;
+    try { res = await window.pywebview.api.get_notification_settings(); } catch { res = null; }
+    if (res?.ok) {
+      nf.status = "ready";
+      nf.available = !!res.available;
+      nf.kinds = Array.isArray(res.kinds) ? res.kinds : [];
+      // A previous local save can outlive the session that lost the service.
+      const plans = nf.kinds.filter(item => planAlert(item.key));
+      if (nf.available && plans.length === 2) {
+        nf.servicePending = plans.some(item => item.on) !== state.lowQuotaAlerts;
+      }
+    } else {
+      nf.status = "failed";
+    }
+    h11PaintNotifications();
+  });
 }
 
-window.h11ToggleNotificationKind = async function(key) {
-  if (!key || !apiHas("set_notification_kind")) return;
+function saveNotification(key, value) {
   const nf = state.notifications;
-  const prev = nf.kinds.map(item => Object.assign({}, item));
-  const target = nf.kinds.find(item => item.key === key);
-  const nextVal = !(target && target.on);
-  nf.kinds = nf.kinds.map(item => item.key === key ? Object.assign({}, item, { on: nextVal }) : item);
-  nf.busyKey = key;
+  const method = key ? "set_notification_kind" : "set_low_quota_alerts";
+  if (!apiHas(method)) return Promise.resolve();
+  nf.pending.push({ key, value });
   nf.testStatus = "";
   nf.testError = false;
-  if (state.settingsOpen && state.settingsTab === "general" && !h11PatchNotificationsCard()) renderSettingsBody();
-  let res = null;
-  try {
-    res = await window.pywebview.api.set_notification_kind(key, nextVal);
-  } catch (err) {
-    res = { ok: false, error: "Could not save notification preference." };
+  h11PaintNotifications();
+  return queueNotification(async () => {
+    let res;
+    try {
+      res = await window.pywebview.api[method](...(key ? [key, value] : [value]));
+    } catch { res = null; }
+    nf.pending.shift();
+    // Either half of the service/local save can fail independently.
+    if (Array.isArray(res?.kinds)) {
+      nf.kinds = res.kinds;
+    } else if (res?.ok) {
+      nf.kinds = applyNotificationChoice(nf.kinds, key, value);
+    }
+    if (typeof res?.lowQuotaAlerts === "boolean") state.lowQuotaAlerts = res.lowQuotaAlerts;
+    else if (!key && res?.ok) state.lowQuotaAlerts = value;
+    if (res?.servicePending) nf.servicePending = true;
+    else if (res?.ok && (!key || planAlert(key))) nf.servicePending = false;
+    if (!res?.ok) {
+      const message = res?.error || "Could not save notification preference.";
+      if (key) {
+        nf.testStatus = message;
+        nf.testError = true;
+      } else {
+        showToast(message);
+      }
+    }
+    h11PaintNotifications();
+  });
+}
+
+window.toggleLowQuotaAlerts = () => saveNotification(null, !h11NotificationView().master);
+window.retryAlertSyncSave = function() {
+  if (state.notifications.servicePending && !state.notifications.pending.length) {
+    return saveNotification(null, state.lowQuotaAlerts);
   }
-  nf.busyKey = "";
-  if (res && res.ok) {
-    if (Array.isArray(res.kinds)) nf.kinds = res.kinds;
-    if (res.lowQuotaAlerts !== undefined) state.lowQuotaAlerts = !!res.lowQuotaAlerts;
-  } else {
-    nf.kinds = prev;
-    nf.testStatus = (res && res.error) || "Could not save notification preference.";
-    nf.testError = true;
-  }
-  if (state.settingsOpen && state.settingsTab === "general" && !h11PatchNotificationsCard()) renderSettingsBody();
+};
+
+window.h11ToggleNotificationKind = function(key) {
+  const target = h11NotificationView().kinds.find(item => item.key === key);
+  if (!target || state.notifications.pending.some(edit => edit.key === key)) return;
+  return saveNotification(key, !target.on);
 };
 
 window.h11SendTestNotification = async function() {
@@ -14919,11 +15218,15 @@ window.h11TriggerSync = async function() {
   }
 };
 
-function h11EnsureSettingsTabExtras(tab) {
-  if (tab === "sources" && apiHas("get_setup_scan") && state.setupScan.status === "idle") {
+function h11EnsureSettingsTabExtras(tab, opening = false) {
+  if (tab !== "sources") h11StopScanPollIfIdle();
+  else if (opening) h11ResumeScanPoll();
+  if (tab === "sources" && apiHas("get_setup_scan") &&
+      (state.setupScan.status === "idle" || (opening && state.setupScan.status === "failed"))) {
     h11RefreshSetupScan(false);
   }
-  if (tab === "general" && apiHas("get_notification_settings") && state.notifications.status === "idle") {
+  if (tab === "general" && apiHas("get_notification_settings") &&
+      (state.notifications.status === "idle" || (opening && state.notifications.status === "failed"))) {
     h11LoadNotifications(false);
   }
   if (tab === "general" && apiHas("hotkey_state") && !state.quickPeekHotkey.loaded) {
@@ -15063,12 +15366,30 @@ document.addEventListener("keydown", (e) => {
     closeH9Detail(true);
   }
 });
+let rangeSaveFailed = false;
+function saveSelectedRange() {
+  // Modern hosts persist analyticsWindow and its matching period atomically.
+  const full = apiHas("save_analytics_window");
+  if (!full && !apiHas("save_period")) return;
+  const warning = "Range not saved. Select it again to retry.";
+  rangeSaveFailed = false;
+  return savePreference("analyticsWindow", null, full ? state.analyticsWindow : state.period,
+    full ? "save_analytics_window" : "save_period", (saved, result) => {
+      rangeSaveFailed = !result?.ok;
+      if (rangeSaveFailed) showToast(warning);
+      else if (document.querySelector("#toast.show")?.textContent === warning) showToast("Range saved.");
+    });
+}
+
 document.querySelectorAll(".period-pill").forEach(btn => {
   btn.addEventListener("click", () => {
     const nextPeriod = btn.dataset.period;
     const nextWindow = h9WindowForPeriod(nextPeriod);
     if (nextPeriod === state.period && nextWindow === state.analyticsWindow &&
-        state.report?.period === nextPeriod && !usageScopeChanging && !isMoreWindowActive()) return;
+        state.report?.period === nextPeriod && !usageScopeChanging && !isMoreWindowActive()) {
+      if (rangeSaveFailed) saveSelectedRange();
+      return;
+    }
     state.period = nextPeriod;
     state.analyticsWindow = nextWindow;
     document.querySelectorAll(".period-pill").forEach(b => {
@@ -15077,8 +15398,7 @@ document.querySelectorAll(".period-pill").forEach(btn => {
       b.setAttribute("aria-pressed", String(on));
     });
     updatePeriodIndicator();
-    if (apiAvailable()) window.pywebview.api.save_period(state.period);
-    if (apiHas("save_analytics_window")) window.pywebview.api.save_analytics_window(state.analyticsWindow);
+    saveSelectedRange();
     renderH9Ranges();
     loadUsage(false, true, { fromSwitch: true });
   });
@@ -15369,6 +15689,9 @@ function h9SyncHeroFromFilter(redrawChart = true) {
       if (state.machine !== "all" || report.scope === "local-fallback") {
         plansEl.textContent = "—";
         plansNoteEl.textContent = "all computers";
+      } else if (report.plans?.pending) {
+        plansEl.textContent = "—";
+        plansNoteEl.textContent = "refresh needed";
       } else if (activeTool) {
         plansEl.textContent = "—";
         plansNoteEl.textContent = "all tools";
@@ -15376,12 +15699,17 @@ function h9SyncHeroFromFilter(redrawChart = true) {
         const subs = Array.isArray(summary?.subscriptions) ? summary.subscriptions : [];
         // A monthly price alone cannot account for starts, stops or price changes.
         const accrued = finiteOrNull(totals?.subscriptionUsd);
-        if (accrued > 0 && val != null && records > 0) {
-          plansEl.textContent = fmtMultiple(val / accrued) + (totals?.trackedValue == null ? "+" : "");
+        const comparison = summary?.planComparison;
+        const multiple = comparison ? finiteOrNull(comparison.multiple)
+          : accrued > 0 && val != null && records > 0 ? val / accrued : null;
+        if (multiple != null) {
+          const partial = comparison ? comparison.basis === "lower_bound" : totals?.trackedValue == null;
+          plansEl.textContent = fmtMultiple(multiple) + (partial ? "+" : "");
           plansNoteEl.textContent = "of plan cost";
         } else {
           plansEl.textContent = "—";
-          plansNoteEl.textContent = subs.length ? "no plan data" : "no plans set";
+          plansNoteEl.textContent = comparison?.reference?.events === 0 && accrued > 0 ? "no comparison"
+            : subs.length ? "no plan data" : "no plans set";
         }
       }
     }
@@ -15442,10 +15770,9 @@ function positionH9RangePopover() {
   const preferred = r.right - width;
   const left = Math.max(margin, Math.min(Math.round(preferred), viewW - width - margin));
   pop.style.width = `${width}px`;
-  pop.style.top = `${Math.round(r.bottom + 5)}px`;
   pop.style.left = `${left}px`;
   pop.style.right = "auto";
-  pop.style.transformOrigin = "top right";
+  fitMenuHeight(pop, r);
 }
 
 function closeH9RangePopover(returnFocus = true) {
@@ -15473,7 +15800,6 @@ function openH9RangePopover(anchorId, includeMain = false) {
   }
   state.h9RangeAnchorId = anchorId;
   state.h9RangeIncludeMain = includeMain;
-  positionH9RangePopover();
   const items = includeMain ? H9_DETAIL_POPOVER_WINDOWS : H9_MORE_WINDOWS;
   pop.innerHTML = items.map(item => {
     const on = item.key === state.analyticsWindow;
@@ -15482,6 +15808,7 @@ function openH9RangePopover(anchorId, includeMain = false) {
       ${on ? '<span aria-hidden="true">&#10003;</span>' : ""}
     </button>`;
   }).join("");
+  positionH9RangePopover();
   pop.inert = false;
   pop.classList.add("open");
   back?.classList.add("open");
@@ -15657,12 +15984,61 @@ function renderH9Gutter(el, scale) {
   el.innerHTML = ticks.join("");
 }
 
+function h9BucketEnd(data, index) {
+  return data.series[index].bucketEnd || data.series[index + 1]?.bucketStart || data.window?.to;
+}
+
+function remapH9Pin(previous, data, index) {
+  const old = previous?.series?.[index];
+  if (index == null || !old) return null;
+  // Calendar buckets can split or merge. Their ordinal keys are then reused.
+  const match = (data.series || []).findIndex((b, i) => old.bucketStart
+    ? b.bucketStart === old.bucketStart && h9BucketEnd(previous, index) === h9BucketEnd(data, i)
+    : old.bucketKey != null ? b.bucketKey === old.bucketKey : i === index && b.label === old.label);
+  return match < 0 ? null : match;
+}
+
+function labelH9Intervals(data) {
+  if (!data.series?.length || !data.series[0].bucketStart) return data;
+  const short = H9_SHORT_WINDOWS.has(data.window?.key);
+  const timeZone = data.displayTimezone || state.h9Summary?.displayTimezone || state.report?.timezone || undefined;
+  const fmt = options => new Intl.DateTimeFormat("en-US", { timeZone, ...options });
+  let day, time;
+  try {
+    day = fmt({ month: "short", day: "numeric", ...(data.window?.key === "all" ? { year: "numeric" } : {}) });
+    const start = Date.parse(data.series[0].bucketStart);
+    const stop = Date.parse(data.window?.to);
+    const offset = fmt({ timeZoneName: "shortOffset" });
+    const zoneName = t => offset.formatToParts(t).find(part => part.type === "timeZoneName")?.value;
+    const changes = short && stop > start && zoneName(start) !== zoneName(stop);
+    time = fmt({ hour: "numeric", minute: "2-digit", ...(changes ? { timeZoneName: "short" } : {}) });
+  } catch { return data; }
+  const series = data.series.map((b, i) => {
+    const start = Date.parse(b.bucketStart);
+    const end = Date.parse(h9BucketEnd(data, i));
+    if (!(end > start)) return b;
+    if (short) {
+      const from = time.format(start);
+      const to = time.format(end);
+      return { ...b, label: from + " – " + to, axisLabel: from, endLabel: to };
+    }
+    const first = day.format(start);
+    const last = day.format(end - 1);
+    const split = end - start < 23 * 3600000;
+    const label = first !== last ? first + " – " + last
+      : split ? first + " · " + time.format(start) + " – " + time.format(end) : first;
+    return { ...b, label, axisLabel: first, endLabel: split ? first + " · " + time.format(end) : last };
+  });
+  return { ...data, series };
+}
+
 function renderH9Axis(el, series) {
   if (!el) return;
   if (!series.length) { el.innerHTML = ""; return; }
-  const first = series[0]?.label || "";
-  const mid = series[Math.floor(series.length / 2)]?.label || "";
-  const last = series[series.length - 1]?.label || "";
+  const tick = b => b?.axisLabel || b?.label || "";
+  const first = tick(series[0]);
+  const mid = tick(series[Math.floor(series.length / 2)]);
+  const last = tick(series[series.length - 1]);
   el.innerHTML = series.length > 2
     ? `<span>${esc(first)}</span><span>${esc(mid)}</span><span>${esc(last)}</span>`
     : `<span>${esc(first)}</span><span>${esc(last)}</span>`;
@@ -15693,7 +16069,7 @@ function renderH9ChartHover(data) {
   }
   const cumulative = state.h9Mode === "cumulative";
   const amount = cumulative ? hits._running?.[idx] : bucket.total;
-  const label = (cumulative ? "Through " : "") + (bucket.label || "");
+  const label = cumulative ? "Through " + (bucket.endLabel || bucket.label || "") : bucket.label || "";
   if (hoverLabel) hoverLabel.textContent = label;
   if (hoverVal) hoverVal.textContent = fmtTokens(amount) + " tokens";
   const live = document.getElementById("h9ChartLive");
@@ -15797,7 +16173,8 @@ function renderH9Chart(data) {
     const current = Math.min(series.length - 1, Number(focus?.dataset.h9Hit ?? state.h9Pinned ?? 0));
     hits.innerHTML = series.map((b, i) => {
       const cumulative = state.h9Mode === "cumulative";
-      const lbl = (cumulative ? "Through " : "") + (b.label || "Interval") + ": " + fmtTokens(cumulative ? cumVals[i] : b.total) + " tokens";
+      const stamp = cumulative ? "Through " + (b.endLabel || b.label || "interval") : b.label || "Interval";
+      const lbl = stamp + ": " + fmtTokens(cumulative ? cumVals[i] : b.total) + " tokens";
       return `<button type="button" class="h9-hit" tabindex="${i === current ? 0 : -1}" data-h9-hit="${i}" aria-label="${esc(lbl)}"></button>`;
     }).join("");
   }
@@ -16180,6 +16557,9 @@ function renderH9Detail(data) {
   const readTime = Date.parse(data.generatedAt) || Date.now() - (data.hubCacheAgeSeconds || 0) * 1000;
   state.h9DetailUpdatedAt = new Date(readTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   setH9DetailStatus(data.hubCached ? "Showing cached detail. The hub could not be reached." : "", true);
+  data = labelH9Intervals(data);
+  state.h9DetailPinned = remapH9Pin(state.h9EntityData, data, state.h9DetailPinned);
+  state.h9DetailHover = remapH9Pin(state.h9EntityData, data, state.h9DetailHover);
   state.h9EntityData = data;
   renderH9Ranges();
   const exact = data.isExact !== false;
@@ -16187,13 +16567,19 @@ function renderH9Detail(data) {
   document.getElementById("h9DetailKind").textContent = data.kind === "model" ? "Model detail" : "Tool detail";
   document.getElementById("h9DetailLogo").innerHTML = logoHtml(data.providerKey || data.key, "logo-badge", false);
   document.getElementById("h9DetailName").textContent = data.name || "—";
-  document.getElementById("h9DetailPlan").textContent = data.plan || "—";
+  const provider = data.selectedTool || data.providerKey || data.key;
+  const subs = state.report?.subscriptions;
+  const names = (subs || []).filter(s => matchProviders(s.toolKey, [{ key: provider }]).length)
+    .map(s => s.name).filter(Boolean);
+  const account = state.machine === "all" && state.report?.scope !== "local-fallback";
+  document.getElementById("h9DetailPlan").textContent = !account || !Array.isArray(subs)
+    ? "Plan unavailable" : names.join(", ") || "No configured plan";
   const cov = document.getElementById("h9DetailCov");
-  cov.textContent = exact ? "exact rates" : "published rates";
+  cov.textContent = data.value == null ? "Value unavailable" : exact ? "exact rates" : "estimated value";
   cov.className = "h9-chip " + (exact ? "good" : "warn");
   document.getElementById("h9DetailSub").textContent = data.kind === "model"
-    ? `Priced from ${data.providerName || "provider"} telemetry. ${h9Pct(data.shareOfTrackedValue)} of tracked value in this window.${exact ? "" : " Value is published-rate equivalent, not a billed amount."}`
-    : `All models routed through ${data.name}, including any amortised plan cost.${exact ? "" : " Value is published-rate equivalent."}`;
+    ? `Usage recorded by ${data.providerName || "this provider"}. Subscription fees are separate.`
+    : `All models routed through ${data.name}. Subscription fees are separate.`;
   const share = Math.max(0, Math.min(100, h9Finite(data.shareOfTrackedValue) || 0));
   const sBar = document.getElementById("h9DetailShareBar");
   sBar.style.width = `${share}%`;
@@ -16334,6 +16720,9 @@ function h9KeepPosition(paint) {
 function renderH9Summary(data) {
   if (!data) return;
   const previous = state.h9Summary;
+  data = labelH9Intervals(data);
+  state.h9Pinned = remapH9Pin(previous, data, state.h9Pinned);
+  state.h9Hover = remapH9Pin(previous, data, state.h9Hover);
   state.h9Summary = data;
   if (data.hubCached) showAnalysisNotice("Showing a cached breakdown. The hub could not be reached.");
   else showAnalysisNotice();
@@ -16361,15 +16750,7 @@ function renderH9Summary(data) {
     const pricing = h9PricingState(data);
     update("coverage", [data.totals, pricing.kind, pricing.unpriced, data.window?.label], () => renderH9Coverage(data, pricing));
     update("kpis", [pricing.kind, pricing.derived, data.mix, data.totals], () => renderH9Kpis(data, pricing));
-    if (sameScope && state.h9Pinned != null) {
-      const old = previous?.series?.[state.h9Pinned];
-      const key = old?.bucketKey ?? old?.bucketStart;
-      if (key != null) {
-        const index = (data.series || []).findIndex(b => (b.bucketKey ?? b.bucketStart) === key);
-        state.h9Pinned = index >= 0 ? index : null;
-      }
-    }
-    update("chart", [data.window?.key, data.series, data.tools, data.totals?.tokens, state.h9Mode], renderH9Chart);
+    update("chart", [data.window?.key, data.series, state.h9Pinned, data.tools, data.totals?.tokens, state.h9Mode], renderH9Chart);
     update("waste", [data.cacheSavings, data.projected, data.totals, data.waste], renderH9WasteAndForecast);
     update("mix", [data.mix, data.models, data.tools, state.h9MixOpen], renderH9MixAndPrices);
     update("models", [data.models, data.tools, state.h9SortKey, state.h9SortDir], renderH9Models);
@@ -16428,7 +16809,7 @@ async function fetchH9Summary(requestScope, reqId, showErrors, opts) {
     if (reqId === state.h9Request && requestScope === h9ScopeKey()) showAnalysisFailure(requestScope, showErrors);
   } finally {
     state.h9InFlight = Math.max(0, (state.h9InFlight || 1) - 1);
-    if (reqId === state.h9Request && !usageInFlight) setHeroSwitching(false);
+    if (!state.h9InFlight && !usageInFlight) setHeroSwitching(false);
   }
 }
 
@@ -16540,7 +16921,11 @@ function closeH9Detail(returnFocus = true) {
 }
 
 function setH9Window(winKey) {
-  if (!H9_WINDOW_KEYS.has(winKey) || winKey === state.analyticsWindow) return;
+  if (!H9_WINDOW_KEYS.has(winKey)) return;
+  if (winKey === state.analyticsWindow) {
+    if (rangeSaveFailed) saveSelectedRange();
+    return;
+  }
   state.analyticsWindow = winKey;
   state.period = h9PeriodForWindow(winKey);
   state.h9Hover = null;
@@ -16550,11 +16935,7 @@ function setH9Window(winKey) {
   updatePeriodIndicator();
   renderH9Ranges();
   renderUsageLeaders();
-  if (apiHas("save_analytics_window")) {
-    window.pywebview.api.save_analytics_window(winKey);
-  } else if (apiHas("save_period")) {
-    window.pywebview.api.save_period(state.period);
-  }
+  saveSelectedRange();
   if (state.h9View === "detail" && state.h9Entity) {
     const { kind, key, tool } = state.h9Entity;
     openH9Detail(kind, key, { preserveFocus: true, tool });
@@ -17673,8 +18054,12 @@ function drawWeekCard(week) {
 
   const from = new Date(week.from || Date.now());
   const to = new Date(week.to || Date.now());
-  const range = from.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " – " +
-    to.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const formatDay = (date, year) => {
+    const opts = { month: "short", day: "numeric", year };
+    try { return date.toLocaleDateString("en-US", { ...opts, timeZone: week.timezone }); }
+    catch { return date.toLocaleDateString("en-US", opts); }
+  };
+  const range = formatDay(from) + " – " + formatDay(to, "numeric");
   ctx.fillStyle = muted;
   ctx.font = "20px " + bodyFont;
   ctx.textAlign = "right";
@@ -17691,13 +18076,15 @@ function drawWeekCard(week) {
   ctx.fillText(headline, 80, 265, 650);
   ctx.fillStyle = muted;
   ctx.font = "25px " + bodyFont;
-  ctx.fillText("of AI coding at published API rates", 84, 312);
+  ctx.fillText("in recorded usage value", 84, 312);
   if (week.planUsd > 0 && week.usd != null && week.scope !== "computer" && week.scope !== "local-fallback") {
     ctx.fillStyle = accent;
     ctx.font = "600 25px " + bodyFont;
-    const times = Number(week.usd) / Number(week.planUsd);
+    const legacy = !Object.hasOwn(week, "planMultiple");
+    const times = legacy ? Number(week.usd) / Number(week.planUsd) : finiteOrNull(week.planMultiple);
+    const prefix = legacy ? valuePrefix : week.planBasis === "lower_bound" ? "≥" : "";
     ctx.fillText(
-      "on " + fmtMoney(week.planUsd) + " of plans" + (times >= 1.5 ? " · " + valuePrefix + times.toFixed(1) + "× the plan cost" : ""),
+      "Plan cost " + fmtMoney(week.planUsd) + (times >= 1.5 ? " · " + prefix + times.toFixed(1) + "× in comparable usage" : ""),
       84,
       352,
       650
@@ -17732,7 +18119,7 @@ function drawWeekCard(week) {
     const y = 240 + index * 70;
     ctx.fillStyle = ink;
     ctx.font = "600 22px " + bodyFont;
-    const cost = fmtMoney(tool.usd);
+    const cost = (tool.complete === false ? "≥" : "") + fmtMoney(tool.usd);
     ctx.save();
     ctx.font = "20px " + bodyFont;
     const costWidth = Math.min(170, ctx.measureText(cost).width);
@@ -17818,16 +18205,32 @@ function getDismissedPlans() {
   }
 }
 
+// An older setup read can return after a save, a dismissal or a newer read.
+let suggestionRevision = 0;
+function invalidatePlanSuggestion(toolKey) {
+  ++suggestionRevision;
+  state.lastPlanCheckAt = 0;
+  const banner = document.getElementById("hudQuickPlan");
+  if (banner && banner.dataset.planTool === toolKey && !state.savingQuickPlan) {
+    banner.hidden = true;
+    banner.replaceChildren();
+    delete banner.dataset.planKey;
+    delete banner.dataset.planTool;
+  }
+}
+
 async function checkSuggestedPlan(force = false) {
   const banner = document.getElementById("hudQuickPlan");
   if (!banner || !apiHas("get_setup_check")) return;
   if (state.savingQuickPlan) return;
   if (!force && Date.now() - state.lastPlanCheckAt < 60000) return;
-  state.lastPlanCheckAt = Date.now();
+  const revision = ++suggestionRevision;
+  state.lastPlanCheckAt = 0;
   try {
     const res = await window.pywebview.api.get_setup_check();
-    if (state.savingQuickPlan) return;
-    if (!res || !res.ok || !res.check) return;
+    if (revision !== suggestionRevision || state.savingQuickPlan) return;
+    if (!res?.ok || !res.check) return;
+    state.lastPlanCheckAt = Date.now();
     const suggestions = res.check.plans?.suggestions || [];
     const dismissed = new Set(getDismissedPlans());
     const sug = suggestions.find(item => !dismissed.has(String(item.lane || item.tool_key || "")));
@@ -17840,7 +18243,7 @@ async function checkSuggestedPlan(force = false) {
     const laneKey = String(sug.lane || sug.tool_key || "");
     const existingInput = banner.querySelector("#quickPlanPriceInput");
     const samePlan = !banner.hidden && banner.dataset.planKey === laneKey;
-    if (!force && samePlan && existingInput && (banner.contains(document.activeElement) || existingInput.dataset.dirty === "1")) {
+    if (samePlan && existingInput && (banner.contains(document.activeElement) || existingInput.dataset.dirty === "1")) {
       return;
     }
     const amount = Number(sug.amount_usd || 0);
@@ -17848,6 +18251,7 @@ async function checkSuggestedPlan(force = false) {
     const cadence = String(sug.cadence || "monthly");
     const cadenceShort = cadence === "monthly" ? "mo" : cadence;
     banner.dataset.planKey = laneKey;
+    banner.dataset.planTool = sug.tool_key;
     banner.innerHTML = `
       <div class="quick-plan-copy">
         <span>Track <strong>${esc(sug.name)}</strong>${amountVal ? ` ($${esc(amountVal)}/${esc(cadence)})` : ""}?</span>
@@ -17902,6 +18306,10 @@ async function checkSuggestedPlan(force = false) {
         errEl.hidden = true;
       }
       state.savingQuickPlan = true;
+      ++suggestionRevision;
+      const dismiss = document.getElementById("quickPlanDismissBtn");
+      priceEl.readOnly = true;
+      dismiss.disabled = true;
       btn.disabled = true;
       btn.textContent = "Saving…";
       try {
@@ -17913,8 +18321,8 @@ async function checkSuggestedPlan(force = false) {
           banner.innerHTML = "";
           delete banner.dataset.planKey;
           showToast(`Added ${sug.name}`);
+          markPlanReportPending();
           await loadUsage(true, false);
-          state.savingQuickPlan = false;
           setTimeout(() => checkSuggestedPlan(true), 250);
         } else {
           const msg = (saveRes && saveRes.error) || "Could not save plan";
@@ -17932,7 +18340,9 @@ async function checkSuggestedPlan(force = false) {
         showToast("Could not save plan");
       } finally {
         state.savingQuickPlan = false;
-        if (btn && btn.isConnected) {
+        if (btn.isConnected) {
+          priceEl.readOnly = false;
+          dismiss.disabled = false;
           btn.disabled = false;
           btn.textContent = "Confirm";
         }
@@ -17940,6 +18350,8 @@ async function checkSuggestedPlan(force = false) {
     });
 
     document.getElementById("quickPlanDismissBtn").addEventListener("click", () => {
+      if (state.savingQuickPlan) return;
+      ++suggestionRevision;
       const next = [...new Set([...getDismissedPlans(), laneKey])];
       try { localStorage.setItem("burnrate:hud-dismissed-plans", JSON.stringify(next)); } catch (err) {}
       banner.hidden = true;

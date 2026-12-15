@@ -155,6 +155,8 @@ async function loadOnboarding(opts = {}) {
   const run = (async () => {
     let next = null;
     let scanRes = null;
+    const scanRead = ++state.setupScan.readId;
+    const consentRevision = state.setupScan.consentRevision;
     try {
       const [obSettled, scanSettled] = await Promise.allSettled([
         window.pywebview.api.get_onboarding_data(),
@@ -164,7 +166,10 @@ async function loadOnboarding(opts = {}) {
       if (res && res.ok && (Array.isArray(res.tools) || Array.isArray(res.apiSources))) next = res;
       scanRes = scanSettled.status === "fulfilled" ? scanSettled.value : null;
     } catch (err) { next = null; }
-    if (scanRes && scanRes.ok) {
+    if (scanRead !== state.setupScan.readId) {
+      if (next && state.setupScan.data) next.scan = state.setupScan.data;
+    } else if (scanRes && scanRes.ok) {
+      h11PreserveConsent(scanRes, consentRevision);
       state.setupScan.data = scanRes;
       state.setupScan.status = "ready";
       state.setupScan.error = "";
@@ -803,7 +808,8 @@ async function confirmOnboardingPlan(laneKey) {
       delete ob.planDrafts[laneKey];
       showToast(`Added ${sug.name || "plan"}`);
       announce(`Added ${sug.name || "plan"}`);
-      state.lastPlanCheckAt = 0;
+      invalidatePlanSuggestion(sug.tool_key);
+      markPlanReportPending();
       await h11RefreshSetupScan(true);
       await checkSuggestedPlan(true);
       await loadUsage(true, false);

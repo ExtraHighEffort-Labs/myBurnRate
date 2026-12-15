@@ -2989,6 +2989,14 @@ def fetch_from_configured_hub(
             return _fenced_display(payload)
         if stale_seconds > 0 and age < stale_seconds:
             _renew_hub_copy_in_background(cache_key, read)
+            if payload.get("hubCached"):
+                payload = {**payload, "hubCacheAgeSeconds": int(age)}
+                if isinstance(payload.get("lastIngestAgeSeconds"), (int, float)):
+                    from spend_app.hud_data import DATA_STALE_AFTER_SECONDS
+
+                    payload["lastIngestAgeSeconds"] += int(age)
+                    if payload["lastIngestAgeSeconds"] > DATA_STALE_AFTER_SECONDS:
+                        payload["stale"] = True
             return _fenced_display(payload)
     elif stale_seconds > 0:
         _renew_hub_copy_in_background(cache_key, read)
@@ -3092,10 +3100,16 @@ def _renew_hub_copy_in_background(cache_key: tuple, read) -> None:
         if cache_key in _HUB_PROXY_RENEWING:
             return
         _HUB_PROXY_RENEWING.add(cache_key)
+        previous = _HUB_PROXY_CACHE.get(cache_key)
 
     def run() -> None:
         try:
-            read()
+            if read() is None and previous is not None:
+                # Never mark a newer successful read (or restore an evicted copy).
+                with _HUB_PROXY_LOCK:
+                    if _HUB_PROXY_CACHE.get(cache_key) is previous:
+                        stamp, data, _ = previous
+                        _HUB_PROXY_CACHE[cache_key] = (stamp, {**data, "hubCached": True}, False)
         finally:
             with _HUB_PROXY_LOCK:
                 _HUB_PROXY_RENEWING.discard(cache_key)

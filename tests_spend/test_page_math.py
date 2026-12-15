@@ -811,6 +811,46 @@ def _settings_chips(tmp_path, period: str, report: dict, settings: dict) -> list
     return chips(html)
 
 
+@pytest.mark.parametrize(
+    ("total", "eligible", "hidden", "expected"),
+    [
+        (40.08, None, False, "No comparable usage"),
+        (40.32, 0.24, False, "0.4× · $0.24"),
+        (2.75, 0.24, False, "0.4× · $0.24"),
+        (0.24, 0.24, True, "0.4× · $0.24"),
+        (0, 0, False, "0×"),
+    ],
+)
+def test_settings_uses_the_paid_term_reference_even_with_a_free_plan(
+    tmp_path, total, eligible, hidden, expected
+):
+    report = _plan_report(
+        total,
+        [] if hidden else [_provider("codex", total)],
+        {"accruedUsd": 10, "accruedByTool": {"codex": 10}},
+    )
+    paid = _subscription("Paid", "codex", 30)
+    paid["comparison"] = {
+        "accruedUsd": 0.6,
+        "valueUsd": eligible,
+        "events": int(eligible is not None),
+        "complete": True,
+    }
+    report["subscriptions"] = [_subscription("Free", "codex", 0), paid]
+    settings = _plan_settings(_term("Paid", "codex", "30"), _term("Free", "codex", "0"))
+    assert _settings_chips(tmp_path, "month", report, settings) == [expected]
+
+
+def test_settings_waits_for_report_matching_changed_terms(tmp_path):
+    report = _plan_report(50, [_provider("codex", 50)], {"accruedUsd": 10})
+    report["subscriptions"] = [_subscription("Paid", "codex", 20)]
+    settings = _plan_settings(_term("Paid", "codex", "30"))
+    assert _settings_chips(tmp_path, "month", report, settings) == []
+    report["subscriptions"][0]["amountUsd"] = 30
+    report["plans"]["pending"] = True
+    assert _settings_chips(tmp_path, "month", report, settings) == []
+
+
 def test_settings_chip_uses_the_accrued_cost_too(tmp_path):
     report = _plan_report(
         600,

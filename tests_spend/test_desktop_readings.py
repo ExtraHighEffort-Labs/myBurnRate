@@ -15,7 +15,7 @@ from spend_app.db import connect, initialize
 from spend_app.hud_data import recorded_usage, week_card
 from spend_app.native_desktop import DemoClient
 from spend_app.native_usage import usage_report
-from spend_app.plan_service import apply_mutation
+from spend_app.plan_service import apply_mutation, create_plan
 from spend_app.wealthfront_window import DesktopBridge
 from tests_spend.test_accounting_audit_fixes import NOW, observation, settings
 from tests_spend.test_native_usage import PRICING, _priced
@@ -216,6 +216,260 @@ def test_never_merge_hub_and_local_computer_readings(local_week):
     burn = report["providers"][0]["burn"]
     assert burn["dayTokens"] is None
     assert burn["weekTokens"] == (17 if local_week else 5400)
+
+
+def test_period_switch_updates_each_cached_reading_without_postponing_expiry():
+    class Client(ProfileRecordingClient):
+        count = 17
+
+        def snapshot(self, period, machine):
+            total = {
+                "tokens": self.count * (100 if period == "week" else 1),
+                "events": 1,
+                "valueUsd": 1,
+            }
+            return {
+                **super().snapshot(period, machine),
+                "machine": machine,
+                "period": period,
+                "total": total,
+                "tools": [{"key": "codex", "name": "Codex", **total}],
+            }
+
+    client = Client()
+    bridge = DesktopBridge(client)
+    bridge.fetch_usage("today", "all")
+    stamp = bridge._usage_extras[1]
+    client.count = 47
+    for period in ("week", "today", "month"):
+        report = bridge.fetch_usage(period, "all", from_switch=True)["report"]
+        assert bridge._usage_extras[1] == stamp
+        assert report["providers"][0]["burn"]["weekTokens"] == 4700
+    assert (
+        report["todayTotal"]["tokens"]
+        == report["providers"][0]["burn"]["dayTokens"]
+        == 47
+    )
+
+
+def test_period_switch_reloads_supporting_readings_after_local_midnight():
+    class Client(ProfileRecordingClient):
+        before = True
+
+        def snapshot(self, period, machine):
+            total = {"tokens": 200 if self.before else 2, "events": 1, "valueUsd": 1}
+            return {
+                **super().snapshot(period, machine),
+                "machine": machine,
+                "period": period,
+                "total": total,
+                "timezone": "America/New_York",
+                "to": "2026-12-15T04:59:57Z" if self.before else "2026-12-15T05:00:02Z",
+                "tools": [{"key": "codex", "name": "Codex", **total}],
+            }
+
+    client = Client()
+    bridge = DesktopBridge(client)
+    assert bridge.fetch_usage("today", "all")["report"]["todayTotal"]["tokens"] == 200
+    client.before = False
+    assert (
+        bridge.fetch_usage("week", "all", from_switch=True)["report"]["todayTotal"][
+            "tokens"
+        ]
+        == 2
+    )
+
+
+@pytest.mark.parametrize("window", ["1mo", "1h"])
+def test_custom_range_and_share_use_eligible_token_prices(tmp_path, window):
+    config = settings(tmp_path)
+    rows = [
+        observation(
+            source="traycer_local",
+            raw_id=key,
+            tool_key=tool,
+            cost_usd=27.50,
+            occurred_at=at,
+        )
+        for key, tool, at in [
+            ("before", "codex", NOW - timedelta(days=2)),
+            ("unrelated", "claude-code", NOW - timedelta(minutes=1)),
+            ("eligible", "codex-work", NOW - timedelta(minutes=2)),
+        ]
+    ]
+    persist_rows(
+        database_path=config.database_path,
+        pricing=PRICING,
+        source="traycer_local",
+        usage_rows=rows,
+    )
+    with connect(config.database_path) as db:
+        create_plan(
+            db,
+            {
+                "name": "Work",
+                "tool_key": "codex",
+                "amount_usd": 30,
+                "cadence": "monthly",
+                "start_date": "2026-11-09",
+                "end_date": None,
+            },
+        )
+        db.commit()
+    summary = aggregate.aggregate_summary_cached(
+        database_path=config.database_path,
+        pricing=PRICING,
+        window_key=window,
+        tool="all",
+        timezone=config.timezone,
+        cache_threshold=0.75,
+        now=NOW,
+    )
+    assert summary["totals"]["trackedValue"] == 27.50 * (2 if window == "1h" else 3)
+    assert summary["planComparison"]["reference"]["valueUsd"] == pytest.approx(0.24)
+    assert summary["planComparison"]["multiple"] == pytest.approx(
+        0.24 / summary["totals"]["subscriptionUsd"]
+    )
+    week = week_card(config, PRICING, now=NOW)
+    assert week["usd"] == 82.50 and week["timezone"] == config.timezone
+    assert week["planMultiple"] == pytest.approx(0.24 / week["planUsd"])
+
+
+@pytest.mark.parametrize("new_price", [0, 60])
+def test_paid_dates_use_token_value_across_profiles_and_separate_replacements(
+    tmp_path, new_price
+):
+    config = settings(tmp_path)
+    midnight = NOW.replace(hour=5)
+    rows = [
+        observation(
+            source="traycer_local",
+            raw_id=key,
+            tool_key=tool,
+            cost_usd=2.75,
+            occurred_at=at,
+        )
+        for key, tool, at in [
+            ("before", "codex", midnight - timedelta(days=4)),
+            ("covered", "codex-work", midnight - timedelta(days=2)),
+            ("gap", "codex", midnight - timedelta(microseconds=1)),
+            ("boundary", "codex-work", midnight),
+            ("other", "claude-code", midnight),
+        ]
+    ]
+    persist_rows(
+        database_path=config.database_path,
+        pricing=PRICING,
+        source="traycer_local",
+        usage_rows=rows,
+    )
+    term = {"tool_key": "codex", "cadence": "monthly"}
+    with connect(config.database_path) as db:
+        create_plan(
+            db,
+            dict(
+                term,
+                name="Old",
+                amount_usd=30,
+                start_date="2026-11-06",
+                end_date="2026-11-07",
+            ),
+        )
+        create_plan(
+            db,
+            dict(
+                term,
+                name="New",
+                amount_usd=new_price,
+                start_date="2026-11-09",
+                end_date=None,
+            ),
+        )
+        db.commit()
+    report = usage_report(config, PRICING, now=NOW, period="month")
+    assert report["total"]["valueUsd"] == 5 * 2.75
+    plans = report["plans"]
+    covered = 2 if new_price else 1
+    assert plans["reference"]["events"] == covered
+    assert plans["reference"]["valueUsd"] == pytest.approx(covered * 0.24)
+    assert plans["multiple"] == pytest.approx(covered * 0.24 / plans["accruedUsd"])
+    (active,) = report["subscriptions"]
+    assert active["name"] == "New"
+    assert active["comparison"]["accruedUsd"] == pytest.approx(new_price / 30 * 13 / 24)
+    assert active["comparison"]["events"] == int(bool(new_price))
+
+
+def test_incomplete_charge_does_not_price_a_plan_and_mixed_export_marks_only_affected_tool(
+    tmp_path,
+):
+    config = settings(tmp_path)
+    for row in (
+        observation(),
+        observation(raw_id="missing", telemetry_complete=False, cached_input_tokens=0),
+        observation(
+            source="traycer_local",
+            tool_key="claude-code",
+            raw_id="charge",
+            cost_usd=2.75,
+            telemetry_complete=False,
+            cached_input_tokens=0,
+        ),
+    ):
+        persist_rows(
+            database_path=config.database_path,
+            pricing=PRICING,
+            source=row.source,
+            usage_rows=[row],
+        )
+    with connect(config.database_path) as db:
+        create_plan(
+            db,
+            {
+                "name": "Team",
+                "tool_key": "claude-code",
+                "amount_usd": 30,
+                "cadence": "monthly",
+                "start_date": "2026-11-09",
+                "end_date": None,
+            },
+        )
+        db.commit()
+    plans = usage_report(config, PRICING, now=NOW)["plans"]
+    assert plans["multiple"] is None and plans["reference"]["valueUsd"] is None
+    assert not plans["reference"]["complete"]
+    card = week_card(config, PRICING, now=NOW)
+    assert not card["complete"]
+    assert [(row["usd"], row["complete"]) for row in card["tools"]] == [
+        (2.75, True),
+        (0.24, False),
+    ]
+
+
+@pytest.mark.parametrize(
+    "period,stamp",
+    [
+        ("today", "2026-12-15T05:00:30Z"),
+        ("today", "2026-11-01T07:00:00Z"),
+        ("all", "2026-12-15T19:00:00Z"),
+    ],
+)
+def test_early_and_fall_back_chart_labels_keep_distinct_instants(
+    tmp_path, period, stamp
+):
+    config = settings(tmp_path)
+    initialize(config.database_path)
+    now = datetime.fromisoformat(stamp)
+    with connect(config.database_path) as db:
+        _priced(db, raw_id="first", occurred_at=now - timedelta(seconds=10))
+    report = usage_report(config, PRICING, now=now, period=period)
+    labels = [point["label"] for point in report["series"]]
+    assert len(set(labels)) == len(labels) > 1
+    if period == "all":
+        assert datetime.fromisoformat(report["seriesFrom"]) == now - timedelta(days=1)
+    if now.month == 11:
+        assert any("EDT" in label for label in labels) and any(
+            "EST" in label for label in labels
+        )
 
 
 def test_cold_quota_scope_mismatch_is_retried_on_period_switch():

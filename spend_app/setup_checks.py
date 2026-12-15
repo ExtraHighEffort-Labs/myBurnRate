@@ -405,20 +405,30 @@ def _plan_hint(lane: str) -> tuple[str, float | None, str]:
 
 def plan_suggestions(connection, rows: list[dict], timezone_name: str) -> dict:
     """Plans already tracked, and one suggestion per measured plan card that has no plan yet."""
-    from spend_app.plan_service import effective_terms
+    from spend_app.plan_service import effective_terms, plan_has_ended
 
     try:
-        today = datetime.now(UTC).astimezone(ZoneInfo(timezone_name)).date().isoformat()
-    except Exception:
-        today = datetime.now(UTC).date().isoformat()
-    active = [
-        {"tool_key": plan["tool_key"], "name": plan["name"], "amount_usd": float(plan["amount_usd"]),
-         "cadence": plan["cadence"]}
-        for plan in effective_terms(connection)
-        if not plan.get("end_date") or plan["end_date"] >= today
-    ]
+        zone = ZoneInfo(timezone_name)
+    except (KeyError, ValueError, TypeError):
+        zone = UTC
+        timezone_name = "UTC"
+    today = datetime.now(UTC).astimezone(zone).date()
+    today_iso = today.isoformat()
+    active = []
+    # Reserve one measured lane per existing plan, even when it starts in
+    # the future. A scheduled price change is still the same subscription.
+    tracked_terms = {}
+    for term in effective_terms(connection, include_plan_end=True):
+        if plan_has_ended(term["plan_end"], today) or (term["end_date"] and term["end_date"] < today_iso):
+            continue
+        plan_id = term["plan_id"] or ("legacy", term["id"])
+        if plan_id not in tracked_terms or term["start_date"] < tracked_terms[plan_id]["start_date"]:
+            tracked_terms[plan_id] = term
+        if term["start_date"] <= today_iso:
+            active.append({"tool_key": term["tool_key"], "name": term["name"], "amount_usd": float(term["amount_usd"]),
+                           "cadence": term["cadence"]})
     tracked: dict[str, int] = {}
-    for plan in active:
+    for plan in tracked_terms.values():
         tool = plan["tool_key"]
         if tool not in PLAN_NAME_WORDS:
             lowered = plan["name"].lower()
@@ -434,7 +444,7 @@ def plan_suggestions(connection, rows: list[dict], timezone_name: str) -> dict:
         for lane in lanes[len(lanes) - missing:] if missing > 0 else []:
             name, price, basis = _plan_hint(lane)
             suggestions.append({"lane": lane, "tool_key": tool, "name": name, "amount_usd": price,
-                                "cadence": "monthly", "basis": basis})
+                                "cadence": "monthly", "basis": basis, "timezone": timezone_name})
     return {"active": active, "suggestions": suggestions}
 
 

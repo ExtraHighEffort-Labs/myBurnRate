@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlencode
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from spend_app.error_codes import format_error
 from spend_app.native_desktop import DesktopError
@@ -188,7 +189,10 @@ class _OpsBridgeMixin:
                 "warning": res.get("warning"),
             }
 
-        return self._run_h11(_run)
+        # Keep the service write and the returned switch snapshot in the same
+        # order, even when two webview calls arrive on different threads.
+        with self._consent_lock:
+            return self._run_h11(_run)
 
     def complete_onboarding(self, computer_name: str = "") -> dict:
         if self._demo:
@@ -253,8 +257,14 @@ class _OpsBridgeMixin:
                     for item in kinds
                     if isinstance(item, dict) and item.get("key") in {"threshold", "dry"}
                 )
+                if not self._prefs.update({"lowQuotaAlerts": plan_on}):
+                    return {
+                        "ok": False,
+                        "error": "The service was updated, but this computer could not save the alert setting.",
+                        "kinds": kinds,
+                        "lowQuotaAlerts": self._low_quota_alerts,
+                    }
                 self._low_quota_alerts = plan_on
-                self._write_preferences()
             return {
                 "ok": True,
                 "available": bool(res.get("available")),
@@ -262,7 +272,10 @@ class _OpsBridgeMixin:
                 "lowQuotaAlerts": self._low_quota_alerts,
             }
 
-        return self._run_h11(_run)
+        # A response contains every kind. Keep it paired with its local write
+        # before the next edit can change that snapshot.
+        with self._notification_lock:
+            return self._run_h11(_run)
 
     def send_test_notification(self) -> dict:
         if self._demo:
@@ -392,8 +405,11 @@ class _OpsBridgeMixin:
 
     def set_hud_density(self, density: str) -> dict:
         val = str(density or "").strip().lower()
-        self._hud_density = val if val in {"compact", "comfortable"} else "compact"
-        self._write_preferences()
+        requested = val if val in {"compact", "comfortable"} else "compact"
+        # Older preference files have no surface. Never overwrite a newer selection.
+        if not self._prefs.update({"hudDensity": requested}, defaults={"surface": self._surface}):
+            return {"ok": False, "hudDensity": self._hud_density, "error": "Could not save the HUD density."}
+        self._hud_density = requested
         return {"ok": True, "hudDensity": self._hud_density}
 
     def copy_image_to_clipboard(self, data_url: str) -> dict:
@@ -564,23 +580,36 @@ class _OpsBridgeMixin:
         formatted_amount = str(amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
         if formatted_amount == "0.00":
             return {"ok": False, "error": "Invalid plan amount or provider."}
-        now_utc = datetime.now(UTC)
-        month_start = f"{now_utc.year:04d}-{now_utc.month:02d}-01"
-        body = {
-            "operation": "add",
-            "request_id": f"desktop-hud-plan-{uuid4()}",
-            "values": {
-                "name": name,
-                "tool_key": tool_key,
-                "amount_usd": formatted_amount,
-                "cadence": cadence,
-                "start_date": month_start,
-                "end_date": None,
-            },
-        }
+        try:
+            zone = ZoneInfo(suggestion.get("timezone") or "UTC")
+        except (KeyError, ValueError, TypeError):
+            zone = UTC
+        month_start = datetime.now(UTC).astimezone(zone).date().replace(day=1).isoformat()
+        # The service may commit before its reply is lost. Retry the exact
+        # request for this suggestion, including across a month boundary.
+        key = (str(suggestion.get("lane") or tool_key), tool_key, name, formatted_amount, cadence)
+        with self._lock:
+            body = self._suggested_plan_requests.get(key)
+            if body is None:
+                body = {
+                    "operation": "add",
+                    "request_id": f"desktop-hud-plan-{uuid4()}",
+                    "values": {
+                        "name": name,
+                        "tool_key": tool_key,
+                        "amount_usd": formatted_amount,
+                        "cadence": cadence,
+                        "start_date": month_start,
+                        "end_date": None,
+                    },
+                }
+                self._suggested_plan_requests[key] = body
         try:
             self._ensure_ready()
             res = self._client.request("/api/subscriptions", body)
+            with self._lock:
+                if self._suggested_plan_requests.get(key) is body:
+                    del self._suggested_plan_requests[key]
             return {"ok": True, "result": res}
         except DesktopError as exc:
             return {"ok": False, "error": str(exc)}
@@ -668,11 +697,13 @@ class _OpsBridgeMixin:
 
         hotkey_mod = _wf_attr("native_hotkey", _native_hotkey)
         normalized = hotkey_mod.normalize_shortcut(shortcut)
-        self._quick_peek_hotkey = normalized
         if getattr(self, "_hotkey", None) is not None:
-            return self._hotkey.set_shortcut(normalized)
-        if self._prefs is not None:
-            self._prefs.update({hotkey_mod.PREF_KEY: normalized})
+            result = self._hotkey.set_shortcut(normalized)
+            self._quick_peek_hotkey = result["shortcut"]
+            return result
+        if self._prefs is not None and not self._prefs.update({hotkey_mod.PREF_KEY: normalized}):
+            return {**self.hotkey_state(), "ok": False, "error": "Could not save the Quick Peek shortcut."}
+        self._quick_peek_hotkey = normalized
         return self.hotkey_state()
 
     def run_diagnostics_health(self) -> dict:

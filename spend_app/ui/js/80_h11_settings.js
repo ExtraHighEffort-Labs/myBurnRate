@@ -62,7 +62,7 @@ function h11ScanBodyHtml(scan, prefix) {
   const lanes = Array.isArray(scan.lanes) ? scan.lanes : [];
   const usageOnly = Array.isArray(scan.usageOnly) ? scan.usageOnly : [];
   const notFound = Array.isArray(scan.notFound) ? scan.notFound : [];
-  const consentList = Array.isArray(scan.consent) ? scan.consent : [];
+  const consentList = h11VisibleConsent(scan);
   const sources = Array.isArray(scan.sources) ? scan.sources : [];
   const renderedConsent = new Set();
 
@@ -198,7 +198,7 @@ function h11SyncCardHtml() {
 
 function h11NotificationsCardHtml() {
   const nf = state.notifications;
-  const kinds = Array.isArray(nf.kinds) ? nf.kinds : [];
+  const { kinds } = h11NotificationView();
   let rows = "";
   if (nf.status === "loading" && !kinds.length) {
     rows = '<div class="ob-loading" role="status">Loading Windows notification settings…</div>';
@@ -215,7 +215,7 @@ function h11NotificationsCardHtml() {
             <div class="source-name" id="${id}Label">${esc(k.label || key)}</div>
             <div class="source-meta" id="${id}Desc">Windows desktop alert</div>
           </div>
-          <button class="switch ${on ? "on" : ""}" id="${id}" type="button" role="switch" aria-checked="${on ? "true" : "false"}" aria-labelledby="${id}Label" aria-describedby="${id}Desc" data-notify-key="${esc(key)}" onclick="h11ToggleNotificationKind(this.dataset.notifyKey)" ${nf.busyKey === key ? "disabled" : ""}></button>
+          <button class="switch ${on ? "on" : ""}" id="${id}" type="button" role="switch" aria-checked="${on ? "true" : "false"}" aria-labelledby="${id}Label" aria-describedby="${id}Desc" data-notify-key="${esc(key)}" onclick="h11ToggleNotificationKind(this.dataset.notifyKey)" ${nf.pending.some(edit => edit.key === key) ? "disabled" : ""}></button>
         </div>`;
     }).join("");
   }
@@ -305,18 +305,37 @@ function h11RenderScanSurfaces(opts = {}) {
   }
 }
 
-function h11StopScanPollIfIdle() {
+function h11ScanVisible() {
+  return (state.settingsOpen && state.settingsTab === "sources") ||
+    !state.report || !getNormalizedProviders(state.report).length;
+}
+
+function h11StopScanPoll(paused = false) {
   const ss = state.setupScan;
-  const obVisible = !state.report || !getNormalizedProviders(state.report).length;
-  if (!state.settingsOpen && !obVisible && ss.pollTimer) {
-    clearInterval(ss.pollTimer);
-    ss.pollTimer = 0;
-  }
+  clearInterval(ss.pollTimer);
+  ss.pollTimer = 0;
+  // Invalidate outstanding replies, including ones from a previous scan.
+  ss.appliedPoll = ++ss.pollId;
+  if (!paused) ss.pollStarted = 0;
+}
+
+function h11StopScanPollIfIdle() {
+  if (state.setupScan.pollTimer && !h11ScanVisible()) h11StopScanPoll(true);
+}
+
+function h11ResumeScanPoll() {
+  const ss = state.setupScan;
+  if (!ss.pollStarted || ss.pollTimer || !h11ScanVisible()) return;
+  ss.pollTimer = setInterval(h11PollSetupProgress, 2500);
+  h11RenderScanSurfaces({ force: true });
+  return h11PollSetupProgress({ force: true });
 }
 
 async function h11RefreshSetupScan(silent = false, opts = {}) {
   if (!apiHas("get_setup_scan")) return;
   const ss = state.setupScan;
+  const request = ++ss.readId;
+  const consentRevision = ss.consentRevision;
   if (!silent && !ss.data) {
     ss.status = "loading";
     h11RenderScanSurfaces(opts);
@@ -327,7 +346,9 @@ async function h11RefreshSetupScan(silent = false, opts = {}) {
   } catch (err) {
     res = { ok: false, error: "Could not check this computer." };
   }
+  if (request !== ss.readId) return;
   if (res && res.ok) {
+    h11PreserveConsent(res, consentRevision);
     ss.data = res;
     ss.status = "ready";
     ss.error = "";
@@ -347,34 +368,40 @@ async function h11PollSetupProgress(opts = {}) {
   const force = !!(opts && typeof opts === "object" && opts.force);
   const renderOpts = force ? { force: true } : {};
   const ss = state.setupScan;
+  if (!ss.pollStarted) return;
+  const request = ++ss.pollId;
+  const expired = () => ss.pollStarted && Date.now() - ss.pollStarted >= 10 * 60 * 1000;
   let data = null;
-  try {
-    data = await window.pywebview.api.get_setup_progress();
-  } catch (err) {
+  if (!expired()) {
+    try { data = await window.pywebview.api.get_setup_progress(); } catch { data = null; }
+  }
+  if (request <= ss.appliedPoll) return;
+  if (expired()) {
+    h11StopScanPoll();
+    ss.progressText = "Could not confirm scan completion. Select Recheck to try again.";
+    h11RenderScanSurfaces(renderOpts);
+    await h11RefreshSetupScan(true, renderOpts);
     return;
   }
-  if (!data || !data.ok) return;
+  if (!data?.ok) return;
+  ss.appliedPoll = request;
   const since = Date.parse(ss.startedAt || "") || 0;
   const sources = Array.isArray(data.sources) ? data.sources : [];
   const beat = data.heartbeat && typeof data.heartbeat === "object" ? data.heartbeat : {};
   const done = sources.filter(item => item.status !== "running" && Date.parse(item.finishedAt || "") >= since);
-  const failed = sources.filter(item => item.status === "failed").map(item => item.name || item.source);
+  const failed = done.filter(item => item.status === "failed").map(item => item.name || item.source);
   const passDone = Date.parse(beat.lastPassAt || "") >= since;
-  const gaveUp = Date.now() - ss.pollStarted > 10 * 60 * 1000;
   let msg = passDone
-    ? `Checked ${sources.length} tools.`
+    ? `Checked ${done.length} ${done.length === 1 ? "tool" : "tools"}.`
     : `Reading your tools… ${done.length} of ${sources.length} done.`;
   if (failed.length) msg += ` Could not read ${failed.join(", ")}.`;
-  if (gaveUp && !passDone) msg = "Still reading your tools in the background. Latest results shown below.";
   ss.progressText = msg;
   if (ss.data) {
     ss.data = Object.assign({}, ss.data, { progress: { heartbeat: beat, sources } });
   }
-  if (passDone || gaveUp) {
-    if (ss.pollTimer) {
-      clearInterval(ss.pollTimer);
-      ss.pollTimer = 0;
-    }
+  if (passDone) {
+    h11StopScanPoll();
+    h11RenderScanSurfaces(renderOpts);
     await h11RefreshSetupScan(true, renderOpts);
   } else {
     h11RenderScanSurfaces(renderOpts);
@@ -384,7 +411,8 @@ async function h11PollSetupProgress(opts = {}) {
 window.h11RunSetupScan = async function() {
   if (!apiHas("run_setup_scan")) return;
   const ss = state.setupScan;
-  if (ss.scanning) return;
+  if (ss.scanning || ss.pollTimer) return;
+  h11StopScanPoll();
   ss.scanning = true;
   ss.error = "";
   ss.progressText = "Starting tool check…";
@@ -404,44 +432,61 @@ window.h11RunSetupScan = async function() {
   }
   ss.startedAt = res.started || "";
   if (apiHas("get_setup_progress")) {
-    if (ss.pollTimer) clearInterval(ss.pollTimer);
     ss.pollStarted = Date.now();
-    ss.pollTimer = setInterval(() => { h11PollSetupProgress(); }, 2500);
-    await h11PollSetupProgress({ force: true });
+    await h11ResumeScanPoll();
   } else {
     await h11RefreshSetupScan(true, { force: true });
   }
 };
 
-window.h11ToggleConsent = async function(key) {
+// Each save returns the entire switch list. Draw pending clicks on top of
+// the last confirmed list so an earlier response can't undo a newer choice.
+let consentQueue = Promise.resolve();
+let consentRefreshTimer = 0;
+function h11VisibleConsent(scan) {
+  const list = Array.isArray(scan?.consent) ? scan.consent : [];
+  const pending = state.setupScan.pendingConsent;
+  if (!pending.length) return list;
+  const latest = new Map(pending.map(edit => [edit.key, edit.enabled]));
+  return list.map(item => latest.has(item.key) ? { ...item, enabled: latest.get(item.key) } : item);
+}
+
+function h11PreserveConsent(scan, revision) {
+  const ss = state.setupScan;
+  if (revision !== ss.consentRevision && ss.data?.consent) scan.consent = ss.data.consent;
+}
+
+window.h11ToggleConsent = function(key) {
   if (!key || !apiHas("set_setup_consent")) return;
   const ss = state.setupScan;
-  const list = (ss.data && Array.isArray(ss.data.consent)) ? ss.data.consent : [];
-  const current = list.find(item => item.key === key);
-  const nextVal = !(current && current.enabled);
-  const patchConsent = (enabled) => {
-    if (!ss.data || !Array.isArray(ss.data.consent)) return;
-    ss.data.consent = ss.data.consent.map(item => item.key === key ? Object.assign({}, item, { enabled }) : item);
-  };
-  patchConsent(nextVal);
+  const current = h11VisibleConsent(ss.data).find(item => item.key === key);
+  if (!current) return;
+  const enabled = !current.enabled;
+  ss.pendingConsent.push({ key, enabled });
   ss.error = "";
   h11RenderScanSurfaces({ force: true });
-  let res = null;
-  try {
-    res = await window.pywebview.api.set_setup_consent(key, nextVal);
-  } catch (err) {
-    res = { ok: false, error: "Could not change that setting." };
-  }
-  if (res && res.ok) {
-    if (Array.isArray(res.consent) && ss.data) ss.data.consent = res.consent;
-    if (res.warning) ss.progressText = String(res.warning);
+
+  async function save() {
+    let res;
+    try { res = await window.pywebview.api.set_setup_consent(key, enabled); } catch { res = null; }
+    ss.pendingConsent.shift();
+    if (res?.ok) {
+      ss.consentRevision++;
+      if (ss.data) {
+        ss.data.consent = Array.isArray(res.consent) ? res.consent :
+          ss.data.consent.map(item => item.key === key ? { ...item, enabled } : item);
+        if (state.onboarding.data?.scan) state.onboarding.data.scan.consent = ss.data.consent;
+      }
+      if (res.warning) ss.progressText = String(res.warning);
+      clearTimeout(consentRefreshTimer);
+      consentRefreshTimer = setTimeout(() => h11RefreshSetupScan(true), 3000);
+    } else if (!ss.pendingConsent.some(edit => edit.key === key)) {
+      ss.error = res?.error || "Could not change that setting.";
+    }
     h11RenderScanSurfaces({ force: true });
-    setTimeout(() => { h11RefreshSetupScan(true); }, 3000);
-  } else {
-    patchConsent(!nextVal);
-    ss.error = (res && res.error) || "Could not change that setting.";
-    h11RenderScanSurfaces({ force: true });
   }
+  consentQueue = consentQueue.then(save, save);
+  return consentQueue;
 };
 
 window.h11CompleteOnboarding = async function() {
@@ -497,15 +542,16 @@ function h11PatchNotificationsCard() {
   if (!slot) return false;
   const nf = state.notifications;
   const existing = document.getElementById("h11NotificationsCard");
-  const kinds = Array.isArray(nf.kinds) ? nf.kinds : [];
-  if (existing && kinds.length && existing.querySelector("[data-notify-key]")) {
+  const { kinds } = h11NotificationView();
+  if (existing && kinds.length && kinds.length === existing.querySelectorAll("[data-notify-key]").length &&
+      kinds.every(k => existing.querySelector(`[data-notify-key="${CSS.escape(k.key)}"]`))) {
     kinds.forEach(k => {
       const key = String(k.key || "");
       const sw = existing.querySelector(`[data-notify-key="${CSS.escape(key)}"]`);
       if (sw) {
         sw.classList.toggle("on", !!k.on);
         sw.setAttribute("aria-checked", k.on ? "true" : "false");
-        sw.disabled = nf.busyKey === key;
+        sw.disabled = nf.pending.some(edit => edit.key === key);
       }
     });
     const testBtn = document.getElementById("notifyTestBtn");
@@ -535,6 +581,7 @@ function h11PatchNotificationsCard() {
     return true;
   }
   slot.innerHTML = h11NotificationsCardHtml();
+  patchGeneralSettingsInPlace();
   return true;
 }
 
@@ -569,55 +616,114 @@ function h11PatchDiagnosticsCard() {
   return true;
 }
 
+// Reads and writes return complete snapshots. Apply them in order and draw
+// pending choices over the confirmed values, even across a sheet re-render.
+let notificationQueue = Promise.resolve();
+const planAlert = key => key === "threshold" || key === "dry";
+
+function applyNotificationChoice(kinds, key, value) {
+  return kinds.map(item => {
+    const affected = key ? key === item.key : planAlert(item.key);
+    return affected ? { ...item, on: value } : item;
+  });
+}
+
+function h11NotificationView() {
+  const nf = state.notifications;
+  let master = state.lowQuotaAlerts;
+  let kinds = nf.kinds;
+  for (const { key, value } of nf.pending) {
+    if (!key) master = value;
+    kinds = applyNotificationChoice(kinds, key, value);
+    if (planAlert(key)) master = kinds.some(item => planAlert(item.key) && item.on);
+  }
+  return { master, kinds };
+}
+
+function h11PaintNotifications() {
+  if (state.settingsOpen && state.settingsTab === "general" && !h11PatchNotificationsCard()) {
+    if (!patchGeneralSettingsInPlace()) renderSettingsBody();
+  }
+}
+
+function queueNotification(task) {
+  notificationQueue = notificationQueue.then(task, task);
+  return notificationQueue;
+}
+
 async function h11LoadNotifications(force = false) {
   if (!apiHas("get_notification_settings")) return;
   const nf = state.notifications;
   if (nf.status === "loading" || (nf.status === "ready" && !force)) return;
   nf.status = "loading";
-  if (state.settingsOpen && state.settingsTab === "general" && !h11PatchNotificationsCard()) renderSettingsBody();
-  let res = null;
-  try {
-    res = await window.pywebview.api.get_notification_settings();
-  } catch (err) {
-    res = { ok: false };
-  }
-  if (res && res.ok) {
-    nf.status = "ready";
-    nf.available = !!res.available;
-    nf.kinds = Array.isArray(res.kinds) ? res.kinds : [];
-  } else {
-    nf.status = "failed";
-  }
-  if (state.settingsOpen && state.settingsTab === "general" && !h11PatchNotificationsCard()) renderSettingsBody();
+  h11PaintNotifications();
+  return queueNotification(async () => {
+    let res;
+    try { res = await window.pywebview.api.get_notification_settings(); } catch { res = null; }
+    if (res?.ok) {
+      nf.status = "ready";
+      nf.available = !!res.available;
+      nf.kinds = Array.isArray(res.kinds) ? res.kinds : [];
+      // A previous local save can outlive the session that lost the service.
+      const plans = nf.kinds.filter(item => planAlert(item.key));
+      if (nf.available && plans.length === 2) {
+        nf.servicePending = plans.some(item => item.on) !== state.lowQuotaAlerts;
+      }
+    } else {
+      nf.status = "failed";
+    }
+    h11PaintNotifications();
+  });
 }
 
-window.h11ToggleNotificationKind = async function(key) {
-  if (!key || !apiHas("set_notification_kind")) return;
+function saveNotification(key, value) {
   const nf = state.notifications;
-  const prev = nf.kinds.map(item => Object.assign({}, item));
-  const target = nf.kinds.find(item => item.key === key);
-  const nextVal = !(target && target.on);
-  nf.kinds = nf.kinds.map(item => item.key === key ? Object.assign({}, item, { on: nextVal }) : item);
-  nf.busyKey = key;
+  const method = key ? "set_notification_kind" : "set_low_quota_alerts";
+  if (!apiHas(method)) return Promise.resolve();
+  nf.pending.push({ key, value });
   nf.testStatus = "";
   nf.testError = false;
-  if (state.settingsOpen && state.settingsTab === "general" && !h11PatchNotificationsCard()) renderSettingsBody();
-  let res = null;
-  try {
-    res = await window.pywebview.api.set_notification_kind(key, nextVal);
-  } catch (err) {
-    res = { ok: false, error: "Could not save notification preference." };
+  h11PaintNotifications();
+  return queueNotification(async () => {
+    let res;
+    try {
+      res = await window.pywebview.api[method](...(key ? [key, value] : [value]));
+    } catch { res = null; }
+    nf.pending.shift();
+    // Either half of the service/local save can fail independently.
+    if (Array.isArray(res?.kinds)) {
+      nf.kinds = res.kinds;
+    } else if (res?.ok) {
+      nf.kinds = applyNotificationChoice(nf.kinds, key, value);
+    }
+    if (typeof res?.lowQuotaAlerts === "boolean") state.lowQuotaAlerts = res.lowQuotaAlerts;
+    else if (!key && res?.ok) state.lowQuotaAlerts = value;
+    if (res?.servicePending) nf.servicePending = true;
+    else if (res?.ok && (!key || planAlert(key))) nf.servicePending = false;
+    if (!res?.ok) {
+      const message = res?.error || "Could not save notification preference.";
+      if (key) {
+        nf.testStatus = message;
+        nf.testError = true;
+      } else {
+        showToast(message);
+      }
+    }
+    h11PaintNotifications();
+  });
+}
+
+window.toggleLowQuotaAlerts = () => saveNotification(null, !h11NotificationView().master);
+window.retryAlertSyncSave = function() {
+  if (state.notifications.servicePending && !state.notifications.pending.length) {
+    return saveNotification(null, state.lowQuotaAlerts);
   }
-  nf.busyKey = "";
-  if (res && res.ok) {
-    if (Array.isArray(res.kinds)) nf.kinds = res.kinds;
-    if (res.lowQuotaAlerts !== undefined) state.lowQuotaAlerts = !!res.lowQuotaAlerts;
-  } else {
-    nf.kinds = prev;
-    nf.testStatus = (res && res.error) || "Could not save notification preference.";
-    nf.testError = true;
-  }
-  if (state.settingsOpen && state.settingsTab === "general" && !h11PatchNotificationsCard()) renderSettingsBody();
+};
+
+window.h11ToggleNotificationKind = function(key) {
+  const target = h11NotificationView().kinds.find(item => item.key === key);
+  if (!target || state.notifications.pending.some(edit => edit.key === key)) return;
+  return saveNotification(key, !target.on);
 };
 
 window.h11SendTestNotification = async function() {
@@ -823,11 +929,15 @@ window.h11TriggerSync = async function() {
   }
 };
 
-function h11EnsureSettingsTabExtras(tab) {
-  if (tab === "sources" && apiHas("get_setup_scan") && state.setupScan.status === "idle") {
+function h11EnsureSettingsTabExtras(tab, opening = false) {
+  if (tab !== "sources") h11StopScanPollIfIdle();
+  else if (opening) h11ResumeScanPoll();
+  if (tab === "sources" && apiHas("get_setup_scan") &&
+      (state.setupScan.status === "idle" || (opening && state.setupScan.status === "failed"))) {
     h11RefreshSetupScan(false);
   }
-  if (tab === "general" && apiHas("get_notification_settings") && state.notifications.status === "idle") {
+  if (tab === "general" && apiHas("get_notification_settings") &&
+      (state.notifications.status === "idle" || (opening && state.notifications.status === "failed"))) {
     h11LoadNotifications(false);
   }
   if (tab === "general" && apiHas("hotkey_state") && !state.quickPeekHotkey.loaded) {

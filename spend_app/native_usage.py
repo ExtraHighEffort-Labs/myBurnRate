@@ -10,13 +10,14 @@ import math
 from array import array
 from collections import defaultdict
 from collections.abc import Iterable
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from spend_app import aggregate
 from spend_app.db import connect_readonly
 from spend_app.organization import ORGANIZATION_SOURCES, admin_row_pricing_args, verified_bucket_id
+from spend_app.plans_value_groups import canonical_tool_key, profile_family_tool_key
 from spend_app.pricing import PricingEngine, UnpricedModelError, pricing_digest, snapshot_pricing
 from spend_app.sync import list_machines
 from spend_app.timeutil import EPOCH, iso_utc, month_start, parse_utc
@@ -140,7 +141,8 @@ def _merge_parts(target: dict, src: dict) -> None:
 def _accumulate_rows(
     rows: Iterable[dict],
     pricing: PricingEngine,
-) -> tuple[dict, dict, int, dict[str, dict], dict[str, dict[str, dict]], array, array, array, float | None]:
+    zone: ZoneInfo | None,
+) -> tuple[dict, dict, int, dict, dict, array, array, array, float | None, dict]:
     total, organizations = _empty(), _empty()
     organization_scope_unknown = 0
     tools: dict[str, dict] = {}
@@ -149,6 +151,7 @@ def _accumulate_rows(
     sample_usd = array("d")
     sample_tok = array("q")
     earliest_ts: float | None = None
+    references: dict[tuple[str, date], aggregate.PlanReference] = defaultdict(aggregate.PlanReference)
     compute_price = pricing.compute
     event_when = aggregate._event_when
     for row in rows:
@@ -199,6 +202,11 @@ def _accumulate_rows(
             except (UnpricedModelError, ValueError):
                 pass
         src = row.get("source")
+        # Terms start and end on local calendar days. Retain token reference
+        # prices before applying metered charges or promotional credit values.
+        if (zone is not None and when is not None and tokens and src not in ORGANIZATION_SOURCES
+                and row["tool_key"] != "cursor"):
+            references[row["tool_key"], when.astimezone(zone).date()].add(value)
         # Metered adapters provide call-level amounts. Repricing a Grok turn
         # after merging its calls can cross a context tier. OpenCode's estimate
         # is only a fallback, subject to Spend's telemetry and rate-card rules.
@@ -255,15 +263,18 @@ def _accumulate_rows(
         sample_usd,
         sample_tok,
         earliest_ts,
+        dict(references),
     )
 
 
-def _native_slice(connection, start, end, machine, pricing, projection):
+def _native_slice(connection, start, end, machine, pricing, projection, zone):
     """Stream ordinary sources in table order. Cross-feed candidates need a full pass."""
     result = []
     try:
         for staged in (False, True):
-            acc = _accumulate_rows(_rows(connection, start, end, machine, staged=staged, projection=projection), pricing)
+            acc = _accumulate_rows(
+                _rows(connection, start, end, machine, staged=staged, projection=projection), pricing, zone
+            )
             result.append(acc if acc[3] else None)
     except aggregate._SharedIdentity:
         return None
@@ -275,7 +286,7 @@ def _native_weight(tables):
     # fixed overhead for each distinct model/tool counter in the slice.
     if tables is None:
         return 1
-    return sum(len(a[5]) + 24 * (len(a[3]) + sum(map(len, a[4].values())))
+    return sum(len(a[5]) + 24 * (len(a[3]) + sum(map(len, a[4].values()))) + 12 * len(a[9])
                for a in tables if a)
 
 
@@ -364,14 +375,14 @@ def _build_series_from_arrays(
     for idx in range(bucket_count):
         point_end = span_start + timedelta(seconds=step * (idx + 1))
         local_end = point_end.astimezone(zone)
-        if period == "today":
-            label = local_end.strftime("%I:%M %p").lstrip("0")
-        elif period in {"week", "month"}:
-            label = local_end.strftime("%b %d").replace(" 0", " ")
-            if step < 86400:
-                label += " " + local_end.strftime("%I:%M %p").lstrip("0")
-        else:
-            label = local_end.strftime("%b %d, %Y").replace(" 0", " ")
+        label = ""
+        if period != "today":
+            label = local_end.strftime("%b %d, %Y" if period == "all" else "%b %d").replace(" 0", " ")
+        if step < 86400:
+            fmt = "%I:%M %p" if step >= 60 else "%I:%M:%S %p" if step >= 1 else "%I:%M:%S.%f %p"
+            label = (label + " " + local_end.strftime(fmt).lstrip("0")).strip()
+            if local_end.replace(fold=0).utcoffset() != local_end.replace(fold=1).utcoffset():
+                label += local_end.strftime(" %Z")
         running_usd += bucket_usd[idx]
         running_tok += bucket_tok[idx]
         priced_so_far += priced[idx]
@@ -403,13 +414,12 @@ def usage_report(
     start = period_start(period, now, settings.timezone)
     db_resolved = str(settings.database_path.resolve())
     p_digest = pricing_digest(pricing)
+    zone = ZoneInfo(settings.timezone)
+    reference_zone = zone if machine == "all" else None
     with connect_readonly(settings.database_path) as connection:
         fingerprint = aggregate._range_fingerprint(connection, start, now, "all")
         machines = list_machines(connection, now=now)
-        subscriptions = aggregate.current_subscriptions(
-            aggregate.effective_terms(connection, include_plan_end=True),
-            now.astimezone(ZoneInfo(settings.timezone)).date(),
-        ) if machine == "all" else []
+        terms = aggregate.effective_terms(connection, include_plan_end=True) if machine == "all" else []
         key = (
             db_resolved,
             p_digest,
@@ -427,11 +437,14 @@ def usage_report(
         tools: dict[str, dict] = {}
         models: dict[str, dict[str, dict]] = defaultdict(dict)
         sample_chunks: list[tuple[array, array, array]] = []
+        references: dict[str, dict[date, aggregate.PlanReference]] = defaultdict(lambda: defaultdict(aggregate.PlanReference))
         earliest_ts: float | None = None
 
         def merge_slice(acc) -> None:
             nonlocal organization_scope_unknown, earliest_ts
-            s_tot, s_org, s_unk, s_tools, s_models, s_ts, s_usd, s_tok, s_early = acc
+            s_tot, s_org, s_unk, s_tools, s_models, s_ts, s_usd, s_tok, s_early, daily = acc
+            for (tool, day), ref in daily.items():
+                references[canonical_tool_key(profile_family_tool_key(tool))][day].merge(ref)
             _merge_parts(total, s_tot)
             _merge_parts(organizations, s_org)
             organization_scope_unknown += s_unk
@@ -471,14 +484,14 @@ def usage_report(
                 projection = "native_credits" if credits else "native"
                 slices = aggregate._cached_slices(
                     connection, settled_start, settled_end, name="native_slice", weight=_native_weight,
-                    scope=(p_digest, machine, projection),
-                    compute=lambda a, b, key: _native_slice(connection, a, b, machine, pricing, projection),
+                    scope=(p_digest, machine, projection, settings.timezone),
+                    compute=lambda a, b, key: _native_slice(connection, a, b, machine, pricing, projection, reference_zone),
                 )
                 if slices is not None:
                     for a, b in ((start, settled_start), (settled_end, now)):
                         if b <= a:
                             continue
-                        edge = _native_slice(connection, a, b, machine, pricing, projection)
+                        edge = _native_slice(connection, a, b, machine, pricing, projection, reference_zone)
                         if edge is None:
                             slices = None
                             break
@@ -486,12 +499,12 @@ def usage_report(
                 if slices is None:
                     # A pair can straddle the hour boundary. Reconcile
                     # every provenance copy in the same read transaction.
-                    merge_slice(_accumulate_rows(_rows(connection, start, now, machine), pricing))
+                    merge_slice(_accumulate_rows(_rows(connection, start, now, machine), pricing, reference_zone))
                 else:
                     for _, acc in slices:
                         merge_slice(acc)
             else:
-                merge_slice(_accumulate_rows(_rows(connection, start, now, machine), pricing))
+                merge_slice(_accumulate_rows(_rows(connection, start, now, machine), pricing, reference_zone))
 
         result = []
         for tool, parts in tools.items():
@@ -556,11 +569,15 @@ def usage_report(
             "tools": result,
             "series": series,
             "activeFrom": iso_utc(active_from) if active_from is not None else None,
+            "seriesFrom": iso_utc(min(earliest or now - timedelta(days=14), now - timedelta(days=1))
+                                   if period == "all" else start),
             "rate": _burn_rate(total, active_from, now),
-        }
+        }, references
 
-    report = aggregate._memo("native_usage", key, compute)
-    plans = _plan_comparison(settings, report, now=now, machine=machine)
+    report, references = aggregate._memo("native_usage", key, compute)
+    plans, subscriptions = aggregate.compare_plan_terms(
+        terms, references, parse_utc(report["activeFrom"]) if machine == "all" else None, now, zone
+    )
     return {**report, "machines": machines, "plans": plans, "subscriptions": subscriptions}
 
 
@@ -584,35 +601,4 @@ def _burn_rate(total: dict, active_from: datetime | None, now: datetime) -> dict
         "perDayUsd": float(value / hours * 24),
         "spanHours": float(hours),
         "complete": complete,
-    }
-
-
-def _plan_comparison(settings, report: dict, *, now: datetime, machine: str) -> dict | None:
-    """Reference value versus configured plan accrual over the SAME span.
-
-    Plans are account-wide, so a single-computer view has no fair denominator
-    and returns None. The ratio reuses the month-to-date rules: complete usage
-    is a ratio, partly priced usage is a lower bound, otherwise unavailable.
-    """
-    if machine != "all" or not report.get("activeFrom"):
-        return None
-    active_from = parse_utc(report["activeFrom"])
-    if active_from is None:
-        return None
-    local_today = now.astimezone(ZoneInfo(settings.timezone)).date()
-    with connect_readonly(settings.database_path) as connection:
-        accrual, by_tool = aggregate._subscription_cost(
-            connection, active_from, now, settings.timezone, cap_date=local_today
-        )
-    total = report.get("total") or {}
-    usage = Decimal(str(total.get("valueUsd") or 0))
-    _, basis, multiple = aggregate.plan_value_comparison(
-        usage, complete=bool(total.get("complete", True)), accrual_to_date=accrual
-    )
-    return {
-        "accruedUsd": float(accrual),
-        "accruedByTool": {key: float(cost) for key, cost in by_tool.items()},
-        "multiple": multiple,
-        "basis": basis,
-        "method": "Reference value versus configured plan cost accrued over the same span.",
     }

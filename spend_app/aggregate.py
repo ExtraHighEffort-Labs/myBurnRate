@@ -55,7 +55,7 @@ from spend_app.capacity_forecast import (
 )
 from spend_app.quotas import REQUIRED_LIMITS, split_quota_label
 from spend_app.plan_service import effective_terms, monthly_equivalent as _monthly_equivalent, plan_has_ended
-from spend_app.plans_value_groups import canonical_tool_key as _subscription_tool_key
+from spend_app.plans_value_groups import canonical_tool_key as _subscription_tool_key, profile_family_tool_key
 from spend_app.plans_value_periods import accrue_term_cost
 from spend_app.opencode_providers import provider_tool_color, provider_tool_name
 from spend_app import reading_age
@@ -349,6 +349,8 @@ def aggregate_summary_cached(
             cadence_seconds=cadence_seconds,
             now=now,
             machine=machine,
+            # Standard desktop periods already carry their own comparison.
+            include_plan_comparison=window.key not in {"1d", "1w", "mtd", "all"},
         ),
     )
     return {**payload, "machines": machines} if isinstance(payload, dict) else payload
@@ -1806,6 +1808,32 @@ def _combine_mix(target, source):
 
 
 @dataclass(slots=True)
+class PlanReference:
+    value: Decimal = Decimal(0)
+    priced: int = 0
+    missing: int = 0
+
+    def add(self, value: Decimal | None) -> None:
+        if value is None:
+            self.missing += 1
+        else:
+            self.priced += 1
+            self.value += value
+
+    def merge(self, other: PlanReference) -> None:
+        self.value += other.value
+        self.priced += other.priced
+        self.missing += other.missing
+
+    def public(self) -> dict:
+        return {
+            "valueUsd": float(self.value) if self.priced else None,
+            "complete": not self.missing,
+            "events": self.priced + self.missing,
+        }
+
+
+@dataclass(slots=True)
 class _UsageGroup:
     """One reporting model and tool in a slice. No event dictionaries are retained."""
 
@@ -1820,6 +1848,7 @@ class _UsageGroup:
     api_value: Decimal = Decimal(0)
     api_tokens: int = 0
     api_complete: bool = True
+    reference_by_day: dict[date, PlanReference] = field(default_factory=lambda: defaultdict(PlanReference))
 
     def add(self, event, zone):
         if self.row_ids is not None:
@@ -1840,8 +1869,10 @@ class _UsageGroup:
             self.api_tokens += measured
         if computed is None or not event["telemetry_complete"]:
             self.api_complete = False
+        local = event["when"].astimezone(zone)
+        if measured and event.get("source") not in ORGANIZATION_SOURCES and event["tool_key"] != "cursor":
+            self.reference_by_day[local.date()].add(computed)
         if spend is not None:
-            local = event["when"].astimezone(zone)
             cell = (local.weekday(), local.hour)
             self.heat[cell] = self.heat.get(cell, 0) + spend
 
@@ -1894,7 +1925,7 @@ def _slice_weight(tables):
     if tables is None:
         return 1
     # Eight signed 64-bit rowids occupy one 64-byte unit in the cache budget.
-    return sum(16 + len(g.parts.session_ids) + len(g.cache.runs) + len(g.heat) + (len(g.row_ids or ()) + 7) // 8
+    return sum(16 + 5 * len(g.reference_by_day) + len(g.parts.session_ids) + len(g.cache.runs) + len(g.heat) + (len(g.row_ids or ()) + 7) // 8
                for groups in tables for g in groups.values())
 
 
@@ -3483,6 +3514,72 @@ def current_subscriptions(terms, today: date) -> list[dict]:
     return subscription_rows
 
 
+def compare_plan_terms(
+    terms: list[dict],
+    references: dict[str, dict[date, PlanReference]],
+    active_from: datetime | None,
+    now: datetime,
+    zone: ZoneInfo,
+) -> tuple[dict | None, list[dict]]:
+    """Compare each term to its own usage and count overlapping paid days once."""
+    today = now.astimezone(zone).date()
+    if active_from is None:
+        return None, current_subscriptions(terms, today)
+    subscriptions = []
+    by_tool: dict[str, Decimal] = defaultdict(Decimal)
+    counted = set()
+    total = PlanReference()
+    for term in terms:
+        key = _subscription_tool_key(term["tool_key"])
+        start = date.fromisoformat(term["start_date"])
+        end = date.fromisoformat(term["end_date"]) if term["end_date"] else None
+        cost = accrue_term_cost(term["amount_usd"], term["cadence"], start, end, active_from, now, zone)
+        ref = PlanReference()
+        if cost > 0:
+            by_tool[key] += cost
+            for day, daily in references.get(key, {}).items():
+                if day < start or (end and day > end):
+                    continue
+                ref.merge(daily)
+                if (key, day) not in counted:
+                    counted.add((key, day))
+                    total.merge(daily)
+        for sub in current_subscriptions([term], today):
+            sub["comparison"] = {**ref.public(), "accruedUsd": float(cost)}
+            subscriptions.append(sub)
+    accrual = sum(by_tool.values(), Decimal(0))
+    _, basis, multiple = plan_value_comparison(
+        total.value, complete=bool(total.priced and not total.missing), accrual_to_date=accrual
+    )
+    return {
+        "accruedUsd": float(accrual),
+        "accruedByTool": {key: float(cost) for key, cost in by_tool.items()},
+        "multiple": multiple,
+        "basis": basis,
+        "reference": total.public(),
+        "method": "Token reference value during paid plan dates versus accrued plan cost.",
+    }, subscriptions
+
+
+def plan_comparison_for_window(connection, start, end, zone, slices, events):
+    """Re-use the in-memory fold. No extra usage query on custom ranges or weekly shares."""
+    terms = effective_terms(connection, include_plan_end=True)
+    references = defaultdict(lambda: defaultdict(PlanReference))
+    if terms:
+        for _, groups in slices or ():
+            for (_, tool), group in groups.items():
+                days = references[_subscription_tool_key(profile_family_tool_key(tool))]
+                for day, ref in group.reference_by_day.items():
+                    days[day].merge(ref)
+        for event in events:
+            if (not _measured(event) or event.get("source") in ORGANIZATION_SOURCES
+                    or event["tool_key"] == "cursor"):
+                continue
+            key = _subscription_tool_key(profile_family_tool_key(event["tool_key"]))
+            references[key][event["when"].astimezone(zone).date()].add(event["computed_total"])
+    return compare_plan_terms(terms, references, start, end, zone)[0]
+
+
 def aggregate_summary(
     *,
     database_path: Path,
@@ -3496,6 +3593,7 @@ def aggregate_summary(
     quotas: list[dict] | None = None,
     activity: list[dict] | None = None,
     machine: str = "all",
+    include_plan_comparison: bool = False,
 ) -> dict:
     pricing = _snapshot_pricing(pricing)
     now = (now or datetime.now(UTC)).astimezone(UTC)
@@ -3886,6 +3984,9 @@ def aggregate_summary(
             "window": _window_payload(window, len(buckets)),
             "generatedAt": _iso(now),
             "displayTimezone": timezone,
+            **({"planComparison": plan_comparison_for_window(
+                connection, window.start, window.end, zone, slices, loaded_events
+            )} if include_plan_comparison and account_view and tool == "all" else {}),
             "cadenceSeconds": cadence_seconds,
             "cadenceMinutes": cadence_seconds / 60,
             "status": status,

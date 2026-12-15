@@ -21,6 +21,7 @@ from spend_app.hud_data import (
     lane_usage_pace,
     live_snapshot,
     recorded_usage,
+    window_burn,
 )
 from spend_app.native_usage import usage_report
 from spend_app.pricing import PricingEngine
@@ -184,6 +185,28 @@ def test_meter_windows_carry_their_burned_tokens_and_todays_models(tmp_path):
     assert tokens["antigravity"]["3p-weekly"]["today"]["models"] == [{"name": "Claude 4.6", "tokens": 60}]
     assert tokens["grok"]["weekly"]["tokens"] == 75
     assert "muse" not in tokens
+
+
+@pytest.mark.parametrize("family", ["codex", "grok", "muse", "antigravity"])
+def test_extra_profile_keeps_its_own_lane_tokens_and_pace(tmp_path, family):
+    settings = settings_for(tmp_path)
+    key = family + "-work"
+    expected = {"gemini-5h": 800, "3p-5h": 100} if family == "antigravity" else {"5h": 900}
+    capacity = [{"providerKey": key, "rows": [
+        {"limitKey": limit, "unit": "pct", "pct": 5, "resetsAt": iso(NOW + timedelta(hours=1))}
+        for limit in expected
+    ]}]
+    with connect(settings.database_path) as db:
+        when = NOW - timedelta(minutes=15)
+        event(db, "main", family, "gemini-2.5-pro", when, fresh=17000)
+        event(db, "extra", key, "gemini-2.5-pro", when, fresh=800)
+        event(db, "extra2", key, "claude-4.6", when, fresh=100)
+        db.commit()
+        burn = window_burn(db, capacity, now=NOW, today_start=NOW - timedelta(hours=14))
+        pace = lane_usage_pace(db, capacity, now=NOW)
+    for limit, tokens in expected.items():
+        assert burn[key][limit]["tokens"] == pace[key, limit]["tokens"] == tokens
+        assert pace[key, limit]["tokensPerHour"] > 0
 
 
 def test_revising_a_settled_row_changes_the_window_burn(tmp_path):

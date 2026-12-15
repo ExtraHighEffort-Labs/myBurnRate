@@ -412,6 +412,7 @@ class WindowHost:
         closing the full window ends here, so the tab can never be orphaned."""
         if self.surfaces is not None:
             self.surfaces.shutdown()
+            self.bridge._flush_surface()
 
     def _stop_workers(self) -> None:
         self.tracker.disable()

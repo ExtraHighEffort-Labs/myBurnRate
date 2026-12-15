@@ -43,8 +43,8 @@ class PreferenceStore:
         with self._lock:
             return self._read_unlocked() or {}
 
-    def update(self, changes: dict) -> bool:
-        """Merge changes and report success. A None value removes the key."""
+    def update(self, changes: dict, *, defaults: dict | None = None) -> bool:
+        """Fill missing defaults under the lock, then merge changes. None removes a key."""
         if self.path is None:
             return True
         with self._lock:
@@ -52,6 +52,9 @@ class PreferenceStore:
             if data is None:
                 # Never replace an unreadable file with just the changed keys.
                 return False
+            if defaults:
+                for key, value in defaults.items():
+                    data.setdefault(key, value)
             for key, value in changes.items():
                 if value is None:
                     data.pop(key, None)
