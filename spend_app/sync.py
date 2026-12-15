@@ -2044,7 +2044,7 @@ def sync_once(
     else:
         import httpx
 
-        with httpx.Client(timeout=30.0, trust_env=False) as http:
+        with httpx.Client(timeout=_hub_timeout(30.0), trust_env=False) as http:
             _run_batches(http.post)
     return {**last_result, "eventsWritten": total_written,
             "cursor": {key: value for key, value in cursor.items() if key != "credential_hash"},
@@ -2905,6 +2905,7 @@ def fetch_from_configured_hub(
     *,
     ttl_seconds: float = 1.0,
     stale_seconds: float = 0.0,
+    max_fallback_seconds: float | None = None,
     read_timeout: float = 8.0,
 ) -> dict | None:
     """When this instance is a paired Spoke, read unified dashboard data from the Hub.
@@ -2915,7 +2916,8 @@ def fetch_from_configured_hub(
     renews it, and a cold cache returns immediately so the caller can paint
     local data; copies at or past ``stale_seconds`` require a synchronous read
     and are never served on failure. A failed blocking read (``stale_seconds``
-    of 0) falls back to the last copy of any age unless rejected (401/403).
+    of 0) falls back to the last copy unless rejected (401/403) or older than
+    ``max_fallback_seconds`` when set.
     """
     try:
         from spend_app.setup_wizard import read_setup_state
@@ -2955,7 +2957,15 @@ def fetch_from_configured_hub(
     cache_key = (hub_url, path, tuple(sorted(clean_params.items())), token_digest)
 
     def read() -> dict | None:
-        return _read_hub_copy(cache_key, hub_url, token, path, clean_params, timeout=read_timeout)
+        return _read_hub_copy(
+            cache_key,
+            hub_url,
+            token,
+            path,
+            clean_params,
+            timeout=read_timeout,
+            database_path=settings.database_path,
+        )
 
     with _HUB_PROXY_LOCK:
         if token_digest in _HUB_REJECTED_CREDENTIALS:
@@ -2985,18 +2995,31 @@ def fetch_from_configured_hub(
         return None
     data = read()
     if data is None:
-        if cached and (stale_seconds <= 0 or (time.monotonic() - cached[0]) < stale_seconds):
-            return _fenced_display(cached[1])
+        if cached:
+            fallback_age = time.monotonic() - cached[0]
+            if stale_seconds > 0:
+                if fallback_age < stale_seconds:
+                    return _fenced_display(cached[1])
+            elif max_fallback_seconds is None or (max_fallback_seconds > 0 and fallback_age < max_fallback_seconds):
+                return _fenced_display(cached[1])
         return None
     return _fenced_display(data)
 
 
+_HUB_CONNECT_TIMEOUT_SECONDS = 5.0
 _HUB_REJECTED_CREDENTIALS: set[str] = set()
 _HUB_CREDENTIAL_GENERATIONS: dict[str, int] = {}
 
 
+def _hub_timeout(total: float):
+    import httpx
+
+    resolved = max(0.1, float(total))
+    return httpx.Timeout(resolved, connect=min(resolved, _HUB_CONNECT_TIMEOUT_SECONDS))
+
+
 def _read_hub_copy(cache_key: tuple, hub_url: str, token: str, path: str, params: dict,
-                   timeout: float = 8.0) -> dict | None:
+                   timeout: float = 8.0, *, database_path: Path | None = None) -> dict | None:
     cred_key = cache_key[3]
     with _HUB_PROXY_LOCK:
         if cred_key in _HUB_REJECTED_CREDENTIALS:
@@ -3017,7 +3040,7 @@ def _read_hub_copy(cache_key: tuple, hub_url: str, token: str, path: str, params
             import httpx
             from spend_app.hub_response import bounded_request
 
-            with httpx.Client(timeout=timeout, trust_env=False) as http:
+            with httpx.Client(timeout=_hub_timeout(timeout), trust_env=False) as http:
                 response = bounded_request(http, "GET", f"{hub_url}{path}", params=params, headers=headers)
         if response.status_code in {401, 403}:
             from spend_app.auth_model import digest
@@ -3054,6 +3077,10 @@ def _read_hub_copy(cache_key: tuple, hub_url: str, token: str, path: str, params
         _HUB_PROXY_CACHE.move_to_end(cache_key)
         while len(_HUB_PROXY_CACHE) > _HUB_PROXY_CACHE_MAX:
             _HUB_PROXY_CACHE.popitem(last=False)
+    if database_path is not None:
+        from spend_app.sync_backoff import clear_hub_unreachable_backoff
+
+        clear_hub_unreachable_backoff(database_path, hub_url)
     return data
 
 

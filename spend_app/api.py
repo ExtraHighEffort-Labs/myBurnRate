@@ -666,6 +666,7 @@ def create_app(
             "/api/spend/summary",
             {"window": resolved, "tool": tool, "machine": machine},
             ttl_seconds=10.0,
+            max_fallback_seconds=HUD_HUB_STALE_SECONDS,
         )
         if hub_data is not None:
             return hub_data
@@ -711,6 +712,7 @@ def create_app(
             "/api/spend/usage",
             {"period": period, "machine": machine},
             ttl_seconds=10.0,
+            max_fallback_seconds=HUD_HUB_STALE_SECONDS,
             read_timeout=20.0,
         )
         if hub is not None and isinstance(hub.get("total"), dict):

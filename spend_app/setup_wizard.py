@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -43,6 +44,8 @@ from spend_app.subscription_transfer import (
     import_legacy_history,
 )
 from spend_app.subscriptions import add_subscription, materialize_subscription_days
+
+_LOG = logging.getLogger("burnrate.sync")
 from spend_app.sync import (
     STREAM_BROKER,
     _HUB_TEST_CLIENTS,
@@ -972,6 +975,7 @@ def maybe_run_configured_spoke_sync(
                 ) + int(result.get("eventsWritten") or 0)
                 write_setup_state(connection, latest)
                 if refused:
+                    _LOG.warning("Spoke sync refused by hub (sync_failed; usageRefused=True)")
                     record_spoke_sync_failure(settings.database_path, hub_url, token_fp, "sync_failed")
                 else:
                     record_spoke_sync_success(settings.database_path, hub_url, token_fp)
@@ -1016,6 +1020,13 @@ def maybe_run_configured_spoke_sync(
                 code = "hub_rejected"
             else:
                 code = "sync_failed"
+            # Never log str(exc) or hub_url: tokens, paths, or private URLs may be embedded.
+            _LOG.warning(
+                "Spoke sync failed (%s; error=%s%s)",
+                code,
+                type(exc).__name__,
+                f", status={status_code}" if status_code is not None else "",
+            )
             with connect(settings.database_path) as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 latest = read_setup_state(connection)

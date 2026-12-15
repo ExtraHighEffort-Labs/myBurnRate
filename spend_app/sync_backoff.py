@@ -151,6 +151,25 @@ def record_spoke_sync_success(
         _STATE.pop(key, None)
 
 
+def clear_hub_unreachable_backoff(
+    database_path: Path | str,
+    hub_url: str,
+) -> bool:
+    """Clear an active ``hub_unreachable`` backoff once the hub responds to a read.
+
+    Never clears ``hub_rejected`` circuits (which depend on the machine token rather
+    than the owner session) or ``sync_failed`` backoffs (such as 429/503 Retry-After
+    or refused usage checkpoints).
+    """
+    key = (_db_key(database_path), _hub_key(hub_url))
+    with _LOCK:
+        entry = _STATE.get(key)
+        if entry is None or entry.circuit_open or entry.last_error != "hub_unreachable":
+            return False
+        _STATE.pop(key, None)
+        return True
+
+
 def record_spoke_sync_failure(
     database_path: Path | str,
     hub_url: str,
