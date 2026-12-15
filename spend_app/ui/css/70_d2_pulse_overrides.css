@@ -398,31 +398,13 @@
   color: var(--accent);
 }
 
-/* 100% Opaque Elevated FLIP Drag-and-Drop */
-.provider-item.dragging {
-  opacity: 1 !important;
-  z-index: 60;
-  border-radius: 12px !important;
-  padding: 9px 11px 10px !important;
-  background: var(--surface-raised) !important;
-  border: 1px solid var(--accent-border) !important;
-  box-shadow: var(--shadow-drag), 0 0 0 1px var(--accent-border), var(--inner-hi) !important;
+#providerList > .provider-item.dragging {
+  border-color: var(--accent-border) !important;
+  box-shadow: var(--shadow-drag), var(--inner-hi) !important;
 }
 .provider-item.dragging .drag-grip {
   opacity: 1;
   color: var(--accent);
-}
-.provider-item.just-dropped {
-  animation: cpDropSettle 0.44s var(--spring) both;
-}
-@keyframes cpDropSettle {
-  0% {
-    box-shadow: var(--shadow-drop-settle);
-    border-color: var(--accent);
-  }
-  100% {
-    box-shadow: 0 0 0 0 transparent;
-  }
 }
 
 /* Custom Copilot Pulse Premium Dropdown (.cp-select) */

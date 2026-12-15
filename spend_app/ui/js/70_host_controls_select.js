@@ -586,10 +586,10 @@ window.selectQuickPeekHotkey = async function(shortcut) {
 };
 
 window.resetProviderOrder = async function() {
-  state.providerOrder = [];
-  if (apiAvailable() && window.pywebview.api.save_provider_order) {
-    await window.pywebview.api.save_provider_order([]);
-  }
+  if (!await saveProviderOrder([])) return;
+  delete document.getElementById("providerList")._knownOrder;
+  usageReportCache.clear();
+  if (state.report) renderLimits(getNormalizedProviders(state.report));
   renderGeneralTabIfOpen();
   loadUsage(false, false);
   showToast("Provider order reset");

@@ -744,6 +744,7 @@ def create_app(
             settings,
             "/api/spend/entity",
             params,
+            max_fallback_seconds=HUD_HUB_STALE_SECONDS,
         )
         if hub_data is not None:
             if selected_tool and hub_data.get("selectedTool") != selected_tool:
@@ -895,9 +896,14 @@ def create_app(
         from spend_app.hud_data import week_card
         from spend_app.sync import fetch_from_configured_hub
 
-        hub = fetch_from_configured_hub(settings, "/api/spend/share/week", {"machine": machine})
+        # A clipboard export should never silently use an earlier week's cached totals.
+        hub = fetch_from_configured_hub(
+            settings, "/api/spend/share/week", {"machine": machine}, ttl_seconds=0.0, max_fallback_seconds=0.0
+        )
         if hub is not None and "usd" in hub:
-            return hub
+            if machine != "all":
+                return {**hub, "scope": hub.get("scope", "computer"), "planUsd": None}
+            return {"scope": "all-computers", **hub}
         local_machine, scope, _own = _spoke_fallback_scope(machine)
         report = week_card(settings, pricing, now=current_now(), machine=local_machine)
         if scope.get("scope") == "unavailable":

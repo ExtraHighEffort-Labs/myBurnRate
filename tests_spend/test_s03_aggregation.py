@@ -304,6 +304,7 @@ def test_machine_month_value_and_entity_shares_follow_selected_machine(tmp_path)
 
 def test_model_entity_tool_scope_and_legacy_hub_response(tmp_path, monkeypatch):
     from spend_app import sync
+    from spend_app.api import HUD_HUB_STALE_SECONDS
 
     database = tmp_path / "model-profiles.db"
     common = {"cached_input_tokens": 0, "cache_write_tokens": 0, "output_tokens": 0}
@@ -321,7 +322,8 @@ def test_model_entity_tool_scope_and_legacy_hub_response(tmp_path, monkeypatch):
         assert empty["tokens"] == 0
         assert empty["selectedTool"] == empty["providerKey"] == "codex-other"
 
-        def old_hub(_settings, path, query):
+        def old_hub(_settings, path, query, *, max_fallback_seconds):
+            assert max_fallback_seconds == HUD_HUB_STALE_SECONDS
             assert path == "/api/spend/entity"
             assert query["tool"] == "codex-work"
             return {"tokens": 10_000, "providerKey": "codex"}
@@ -331,7 +333,8 @@ def test_model_entity_tool_scope_and_legacy_hub_response(tmp_path, monkeypatch):
         assert result["scope"] == "unavailable"
         assert "tokens" not in result and "selectedTool" not in result
 
-        def updated_hub(_settings, _path, query):
+        def updated_hub(_settings, _path, query, *, max_fallback_seconds):
+            assert max_fallback_seconds == HUD_HUB_STALE_SECONDS
             assert query["tool"] == "codex-work"
             return work
 

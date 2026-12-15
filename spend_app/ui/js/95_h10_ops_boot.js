@@ -785,6 +785,7 @@ window.closeDiagnostics = function(returnFocus = true) {
 };
 
 function drawWeekCard(week) {
+  if (!week || week.scope === "unavailable" || week.hubCached) return null;
   /* The exported PNG must use the solid theme colours, not the translucent glass ones. */
   const rootEl = document.documentElement;
   const glassWasOn = rootEl.dataset.glass === "on";
@@ -838,20 +839,25 @@ function drawWeekCard(week) {
   ctx.textAlign = "left";
 
   ctx.fillStyle = ink;
-  ctx.font = "700 112px " + displayFont;
   const valuePrefix = week.complete === false && week.usd != null ? "≥" : "";
-  ctx.fillText(valuePrefix + fmtMoney(week.usd), 80, 265);
+  const headline = valuePrefix + fmtMoney(week.usd);
+  // Leave a gutter before the tools column, including for six-figure subtotals.
+  ctx.font = "700 112px " + displayFont;
+  const headlineWidth = ctx.measureText(headline).width;
+  if (headlineWidth > 650) ctx.font = "700 " + Math.floor(112 * 650 / headlineWidth) + "px " + displayFont;
+  ctx.fillText(headline, 80, 265, 650);
   ctx.fillStyle = muted;
   ctx.font = "25px " + bodyFont;
   ctx.fillText("of AI coding at published API rates", 84, 312);
-  if (week.planUsd && week.usd != null) {
+  if (week.planUsd > 0 && week.usd != null && week.scope !== "computer" && week.scope !== "local-fallback") {
     ctx.fillStyle = accent;
     ctx.font = "600 25px " + bodyFont;
     const times = Number(week.usd) / Number(week.planUsd);
     ctx.fillText(
-      "on " + fmtMoney(week.planUsd) + " of plans" + (times >= 1.5 ? " · " + times.toFixed(1) + "× the plan cost" : ""),
+      "on " + fmtMoney(week.planUsd) + " of plans" + (times >= 1.5 ? " · " + valuePrefix + times.toFixed(1) + "× the plan cost" : ""),
       84,
-      352
+      352,
+      650
     );
   }
 
@@ -883,11 +889,16 @@ function drawWeekCard(week) {
     const y = 240 + index * 70;
     ctx.fillStyle = ink;
     ctx.font = "600 22px " + bodyFont;
-    ctx.fillText(String(tool.name || ""), 760, y);
+    const cost = fmtMoney(tool.usd);
+    ctx.save();
+    ctx.font = "20px " + bodyFont;
+    const costWidth = Math.min(170, ctx.measureText(cost).width);
+    ctx.restore();
+    ctx.fillText(String(tool.name || ""), 760, y, 344 - costWidth);
     ctx.fillStyle = muted;
     ctx.font = "20px " + bodyFont;
     ctx.textAlign = "right";
-    ctx.fillText(fmtMoney(tool.usd), 1120, y);
+    ctx.fillText(cost, 1120, y, 170);
     ctx.textAlign = "left";
     ctx.fillStyle = track;
     ctx.fillRect(760, y + 14, 360, 6);
@@ -902,7 +913,10 @@ function drawWeekCard(week) {
   ctx.stroke();
   ctx.fillStyle = muted;
   ctx.font = "18px " + bodyFont;
-  ctx.fillText("Measured locally with BURNRATE · nothing left my computer", 80, 572);
+  const source = week.scope === "local-fallback" ? "This computer only" :
+    week.scope === "computer" ? "Selected computer" :
+    week.scope === "all-computers" ? "All computers" : "Weekly usage";
+  ctx.fillText("Measured with BURNRATE · " + source, 80, 572);
   ctx.textAlign = "right";
   ctx.fillText("github.com/kamol-nazarov/myBurnRate", 1120, 572);
   ctx.textAlign = "left";
@@ -917,12 +931,23 @@ async function shareWeek() {
   const btn = document.getElementById("shareWeekBtn");
   if (btn) btn.disabled = true;
   try {
-    const res = await window.pywebview.api.get_week_share_data(state.machine || "all");
+    const machine = state.machine || "all";
+    const res = await window.pywebview.api.get_week_share_data(machine);
     if (!res || !res.ok || !res.week) {
       showToast((res && res.error) || "This week's card could not be made");
       return;
     }
-    const canvas = drawWeekCard(res.week);
+    const week = res.week;
+    if ((state.machine || "all") !== machine || state.report?.scope === "unavailable" ||
+        week.hubCached || !matchesReportScope(week) ||
+        (week.scope === "computer" && machine === "all") ||
+        (week.scope === "all-computers" && machine !== "all")) {
+      showToast("Weekly usage is unavailable for this selection. Refresh and try again.");
+      return;
+    }
+    const canvas = drawWeekCard(machine === "all" ? week :
+      { ...week, scope: week.scope || "computer", planUsd: null });
+    if (!canvas) return;
     const dataUrl = canvas.toDataURL("image/png");
     if (apiHas("copy_image_to_clipboard")) {
       const clipRes = await window.pywebview.api.copy_image_to_clipboard(dataUrl);

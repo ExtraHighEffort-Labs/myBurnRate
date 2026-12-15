@@ -134,7 +134,8 @@ document.querySelectorAll(".period-pill").forEach(btn => {
   btn.addEventListener("click", () => {
     const nextPeriod = btn.dataset.period;
     const nextWindow = h9WindowForPeriod(nextPeriod);
-    if (nextPeriod === state.period && nextWindow === state.analyticsWindow && !isMoreWindowActive()) return;
+    if (nextPeriod === state.period && nextWindow === state.analyticsWindow &&
+        state.report?.period === nextPeriod && !usageScopeChanging && !isMoreWindowActive()) return;
     state.period = nextPeriod;
     state.analyticsWindow = nextWindow;
     document.querySelectorAll(".period-pill").forEach(b => {

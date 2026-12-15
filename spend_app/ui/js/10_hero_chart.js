@@ -141,6 +141,7 @@ function filteredHeroSeries(summary) {
       tokens: bucketTokens,
       cumulativeTokens: tokens,
       bucketUsd,
+      bucketUsdComplete: bucket.bucketUsdComplete,
       cumulativeUsd: hasPricing && (!tokens || hasPricedUsage) ? value : null,
       cumulativeUsdComplete: complete
     };
@@ -342,11 +343,12 @@ function scrubTo(idx) {
   cancelAnimationFrame(heroAnimId);
   const value = fmtMoney(wrap._hasValue ? pt.cumulativeUsd : null);
   const partial = wrap._hasValue && pt.cumulativeUsd != null && pt.cumulativeUsdComplete === false;
-  setHeroValue(partial ? "≈" + value : value);
+  setHeroValue(partial ? "≥" + value : value);
   document.getElementById("heroTokens").textContent = `${fmtTokens(pt.cumulativeTokens)} tokens`;
   const added = wrap._unit === "tokens"
     ? (pt.tokens != null ? ` (+${fmtTokens(pt.tokens)} tokens)` : "")
-    : (pt.bucketUsd == null ? "" : ` (+${fmtMoney(Math.max(0, Number(pt.bucketUsd)))})`);
+    : pt.bucketUsd == null ? (pt.bucketUsdComplete === false ? " (unpriced)" : "")
+    : ` (+${pt.bucketUsdComplete === false ? "≥" : ""}${fmtMoney(Math.max(0, Number(pt.bucketUsd)))})`;
   document.getElementById("heroTokensContext").textContent = `through ${pt.label}${added}`;
   return true;
 }
@@ -558,12 +560,16 @@ function paintHeroText(data, animate = true) {
     ? (H9_WINDOW_TITLES[state.analyticsWindow] || "Spend")
     : (({ today: "Today", week: "Last 7 days", month: "This month", all: "All time" })[state.period] || "Spend");
 
-  const warn = data.scope === "unavailable" || data.scope === "local-fallback";
+  const sync = data.sync;
+  const cached = data.hubCached || sync?.failing || sync?.circuitOpen || sync?.lastError || sync?.lastSyncError;
+  const limited = data.quotaStatus === "stale" || data.quotaStatus === "unavailable";
+  const warn = !!(cached || limited || data.scope === "unavailable" || data.scope === "local-fallback");
   const badge = document.getElementById("liveBadge");
   badge.classList.remove("pending");
   badge.classList.toggle("warn", warn);
   document.getElementById("liveText").textContent =
     state.demo ? "Sample" :
     data.scope === "unavailable" ? "Offline" :
-    data.scope === "local-fallback" ? "Local copy" : "Live";
+    data.scope === "local-fallback" ? "Local copy" :
+    cached ? "Cached" : limited ? "Partial" : "Live";
 }

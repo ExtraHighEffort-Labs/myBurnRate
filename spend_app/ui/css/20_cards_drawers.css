@@ -36,7 +36,7 @@
 }
 
 .provider-item.enter-anim {
-  animation: rowEnter 0.32s var(--spring) both;
+  animation: rowEnter 0.32s var(--spring) backwards;
 }
 
 @keyframes rowEnter {
@@ -44,10 +44,22 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
-.provider-item.dragging {
-  z-index: 45;
-  border-radius: 11px;
-  padding: 9px 10px 10px;
+#providerList[data-drop]::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: 61;
+  inset-inline: 3px;
+  top: var(--drop-y);
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+#providerList > .provider-item.dragging {
+  z-index: 60;
+  pointer-events: none;
+  transition: none;
   box-shadow: var(--shadow-drag);
   background: var(--surface-raised);
 }

@@ -36,299 +36,266 @@ function toggleProviderByKey(key) {
   }
 }
 
-/* Tactile 2D Pointer Drag-and-Drop with Real-Time FLIP Sibling Glide */
+/* Keep every card in its original layout slot until the pointer is released. */
 const dragState = {
-  pointerId: null,
-  item: null,
-  row: null,
-  startX: 0,
-  startY: 0,
-  anchorX: 0,
-  anchorY: 0,
-  lastClientX: 0,
-  lastClientY: 0,
-  scrollStart: 0,
-  active: false,
-  pendingRender: false,
-  autoScrollRaf: 0
+  pointerId: null, item: null, row: null, active: false, pendingRender: false,
+  startY: 0, grabY: 0, lastClientY: 0, before: null, autoScrollRaf: 0
 };
 
-/* Read the DOM order back into state and persist it (shared by drag and Alt+Arrow). */
-function commitProviderOrder() {
-  const list = document.getElementById("providerList");
-  list._limitsMarkup = null;
-  const newOrder = Array.from(list.querySelectorAll(".provider-item"))
-    .map(el => el.dataset.key)
-    .filter(Boolean);
-  state.providerOrder = newOrder;
-  list.classList.add("is-custom-order");
-  document.getElementById("providersSub").textContent = newOrder.length + " providers · your order";
-  if (state.report && Array.isArray(state.report.providers)) {
-    const idxMap = new Map(newOrder.map((k, i) => [k, i]));
-    state.report.providers.sort((a, b) => (idxMap.get(a.key) ?? 999) - (idxMap.get(b.key) ?? 999));
-  }
-  if (apiAvailable() && window.pywebview.api.save_provider_order) {
-    window.pywebview.api.save_provider_order(newOrder);
-  }
-  return newOrder;
+let orderWrite = Promise.resolve();
+let savedOrder = null;
+
+function saveProviderOrder(order) {
+  // Serialize quick keyboard moves. Only the latest failed write rolls the UI back.
+  if (savedOrder === null) savedOrder = state.providerOrder;
+  state.providerOrder = order;
+  orderWrite = orderWrite.then(async () => {
+    try {
+      const res = apiHas("save_provider_order") && await window.pywebview.api.save_provider_order(order);
+      if (!res?.ok) throw new Error();
+      savedOrder = Array.isArray(res.providerOrder) ? res.providerOrder : order;
+      if (state.providerOrder === order) state.providerOrder = savedOrder;
+      return true;
+    } catch {
+      if (state.providerOrder === order) {
+        state.providerOrder = savedOrder;
+        if (state.report) renderLimits(getNormalizedProviders(state.report));
+        renderGeneralTabIfOpen();
+        showToast("Could not save provider order. Try again.");
+        announce("Provider order could not be saved.");
+      }
+      return false;
+    }
+  });
+  return orderWrite;
 }
 
-function moveProviderByKeyboard(row, dir) {
-  const item = row.closest(".provider-item");
-  const list = document.getElementById("providerList");
-  if (!item || !list) return;
-  const sibling = dir < 0 ? item.previousElementSibling : item.nextElementSibling;
-  if (!sibling || !sibling.classList.contains("provider-item")) return;
-  const oldRect = sibling.getBoundingClientRect();
-  if (dir < 0) list.insertBefore(item, sibling);
-  else list.insertBefore(sibling, item);
-  if (!prefersReducedMotion()) animateFlipSibling(sibling, oldRect.left, oldRect.top);
-  row.focus({ focusVisible: true });
-  const order = commitProviderOrder();
+// A provider missing from a shorter report still owns its previous slot.
+// Remember automatic slots too, in case the first reorder is in a short list.
+function mergeProviderOrder(previous, keys) {
+  const visible = new Set(keys);
+  let index = 0;
+  const order = [...new Set(previous)].map(key => visible.has(key) ? keys[index++] : key);
+  return order.concat(keys.slice(index));
+}
+
+function commitProviderOrder(list) {
+  list._limitsMarkup = null;
+  const keys = Array.from(list.querySelectorAll(".provider-item"), item => item.dataset.key);
+  saveProviderOrder(mergeProviderOrder(list._knownOrder || state.providerOrder, keys));
+  list.classList.add("is-custom-order");
+  applyProviderView();
+}
+
+function stopProviderMotion(item) {
+  item.classList.remove("enter-anim");
+  for (const motion of item.getAnimations()) {
+    if (motion.id === "provider-move") motion.cancel();
+  }
+}
+
+function settleProvider(item, distance) {
+  if (Math.abs(distance) < 1 || prefersReducedMotion()) return;
+  item.animate([{ translate: "0 " + distance + "px" }, { translate: "0 0" }],
+    { id: "provider-move", duration: 165, easing: "ease-out" });
+}
+
+function moveProvider(item, before, keyboard = false) {
+  const list = item.parentElement;
+  const row = item.querySelector(".provider-row");
+  const items = Array.from(list.querySelectorAll(".provider-item"));
+  const animate = !prefersReducedMotion();
+  const oldTops = animate ? items.map(el => el.getBoundingClientRect().top) : [];
+  for (const el of items) stopProviderMotion(el);
+  item.style.translate = "";
+  if (list.moveBefore) list.moveBefore(item, before);
+  else list.insertBefore(item, before);
+  commitProviderOrder(list);
+  if (keyboard || document.activeElement === document.body) row.focus({ preventScroll: true });
+  if (keyboard) row.scrollIntoView({ block: "nearest", behavior: "instant" });
+  if (animate) {
+    const shift = items.map((el, i) => oldTops[i] - el.getBoundingClientRect().top);
+    items.forEach((el, i) => settleProvider(el, shift[i]));
+  }
+  const position = Array.from(list.querySelectorAll(".provider-item")).indexOf(item) + 1;
   const name = [item.querySelector(".provider-name")?.textContent, item.querySelector(".pc-nameline .acct-tag")?.textContent]
     .map(t => (t || "").trim()).filter(Boolean).join(", ") || "Provider";
-  announce(`${name} moved to position ${order.indexOf(item.dataset.key) + 1} of ${order.length}`);
+  announce(name + " moved to position " + position + " of " + items.length);
 }
 
 function bindProviderInteractions() {
   const list = document.getElementById("providerList");
   const scroller = document.getElementById("scrollBody");
 
-  list.addEventListener("keydown", (e) => {
+  list.addEventListener("keydown", e => {
     if (!e.altKey || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
     const row = e.target.closest(".provider-row");
     if (!row) return;
     e.preventDefault();
+    if (dragState.pointerId !== null) return;
     if (filteredProviders()) {
       announce("Show all providers to change their order");
       return;
     }
-    const dir = (e.key === "ArrowUp" || e.key === "ArrowLeft") ? -1 : 1;
-    moveProviderByKeyboard(row, dir);
+    const up = e.key === "ArrowUp" || e.key === "ArrowLeft";
+    const item = row.closest(".provider-item");
+    const neighbor = up ? item.previousElementSibling : item.nextElementSibling;
+    if (neighbor?.classList.contains("provider-item")) {
+      moveProvider(item, up ? neighbor : neighbor.nextElementSibling, true);
+    }
   });
 
-  list.addEventListener("click", (e) => {
+  list.addEventListener("click", e => {
     const row = e.target.closest(".provider-row");
     if (!row) return;
-    if (state.suppressNextClick) {
+    if (state.suppressNextClick && e.detail) {
       state.suppressNextClick = false;
       e.preventDefault();
-      e.stopPropagation();
       return;
     }
     toggleProviderByKey(row.dataset.rowKey);
   });
 
-  list.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || filteredProviders()) return;
-    if (e.pointerType === "touch" && !e.target.closest(".drag-grip")) return;
+  list.addEventListener("pointerdown", e => {
+    if (dragState.pointerId !== null || e.button !== 0 || !e.isPrimary) return;
+    state.suppressNextClick = false;
+    if (filteredProviders() || (e.pointerType === "touch" && !e.target.closest(".drag-grip"))) return;
     const row = e.target.closest(".provider-row");
     if (!row) return;
     const item = row.closest(".provider-item");
-    if (!item) return;
-
-    dragState.pointerId = e.pointerId;
-    dragState.item = item;
-    dragState.row = row;
-    dragState.startX = e.clientX;
-    dragState.startY = e.clientY;
-    dragState.anchorX = e.clientX;
-    dragState.anchorY = e.clientY;
-    dragState.lastClientX = e.clientX;
-    dragState.lastClientY = e.clientY;
-    dragState.scrollStart = scroller.scrollTop;
-    dragState.active = false;
+    // Preserve the grab point even when catching an in-flight drop.
+    const grabY = e.clientY - item.getBoundingClientRect().top;
+    Object.assign(dragState, { pointerId: e.pointerId, row, item, grabY,
+      startY: e.clientY, lastClientY: e.clientY, before: item.nextElementSibling });
+    if (e.isTrusted) row.setPointerCapture(e.pointerId);
   });
 
-  window.addEventListener("pointermove", (e) => {
-    if (dragState.pointerId === null || e.pointerId !== dragState.pointerId || !dragState.item) return;
-    if (!dragState.item.isConnected) {
-      finishDrag();
-      return;
+  function updateDraggedPosition() {
+    const { item, lastClientY, grabY } = dragState;
+    const top = list.getBoundingClientRect().top + list.clientTop;
+    const y = lastClientY - top;
+    const siblings = Array.from(list.querySelectorAll(".provider-item")).filter(el => el !== item);
+    // Cross a neighbor's midpoint with the leading edge of the held card.
+    // Layout offsets stay fixed, independent of grab point and animation.
+    // Constrain the visual bounds too. Otherwise the transformed last row
+    // increases scrollHeight and keeps the edge scroller running indefinitely.
+    const liftedTop = Math.max(0, Math.min(y - grabY, list.clientHeight - item.offsetHeight));
+    const edge = liftedTop > item.offsetTop ? liftedTop + item.offsetHeight : liftedTop;
+    const before = siblings.find(el => edge < el.offsetTop + el.offsetHeight / 2) || null;
+    dragState.before = before;
+    const changed = before !== item.nextElementSibling;
+    if (changed) {
+      const last = siblings.at(-1);
+      const line = before ? Math.max(0, before.offsetTop - 5) : last.offsetTop + last.offsetHeight - 2;
+      list.style.setProperty("--drop-y", line + "px");
     }
-    const dyRaw = e.clientY - dragState.startY;
-    const dxRaw = e.clientX - dragState.startX;
-
-    if (!dragState.active) {
-      if (Math.hypot(dxRaw, dyRaw) < 6) return;
-      dragState.active = true;
-      dragState.anchorX = e.clientX;
-      dragState.anchorY = e.clientY;
-      dragState.scrollStart = scroller.scrollTop;
-      state.suppressNextClick = true;
-      document.body.classList.add("dragging-active");
-      dragState.item.classList.add("dragging");
-      dragState.item.style.transition = "none";
-      if (apiAvailable() && window.pywebview.api.set_ui_busy) {
-        window.pywebview.api.set_ui_busy(true);
-      }
-      startDragAutoScroll();
-    }
-
-    e.preventDefault();
-    dragState.lastClientX = e.clientX;
-    dragState.lastClientY = e.clientY;
-    updateDraggedPosition();
-  }, { passive: false });
-
-  function finishDrag() {
-    if (dragState.pointerId === null) return;
-    cancelAnimationFrame(dragState.autoScrollRaf);
-    const item = dragState.item;
-    const wasActive = dragState.active;
-    const hadPendingRender = dragState.pendingRender;
-
-    dragState.pointerId = null;
-    dragState.item = null;
-    dragState.row = null;
-    dragState.active = false;
-    dragState.pendingRender = false;
-
-    function flushPendingRender() {
-      if (!hadPendingRender || !state.report) return;
-      if (dragState.active || dragState.pointerId !== null) {
-        dragState.pendingRender = true;
-        return;
-      }
-      renderReport(state.report, false);
-    }
-
-    if (!wasActive || !item) {
-      if (hadPendingRender) {
-        setTimeout(flushPendingRender, 0);
-      }
-      return;
-    }
-
-    document.body.classList.remove("dragging-active");
-    if (!item.isConnected) {
-      syncUiBusy();
-      setTimeout(() => { state.suppressNextClick = false; }, 60);
-      if (hadPendingRender) {
-        setTimeout(flushPendingRender, 0);
-      }
-      return;
-    }
-
-    const reduced = prefersReducedMotion();
-    item.style.transition = reduced ? "none" : "transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease";
-    item.style.transform = "translate3d(0, 0, 0) scale(1) rotate(0deg)";
-    setTimeout(() => {
-      item.classList.remove("dragging");
-      item.style.transition = "";
-      item.style.transform = "";
-      if (hadPendingRender) {
-        flushPendingRender();
-        return;
-      }
-      if (!reduced) {
-        item.classList.remove("just-dropped");
-        void item.offsetWidth;
-        item.classList.add("just-dropped");
-        setTimeout(() => item.classList.remove("just-dropped"), 460);
-      }
-    }, reduced ? 0 : 240);
-
-    commitProviderOrder();
-    syncUiBusy();
-    setTimeout(() => { state.suppressNextClick = false; }, 60);
+    list.toggleAttribute("data-drop", changed);
+    item.style.translate = "0 " + (liftedTop - item.offsetTop) + "px";
   }
 
-  window.addEventListener("pointerup", finishDrag);
-  window.addEventListener("pointercancel", finishDrag);
-}
-
-function updateDraggedPosition() {
-  const item = dragState.item;
-  if (!item || !dragState.active) return;
-  const list = document.getElementById("providerList");
-  const scroller = document.getElementById("scrollBody");
-
-  const scrollDelta = scroller.scrollTop - dragState.scrollStart;
-  let offsetX = dragState.lastClientX - dragState.anchorX;
-  let offsetY = (dragState.lastClientY - dragState.anchorY) + scrollDelta;
-  const tilt = prefersReducedMotion() ? 0 : Math.max(-1.6, Math.min(1.6, offsetX * 0.035));
-  item.style.transform = `translate3d(${offsetX.toFixed(1)}px, ${offsetY.toFixed(1)}px, 0) scale(1.028) rotate(${tilt.toFixed(2)}deg)`;
-
-  const px = dragState.lastClientX;
-  const py = dragState.lastClientY;
-  const items = Array.from(list.querySelectorAll(".provider-item"));
-  const fromIdx = items.indexOf(item);
-  if (fromIdx < 0) return;
-
-  let target = null;
-  let toIdx = -1;
-  for (let i = 0; i < items.length; i++) {
-    const el = items[i];
-    if (el === item) continue;
-    const r = el.getBoundingClientRect();
-    const mx = r.width * 0.12;
-    const my = r.height * 0.12;
-    if (px >= r.left + mx && px <= r.right - mx && py >= r.top + my && py <= r.bottom - my) {
-      target = el;
-      toIdx = i;
-      break;
-    }
-  }
-  if (!target || toIdx < 0) return;
-
-  const beforeRects = new Map();
-  items.forEach(el => {
-    if (el !== item) {
-      const r = el.getBoundingClientRect();
-      beforeRects.set(el, { left: r.left, top: r.top });
-    }
-  });
-  const itemBeforeLeft = item.offsetLeft;
-  const itemBeforeTop = item.offsetTop;
-
-  if (fromIdx < toIdx) {
-    list.insertBefore(item, target.nextElementSibling);
-  } else {
-    list.insertBefore(item, target);
-  }
-
-  dragState.anchorX += item.offsetLeft - itemBeforeLeft;
-  dragState.anchorY += item.offsetTop - itemBeforeTop;
-  offsetX = dragState.lastClientX - dragState.anchorX;
-  offsetY = (dragState.lastClientY - dragState.anchorY) + scrollDelta;
-  item.style.transform = `translate3d(${offsetX.toFixed(1)}px, ${offsetY.toFixed(1)}px, 0) scale(1.02)`;
-
-  if (!prefersReducedMotion()) {
-    beforeRects.forEach((oldPos, el) => animateFlipSibling(el, oldPos.left, oldPos.top));
-  }
-}
-
-function animateFlipSibling(el, oldLeft, oldTop) {
-  const rect = el.getBoundingClientRect();
-  const dx = oldLeft - rect.left;
-  const dy = oldTop - rect.top;
-  if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
-  el.style.transition = "none";
-  el.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
-  requestAnimationFrame(() => {
-    el.style.transition = "transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)";
-    el.style.transform = "translate3d(0, 0, 0)";
-  });
-}
-
-function startDragAutoScroll() {
-  const scroller = document.getElementById("scrollBody");
-  function tick() {
+  function scrollAtEdge() {
     if (!dragState.active) return;
+    if (!dragState.item.isConnected) {
+      finishDrag(false);
+      return;
+    }
     const rect = scroller.getBoundingClientRect();
     const y = dragState.lastClientY;
-    const edge = 44;
-    if (y < rect.top + edge && scroller.scrollTop > 0) {
-      scroller.scrollTop -= Math.ceil(((rect.top + edge - y) / edge) * 6);
-      updateDraggedPosition();
-    } else if (y > rect.bottom - edge && scroller.scrollTop < scroller.scrollHeight - scroller.clientHeight) {
-      scroller.scrollTop += Math.ceil(((y - (rect.bottom - edge)) / edge) * 6);
+    const speed = Math.min(0, y - rect.top - 44) + Math.max(0, y - rect.bottom + 44);
+    if (speed) {
+      scroller.scrollBy({ top: Math.sign(speed) * Math.min(12, Math.ceil(Math.abs(speed) / 6)), behavior: "instant" });
       updateDraggedPosition();
     }
-    dragState.autoScrollRaf = requestAnimationFrame(tick);
+    dragState.autoScrollRaf = requestAnimationFrame(scrollAtEdge);
   }
-  dragState.autoScrollRaf = requestAnimationFrame(tick);
+
+  scroller.addEventListener("scroll", () => {
+    if (dragState.active) updateDraggedPosition();
+  }, { passive: true });
+
+  function track(e) {
+    if (dragState.pointerId !== e.pointerId) return;
+    if (!dragState.item.isConnected || (e.type === "pointermove" && e.pointerType === "mouse" && !(e.buttons & 1))) {
+      finishDrag(false);
+      return;
+    }
+    if (!dragState.active) {
+      if (Math.abs(e.clientY - dragState.startY) < 6) return;
+      stopProviderMotion(dragState.item);
+      dragState.active = true;
+      document.body.classList.add("dragging-active");
+      dragState.item.classList.add("dragging");
+      if (apiHas("set_ui_busy")) window.pywebview.api.set_ui_busy(true);
+      dragState.autoScrollRaf = requestAnimationFrame(scrollAtEdge);
+    }
+    dragState.lastClientY = e.clientY;
+    updateDraggedPosition();
+  }
+
+  function finishDrag(commit) {
+    if (dragState.pointerId === null) return;
+    const { item, row, pointerId, before, active } = dragState;
+    const hadPendingRender = dragState.pendingRender;
+    cancelAnimationFrame(dragState.autoScrollRaf);
+    Object.assign(dragState, { pointerId: null, item: null, row: null, before: null,
+      active: false, pendingRender: false, autoScrollRaf: 0 });
+    if (row.hasPointerCapture(pointerId)) row.releasePointerCapture(pointerId);
+    if (active) {
+      state.suppressNextClick = true;
+      document.body.classList.remove("dragging-active");
+      list.removeAttribute("data-drop");
+      list.style.removeProperty("--drop-y");
+      item.classList.remove("dragging");
+      if (!item.isConnected) {
+        commit = false;
+      }
+      if (commit && !filteredProviders() && before !== item.nextElementSibling) {
+        moveProvider(item, before);
+      } else {
+        const top = item.getBoundingClientRect().top;
+        item.style.translate = "";
+        if (item.isConnected) settleProvider(item, top - item.getBoundingClientRect().top);
+        if (!commit) announce("Reorder canceled");
+      }
+      syncUiBusy();
+    }
+    function flushPendingRender() {
+      if (state.report) renderReport(state.report, false);
+    }
+    // Let an ordinary click toggle the current disclosure before replacing its row.
+    if (hadPendingRender) setTimeout(flushPendingRender, 0);
+  }
+
+  window.addEventListener("pointermove", track);
+  window.addEventListener("pointerup", e => {
+    if (e.pointerId !== dragState.pointerId) return;
+    track(e);
+    finishDrag(true);
+  });
+  const cancel = e => { if (e.pointerId === dragState.pointerId) finishDrag(false); };
+  window.addEventListener("pointercancel", cancel);
+  list.addEventListener("lostpointercapture", cancel);
+  window.addEventListener("blur", () => finishDrag(false));
+  document.addEventListener("visibilitychange", () => { if (document.hidden) finishDrag(false); });
+  window.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || dragState.pointerId === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    finishDrag(false);
+  }, true);
+}
+
+function showUsageFailure(res) {
+  const fallback = "Could not refresh usage";
+  const parts = loadErrorParts(res, fallback);
+  showLoadError(res, fallback);
+  if (upgradeStateLatched()) return;
+  showToast(res?.error || fallback);
+  const badge = document.getElementById("liveBadge");
+  badge.classList.remove("pending");
+  badge.classList.add("warn");
+  document.getElementById("liveText").textContent = "Unavailable";
+  showFirstLoadFailure(parts.code || "");
 }
 
 function showFirstLoadFailure(code = "") {
@@ -399,6 +366,7 @@ function setHeroSwitching(active) {
 }
 
 function clearClientViewCaches() {
+  delete document.getElementById("providerList")._knownOrder;
   usageReportCache.clear();
   if (typeof h9SummaryCache !== "undefined") h9SummaryCache.clear();
   state.h9Request++;
@@ -497,28 +465,26 @@ async function loadUsage(restart = false, animateChart = false, opts = {}) {
         } else if (state.h9View === "detail" && state.h9Entity) {
           loadH9Detail(restart);
         } else if (h9NeedsSummary()) {
-          loadH9Analytics(false, { fromSwitch: !!opts.fromSwitch });
+          const summary = loadH9Analytics(false, { fromSwitch: !!opts.fromSwitch });
+          if (opts.restoreSpendScroll != null) {
+            // A new period hides the old stack until both reports are ready.
+            // Restoring earlier clamps the scroll position to the loading screen.
+            await summary;
+            if (request === usageRequest && state.h9View === "overview" && h9ActiveTab() === "spend") {
+              h9JumpScroll(document.getElementById("scrollBody"), opts.restoreSpendScroll);
+            }
+          }
         } else {
           showAnalysisNotice();
           state.h9Deferred = true;
         }
       } else {
-        const errParts = loadErrorParts(res, "Could not refresh usage");
-        showLoadError(res, "Could not refresh usage");
-        if (upgradeStateLatched()) return;
-        showToast((res && res.error) || "Could not refresh usage");
-        document.getElementById("liveBadge").classList.remove("pending");
-        document.getElementById("liveBadge").classList.add("warn");
-        document.getElementById("liveText").textContent = "Unavailable";
-        showFirstLoadFailure(errParts.code || "");
+        showUsageFailure(res);
       }
     }
   } catch (err) {
     if (request !== usageRequest) return;
-    showLoadError(null, "Could not refresh usage");
-    if (upgradeStateLatched()) return;
-    showToast("Refresh failed");
-    showFirstLoadFailure("");
+    showUsageFailure(null);
   } finally {
     if (startStatePoll) window.clearInterval(startStatePoll);
     usageInFlight = Math.max(0, usageInFlight - 1);

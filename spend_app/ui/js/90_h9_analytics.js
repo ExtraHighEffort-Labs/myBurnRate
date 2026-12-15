@@ -250,15 +250,14 @@ function h9SyncHeroFromFilter(redrawChart = true) {
         plansNoteEl.textContent = "all tools";
       } else {
         const subs = Array.isArray(summary?.subscriptions) ? summary.subscriptions : [];
-        const monthlyTotal = subs.reduce((acc, s) => acc + (planMonthlyEquiv(s) || 0), 0);
-        const spanDays = spanHours != null ? (spanHours / 24) : null;
-        const accrued = monthlyTotal > 0 && spanDays != null ? monthlyTotal * (spanDays / 30) : 0;
+        // A monthly price alone cannot account for starts, stops or price changes.
+        const accrued = finiteOrNull(totals?.subscriptionUsd);
         if (accrued > 0 && val != null && records > 0) {
           plansEl.textContent = fmtMultiple(val / accrued) + (totals?.trackedValue == null ? "+" : "");
           plansNoteEl.textContent = "of plan cost";
         } else {
           plansEl.textContent = "—";
-          plansNoteEl.textContent = monthlyTotal === 0 ? "no plans set" : "no plan data";
+          plansNoteEl.textContent = subs.length ? "no plan data" : "no plans set";
         }
       }
     }
@@ -1038,10 +1037,10 @@ function renderH9DetailHover(data) {
   document.getElementById("h9DetailHoverVal").textContent = bucket ? fmtTokens(bucket.tokens) : fmtTokens(data.tokens);
 }
 
-function setH9DetailStatus(message) {
+function setH9DetailStatus(message, keepDetail = false) {
   const view = document.getElementById("h9DetailView");
   const status = document.getElementById("h9DetailStatus");
-  view.toggleAttribute("data-unavailable", !!message);
+  view.toggleAttribute("data-unavailable", !!message && !keepDetail);
   status.textContent = message;
   status.hidden = !message;
 }
@@ -1054,7 +1053,9 @@ function resetH9DetailData() {
 }
 
 function renderH9Detail(data) {
-  setH9DetailStatus("");
+  const readTime = Date.parse(data.generatedAt) || Date.now() - (data.hubCacheAgeSeconds || 0) * 1000;
+  state.h9DetailUpdatedAt = new Date(readTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  setH9DetailStatus(data.hubCached ? "Showing cached detail. The hub could not be reached." : "", true);
   state.h9EntityData = data;
   renderH9Ranges();
   const exact = data.isExact !== false;
@@ -1210,7 +1211,8 @@ function renderH9Summary(data) {
   if (!data) return;
   const previous = state.h9Summary;
   state.h9Summary = data;
-  showAnalysisNotice();
+  if (data.hubCached) showAnalysisNotice("Showing a cached breakdown. The hub could not be reached.");
+  else showAnalysisNotice();
   const tab = h9ActiveTab();
   if (tab === "plans" && state.report) {
     renderPlans(state.report, getNormalizedProviders(state.report).filter(p => !p.organization));
@@ -1348,7 +1350,11 @@ async function loadH9Detail(showErrors = false) {
   const isCurrent = () => reqId === state.h9DetailRequest && state.h9Entity === entity
     && state.analyticsWindow === win && (state.machine || "all") === machine;
   function showFailure(message) {
-    if (!state.h9EntityData) setH9DetailStatus(message);
+    if (state.h9EntityData) {
+      setH9DetailStatus("Could not refresh detail. Showing the last reading from " + state.h9DetailUpdatedAt + ".", true);
+    } else {
+      setH9DetailStatus(message);
+    }
     if (showErrors) showToast(message);
   }
 
@@ -1401,7 +1407,11 @@ function closeH9Detail(returnFocus = true) {
   }
   h9JumpScroll(scrollEl, savedScroll);
   state.h9DetailReturnFocus = null;
-  loadH9Analytics(false);
+  if (state.report?.scope !== "unavailable" && state.report?.period !== state.period) {
+    loadUsage(false, true, { fromSwitch: true, restoreSpendScroll: savedScroll });
+  } else {
+    loadH9Analytics(false);
+  }
   return true;
 }
 
@@ -1424,7 +1434,7 @@ function setH9Window(winKey) {
   if (state.h9View === "detail" && state.h9Entity) {
     const { kind, key, tool } = state.h9Entity;
     openH9Detail(kind, key, { preserveFocus: true, tool });
-  } else if (!H9_MAIN_WINDOWS.has(winKey) && state.report && !usageScopeChanging) {
+  } else if (!H9_MAIN_WINDOWS.has(winKey) && state.report?.period === state.period && !usageScopeChanging) {
     loadH9Analytics(true, { fromSwitch: true });
   } else {
     loadUsage(false, true, { fromSwitch: true });

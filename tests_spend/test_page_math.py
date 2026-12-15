@@ -338,7 +338,8 @@ for (const row of fixture.rows) {
       key: row.window, label: row.window,
       from: new Date(to - row.minutes * 60000).toISOString(), to: new Date(to).toISOString(),
     },
-    totals: { records: 5, trackedValue: row.usd, knownValue: row.usd, tokens: 1000000, cacheReusePct: 50 },
+    totals: { records: 5, trackedValue: row.usd, knownValue: row.usd, tokens: 1000000, cacheReusePct: 50,
+              subscriptionUsd: row.accrued },
     subscriptions: [{ name: "Plan", toolKey: "claude-code", amountUsd: 200, cadence: "monthly" }],
     tools: [], series: [],
   };
@@ -361,7 +362,12 @@ def _more_range(tmp_path, rows: list[dict]) -> dict:
         MORE_RANGE,
         fixture={
             "now": NOW,
-            "rows": rows,
+            # The summary service supplies the same-window accrual, including
+            # the calendar floor in this fixture. The desktop must use it directly.
+            "rows": [
+                {"accrued": 200 * (60 if r["window"] == "ytd" else r["minutes"]) / (30 * 1440), **r}
+                for r in rows
+            ],
             "report": _report(
                 {"events": 5, "tokens": 1_000_000, "valueUsd": 40, "complete": True}
             ),
@@ -393,6 +399,16 @@ def test_short_ranges_use_their_real_length_for_rate_and_plan_multiple(tmp_path)
         "1h $2.00": ["$2.00", "$2.00 per hour", "7.2× of plan cost"],
         "6h $12.00": ["$12.00", "$2.00 per hour", "7.2× of plan cost"],
     }
+
+
+def test_more_range_uses_actual_accrual_and_never_guesses_from_monthly_price(tmp_path):
+    rows = [
+        {"name": key, "window": "1mo", "minutes": 30 * 1440, "usd": 8.00206, "accrued": cost}
+        for key, cost in [("late start", 0.5), ("missing", None), ("free", 0)]
+    ]
+    out = _more_range(tmp_path, rows)
+    assert out["late start"][2] == "16× of plan cost"
+    assert out["missing"][2] == out["free"][2] == "— no plan data"
 
 
 def test_calendar_range_that_just_started_keeps_the_one_hour_floor(tmp_path):
@@ -511,7 +527,8 @@ def test_shared_plans_do_not_each_claim_the_whole_usage_value(tmp_path):
             _provider("opencode-go", 30),
             _provider("opencode-go-work", 10),
         ],
-        {"accruedUsd": 30, "multiple": 70 / 30, "basis": "ratio"},
+        {"accruedUsd": 30, "multiple": 70 / 30, "basis": "ratio",
+         "accruedByTool": {"opencode": 20, "opencode-go": 10}},
     )
     settings = _plan_settings(
         _term("Plan A", "opencode", "20"),
@@ -533,6 +550,7 @@ def test_shared_plans_do_not_each_claim_the_whole_usage_value(tmp_path):
         "Shared usage",
         "4.0× · $40.00",
     ]
+    report["plans"]["accruedByTool"] = {"opencode": 15, "opencode-go": 15}
     assert _plans_card(tmp_path, "month", report, subscriptions[1:])["chips"] == [
         "2.0× · $30.00 value",
         "2.7× · $40.00 value",
@@ -674,12 +692,33 @@ def test_plan_with_no_usage_still_reads_unused(tmp_path):
     assert card["chips"] == ["0× · unused"]
 
 
-def test_accrued_cost_is_split_between_plans_by_monthly_price(tmp_path):
+def test_equal_monthly_prices_have_distinct_accruals_and_no_guess_on_old_hubs(tmp_path):
+    report = _plan_report(
+        8.5,
+        [_provider("codex", 8), _provider("claude-code", 0.5)],
+        {"accruedUsd": 15.0, "multiple": 8.5 / 15, "basis": "ratio",
+         "accruedByTool": {"codex": 14.5, "claude-code": 0.5}},
+    )
+    subs = [_subscription("Codex", "codex", 31), _subscription("Claude", "claude-code", 31)]
+    settings = _plan_settings(_term("Codex", "codex", "31"), _term("Claude", "claude-code", "31"))
+    assert _plans_card(tmp_path, "month", report, subs)["chips"] == [
+        "0.6× · $8.00 value", "1.0× · $0.50 value",
+    ]
+    assert _settings_chips(tmp_path, "month", report, settings) == ["0.6× · $8.00", "1.0× · $0.50"]
+    del report["plans"]["accruedByTool"]
+    assert _plans_card(tmp_path, "month", report, subs)["chips"] == [
+        "$8.00 API value", "$0.50 API value",
+    ]
+    assert _settings_chips(tmp_path, "month", report, settings) == []
+
+
+def test_each_plan_uses_its_accrued_cost(tmp_path):
     # $30 accrued across a $200 and a $100 plan (one of them billed yearly): $20 and $10.
     report = _plan_report(
         55,
         [_provider("codex", 50), _provider("claude-code", 5)],
-        {"accruedUsd": 30.0, "multiple": 1.83, "basis": "ratio"},
+        {"accruedUsd": 30.0, "multiple": 1.83, "basis": "ratio",
+         "accruedByTool": {"codex": 20, "claude-code": 10}},
     )
     subscriptions = [
         _subscription("Codex", "codex", 200),
@@ -788,7 +827,8 @@ def test_settings_chip_splits_between_active_plans_and_dashes_unpriced_usage(tmp
     report = _plan_report(
         50,
         [_provider("codex", 50), _provider("claude-code", None, complete=False)],
-        {"accruedUsd": 30.0, "multiple": 1.67, "basis": "lower_bound"},
+        {"accruedUsd": 30.0, "multiple": 1.67, "basis": "lower_bound",
+         "accruedByTool": {"codex": 20, "claude-code": 10}},
         complete=False,
     )
     settings = _plan_settings(
@@ -1039,7 +1079,8 @@ def test_window_15m_range_shows_the_true_hourly_rate_and_plan_multiple(tmp_path)
     summary["window"].update(
         {"from": "2026-12-07T11:45:00Z", "to": "2026-12-07T12:00:00Z"}
     )
-    summary["totals"].update({"trackedValue": 2.0, "knownValue": 2.0, "records": 5})
+    summary["totals"].update({"trackedValue": 2.0, "knownValue": 2.0, "records": 5,
+                              "subscriptionUsd": 200 / (30 * 24 * 4)})
     summary["subscriptions"] = [_subscription("Plan", "claude-code", 200)]
     html = build_page(
         init={"analyticsWindow": "1d"},

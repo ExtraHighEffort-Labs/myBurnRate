@@ -86,6 +86,7 @@
   --chart-bar-opacity: 0.20;
   --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.045);
   --shadow-pop: 0 18px 40px rgba(15, 23, 42, 0.15), 0 4px 10px rgba(15, 23, 42, 0.07);
+  --drop-y: 0px;
   --shadow-drag: 0 22px 44px rgba(15, 23, 42, 0.18), 0 6px 14px rgba(37, 99, 235, 0.14);
   --shadow-brand: 0 2px 8px rgba(37, 99, 235, 0.28);
   --shadow-seg-inset: inset 0 1px 2px rgba(15, 23, 42, 0.06);
