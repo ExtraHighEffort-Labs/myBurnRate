@@ -1998,6 +1998,8 @@ def clear_spoke_credentials(
                     if clear_owner_session:
                         spoke.pop("ownerSession", None)
                         spoke.pop("ownerSessionExpiresAt", None)
+                        spoke.pop("ownerSessionRenewAfter", None)
+                        spoke.pop("ownerSessionCappedAt", None)
                         spoke.pop("ownerSessionRotationRequired", None)
                     if clear_machine_token:
                         spoke.pop("token", None)

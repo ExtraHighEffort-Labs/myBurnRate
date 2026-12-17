@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from spend_app.auth_model import IDLE_DAYS, session_deadline, trusted_session
 from spend_app.cloud.tenant import DEFAULT_MAX_DB_BYTES, DEFAULT_MAX_DEVICES
 from spend_app.local_access import protect_file
 from spend_app.setup_wizard import (
@@ -167,6 +168,7 @@ def _auth_result(uid: str, email: str, session: dict, paired: dict) -> dict:
         "sessionToken": session["sessionToken"],
         "sessionId": session["sessionId"],
         "sessionExpiresAt": session["expiresAt"],
+        **({"renewAfter": session["renewAfter"]} if "renewAfter" in session else {}),
         "machineToken": paired["token"],
         "machineExpiresAt": paired["expiresAt"],
         "machine": paired["machine"],
@@ -553,6 +555,9 @@ class CloudAuthStore:
             created + timedelta(days=SESSION_DAYS),
             authenticated + timedelta(days=SESSION_ABSOLUTE_DAYS),
         )
+        rolling = trusted_session(machine_id, password_authenticated)
+        if rolling:
+            expires = created + timedelta(days=IDLE_DAYS)
         sid = secrets.token_hex(16)
         token = f"{CLOUD_SESSION_PREFIX}{sid}_{secrets.token_urlsafe(32)}"
         conn.execute(
@@ -572,7 +577,10 @@ class CloudAuthStore:
             ),
         )
         self._audit_owner(conn, user_id, "session.create", sid, source=source, now=created)
-        return {"sessionToken": token, "sessionId": sid, "expiresAt": _stamp(expires)}
+        result = {"sessionToken": token, "sessionId": sid, "expiresAt": _stamp(expires)}
+        if rolling:
+            result["renewAfter"] = _stamp(created + timedelta(days=23))
+        return result
 
     def _register_or_reconnect_machine_in_tx(
         self,
@@ -1039,16 +1047,23 @@ class CloudAuthStore:
                 return None
             if not hmac.compare_digest(_sha256(raw), row["token_hash"]):
                 return None
-            expires = _parse(row["expires_at"])
+            expires = session_deadline(row)
             auth_time = _parse(row["auth_time"])
             if expires is None or auth_time is None:
                 return None
-            if moment_now >= min(expires, auth_time + timedelta(days=SESSION_ABSOLUTE_DAYS)):
+            if not auth_time <= moment_now < expires:
                 return None
             last_used = _parse(row["last_used_at"])
         if last_used is None or (moment_now - last_used) >= timedelta(seconds=60):
             with self._connect(write=True) as wconn:
-                wconn.execute("UPDATE user_sessions SET last_used_at=? WHERE id=?", (_stamp(moment_now), sid))
+                expiry = row["expires_at"]
+                if trusted_session(row["machine_id"], row["password_authenticated"]):
+                    expiry = _stamp(moment_now + timedelta(days=IDLE_DAYS))
+                if not wconn.execute(
+                    "UPDATE user_sessions SET last_used_at=?, expires_at=? WHERE id=? AND revoked_at IS NULL",
+                    (_stamp(moment_now), expiry, sid),
+                ).rowcount:
+                    return None
         return CloudPrincipal(
             kind="owner",
             user_id=row["user_id"],
@@ -1111,11 +1126,9 @@ class CloudAuthStore:
             ).fetchone()
             if row is None or row["revoked_at"] is not None:
                 return None
-            expires = _parse(row["expires_at"])
+            expires = session_deadline(row)
             auth_time = _parse(row["auth_time"])
-            if expires is None or auth_time is None or moment_now >= min(
-                expires, auth_time + timedelta(days=SESSION_ABSOLUTE_DAYS)
-            ):
+            if expires is None or auth_time is None or not auth_time <= moment_now < expires:
                 return None
             conn.execute(
                 "UPDATE user_sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL",
@@ -1590,7 +1603,11 @@ class CloudAuthStore:
                     "UPDATE users SET password_hash=?, salt=?, iterations=?, password_changed_at=? WHERE id=?",
                     (hash_hex, salt_hex, PBKDF2_ITERATIONS, stamp_now, user_id),
                 )
-                if current_session_id:
+                current = conn.execute(
+                    "SELECT machine_id,password_authenticated FROM user_sessions WHERE id=? AND user_id=?",
+                    (current_session_id, user_id),
+                ).fetchone()
+                if current_session_id and not (current and trusted_session(*current)):
                     conn.execute(
                         "UPDATE user_sessions SET revoked_at=? WHERE user_id=? AND id != ? AND revoked_at IS NULL",
                         (stamp_now, user_id, current_session_id),

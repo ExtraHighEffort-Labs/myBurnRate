@@ -1363,6 +1363,61 @@ def test_b4_sqlite_commit_failure_restores_prior_vault_refs_and_preserves_metada
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("trusted", [False, True])
+def test_active_desktop_renews_until_deadline(tmp_path, monkeypatch, trusted):
+    hub, client, settings, _ = _create_paired_hub_and_spoke(tmp_path, monkeypatch)
+    path = settings.database_path
+    vault = _MemoryVault()
+    monkeypatch.setattr(connection_secrets, "_VAULT_FACTORY", lambda _db: vault)
+    bridge = DesktopBridge(NativeClient(settings, port=17380),
+                           preferences=tmp_path / "renew.json", vault=vault)
+    start = datetime.now(UTC)
+    now = start
+    monkeypatch.setattr(auth_model, "moment", lambda now_arg=None: now_arg or now)
+
+    def refresh(token):
+        return sync.ensure_fresh_owner_session(path, HUB_URL, token, vault=vault, client=client)
+
+    with client:
+        assert bridge.sign_in("owner@example.com", PASSWORD, "ActivePC")["ok"]
+        _wait_for_first_sync(bridge)
+        token = read_vault_secret(path, OWNER_SESSION_VAULT_REF, vault=vault)
+        assert token and refresh(token) == token
+        if trusted:
+            with connect(path) as conn:
+                mid = setup_wizard.read_setup_state(conn)["account"]["machineId"]
+            monkeypatch.setenv("BURNRATE_TRUSTED_MACHINE_IDS", mid)
+        now = start + timedelta(days=24)
+        with monkeypatch.context() as patch:
+            calls = []
+
+            def offline(*args, **kwargs):
+                calls.append(1)
+                raise TimeoutError()
+
+            patch.setattr(sync, "_hub_post_with_cookie_isolation", offline)
+            assert refresh(token) == refresh(token) == token
+            assert len(calls) == 1
+        sync._OWNER_RETRY_AFTER.pop(path)
+        for day in ((24, 48, 72, 110, 192) if trusted else (24, 48, 72, 85)):
+            now = start + timedelta(days=day)
+            old = token
+            assert sync.fetch_from_configured_hub(settings, "/api/spend", ttl_seconds=0)
+            token = read_vault_secret(path, OWNER_SESSION_VAULT_REF, vault=vault)
+            assert token != old
+            assert bridge._owner_session_status()["hasOwnerSession"]
+            assert not auth_model.authenticate_session(hub.database_path, old)
+            assert auth_model.authenticate_session(hub.database_path, token)
+            assert refresh(token) == token
+        now = start + timedelta(days=282 if trusted else 90)
+        assert not auth_model.authenticate_session(hub.database_path, token)
+        if trusted:
+            assert sync.fetch_from_configured_hub(settings, "/api/spend", ttl_seconds=0) is None
+            assert not bridge._owner_session_status()["hasOwnerSession"]
+        else:
+            assert refresh(token) == token
+
+
 def test_s8_r3_rotation_publishes_before_clear_then_sign_out_revokes_new_token(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

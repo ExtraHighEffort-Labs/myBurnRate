@@ -2064,6 +2064,7 @@ _HUB_TEST_CLIENTS: dict[str, object] = {}
 
 _OWNER_ROTATION_LOCKS_GUARD = threading.Lock()
 _OWNER_ROTATION_LOCKS: dict[str, threading.Lock] = {}
+_OWNER_RETRY_AFTER: dict[Path, tuple[int, float]] = {}
 
 
 def _flush_pending_revokes(database_path: Path, hub_url: str, **kwargs) -> None:
@@ -2285,7 +2286,7 @@ def ensure_fresh_owner_session(
     vault=None,
     client=None,
 ) -> str:
-    """Rotate a migrated legacy owner session before the next hub call.
+    """Rotate legacy or soon-to-expire owner sessions on authenticated use.
 
     Captures ``(token, credentialGeneration)`` before the network call and fences
     both success publication and failure clearing inside ``BEGIN IMMEDIATE``.
@@ -2299,7 +2300,7 @@ def ensure_fresh_owner_session(
     if not db_file.is_file():
         return clean_token
 
-    from spend_app.auth_model import extract_cookie
+    from spend_app.auth_model import extract_cookie, moment, parse
     from spend_app.connection_secrets import (
         OWNER_SESSION_VAULT_REF,
         clear_spoke_credentials,
@@ -2314,7 +2315,22 @@ def ensure_fresh_owner_session(
 
     with connect(db_file) as connection:
         spoke = (read_setup_state(connection).get("spokeConfig") or {})
-    if not spoke.get("ownerSessionRotationRequired"):
+    def rotation_due(state: dict) -> bool:
+        if state.get("ownerSessionRotationRequired"):
+            return True
+        renew_after = parse(state.get("ownerSessionRenewAfter"))
+        if renew_after and not state.get("signedOut") and not state.get("requiresHubSignIn"):
+            return moment() >= renew_after
+        expiry = parse(state.get("ownerSessionExpiresAt"))
+        # The hub caps renewals at the original authentication deadline.
+        # Don't keep rotating on every dashboard poll once it stops extending.
+        if (not expiry or state.get("signedOut") or state.get("requiresHubSignIn")
+                or expiry == parse(state.get("ownerSessionCappedAt"))):
+            return False
+        now = moment()
+        return now < expiry <= now + timedelta(days=7)
+
+    if not rotation_due(spoke):
         return clean_token
     def stored_owner_session(current_spoke: dict) -> str:
         return (
@@ -2331,7 +2347,7 @@ def ensure_fresh_owner_session(
             spoke = (read_setup_state(connection).get("spokeConfig") or {})
         stored_tok = stored_owner_session(spoke)
         captured_gen = int(spoke.get("credentialGeneration") or 0)
-        if not spoke.get("ownerSessionRotationRequired"):
+        if not rotation_due(spoke):
             if stored_tok and stored_tok != clean_token:
                 if not credential_origin_allowed(db_file, stored_tok, hub_url, spoke, vault=vault):
                     raise CodedError("AUTH-107", status_code=401)
@@ -2343,13 +2359,29 @@ def ensure_fresh_owner_session(
             return clean_token
 
         captured_token = stored_tok
+        optional = not spoke.get("ownerSessionRotationRequired")
+        if optional:
+            if not credential_origin_allowed(db_file, captured_token, hub_url, spoke, vault=vault):
+                raise CodedError("AUTH-107", status_code=401)
+            generation, until = _OWNER_RETRY_AFTER.get(db_file, (-1, 0))
+            if generation == captured_gen and time.monotonic() < until:
+                return clean_token
+            # A temporary outage must not revoke a working session or make
+            # every HUD poll retry the rotation endpoint.
+            _OWNER_RETRY_AFTER[db_file] = (captured_gen, time.monotonic() + 300)
         try:
             response = _hub_post_with_cookie_isolation(
                 hub_url, "/api/auth/session/rotate", _hub_write_headers(captured_token), client=client
             )
         except Exception as exc:
+            if optional:
+                return clean_token
             err_code, err_status = map_transport_error(exc)
             raise CodedError(err_code, status_code=err_status) from exc
+
+        if optional and response.status_code not in (200, 401):
+            return clean_token
+        _OWNER_RETRY_AFTER.pop(db_file, None)
 
         try:
             data = response.json() if getattr(response, "content", b"") else {}
@@ -2370,8 +2402,15 @@ def ensure_fresh_owner_session(
             cur_tok = stored_owner_session(sp)
             if cur_gen != captured_gen or cur_tok != captured_token:
                 raise _StaleOwnerLifecycle()
-            if rotation_pending and (not sp.get("ownerSessionRotationRequired") or sp.get("signedOut")):
-                raise _StaleOwnerLifecycle()
+            if rotation_pending:
+                # The old expiry may pass while a successful request is in flight.
+                if sp.get("signedOut") or any(
+                    sp.get(key) != spoke.get(key) for key in (
+                        "ownerSessionRotationRequired", "ownerSessionExpiresAt", "ownerSessionRenewAfter",
+                        "requiresHubSignIn",
+                    )
+                ):
+                    raise _StaleOwnerLifecycle()
 
         def _check_lifecycle_fence(_conn, current_state) -> None:
             _fence(current_state, rotation_pending=True)
@@ -2410,7 +2449,17 @@ def ensure_fresh_owner_session(
 
         def _apply(conn, st):
             sp = dict(st.get("spokeConfig") or {})
-            sp["ownerSessionExpiresAt"] = expires_at
+            previous = parse(sp.get("ownerSessionExpiresAt"))
+            renewed = parse(expires_at)
+            if previous and renewed and renewed <= previous:
+                sp["ownerSessionCappedAt"] = expires_at
+            else:
+                sp.pop("ownerSessionCappedAt", None)
+            # Rolling deadlines move with authenticated activity on the server.
+            # Use its rotation schedule instead of expiring a stale local snapshot.
+            renew_after = data.get("renewAfter")
+            sp["ownerSessionRenewAfter"] = renew_after
+            sp["ownerSessionExpiresAt"] = None if renew_after else expires_at
             sp["ownerSessionRotationRequired"] = False
             st["spokeConfig"] = sp
             mark_cleanup_pending_in_tx(conn, owner_invalidated=True, state=st)

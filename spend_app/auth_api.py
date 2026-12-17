@@ -119,7 +119,8 @@ def auth_router(settings, *, central: bool):
                 source=client_ip,
             )
         return set_session_cookie(JSONResponse(
-            {"ok": True, "sessionId": data["sessionId"], "expiresAt": data["expiresAt"]},
+            {"ok": True, "sessionId": data["sessionId"], "expiresAt": data["expiresAt"],
+             **({"renewAfter": data["renewAfter"]} if "renewAfter" in data else {})},
             headers={"Cache-Control": "no-store"},
         ), request, data)
 

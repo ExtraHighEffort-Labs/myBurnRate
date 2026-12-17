@@ -15,7 +15,7 @@ services:
   # Refuse to publish ports on empty, wildcard (0.0.0.0 / ::), public, or
   # hostname targets unless BURNRATE_HUB_ALLOW_PUBLIC=1 is explicitly set.
   publish-check:
-    image: ${BURNRATE_HUB_IMAGE:-ghcr.io/kamol-nazarov/myburnrate-hub:0.6.35-rc.81@sha256:b725bd4dbb68c45a7f47780de89340b7029022d92122188293bb90c3d1c09161}
+    image: ${BURNRATE_HUB_IMAGE:-ghcr.io/kamol-nazarov/myburnrate-hub:0.6.36}
     restart: "no"
     environment:
       BURNRATE_TAILNET_IP: ${BURNRATE_TAILNET_IP:?Set BURNRATE_TAILNET_IP to this machine's Tailscale IP (e.g. 100.x.y.z)}
@@ -24,13 +24,14 @@ services:
 
   hub:
     # Replace both tags with the reviewed candidate digest before publication.
-    image: ${BURNRATE_HUB_IMAGE:-ghcr.io/kamol-nazarov/myburnrate-hub:0.6.35-rc.81@sha256:b725bd4dbb68c45a7f47780de89340b7029022d92122188293bb90c3d1c09161}
+    image: ${BURNRATE_HUB_IMAGE:-ghcr.io/kamol-nazarov/myburnrate-hub:0.6.36}
     restart: unless-stopped
     depends_on:
       publish-check:
         condition: service_completed_successfully
     environment:
       BURNRATE_CENTRAL_SERVER: "1"
+      BURNRATE_TRUSTED_MACHINE_IDS: "${BURNRATE_TRUSTED_MACHINE_IDS:-}"
       BURNRATE_SUMMARY_PREWARM: "0"
       BURNRATE_DATA_ROOT: /data
       # Required: the hub refuses anonymous API access. Generate a long random value.
