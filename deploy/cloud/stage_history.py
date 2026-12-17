@@ -74,6 +74,9 @@ def stage(source: Path, directory: Path):
         for table in sorted(HISTORY):
             columns = [r[1] for r in db.execute(f"PRAGMA main.table_info({table})")]
             if not columns:
+                # The first subscription exchange creates this table lazily.
+                if table == "subscription_transfer_links":
+                    continue
                 raise ValueError(f"Missing history table {table}")
             fields = ",".join(
                 f'remap("{c}")' if c in {"raw_id", "sample_raw_id", "session_id"}
