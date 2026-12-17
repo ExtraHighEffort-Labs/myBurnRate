@@ -1,5 +1,6 @@
 """Settings failures and overlapping edits, with a private store and controlled host."""
 
+import inspect
 import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -16,6 +17,14 @@ from tests_spend.test_wealthfront_ui import browser, build_page, needs_chrome, p
 
 def desktop(path):
     return DesktopBridge(DemoClient(), preferences=path, demo=True)
+
+
+def test_range_bridge_parameters_do_not_shadow_pywebview_globals():
+    for method in (DesktopBridge.save_analytics_window, DesktopBridge.fetch_analytics_summary,
+                   DesktopBridge.fetch_entity_detail):
+        # pywebview builds new Function(params, body) with these positional names.
+        args = inspect.getfullargspec(method).args[1:]
+        assert not {"window", "Promise", "Array", "Math", "arguments"}.intersection(args)
 
 
 @pytest.mark.parametrize(

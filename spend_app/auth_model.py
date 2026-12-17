@@ -21,9 +21,29 @@ LEGACY_MACHINE_DAYS = 180
 ROTATION_GRACE_DAYS = 14
 SESSION_DAYS = 30
 SESSION_ABSOLUTE_DAYS = 90
+IDLE_DAYS = 90
 COOKIE = "__Host-burnrate_access"
 LEGACY_COOKIE = "burnrate_access"
 MARKER = "auth_model.v1"
+
+
+def trusted_session(machine_id, password_authenticated):
+    """Only explicitly enrolled password sessions can use rolling expiry."""
+    allowed = os.getenv("BURNRATE_TRUSTED_MACHINE_IDS", "").split(",")
+    return bool(machine_id and password_authenticated and machine_id in {s.strip() for s in allowed})
+
+
+def session_deadline(row):
+    expires = parse(row["expires_at"])
+    authenticated = parse(row["auth_time"])
+    if not expires or not authenticated:
+        return None
+    if trusted_session(row["machine_id"], row["password_authenticated"]):
+        activity = parse(row["last_used_at"]) or parse(row["created_at"])
+        if not activity:
+            return None
+        return min(expires, activity + timedelta(days=IDLE_DAYS))
+    return min(expires, authenticated + timedelta(days=SESSION_ABSOLUTE_DAYS))
 
 
 def moment(now=None):
@@ -243,6 +263,8 @@ def create_session(connection, actor, device_label="Browser", *, subject_id=None
     authenticated = auth_time or created
     expiry = stamp(min(created + timedelta(days=SESSION_DAYS),
                        authenticated + timedelta(days=SESSION_ABSOLUTE_DAYS)))
+    if trusted_session(machine_id, password_authenticated):
+        expiry = stamp(created + timedelta(days=IDLE_DAYS))
     connection.execute(
         "INSERT INTO owner_sessions(id,owner_id,role,token_hash,created_at,last_used_at,expires_at,"
         "revoked_at,device_label,machine_id,auth_time,password_authenticated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -250,16 +272,18 @@ def create_session(connection, actor, device_label="Browser", *, subject_id=None
          str(device_label)[:80], machine_id, stamp(authenticated), password_authenticated),
     )
     audit(connection, actor, "session.create", sid, now=now, source=source)
-    return {"sessionToken": token, "sessionId": sid, "expiresAt": expiry}
+    result = {"sessionToken": token, "sessionId": sid, "expiresAt": expiry}
+    if trusted_session(machine_id, password_authenticated):
+        result["renewAfter"] = stamp(created + timedelta(days=23))
+    return result
 
 
 def session_is_live(row, now=None):
     if row is None or row["revoked_at"] or row["role"] != "owner":
         return False
-    expires = parse(row["expires_at"])
+    expires = session_deadline(row)
     authenticated = parse(row["auth_time"])
-    return bool(expires and authenticated and authenticated <= moment(now)
-                < min(expires, authenticated + timedelta(days=SESSION_ABSOLUTE_DAYS)))
+    return bool(expires and authenticated and authenticated <= moment(now) < expires)
 
 
 def authenticate_session(path, token, *, via="bearer", now=None):
@@ -279,9 +303,12 @@ def authenticate_session(path, token, *, via="bearer", now=None):
     # Read traffic should not contend on the SQLite writer for every GET.
     if last is None or (moment(now) - last) >= timedelta(seconds=60):
         with connect(path) as connection:
+            expiry = row["expires_at"]
+            if trusted_session(row["machine_id"], row["password_authenticated"]):
+                expiry = stamp(moment(now) + timedelta(days=IDLE_DAYS))
             cur = connection.execute(
-                "UPDATE owner_sessions SET last_used_at=? WHERE id=? AND revoked_at IS NULL",
-                (stamp(now), sid),
+                "UPDATE owner_sessions SET last_used_at=?, expires_at=? WHERE id=? AND revoked_at IS NULL",
+                (stamp(now), expiry, sid),
             )
             if cur.rowcount == 0:
                 return None

@@ -1030,6 +1030,7 @@ class _AccountBridgeMixin:
             machine_token=machine_token,
             machine_id=machine_id,
             expires_at=expires_at,
+            renew_after=auth_data.get("renewAfter"),
             clean_comp=clean_comp,
             account_meta=account_meta,
             initial_gen=initial_gen,
@@ -1390,6 +1391,7 @@ class _AccountBridgeMixin:
         machine_token: str,
         machine_id: str,
         expires_at,
+        renew_after=None,
         clean_comp: str,
         account_meta: dict,
         initial_gen: int | None,
@@ -1458,7 +1460,9 @@ class _AccountBridgeMixin:
                         configure_spoke(spoke)
                         spoke["enabled"] = True
                         spoke["hubConfigured"] = True
-                        spoke["ownerSessionExpiresAt"] = expires_at
+                        spoke["ownerSessionExpiresAt"] = None if renew_after else expires_at
+                        spoke["ownerSessionRenewAfter"] = renew_after
+                        spoke.pop("ownerSessionCappedAt", None)
                         spoke["ownerSessionRotationRequired"] = False
                         spoke["rotationRequired"] = False
                         state["spokeConfig"] = spoke
@@ -1507,7 +1511,7 @@ class _AccountBridgeMixin:
                 return False, self._h5_err(q_code or "APP-903")
 
             self._owner_session = session_token
-            self._owner_session_expires_at = expires_at
+            self._owner_session_expires_at = None if renew_after else expires_at
             self._owner_session_gen = saved_gen
             self._machine_token = machine_token
             self._machine_token_gen = saved_gen
@@ -1591,6 +1595,7 @@ class _AccountBridgeMixin:
             machine_token=machine_token,
             machine_id=machine_id,
             expires_at=expires_at,
+            renew_after=auth_data.get("renewAfter"),
             clean_comp=clean_comp,
             account_meta=account_meta,
             initial_gen=initial_gen,

@@ -34,6 +34,32 @@ curl -sS https://api.myburnrate.io/api/hub/info
 
 > If your server already has Caddy or Nginx bound to ports `80`/`443`, set `BURNRATE_CLOUD_HTTP_BIND=127.0.0.1:8080` and `BURNRATE_CLOUD_HTTPS_BIND=127.0.0.1:8443` in `.env` (or proxy directly to the `cloud-hub` service on your existing reverse proxy).
 
+### Private Cloud and trusted computers
+
+For a private deployment, set `BURNRATE_CLOUD_URL` to the HTTPS origin on each desktop
+and restart the app. A private Tailscale Serve address requires a connected tailnet.
+Check that `/api/hub/info` reports Cloud mode before signing in. A self-hosted account
+and a Cloud account have separate credentials and databases.
+
+Set `BURNRATE_TRUSTED_MACHINE_IDS` on the server to a comma-separated list of enrolled
+machine IDs. Leave it empty to retain the standard session limits. Only sessions
+authenticated by password on listed machines get a rolling 90-day inactivity limit.
+Authenticated dashboard and HUD traffic counts as activity. Machine uploads alone
+do not renew an owner session. Use a password login on each trusted desktop.
+Pairing codes and recovery sessions do not qualify. Remove a machine or revoke its
+session to end access immediately. Changing this setting requires restarting the server.
+
+### Staging a single-owner history transfer
+
+Run `python deploy/cloud/stage_history.py SOURCE_DB NEW_PRIVATE_DIRECTORY` on the
+source host. The script reads a consistent snapshot and creates a separate tenant
+database and private device map. Keep both files off public storage. The output
+contains no Cloud account or usable credentials. It must be matched to the verified
+owner and enrolled device IDs before cutover. Check the owner's quota against the
+database size including room for the WAL and future uploads. The default is 250 MiB.
+Never replace a populated tenant with the snapshot. Keep the previous hub available
+until all devices have caught up and their totals reconcile.
+
 ## 3. Continuous Backups & Per-User Snapshots
 
 - **Central `auth.db` streaming:** Fill in the `LITESTREAM_*` variables in `.env` (Cloudflare R2 or S3) and launch with:

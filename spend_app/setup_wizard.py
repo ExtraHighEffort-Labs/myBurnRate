@@ -688,6 +688,7 @@ def _sign_in_reply(tx_out: dict, request: Request, account: dict | None) -> JSON
         "ok": True,
         "sessionId": session["sessionId"],
         "expiresAt": session["expiresAt"],
+        **({"renewAfter": session["renewAfter"]} if "renewAfter" in session else {}),
     }
     with_history = "subscriptionHistory" in tx_out
     if account is not None or with_history:
@@ -1776,7 +1777,12 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
                         passwordChangedAt=now_stamp,
                     )
                     _write_accounts(connection, accounts)
-                    if actor.session_id:
+                    from spend_app.auth_model import trusted_session
+                    current = connection.execute(
+                        "SELECT machine_id,password_authenticated FROM owner_sessions WHERE id=?",
+                        (actor.session_id,),
+                    ).fetchone()
+                    if actor.session_id and not (current and trusted_session(*current)):
                         connection.execute(
                             "UPDATE owner_sessions SET revoked_at=? WHERE id != ? AND revoked_at IS NULL",
                             (now_stamp, actor.session_id),
@@ -2181,7 +2187,8 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
                     state["spokeConfig"] = {
                         "hubUrl": working_url,
                         "hubConfigured": True,
-                        "ownerSessionExpiresAt": remote_data.get("expiresAt"),
+                        "ownerSessionExpiresAt": None if remote_data.get("renewAfter") else remote_data.get("expiresAt"),
+                        "ownerSessionRenewAfter": remote_data.get("renewAfter"),
                         "ownerSessionRotationRequired": False,
                         "tokenExpiresAt": token_expires_at,
                         "rotationRequired": rotation_required,

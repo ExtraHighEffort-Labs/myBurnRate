@@ -9,6 +9,12 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+## [0.6.36] - 2026-12-17
+
+- **Time ranges** now save correctly in the Windows app. The same fix restores requests for Spend summaries and model or tool details.
+- **Sign-in** renews automatically on active desktops before a session expires. Temporary network failures during renewal leave the existing session available for retry.
+- **Trusted computers** can stay signed in while active when the server administrator enables this option. Password sessions on those computers expire after 90 days of inactivity. Other sessions keep their existing limits.
+
 ## [0.6.35] - 2026-12-15
 
 ### Fixed

@@ -11,6 +11,7 @@ in-memory email sender, built with the helpers the other cloud test files alread
 from __future__ import annotations
 
 import hashlib
+from datetime import timedelta
 from collections.abc import Callable
 from pathlib import Path
 
@@ -21,6 +22,7 @@ from fastapi.testclient import TestClient
 from tests_spend.memory_email_sender import MemoryEmailSender
 from tests_spend.test_cloud_auth_hardening import (
     HEADERS,
+    NOW,
     OTHER_PASSWORD,
     PASSWORD,
     _client,
@@ -45,6 +47,43 @@ from tests_spend.test_cloud_paired_device_limits import (
 ALICE = "alice@example.com"
 BOB = "bob@example.com"
 UNKNOWN_MACHINE = "0123456789abcdef"
+
+
+def test_trusted_cloud_session_idle_deadline(server, alice, laptop, monkeypatch):
+    store = server[0].state.auth_store
+    mid = alice["machine"]["id"]
+    monkeypatch.setenv("BURNRATE_TRUSTED_MACHINE_IDS", mid + "," + laptop["machine"]["id"])
+    actor = store.authenticate_session(alice["sessionToken"], now=NOW)
+    renewed = store.rotate_session(actor, now=NOW)
+    assert renewed["renewAfter"]
+    token = renewed["sessionToken"]
+    paired = store.authenticate_session(laptop["sessionToken"], now=NOW)
+    assert "renewAfter" not in store.rotate_session(paired, now=NOW)
+    for day in (89, 175, 260):
+        actor = store.authenticate_session(token, now=NOW + timedelta(days=day))
+        assert actor
+    assert not store.authenticate_session(token, now=NOW + timedelta(days=350))
+    assert not store.rotate_session(actor, now=NOW + timedelta(days=350))
+
+
+@pytest.mark.parametrize("action", ["password", "machine", "logout"])
+def test_trusted_cloud_revocation_is_immediate(server, alice, monkeypatch, action):
+    store = server[0].state.auth_store
+    mid = alice["machine"]["id"]
+    monkeypatch.setenv("BURNRATE_TRUSTED_MACHINE_IDS", mid)
+    actor = store.authenticate_session(alice["sessionToken"], now=NOW)
+    renewed = store.rotate_session(actor, now=NOW)
+    token = renewed["sessionToken"]
+    principal = store.authenticate_session(token, now=NOW)
+    if action == "password":
+        store.change_password(actor.user_id, PASSWORD, OTHER_PASSWORD,
+                              current_session_id=principal.session_id, now=NOW)
+    elif action == "machine":
+        store.revoke_machine(actor.user_id, mid, now=NOW)
+    else:
+        store.revoke_session(actor.user_id, principal.session_id, now=NOW)
+    assert not store.authenticate_session(token, now=NOW)
+    assert not store.rotate_session(principal, now=NOW)
 
 
 # Two accounts on one cloud server. Each fixture below is what that sign-in returned:

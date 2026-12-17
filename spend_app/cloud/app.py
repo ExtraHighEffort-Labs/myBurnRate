@@ -900,6 +900,7 @@ def create_cloud_app(
                 "sessionToken": data["sessionToken"],
                 "sessionId": data["sessionId"],
                 "expiresAt": data["expiresAt"],
+                **({"renewAfter": data["renewAfter"]} if "renewAfter" in data else {}),
             }
         )
 

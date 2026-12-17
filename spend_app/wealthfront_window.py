@@ -1245,8 +1245,10 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
 
 
     # H9 analytics
-    def save_analytics_window(self, window: str) -> dict:
-        win = normalize_analytics_window(window)
+    # pywebview uses positional parameter names in generated JavaScript.
+    # A parameter named "window" shadows window.pywebview before dispatch.
+    def save_analytics_window(self, window_key: str) -> dict:
+        win = normalize_analytics_window(window_key)
         mapped_period = period_for_analytics_window(win)
         period = mapped_period if mapped_period in PERIOD_LABELS else self._period
         if not self._prefs.update({"analyticsWindow": win, "period": period}):
@@ -1256,10 +1258,10 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         return {"ok": True, "analyticsWindow": self._analytics_window, "period": self._period}
 
     def fetch_analytics_summary(
-        self, window: str = "1d", tool: str = "all", machine: str = "all",
-        include_health: bool = True,
+        self, window_key: str = "1d", tool: str = "all", machine: str = "all",
+        include_health: bool = True, *, window: str | None = None,
     ) -> dict:
-        use_window = normalize_analytics_window(window)
+        use_window = normalize_analytics_window(window_key if window is None else window)
         use_tool = str(tool or "all").strip() or "all"
         use_machine = str(machine or "all").strip() or "all"
         try:
@@ -1308,13 +1310,14 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             return {"ok": False, "error": "Could not load analytics summary."}
 
     def fetch_entity_detail(
-        self, kind: str, key: str, window: str = "1d", machine: str = "all", tool: str = ""
+        self, kind: str, key: str, window_key: str = "1d", machine: str = "all", tool: str = "",
+        *, window: str | None = None,
     ) -> dict:
         use_kind = str(kind or "").strip().lower()
         use_key = str(key or "").strip()
         if use_kind not in {"model", "tool"} or not use_key:
             return {"ok": False, "error": "Invalid analytics entity."}
-        use_window = normalize_analytics_window(window)
+        use_window = normalize_analytics_window(window_key if window is None else window)
         use_machine = str(machine or "all").strip() or "all"
         use_tool = str(tool or "").strip() if use_kind == "model" else ""
         if use_tool == "all":
