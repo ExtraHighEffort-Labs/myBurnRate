@@ -9,7 +9,7 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
-## [0.6.36] - Unreleased
+## [0.6.36] - 2026-12-17
 
 - **Time ranges** now save correctly in the Windows app. The same fix restores requests for Spend summaries and model or tool details.
 - **Sign-in** renews automatically on active desktops before a session expires. Temporary network failures during renewal leave the existing session available for retry.
