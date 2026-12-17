@@ -411,6 +411,14 @@ def _event(**fields) -> dict:
     return {**base, **fields}
 
 
+@pytest.mark.parametrize(("hour", "expected"), [("05", "0.007722636"), ("06", "0.015445272")])
+def test_go_flash_fast_prices_zero_cost_steps_across_peak_boundary(hour, expected) -> None:
+    step = _event(model_key="opencode-go:deepseek-v4.1-flash-fast",
+                  occurred_at=f"2026-12-16T{hour}:10:00Z", cost_usd=0,
+                  input_tokens=181965, cached_input_tokens=166656, output_tokens=1775)
+    assert aggregate._enrich([step], _engine(), _cache=False)[0]["spend"] == Decimal(expected)
+
+
 def test_a_tools_own_estimate_never_outranks_the_published_card() -> None:
     engine = _engine()
     peak_step = aggregate._enrich([_event()], engine, _cache=False)[0]

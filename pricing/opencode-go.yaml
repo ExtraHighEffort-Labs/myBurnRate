@@ -6,7 +6,7 @@
 # class (0). OpenCode reports reasoning separately from output; the OpenCode
 # reader adds it to output, which is how the recorded Go cost reproduces.
 #
-# DeepSeek V4.1 Flash and V4 Pro bill double during peak hours (01:00-04:00 and
+# DeepSeek V4.1 Flash, Flash Fast and V4 Pro bill double (01:00-04:00 and
 # 06:00-10:00 UTC, Monday to Friday); their peak_* fields apply that 2x.
 # OpenCode's own per-step cost field ignores peak hours, so it is a cross-check
 # here, never the value.
@@ -176,6 +176,17 @@ prices:
     long_output_multiplier: 3
     effective_from: 2026-10-22T00:00:00Z
     source_url: https://opencode.ai/docs/go/
+  - model_key: opencode-go:deepseek-v4.1-flash-fast
+    # Go models API cost.text and cost.multipliers, verified 2026-12-16.
+    input_per_mtok: 0.30
+    cached_input_per_mtok: 0.006
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 1.20
+    peak_hours_utc: [[1, 4], [6, 10]]
+    peak_weekdays: [mon, tue, wed, thu, fri]
+    peak_multiplier: 2
+    effective_from: 2026-12-16T00:00:00Z
+    source_url: https://opencode.ai/zen/go/v1/models
   - model_key: opencode-go:deepseek-v4.1-flash
     # Off-peak rates; peak hours bill 2x (see header).
     input_per_mtok: 0.15
