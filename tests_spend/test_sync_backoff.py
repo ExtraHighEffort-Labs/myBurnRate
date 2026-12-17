@@ -531,6 +531,26 @@ def test_concurrent_scheduler_trigger_and_backoff_thread_safety(
 # ---------------------------------------------------------------------------
 
 
+def test_large_pending_badge_is_bounded_and_exact_count_remains_available(tmp_path: Path) -> None:
+    path = tmp_path / "backfill.db"
+    _seed_spoke(path)
+    with connect(path) as conn:
+        conn.executemany("INSERT INTO usage_changes(raw_id) VALUES(?)", ((str(i),) for i in range(1000)))
+        conn.execute("INSERT INTO usage_changes(raw_id) VALUES('0')")
+        assert sync.pending_sync_badge(conn) == {"pendingEvents": 1000}
+        conn.executemany("INSERT INTO usage_changes(raw_id) VALUES(?)", ((str(i),) for i in range(1000, 15000)))
+        # Abort a full scan. The badge must stop once it sees the sentinel.
+        conn.set_progress_handler(lambda: 1, 50000)
+        try:
+            assert sync.pending_sync_badge(conn) == {"pendingEvents": 1000, "pendingEventsCapped": True}
+        finally:
+            conn.set_progress_handler(None, 0)
+        assert sync.pending_sync_summary(conn)["pendingEvents"] == 15000
+        assert sync.prune_usage_changes(conn, compact=False) == 0
+        assert sync.prune_usage_changes(conn) == 1
+        assert sync.pending_sync_summary(conn)["pendingEvents"] == 15000
+
+
 def test_pending_sync_summary_handles_missing_tables_and_tracks_cursor(tmp_path: Path) -> None:
     # Missing tables -> graceful zeros
     bare_db = tmp_path / "bare.db"

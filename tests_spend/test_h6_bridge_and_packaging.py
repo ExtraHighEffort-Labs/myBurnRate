@@ -220,7 +220,7 @@ def test_desktop_bridge_public_method_allowlist_and_removed_setup_routes(
         "get_onboarding_data", "get_plan_settings", "get_settings_data", "get_setup_check",
         "get_setup_progress", "get_setup_scan", "get_week_share_data", "glass_state",
         "hotkey_state", "install_update", "list_computers", "minimize_window",
-        "opacity_state", "open_external", "quit_app", "refresh_pricing",
+        "opacity_state", "open_external", "preview_range", "quit_app", "refresh_pricing",
         "remove_computer", "remove_profile", "rename_profile", "restart_service",
         "publish_effective_theme", "run_diagnostics_health", "run_diagnostics_repair",
         "run_setup_scan", "save_analytics_window", "save_period", "save_provider_order",

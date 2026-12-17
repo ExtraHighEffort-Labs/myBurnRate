@@ -13,7 +13,7 @@ from spend_app.adapters import grok_native
 from spend_app.adapters.common import persist_rows
 from spend_app.db import connect, initialize
 from spend_app.hud_data import recorded_usage, week_card
-from spend_app.native_desktop import DemoClient
+from spend_app.native_desktop import DemoClient, NativeClient
 from spend_app.native_usage import usage_report
 from spend_app.plan_service import apply_mutation, create_plan
 from spend_app.wealthfront_window import DesktopBridge
@@ -250,6 +250,83 @@ def test_period_switch_updates_each_cached_reading_without_postponing_expiry():
         == report["providers"][0]["burn"]["dayTokens"]
         == 47
     )
+
+
+def test_background_ranges_are_scoped_and_never_replace_the_tray(tmp_path):
+    from urllib.parse import parse_qs, urlsplit
+
+    class Client(ProfileRecordingClient, NativeClient):
+        day = "2026-12-15"
+        stale = False
+
+        def snapshot(self, period, machine, *, hub_only=False):
+            if period == "all":
+                assert hub_only
+            return {**super().snapshot(period, machine), "period": period, "machine": machine,
+                    "to": self.day + "T23:30:00Z", "hubCached": self.stale}
+
+        def request(self, path, body=None):
+            if path.startswith("/api/spend/summary"):
+                assert parse_qs(urlsplit(path).query) == {
+                    "window": ["mtd"], "tool": ["all"], "machine": ["all"], "hub_only": ["true"],
+                }
+                return {"window": {"key": "mtd"}, "selectedMachine": "all",
+                        "generatedAt": self.day + "T23:30:00Z", "displayTimezone": "UTC"}
+            return super().request(path, body)
+
+    client = Client()
+    bridge = DesktopBridge(client, preferences=tmp_path / "preview.json")
+    auth = ("spoke", "example", 1)
+    with patch.object(bridge, "_quota_session_scope", return_value=auth):
+        epoch = bridge.fetch_usage("today")["viewEpoch"]
+        with patch.object(bridge._tab_model, "publish_report") as publish:
+            preview = bridge.preview_range(epoch, "all", "all")
+            assert preview["report"]["period"] == "all"
+            assert 0 < preview["ttlMs"] <= 20000
+            assert bridge.preview_range(epoch, "all", "mtd", True)["summary"]["window"]["key"] == "mtd"
+            assert not bridge.preview_range(epoch, "other", "all")
+            client.stale = True
+            assert not bridge.preview_range(epoch, "all", "all")
+            client.stale = False
+            client.day = "2026-12-16"
+            assert not bridge.preview_range(epoch, "all", "all")
+            assert not bridge.preview_range(epoch, "all", "mtd", True)
+            client.day = "2026-12-15"
+            with patch.object(bridge, "_quota_session_scope", side_effect=[auth, ("spoke", "example", 2)]):
+                assert not bridge.preview_range(epoch, "all", "all")
+            bridge._clear_quota_cache()
+            publish.assert_called_once()  # Only the explicit clear is visible to the tray.
+            assert not bridge.preview_range(epoch, "all", "week")
+        # A cold quota endpoint must neither block history nor leak a
+        # local quota into the Cloud preview. The real click retries it.
+        client.hud = {"capacity": [], "scope": "local-fallback"}
+        epoch = bridge.fetch_usage("today")["viewEpoch"]
+        assert bridge.preview_range(epoch, "all", "all")["report"]["quotaStatus"] == "unavailable"
+        client.hud = {"capacity": [], "scope": "all-computers"}
+        assert bridge.fetch_usage("month", from_switch=True)["report"]["quotaStatus"] == "fresh"
+        bridge._usage_extras = bridge._usage_extras._replace(at=bridge._usage_extras.at - 21)
+        assert not bridge.preview_range(epoch, "all", "all")
+
+
+def test_device_renewal_discards_inflight_usage_and_retries_only_the_same_session(tmp_path):
+    from spend_app.wealthfront_window import _ConnectionScope
+
+    client = ProfileRecordingClient()
+    bridge = DesktopBridge(client, preferences=tmp_path / "renewal.json")
+    first = _ConnectionScope("spoke", "https://example.test", 1, "pc", "session-1", "owner")
+    rotated = first._replace(generation=2)
+    with patch.object(bridge, "_quota_session_scope", side_effect=[first, rotated, rotated, rotated]), \
+            patch.object(client, "snapshot", wraps=client.snapshot) as read, \
+            patch.object(bridge._tab_model, "publish_report") as publish:
+        assert bridge.fetch_usage("all")["ok"]
+        assert [call.args[0] for call in read.call_args_list] == ["all", "today", "week"] * 2
+        publish.assert_called_once()
+    for changed in (rotated._replace(account="other"), rotated._replace(session="session-2"),
+                    rotated._replace(machine="other"), rotated._replace(generation=3)):
+        with patch.object(bridge, "_quota_session_scope", side_effect=[first, changed, changed]), \
+                patch.object(bridge._tab_model, "publish_report") as publish:
+            assert not bridge.fetch_usage("all")["ok"]
+            publish.assert_not_called()
 
 
 def test_period_switch_reloads_supporting_readings_after_local_midnight():

@@ -434,13 +434,11 @@ def _sync_state(
     circuit_open = bool(backoff["circuitOpen"])
     error = bool(last_error) or circuit_open
 
-    pending_events = 0
+    pending = {"pendingEvents": 0}
     if connection is not None:
-        from spend_app.sync import pending_sync_summary
+        from spend_app.sync import pending_sync_badge
 
-        pending_events = int(
-            pending_sync_summary(connection, hub_url=resolved_hub or None).get("pendingEvents") or 0
-        )
+        pending = pending_sync_badge(connection, hub_url=resolved_hub or None)
 
     sync = {
         "role": "spoke",
@@ -451,12 +449,12 @@ def _sync_state(
     }
     if error or backoff["nextRetryAt"] is not None or circuit_open:
         sync["lastError"] = last_error
-        sync["pendingEvents"] = pending_events
+        sync.update(pending)
         sync["nextRetryAt"] = backoff["nextRetryAt"]
         sync["nextRetrySeconds"] = backoff["nextRetrySeconds"]
         sync["circuitOpen"] = circuit_open
-    elif pending_events > 0:
-        sync["pendingEvents"] = pending_events
+    elif pending["pendingEvents"] > 0:
+        sync.update(pending)
 
     issues = []
     # The hub answered the last cycle but took nothing from it. That is

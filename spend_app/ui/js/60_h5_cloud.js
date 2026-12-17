@@ -101,6 +101,7 @@ function reconcileCloudSync(sync) {
   Object.assign(spoke, {
     lastSyncAt: sync.lastSyncAt || sync.lastSuccessAt, lastSyncError: null,
     circuitOpen: false, nextRetrySeconds: null, pendingEvents: sync.pendingEvents ?? spoke.pendingEvents,
+    pendingEventsCapped: sync.pendingEvents == null ? spoke.pendingEventsCapped : !!sync.pendingEventsCapped,
   });
   data.syncState = { status: "ok", code: null, message: null };
   // Never re-create a password, pairing or account form while it is open.
@@ -194,6 +195,7 @@ function h5AccountContextData() {
     syncErrCode,
     syncErrMsg,
     pendingEvents,
+    pendingEventsCapped: !!spoke.pendingEventsCapped,
     nextRetrySeconds,
     circuitOpen: !!spoke.circuitOpen,
   };

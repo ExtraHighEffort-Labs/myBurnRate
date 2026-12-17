@@ -176,6 +176,122 @@ def test_report_counts_token_classes_and_does_not_sum_reported_cost_or_plans(tmp
     assert {item["organization"] for item in report["tools"]} == {False, True}
 
 
+def test_ranges_share_live_hour_until_correction_or_clock_tick(tmp_path, monkeypatch):
+    from spend_app import native_usage
+
+    settings = make_settings(tmp_path / "slot.db")
+    initialize(settings.database_path)
+    now = datetime(2026, 12, 15, 18, 25, tzinfo=UTC)
+    with connect(settings.database_path) as connection:
+        _priced(connection, raw_id="live", occurred_at=now - timedelta(minutes=2))
+
+    calls = []
+    original = native_usage._native_slice
+
+    def counted(connection, start, end, *args):
+        if start == now.replace(minute=0):
+            calls.append(end)
+        return original(connection, start, end, *args)
+
+    monkeypatch.setattr(native_usage, "_native_slice", counted)
+    for period in ("today", "week", "month", "all"):
+        assert usage_report(settings, PRICING, now=now, period=period)["total"]["output"] == 100
+    assert calls == [now]
+    with connect(settings.database_path) as connection:
+        connection.execute("UPDATE usage_events SET output_tokens=output_tokens+1")
+    assert usage_report(settings, PRICING, now=now, period="month")["total"]["output"] == 101
+    later = now + timedelta(seconds=15)
+    assert usage_report(settings, PRICING, now=later)["total"]["output"] == 101
+    assert calls == [now, now, later]
+
+
+def test_cloud_minute_totals_extend_new_rows_and_repair_changed_history(tmp_path, monkeypatch):
+    import json
+    from spend_app import native_usage
+    from spend_app.cloud.usage_snapshot import minute_snapshot
+
+    settings = make_settings(tmp_path / "minute.db")
+    initialize(settings.database_path)
+    now = datetime(2026, 12, 15, 18, 25, tzinfo=UTC)
+    with connect(settings.database_path) as db:
+        _priced(db, raw_id="old", occurred_at=now - timedelta(days=10))
+        _priced(db, raw_id="first", occurred_at=now - timedelta(minutes=4))
+        _priced(db, raw_id="future", occurred_at=now + timedelta(minutes=1, seconds=30))
+
+    ranges = []
+    original = native_usage._native_slice
+
+    def counted(connection, start, end, *args):
+        ranges.append((start, end))
+        return original(connection, start, end, *args)
+
+    monkeypatch.setattr(native_usage, "_native_slice", counted)
+
+    def reports(minutes):
+        stamp = now + timedelta(minutes=minutes)
+        payload = minute_snapshot(settings, PRICING, stamp)
+        assert minute_snapshot(settings, PRICING, stamp + timedelta(seconds=48)) is payload
+        return json.loads(payload)["usage"]
+
+    first = reports(0)
+    assert first["all"]["total"]["events"] == 2
+    ranges.clear()
+    with connect(settings.database_path) as db:
+        _priced(db, raw_id="second", occurred_at=now + timedelta(seconds=3))
+    assert reports(0) == first
+    assert reports(1)["all"]["total"]["events"] == 3
+    assert len(ranges) == 1 and ranges[0][0] > now - timedelta(minutes=4)
+    with connect(settings.database_path) as db:
+        db.execute("UPDATE usage_events SET output_tokens=450 WHERE raw_id='first'")
+        _priced(db, raw_id="late", occurred_at=now - timedelta(minutes=8))
+        db.execute("DELETE FROM usage_events WHERE raw_id='old'")
+    latest = reports(2)
+    assert latest["all"]["total"]["events"] == 4
+    assert latest["today"]["total"]["output"] == 750
+    # A clean rebuild must agree with the rolling result, including the chart.
+    native_usage.aggregate.reset_memo()
+    for period, report in latest.items():
+        assert report == usage_report(settings, PRICING, now=now + timedelta(minutes=2), period=period)
+
+
+def test_cloud_first_hour_handles_future_and_late_rows_without_replaying_idle_minutes(tmp_path, monkeypatch):
+    import json
+    from spend_app import native_usage
+    from spend_app.cloud.usage_snapshot import minute_snapshot
+
+    settings = make_settings(tmp_path / "midnight.db")
+    initialize(settings.database_path)
+    midnight = datetime(2026, 12, 1, 5, 0, tzinfo=UTC)
+    with connect(settings.database_path) as db:
+        _priced(db, raw_id="yesterday", occurred_at=midnight - timedelta(seconds=1))
+        _priced(db, raw_id="first", occurred_at=midnight)
+        _unpriced(db, raw_id="future", occurred_at=midnight + timedelta(minutes=2))
+    ranges = []
+    original = native_usage._native_slice
+
+    def counted(connection, start, end, *args):
+        ranges.append((start, end))
+        return original(connection, start, end, *args)
+
+    monkeypatch.setattr(native_usage, "_native_slice", counted)
+
+    def today(minute):
+        data = minute_snapshot(settings, PRICING, midnight + timedelta(minutes=minute))
+        return json.loads(data)["usage"]["today"]["total"]
+
+    assert today(1)["events"] == 1
+    ranges.clear()
+    assert today(2)["events"] == 1 and not ranges
+    assert today(3)["unpricedEvents"] == 1
+    assert len(ranges) == 1 and ranges[0][0] > midnight
+    ranges.clear()
+    assert today(4)["events"] == 2 and not ranges
+    with connect(settings.database_path) as db:
+        _priced(db, raw_id="late", occurred_at=midnight + timedelta(seconds=10))
+    assert today(5)["events"] == 3
+    assert ranges == [(midnight, midnight + timedelta(minutes=5))]
+
+
 def test_unpriced_incomplete_and_zero_usage_are_distinguishable(tmp_path):
     settings = make_settings(tmp_path / "quality.db")
     initialize(settings.database_path)
@@ -368,6 +484,8 @@ def test_usage_api_hub_proxy_uses_owner_session_and_spoke_fallback_is_labeled(
         _priced(
             connection, raw_id="spoke-local", occurred_at=now - timedelta(minutes=1)
         )
+    for path in ("/api/spend/usage?period=all", "/api/spend/summary?window=all"):
+        assert spoke_client.get(path + "&hub_only=true").json() == {"scope": "unavailable"}
     fallback = spoke_client.get(
         "/api/spend/usage", params={"period": "all", "machine": "all"}
     )

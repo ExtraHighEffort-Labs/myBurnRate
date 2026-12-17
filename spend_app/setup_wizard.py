@@ -259,7 +259,7 @@ def public_setup_state(state: dict, *, database_path: Path | None = None) -> dic
     spoke["lastSyncError"] = normalize_spoke_sync_error(spoke.get("lastSyncError"))
     if database_path is not None:
         from spend_app.hub_origin import hub_origin
-        from spend_app.sync import pending_sync_summary
+        from spend_app.sync import pending_sync_badge
         from spend_app.sync_backoff import spoke_sync_backoff_status, token_fingerprint
 
         candidate_hub = raw_origin or raw_hub_url or _safe_resolve_hub_url()
@@ -282,17 +282,15 @@ def public_setup_state(state: dict, *, database_path: Path | None = None) -> dic
                 "nextRetryAt": None,
                 "nextRetrySeconds": None,
             }
-        pending_events = 0
+        spoke.pop("pendingEventsCapped", None)
+        spoke["pendingEvents"] = 0
         db_file = Path(database_path)
         if db_file.is_file():
             try:
                 with connect_readonly(db_file) as conn:
-                    pending_events = int(
-                        pending_sync_summary(conn, hub_url=resolved_hub or None).get("pendingEvents") or 0
-                    )
+                    spoke.update(pending_sync_badge(conn, hub_url=resolved_hub or None))
             except (FileNotFoundError, Exception):
-                pending_events = 0
-        spoke["pendingEvents"] = pending_events
+                pass
         spoke["nextRetryAt"] = backoff["nextRetryAt"]
         spoke["nextRetrySeconds"] = backoff["nextRetrySeconds"]
         spoke["circuitOpen"] = bool(backoff["circuitOpen"])

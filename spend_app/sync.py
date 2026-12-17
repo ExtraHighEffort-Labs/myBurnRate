@@ -17,6 +17,7 @@ import sys
 import threading
 import time
 from collections import OrderedDict, deque
+from concurrent.futures import Future
 from contextlib import closing, suppress
 from dataclasses import fields
 from datetime import UTC, datetime, timedelta
@@ -25,6 +26,7 @@ from pathlib import Path
 
 from anyio import CancelScope
 from fastapi import APIRouter, HTTPException, Query, Request
+from spend_app.cloud_views import MinuteCopies, SNAPSHOT_PATH, view_for
 from spend_app.error_codes import (
     HUB_PROTOCOL_VERSION,
     check_protocol_version,
@@ -857,6 +859,7 @@ def apply_sync_push(
     body: dict,
     now: datetime | None = None,
     expected_token_hash: str | None = None,
+    cloud_machine_expires_at: str | None = None,
 ) -> dict:
     from spend_app.adapters.grok_native import drop_covered_calls, pushed_turn_elapsed_ms
 
@@ -1171,6 +1174,13 @@ def apply_sync_push(
                 )
                 if not taken:
                     rec["device_id"] = pushed_dev_id
+            # Cloud authenticates devices in auth.db. The tenant registry
+            # is only a display copy. A migrated self-hosted rotation flag
+            # here would tell the desktop to replace its key on every push.
+            if cloud_machine_expires_at is not None and expected_token_hash is None:
+                rec["expires_at"] = cloud_machine_expires_at
+                rec["rotation_required"] = False
+                rec.pop("rotation_deadline", None)
             token_expires_at = rec.get("expires_at")
             rotation_required = bool(rec.get("rotation_required"))
             rec["last_seen_at"] = stamp
@@ -1334,8 +1344,11 @@ def export_sync_batch(
                     change.update(kind=kind, event=event)
                     break
             changes.append(change)
+            # Statistics from an empty journal can make SQLite walk backward
+            # from the newest checkpoint for *every* event in a backfill.
             revision = connection.execute(
-                "SELECT seq,mark FROM usage_change_marks WHERE raw_id=? AND seq>? ORDER BY seq DESC LIMIT 1",
+                "SELECT seq,mark FROM usage_change_marks INDEXED BY idx_usage_change_marks_raw "
+                "WHERE raw_id=? AND seq>? ORDER BY seq DESC LIMIT 1",
                 (raw_id, seq),
             ).fetchone()
             if revision:
@@ -1586,9 +1599,9 @@ def _read_cursor_from_connection(
 
 
 def pending_sync_summary(
-    connection: sqlite3.Connection, *, hub_url: str | None = None
+    connection: sqlite3.Connection, *, hub_url: str | None = None, limit: int = -1
 ) -> dict:
-    """Count unsynced local usage events and journal changes without mutating the DB."""
+    """Count up to limit pending identities in each stream (-1 counts all)."""
     try:
         cursor = _read_cursor_from_connection(connection, hub_url=hub_url)
         usage_id = int(cursor.get("usage_id") or 0)
@@ -1598,24 +1611,25 @@ def pending_sync_summary(
         pending_changes = 0
         if _table_exists(connection, "usage_changes"):
             row = connection.execute(
-                "SELECT COUNT(DISTINCT raw_id) FROM usage_changes WHERE seq > ?",
-                (change_seq,),
+                "SELECT COUNT(*) FROM (SELECT DISTINCT raw_id FROM usage_changes "
+                "WHERE seq > ? AND raw_id IS NOT NULL LIMIT ?)",
+                (change_seq, limit),
             ).fetchone()
             pending_changes = int(row[0] or 0) if row else 0
 
         pending_usage = 0
-        if _table_exists(connection, "usage_events"):
+        if pending_changes != limit and _table_exists(connection, "usage_events"):
             row = connection.execute(
-                "SELECT COUNT(*) FROM usage_events WHERE id > ? AND raw_id NOT LIKE 'm:%'",
-                (usage_id,),
+                "SELECT COUNT(*) FROM (SELECT 1 FROM usage_events WHERE id > ? AND raw_id NOT LIKE 'm:%' LIMIT ?)",
+                (usage_id, limit),
             ).fetchone()
             pending_usage = int(row[0] or 0) if row else 0
 
         pending_unpriced = 0
-        if _table_exists(connection, "unpriced_usage_events"):
+        if pending_changes != limit and pending_usage != limit and _table_exists(connection, "unpriced_usage_events"):
             row = connection.execute(
-                "SELECT COUNT(*) FROM unpriced_usage_events WHERE id > ? AND raw_id NOT LIKE 'm:%'",
-                (unpriced_id,),
+                "SELECT COUNT(*) FROM (SELECT 1 FROM unpriced_usage_events WHERE id > ? AND raw_id NOT LIKE 'm:%' LIMIT ?)",
+                (unpriced_id, limit - pending_usage if limit >= 0 else -1),
             ).fetchone()
             pending_unpriced = int(row[0] or 0) if row else 0
 
@@ -1626,6 +1640,14 @@ def pending_sync_summary(
         }
     except (sqlite3.Error, ValueError, TypeError):
         return {"pendingEvents": 0, "usageChangesPending": False}
+
+
+def pending_sync_badge(connection: sqlite3.Connection, *, hub_url: str | None = None) -> dict:
+    """Stop after one sync batch plus a sentinel, even during a full history replay."""
+    count = pending_sync_summary(connection, hub_url=hub_url, limit=1001)["pendingEvents"]
+    if count > 1000:
+        return {"pendingEvents": 1000, "pendingEventsCapped": True}
+    return {"pendingEvents": count}
 
 
 _ANY_GENERATION = object()
@@ -1668,7 +1690,7 @@ def write_sync_cursor(
             (_cursor_key(hub_url), json.dumps(cursor)),
         )
         if confirmed_usage is not None:
-            prune_usage_changes(connection)
+            prune_usage_changes(connection, compact=False)
 
 
 def _journal_local_usage(connection, *, queued_after: int | None = None) -> None:
@@ -1682,7 +1704,7 @@ def _journal_local_usage(connection, *, queued_after: int | None = None) -> None
     with what it stored instead of applying it.
     """
     queued = "" if queued_after is None else (
-        "AND NOT EXISTS (SELECT 1 FROM usage_change_marks AS mark "
+        "AND NOT EXISTS (SELECT 1 FROM usage_change_marks AS mark INDEXED BY idx_usage_change_marks_raw "
         "WHERE mark.raw_id=event.raw_id AND mark.seq>? AND mark.legacy=0) "
     )
     for table in ("usage_events", "unpriced_usage_events"):
@@ -2059,6 +2081,8 @@ _HUB_PROXY_LOCK = threading.Lock()
 _HUB_PROXY_CACHE: OrderedDict[tuple, tuple[float, dict, bool]] = OrderedDict()
 _HUB_PROXY_CACHE_MAX = 128
 _HUB_PROXY_RENEWING: set[tuple] = set()
+_HUB_RANGE_READS: dict[tuple, Future] = {}
+_CLOUD_COPIES = MinuteCopies()
 _HUB_TEST_CLIENTS: dict[str, object] = {}
 
 
@@ -2494,11 +2518,14 @@ def clear_hub_proxy_cache() -> None:
     """Forget every Hub copy, e.g. after hub connection changes."""
     with _HUB_PROXY_LOCK:
         _HUB_PROXY_CACHE.clear()
+        _HUB_RANGE_READS.clear()
+        _CLOUD_COPIES.clear()
 
 
 def expire_hub_proxy_cache() -> None:
     """Read the Hub again on next use, keeping the last copy as a fallback."""
     with _HUB_PROXY_LOCK:
+        _HUB_RANGE_READS.clear()
         for key, (fetched_at, data, _fresh) in list(_HUB_PROXY_CACHE.items()):
             _HUB_PROXY_CACHE[key] = (fetched_at, data, False)
 
@@ -3005,7 +3032,7 @@ def fetch_from_configured_hub(
     clean_params = {k: str(v) for k, v in (params or {}).items() if v is not None}
     cache_key = (hub_url, path, tuple(sorted(clean_params.items())), token_digest)
 
-    def read() -> dict | None:
+    def read(flight=None) -> dict | None:
         return _read_hub_copy(
             cache_key,
             hub_url,
@@ -3014,6 +3041,7 @@ def fetch_from_configured_hub(
             clean_params,
             timeout=read_timeout,
             database_path=settings.database_path,
+            flight=flight,
         )
 
     with _HUB_PROXY_LOCK:
@@ -3030,6 +3058,23 @@ def fetch_from_configured_hub(
             if token_digest in _HUB_REJECTED_CREDENTIALS or _HUB_CREDENTIAL_GENERATIONS.get(token_digest, 0) != start_gen:
                 return None
         return display
+
+    if spoke.get("hubMode") == "cloud" and ttl_seconds > 0:
+        view = view_for(path, clean_params)
+        if view:
+            machine = clean_params.get("machine", "all")
+            key = (hub_url, machine, str(settings.database_path), token_digest)
+            data = _CLOUD_COPIES.read(
+                key, view,
+                lambda: _read_hub_copy(
+                    key, hub_url, token, SNAPSHOT_PATH, {"machine": machine},
+                    timeout=75.0, database_path=settings.database_path,
+                ),
+                background=stale_seconds > 0,
+                max_age=stale_seconds or max_fallback_seconds,
+            )
+            if data is not NotImplemented:
+                return _fenced_display(data) if data is not None else None
 
     if cached:
         fetched_at, payload, fresh = cached
@@ -3050,7 +3095,10 @@ def fetch_from_configured_hub(
     elif stale_seconds > 0:
         _renew_hub_copy_in_background(cache_key, read)
         return None
-    data = read()
+    if stale_seconds <= 0 and ttl_seconds > 0 and path in ("/api/spend/usage", "/api/spend/summary"):
+        data = _shared_range_read(cache_key, read, read_timeout, ttl_seconds)
+    else:
+        data = read()
     if data is None:
         if cached:
             fallback_age = time.monotonic() - cached[0]
@@ -3066,6 +3114,32 @@ def fetch_from_configured_hub(
     return _fenced_display(data)
 
 
+def _shared_range_read(key, read, timeout, ttl):
+    """A click during a preview can join the same credential's in-flight GET."""
+    with _HUB_PROXY_LOCK:
+        entry = _HUB_PROXY_CACHE.get(key)
+        if entry and entry[2] and time.monotonic() - entry[0] < ttl:
+            return entry[1]
+        flight = _HUB_RANGE_READS.get(key)
+        leader = flight is None
+        if leader:
+            flight = _HUB_RANGE_READS[key] = Future()
+    if not leader:
+        try:
+            return flight.result(timeout=timeout)
+        except TimeoutError:
+            return None
+    result = None
+    try:
+        result = read(flight)
+        return result
+    finally:
+        with _HUB_PROXY_LOCK:
+            if _HUB_RANGE_READS.get(key) is flight:
+                del _HUB_RANGE_READS[key]
+        flight.set_result(result)
+
+
 _HUB_CONNECT_TIMEOUT_SECONDS = 5.0
 _HUB_REJECTED_CREDENTIALS: set[str] = set()
 _HUB_CREDENTIAL_GENERATIONS: dict[str, int] = {}
@@ -3079,7 +3153,7 @@ def _hub_timeout(total: float):
 
 
 def _read_hub_copy(cache_key: tuple, hub_url: str, token: str, path: str, params: dict,
-                   timeout: float = 8.0, *, database_path: Path | None = None) -> dict | None:
+                   timeout: float = 8.0, *, database_path: Path | None = None, flight=None) -> dict | None:
     cred_key = cache_key[3]
     with _HUB_PROXY_LOCK:
         if cred_key in _HUB_REJECTED_CREDENTIALS:
@@ -3098,20 +3172,24 @@ def _read_hub_copy(cache_key: tuple, hub_url: str, token: str, path: str, params
             response = test_client.get(path, params=params, headers=headers)
         else:
             import httpx
-            from spend_app.hub_response import bounded_request
+            from spend_app.hub_response import bounded_request, hub_reads
 
-            with httpx.Client(timeout=_hub_timeout(timeout), trust_env=False) as http:
-                response = bounded_request(http, "GET", f"{hub_url}{path}", params=params, headers=headers)
+            with httpx.Client(timeout=_hub_timeout(timeout), trust_env=False, transport=hub_reads) as http:
+                response = bounded_request(http, "GET", f"{hub_url}{path}", params=params, headers=headers,
+                                           allow_gzip=path == SNAPSHOT_PATH)
         if response.status_code in {401, 403}:
             from spend_app.auth_model import digest
             key = digest(token)
             with _HUB_PROXY_LOCK:
                 _HUB_REJECTED_CREDENTIALS.add(key)
                 _HUB_CREDENTIAL_GENERATIONS[key] = _HUB_CREDENTIAL_GENERATIONS.get(key, 0) + 1
+                _CLOUD_COPIES.clear(key)
                 for old_key in list(_HUB_PROXY_CACHE):
                     if len(old_key) > 3 and old_key[3] == key:
                         _HUB_PROXY_CACHE.pop(old_key, None)
             return None
+        if path == SNAPSHOT_PATH and response.status_code in (404, 405, 413):
+            return NotImplemented
         if response.status_code != 200:
             return None
         data = response.json()
@@ -3133,10 +3211,15 @@ def _read_hub_copy(cache_key: tuple, hub_url: str, token: str, path: str, params
     with _HUB_PROXY_LOCK:
         if cred_key in _HUB_REJECTED_CREDENTIALS or _HUB_CREDENTIAL_GENERATIONS.get(cred_key, 0) != start_gen:
             return None
-        _HUB_PROXY_CACHE[cache_key] = (time.monotonic(), data, True)
-        _HUB_PROXY_CACHE.move_to_end(cache_key)
-        while len(_HUB_PROXY_CACHE) > _HUB_PROXY_CACHE_MAX:
-            _HUB_PROXY_CACHE.popitem(last=False)
+        # An explicit expiry or account change during the read must not let
+        # its older result replace a subsequent fetch in the cache.
+        if flight is not None and _HUB_RANGE_READS.get(cache_key) is not flight:
+            return data
+        if path != SNAPSHOT_PATH:
+            _HUB_PROXY_CACHE[cache_key] = (time.monotonic(), data, True)
+            _HUB_PROXY_CACHE.move_to_end(cache_key)
+            while len(_HUB_PROXY_CACHE) > _HUB_PROXY_CACHE_MAX:
+                _HUB_PROXY_CACHE.popitem(last=False)
     if database_path is not None:
         from spend_app.sync_backoff import clear_hub_unreachable_backoff
 

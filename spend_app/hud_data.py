@@ -302,8 +302,10 @@ def apply_antigravity_hud_quota(capacity: list[dict]) -> list[dict]:
     return cleaned
 
 
-def live_snapshot(settings, *, now: datetime, machine: str = "all") -> dict:
-    with connect_readonly(settings.database_path) as connection:
+def live_snapshot(settings, *, now: datetime, machine: str = "all", _snapshot=None) -> dict:
+    path = settings.database_path
+    source = connect_readonly(path) if _snapshot is None else aggregate._shared_report_connection(path, _snapshot)
+    with source as connection:
         machines = list_machines(connection, now=now)
         # Read once: it paces the forecasts and flags an old reading on a tool in use.
         active = active_provider_keys(connection, now)
@@ -398,12 +400,14 @@ def _recorded_totals(connection, pricing, today_start, now, timezone, machine):
     return today, mix, _project_report(totals, limit=5)
 
 
-def recorded_usage(settings, pricing, *, now: datetime, machine: str = "all") -> dict:
+def recorded_usage(settings, pricing, *, now: datetime, machine: str = "all", _snapshot=None) -> dict:
     pricing = snapshot_pricing(pricing)
     zone = ZoneInfo(settings.timezone)
     local_now = now.astimezone(zone)
     today_start = datetime.combine(local_now.date(), time.min, zone).astimezone(UTC)
-    with connect_readonly(settings.database_path) as connection, aggregate._report_snapshot(connection):
+    path = settings.database_path
+    source = connect_readonly(path) if _snapshot is None else aggregate._shared_report_connection(path, _snapshot)
+    with source as connection, aggregate._report_snapshot(connection):
         today, mix, repos = _recorded_totals(connection, pricing, today_start, now, settings.timezone, machine)
         burn, average = aggregate._seven_day_pace(connection, pricing, now, settings.timezone, machine)
         last_import = _last_success_stamp(connection)

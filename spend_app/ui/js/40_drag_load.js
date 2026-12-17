@@ -358,6 +358,23 @@ let usageInFlight = 0;
 const USAGE_CACHE_TTL_MS = 20000;
 const usageReportCache = new Map();
 let usageScopeChanging = false;
+let usageViewEpoch = null;
+let previewTimer = 0;
+let previewRunning = false;
+let previewGeneration = 0;
+let preferredPreview = null;
+const PREVIEW_IDLE_MS = 45000;
+let lastViewActivity = Date.now();
+
+function resumeRangePreviews() {
+  const wasIdle = Date.now() - lastViewActivity >= PREVIEW_IDLE_MS;
+  lastViewActivity = Date.now();
+  if (wasIdle) scheduleRangePreviews();
+}
+
+document.addEventListener("pointerenter", resumeRangePreviews);
+document.addEventListener("pointerdown", resumeRangePreviews);
+document.addEventListener("keydown", resumeRangePreviews);
 
 // Never put a cached value from a different computer or period under the
 // selected controls. Keep those controls available even when a read fails.
@@ -405,12 +422,65 @@ function setHeroSwitching(active) {
   else if (!hero.classList.contains("is-loading")) hero.removeAttribute("aria-busy");
 }
 
-function clearClientViewCaches() {
-  delete document.getElementById("providerList")._knownOrder;
+function discardRangePreviews() {
+  clearTimeout(previewTimer);
+  preferredPreview = null;
+  previewGeneration++;
   usageReportCache.clear();
   if (typeof h9SummaryCache !== "undefined") h9SummaryCache.clear();
+}
+
+function clearClientViewCaches() {
+  delete document.getElementById("providerList")._knownOrder;
+  discardRangePreviews();
   state.h9Request++;
   state.h9Deferred = true;
+}
+
+// After the selected report has painted, fill the same short-lived caches
+// one range at a time. A click always starts its own authoritative refresh.
+function scheduleRangePreviews() {
+  if (usageViewEpoch == null || !apiHas("preview_range") || document.hidden) return;
+  clearTimeout(previewTimer);
+  const generation = previewGeneration;
+  const machine = state.machine || "all";
+  const request = usageRequest;
+  const idle = () => generation === previewGeneration && request === usageRequest &&
+    Date.now() - lastViewActivity < PREVIEW_IDLE_MS &&
+    !document.hidden && !usageInFlight && !state.h9InFlight && !usageScopeChanging &&
+    !state.settingsOpen && !state.diagnosticsOpen && !upgradeStateLatched() &&
+    state.h9View !== "detail" && (state.machine || "all") === machine &&
+    state.report?.sync?.role === "spoke" && !state.report.sync.failing &&
+    !state.report.hubCached && ["all-computers", "computer"].includes(state.report.scope);
+  previewTimer = window.setTimeout(async () => {
+    if (previewRunning || !idle()) return;
+    previewRunning = true;
+    try {
+      const periods = ["today", "week", "month", "all"];
+      const queue = periods.map(period => [period, false]);
+      if (h9ActiveTab() === "spend") queue.push(...periods.map(period => [h9WindowForPeriod(period), true]));
+      while (idle() && (preferredPreview || queue.length)) {
+        const [range, summary] = preferredPreview ? [preferredPreview, true] : queue.shift();
+        preferredPreview = null;
+        if (summary ? range === state.analyticsWindow || state.tool !== "all" : range === state.period) continue;
+        const cache = summary ? h9SummaryCache : usageReportCache;
+        const key = summary ? h9ScopeKey(range) : JSON.stringify([range, machine]);
+        const previous = cache.get(key);
+        if (previous && Date.now() - previous.at < 14000) continue;
+        const started = Date.now();
+        const data = await window.pywebview.api.preview_range(usageViewEpoch, machine, range, summary);
+        if (!idle() || !data?.[summary ? "summary" : "report"]) return;
+        // Never extend the lifetime of the supporting quota readings.
+        const ttl = summary ? H9_SUMMARY_CACHE_TTL_MS : USAGE_CACHE_TTL_MS;
+        const at = Math.min(started, Date.now() - ttl + (data.ttlMs ?? ttl));
+        if (cache.get(key) === previous) rememberClientView(cache, key, { at, ...data });
+      }
+    } catch {
+      // Optional previews never change the displayed report or its error state.
+    } finally {
+      previewRunning = false;
+    }
+  }, preferredPreview ? 80 : 250);
 }
 
 async function loadUsage(restart = false, animateChart = false, opts = {}) {
@@ -434,6 +504,7 @@ async function loadUsage(restart = false, animateChart = false, opts = {}) {
       paintedFromCache = true;
       if (usageScopeChanging) showReportChange();
       renderReport(cached.report, animateChart);
+      if (h9NeedsSummary()) paintCachedSummary(h9ScopeKey());
     } else {
       if (state.report) showReportChange("loading");
       setHeroSwitching(true);
@@ -469,7 +540,10 @@ async function loadUsage(restart = false, animateChart = false, opts = {}) {
       if (res && res.ok && res.report) {
         const scope = res.report.scope;
         const localChanged = (scope === "local-fallback") !== (state.report?.scope === "local-fallback");
-        if (localChanged || scope === "unavailable") {
+        const nextEpoch = res.viewEpoch ?? null;
+        const accountChanged = usageViewEpoch !== nextEpoch;
+        usageViewEpoch = nextEpoch;
+        if (accountChanged || localChanged || scope === "unavailable") {
           // A spoke may lose or regain its hub between polls. Keep the
           // previous account's totals and tool list out of the local view.
           clearClientViewCaches();
@@ -498,6 +572,7 @@ async function loadUsage(restart = false, animateChart = false, opts = {}) {
         if (!document.hidden) rememberClientView(usageReportCache, cacheKey, { at: Date.now(), report: res.report });
         clearUpgradeState();
         renderReport(res.report, !paintedFromCache && animateChart);
+        scheduleRangePreviews();
         checkSuggestedPlan();
         if (state.diagnosticsOpen) {
           state.h9Deferred = true;

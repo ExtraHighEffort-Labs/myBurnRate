@@ -54,7 +54,9 @@ def stage(source: Path, directory: Path):
             mirror[new] = {key: item.get(key) for key in (
                 "name", "reported_name", "os", "created_at", "last_seen_at", "events_pushed"
             )}
-            mirror[new].update(id=new, owner_name=item["name"], token_hash="", revoked=False)
+            # Explicitly mark this as display-only. The legacy hub upgrade
+            # otherwise asks each imported computer to rotate on every push.
+            mirror[new].update(id=new, owner_name=item["name"], token_hash="", revoked=False, rotation_required=False)
 
         def translate(value):
             if not isinstance(value, str) or not value.startswith(("m:", "sync:")):

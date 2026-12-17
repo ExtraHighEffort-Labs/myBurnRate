@@ -1291,6 +1291,15 @@ def flush_pending_revokes(
         if use_vault is None and not mem_pending:
             return True
         if use_vault is not None:
+            # Every Cloud read services this queue, including cache hits.
+            # If neither vault entry is present, avoid initializing SQLite
+            # and waiting on its writer. Check the legacy entry first so a
+            # concurrent move into the slot index cannot hide both copies.
+            # Any work still takes a new, locked snapshot below.
+            if (db_file is not None and not mem_pending
+                    and read_vault_secret(db_file, LEGACY_PENDING_REVOKE_VAULT_REF, vault=use_vault) is None
+                    and read_vault_secret(db_file, PENDING_REVOKE_VAULT_REF, vault=use_vault) is None):
+                return True
             try:
                 with _pending_revoke_tx(db_file, init=True):
                     vault_pending = _load_pending_for_update(db_file, use_vault).entries

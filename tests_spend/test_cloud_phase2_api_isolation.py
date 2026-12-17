@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -19,7 +20,7 @@ HEADERS = {
 }
 
 
-def _make_cloud(tmp_path: Path, *, max_db_bytes: int = 250 * 1024 * 1024, max_devices: int = 5):
+def _make_cloud(tmp_path: Path, *, max_db_bytes: int = 250 * 1024 * 1024, max_devices: int = 5, live=False):
     cloud_root = tmp_path / "cloud"
     store = CloudAuthStore(cloud_root / "auth.db", default_max_devices=max_devices, default_max_db_bytes=max_db_bytes)
     tenants = TenantManager(cloud_root, default_max_db_bytes=max_db_bytes)
@@ -40,7 +41,7 @@ def _make_cloud(tmp_path: Path, *, max_db_bytes: int = 250 * 1024 * 1024, max_de
         auth_store=store,
         tenant_manager=tenants,
         email_sender=mailer,
-        now=fixed_now,
+        now=None if live else fixed_now,
         enable_purge_loop=False,
     )
     return TestClient(app), store, tenants, mailer, cloud_root
@@ -88,6 +89,52 @@ def _sample_push(raw_id: str, input_tokens: int = 1000) -> dict:
             }
         ],
     }
+
+
+def test_push_prepares_the_minute_before_the_desktop_asks(tmp_path, monkeypatch):
+    from spend_app.cloud import app as cloud
+
+    prepared = threading.Event()
+    responses = []
+    original = cloud.minute_snapshot
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 28, 12, 0, 15, tzinfo=UTC).astimezone(tz)
+
+    def capture(*args):
+        result = original(*args)
+        responses.append(result)
+        prepared.set()
+        return result
+
+    monkeypatch.setattr(cloud, "datetime", Clock)
+    monkeypatch.setattr(cloud, "minute_snapshot", capture)
+    client, store, _, mailer, _ = _make_cloud(tmp_path, live=True)
+    with client:
+        user = _register_user(client, mailer, "user@example.com", "userpassword1111", "PC", "user-pc-0001")
+        pushed = client.post("/api/sync/push", json=_sample_push("new-1"),
+                             headers={**HEADERS, "Authorization": f"Bearer {user['machineToken']}"})
+        assert pushed.status_code == 200 and prepared.wait(5)
+        reply = client.get("/api/spend/snapshot", headers={"Authorization": f"Bearer {user['sessionToken']}"})
+        assert reply.status_code == 200 and reply.json()["usage"]["all"]["total"]["tokens"] == 1250
+        assert reply.headers["content-encoding"] == "gzip"
+        assert len(responses) == 2 and responses[0] is responses[1]
+        assert responses[0] == reply.content
+
+    # After a server restart, the active account starts building again
+    # without waiting for a desktop to push or make a request.
+    from datetime import timedelta
+    from spend_app.aggregate import reset_memo
+
+    assert store.recent_dashboard_users(Clock.now(UTC) + timedelta(minutes=4)) == []
+    reset_memo()
+    prepared.clear()
+    restarted, *_ = _make_cloud(tmp_path, live=True)
+    with restarted:
+        assert prepared.wait(5) and responses[-1] == reply.content
+        assert len(responses) == 3
 
 
 def test_multi_tenant_isolation_and_pairing_restrictions(tmp_path: Path) -> None:
@@ -189,6 +236,24 @@ def test_multi_tenant_isolation_and_pairing_restrictions(tmp_path: Path) -> None
     bob_usage = client.get("/api/spend/usage?period=all", headers={"Authorization": f"Bearer {bob['sessionToken']}"}).json()
     assert alice_usage["total"]["tokens"] == (1111 + 250) + (2222 + 250)
     assert bob_usage["total"]["tokens"] == 99999 + 250
+    # The minute bundle spans ranges for an entire account. A machine
+    # credential may never obtain it, even for its own machine.
+    path = "/api/spend/snapshot"
+    assert client.get(path).status_code == 401
+    assert client.get(path, params={"machine": alice["machine"]["id"]},
+                      headers={"Authorization": f"Bearer {alice['machineToken']}"}).status_code == 403
+    for account, expected in ((alice, alice_usage), (alice_laptop, alice_usage), (bob, bob_usage)):
+        headers = {"Authorization": f"Bearer {account['sessionToken']}"}
+        reply = client.get(path, headers=headers)
+        assert reply.status_code == 200 and "no-store" in reply.headers["cache-control"]
+        bundle = reply.json()
+        assert bundle["usage"]["all"] == expected
+        assert bundle["summaries"]["1d"] == client.get("/api/spend/summary", headers=headers).json()
+        assert bundle["hudUsage"] == client.get("/api/spend/hud/usage", headers=headers).json()
+        assert bundle["hud"] == client.get("/api/spend/hud", headers=headers).json()
+    own = client.get(path, params={"machine": alice["machine"]["id"]},
+                     headers={"Authorization": f"Bearer {alice['sessionToken']}"}).json()
+    assert own["usage"]["all"]["total"]["tokens"] == 1111 + 250
 
     # Alice CANNOT rename/revoke/delete Bob's machine
     cross_revoke = client.post(

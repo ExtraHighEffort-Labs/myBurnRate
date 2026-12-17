@@ -25,6 +25,12 @@ def test_stage_before_first_transfer(hub, tmp_path):
     result = stage(hub, tmp_path / "staged")
     assert result["computers"] == 1
     assert "subscription_transfer_links" not in result["rows"]
+    tenant = tmp_path / "staged" / "spend.db"
+    initialize(tenant)
+    with connect(tenant) as db:
+        state = json.loads(db.execute("SELECT value FROM app_meta WHERE key='machines.v1'").fetchone()[0])
+        pc, = state["machines"].values()
+        assert pc["rotation_required"] is False and "rotation_deadline" not in pc
     with connect(hub) as db:
         assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='subscription_transfer_links'").fetchone()
 

@@ -2099,6 +2099,7 @@ def prune_usage_changes(
     connection: sqlite3.Connection,
     *,
     acknowledged_seq: int | None = None,
+    compact: bool = True,
 ) -> int:
     """Compact ``usage_changes`` by removing Hub-acknowledged rows and superseded duplicates.
 
@@ -2140,6 +2141,16 @@ def prune_usage_changes(
             connection.execute(
                 "DELETE FROM usage_change_marks WHERE seq < ?", (safe_seq - USAGE_MARKS_RETAINED,)
             )
+    # Acknowledgement is on the writer's critical path for every sync
+    # batch. Leave the full remaining-journal GROUP BY to maintenance.
+    if compact:
+        removed += _compact_usage_changes(connection)
+    from spend_app.sync_continuity import prune_received_journal
+    prune_received_journal(connection)
+    return removed
+
+
+def _compact_usage_changes(connection: sqlite3.Connection) -> int:
     cur_dedup = connection.execute(
         """
         DELETE FROM usage_changes
@@ -2148,10 +2159,7 @@ def prune_usage_changes(
         )
         """
     )
-    removed += int(cur_dedup.rowcount or 0)
-    from spend_app.sync_continuity import prune_received_journal
-    prune_received_journal(connection)
-    return removed
+    return int(cur_dedup.rowcount or 0)
 
 
 _USAGE_CACHE_HOUR_US = 3_600_000_000

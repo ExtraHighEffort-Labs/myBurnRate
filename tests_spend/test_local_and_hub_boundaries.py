@@ -225,6 +225,30 @@ def test_keychain_origin_stays_attached_to_issued_credential(tmp_path, monkeypat
     assert not credential_origin_allowed(database, token, other, state["spokeConfig"])
 
 
+def test_read_transport_reuses_connections_without_sharing_cookies_or_credentials(monkeypatch):
+    from spend_app.hub_response import ReadTransport, bounded_request
+
+    opened, requests = [], []
+
+    def handle(request):
+        requests.append(request)
+        return httpx.Response(200, headers={"Set-Cookie": "session=private; Path=/"}, content=b"{}")
+
+    def factory(**kwargs):
+        opened.append(kwargs)
+        return httpx.MockTransport(handle)
+
+    monkeypatch.setattr(httpx, "HTTPTransport", factory)
+    transport = ReadTransport()
+    for token in ("a", "b"):
+        with httpx.Client(transport=transport, trust_env=False) as client:
+            bounded_request(client, "GET", "https://hub.example.test/api/spend/usage",
+                            headers={"Authorization": "Bearer " + token})
+    assert len(opened) == 1 and opened[0]["trust_env"] is False
+    assert [r.headers["authorization"] for r in requests] == ["Bearer a", "Bearer b"]
+    assert all("cookie" not in r.headers for r in requests)
+
+
 def test_hub_response_reader_bounds_buffer(monkeypatch):
     from spend_app import hub_response
 
@@ -246,6 +270,31 @@ def test_hub_response_reader_bounds_buffer(monkeypatch):
         assert hub_response.bounded_request(client, "GET", "https://hub.example.test/small").content == b"okay"
         with pytest.raises(ValueError, match="size"):
             hub_response.bounded_request(client, "GET", "https://hub.example.test/large")
+
+
+def test_snapshot_gzip_bounds_the_decoded_payload_and_rejects_truncation(monkeypatch):
+    import gzip
+    from spend_app import hub_response
+
+    monkeypatch.setattr(hub_response, "MAX_HUB_RESPONSE_BYTES", 128)
+    bodies = iter([gzip.compress(b'{"ok":true}'), gzip.compress(b"x" * 5000), gzip.compress(b"{}")[:-1]])
+
+    class Stream(httpx.SyncByteStream):
+        def __iter__(self):
+            yield next(bodies)
+
+    def handler(request):
+        assert request.headers["accept-encoding"] == "gzip"
+        return httpx.Response(200, headers={"content-encoding": "gzip"}, stream=Stream())
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        def read():
+            return hub_response.bounded_request(client, "GET", "https://hub.example.test", allow_gzip=True)
+
+        assert read().json() == {"ok": True}
+        for _ in range(2):
+            with pytest.raises(ValueError, match="size"):
+                read()
 
 
 def test_invalid_hub_plan_is_skipped_without_dropping_valid_plan(caplog):

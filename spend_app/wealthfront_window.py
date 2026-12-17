@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -107,6 +108,32 @@ from spend_app.wealthfront.theme import (  # noqa: F401
 )
 
 SERVICE_ALERT_RECHECK_SECONDS = 300.0
+_RANGE_TTL = 20.0
+
+
+class _ConnectionScope(NamedTuple):
+    role: str
+    hub: str | None
+    generation: int
+    machine: str | None
+    session: str | None
+    account: str | None
+
+    def renewed_by(self, current) -> bool:
+        return bool(
+            self.role == "spoke" and self.hub and self.machine and self.session and self.account
+            and type(self.generation) is int
+            and self._replace(generation=self.generation + 1) == current
+        )
+
+
+class _UsageExtras(NamedTuple):
+    scope: tuple
+    at: float
+    today: dict
+    week: dict
+    hud: dict | None
+    hud_usage: dict | None
 
 
 class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
@@ -215,6 +242,8 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         self._bounded_read_lock = threading.Lock()
         self._refreshes_running = 0
         self._usage_request = 0
+        self._preview_lock = threading.Lock()
+        self._view_epoch = 0
         self._refresh_idle = threading.Event()
         self._refresh_idle.set()
         self._page_call_lock = threading.Lock()
@@ -893,7 +922,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             normalize_spoke_sync_error,
             read_setup_state,
         )
-        from spend_app.sync import pending_sync_summary
+        from spend_app.sync import pending_sync_badge
         from spend_app.sync_backoff import spoke_sync_backoff_status, token_fingerprint
 
         try:
@@ -921,12 +950,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                         resolved_hub = hub_origin(raw_hub)
                     except ValueError:
                         resolved_hub = raw_hub.rstrip("/")
-                pending_events = int(
-                    pending_sync_summary(conn, hub_url=resolved_hub or None).get(
-                        "pendingEvents"
-                    )
-                    or 0
-                )
+                pending = pending_sync_badge(conn, hub_url=resolved_hub or None)
         except (OSError, RuntimeError, ValueError, TypeError, sqlite3.Error):
             return None
 
@@ -965,23 +989,26 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             "role": "spoke",
             "lastSyncAt": spoke.get("lastSyncAt"),
             "lastError": last_error,
-            "pendingEvents": pending_events,
+            **pending,
             "nextRetrySeconds": backoff.get("nextRetrySeconds"),
             "circuitOpen": circuit_open,
             "failing": failing,
         }
         # Only query /api/spend/freshness when sync already looks degraded so healthy
         # 15s usage polls incur zero extra HTTP latency.
-        if failing or pending_events > 0 or report.get("scope") == "local-fallback":
+        if failing or report.get("scope") == "local-fallback":
             fresh = self._safe_request("/api/spend/freshness")
             live_sync = fresh.get("sync") if isinstance(fresh, dict) else None
             if isinstance(live_sync, dict):
                 merged = dict(sync_meta)
+                if "pendingEvents" in live_sync:
+                    merged.pop("pendingEventsCapped", None)
                 for key in (
                     "lastSyncAt",
                     "ageSeconds",
                     "lastError",
                     "pendingEvents",
+                    "pendingEventsCapped",
                     "nextRetryAt",
                     "nextRetrySeconds",
                     "circuitOpen",
@@ -993,7 +1020,8 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         return sync_meta
 
     def _fetch_usage(
-        self, period: str, machine: str, restart: bool, request: int, from_switch: bool
+        self, period: str, machine: str, restart: bool, request: int, from_switch: bool,
+        *, rotated_scope: tuple | None = None,
     ) -> dict:
         use_period = period if period in PERIOD_LABELS else "today"
         use_machine = machine or "all"
@@ -1002,14 +1030,19 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             # state, without spawning a service that would only exit with the handoff status.
             return {"ok": False, "code": "APP-904", "error": format_error("APP-904")}
         auth_scope = self._quota_session_scope()
+        if rotated_scope is not None and rotated_scope != auth_scope:
+            return {"ok": False, "error": "Computer connection changed. Refresh to load current usage."}
         with self._lock:
             if auth_scope != self._quota_auth_scope:
+                self._view_epoch += 1
                 self._quota_auth_scope = auth_scope
                 self._usage_extras = None
                 self._quota_capacity.clear()
                 self._published_usage_machine = None
             if restart or auth_scope is None:
+                self._view_epoch += 1
                 self._usage_extras = None
+            epoch = self._view_epoch
             need_ensure = (restart or not self._service_ready) and not self._database_upgraded
         try:
             if need_ensure:
@@ -1033,20 +1066,13 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                 # supporting readings from the last full refresh for 20 seconds.
                 with self._bounded_read_lock:
                     report = self._client.snapshot(use_period, use_machine)
-                    # A warm read across midnight must not carry yesterday's
-                    # Today counters into a new local calendar day.
-                    stamp = parse_utc(report.get("to") or report.get("generatedAt"))
-                    timezone = report.get("timezone") or "UTC"
-                    try:
-                        day = stamp.astimezone(ZoneInfo(timezone)).date() if stamp else None
-                    except (ZoneInfoNotFoundError, TypeError, ValueError):
-                        day = stamp.date() if stamp else None
-                    scope = (auth_scope, use_machine, report.get("scope"), report.get("localMachineId"), timezone, day)
+                    scope = self._usage_scope(auth_scope, use_machine, report)
                     with self._lock:
                         cached = self._usage_extras if from_switch and not restart else None
-                    if (cached and cached[0] == scope and time.monotonic() - cached[1] < 20
+                    if (cached and cached.scope == scope and time.monotonic() - cached.at < _RANGE_TTL
+                            and cached.hud and cached.hud_usage
                             and not report.get("hubCached") and report.get("ok") is not False):
-                        today, week, hud, hud_usage = cached[2:]
+                        today, week = cached.today, cached.week
                         if use_period == "today":
                             today = {key: report.get(key) for key in ("total", "rate", "tools")}
                         elif use_period == "week":
@@ -1055,8 +1081,8 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                         # the other period or the quota readings.
                         with self._lock:
                             if self._usage_extras is cached:
-                                self._usage_extras = (scope, cached[1], today, week, hud, hud_usage)
-                        return report, today, week, hud, hud_usage
+                                self._usage_extras = cached._replace(today=today, week=week)
+                        return report, today, week, cached.hud, cached.hud_usage
                     # These endpoints have independent caches and can fall back to
                     # this computer at different times. Validate before merging,
                     # publishing to the tray, or retaining any supporting values.
@@ -1085,15 +1111,20 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                     with self._lock:
                         self._usage_extras = None
                         if (auth_scope is not None and auth_scope == self._quota_auth_scope
-                                and today and week and hud and hud_usage
-                                and isinstance(hud.get("capacity"), list) and hud.get("ok") is not False
-                                and not any(value.get("hubCached") for value in (report, today, week, hud, hud_usage))
+                                and today and week and report.get("ok") is not False
+                                and not any(value.get("hubCached") for value in (report, today, week))
                                 and today.get("scope") == week.get("scope") == report.get("scope")
                                 and report.get("scope") not in ("local-fallback", "unavailable")):
                             # Keep only the fields used by provider cards and the tray.
                             day_inputs = {key: today.get(key) for key in ("total", "rate", "tools")}
                             week_inputs = {"tools": week.get("tools")}
-                            self._usage_extras = (scope, time.monotonic(), day_inputs, week_inputs, hud, hud_usage)
+                            # Quota reads can still be warming on the first Cloud
+                            # poll. Allow previews, but retry missing data on click.
+                            self._usage_extras = _UsageExtras(
+                                scope, time.monotonic(), day_inputs, week_inputs,
+                                hud if hud and isinstance(hud.get("capacity"), list) and not hud.get("hubCached") else None,
+                                hud_usage if hud_usage and not hud_usage.get("hubCached") else None,
+                            )
                     return report, today, week, hud, hud_usage
 
             if isinstance(self._client, NativeClient) and not self._demo:
@@ -1110,55 +1141,36 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             connections = (conns_res or {}).get("connections")
             if not isinstance(connections, list):
                 connections = None
-            if auth_scope != self._quota_session_scope():
+            current_scope = self._quota_session_scope()
+            if auth_scope != current_scope:
+                # A scheduled device key renewal can finish mid-read. Drop
+                # the entire result and read once with the new credentials,
+                # only for the same signed-in computer and owner session.
+                if (rotated_scope is None and isinstance(auth_scope, _ConnectionScope)
+                        and auth_scope.renewed_by(current_scope)):
+                    with self._refresh_state:
+                        latest = request == self._usage_request
+                    if latest:
+                        return self._fetch_usage(use_period, use_machine, False, request, False,
+                                                 rotated_scope=current_scope)
                 raise DesktopError("Computer connection changed. Refresh to load current usage.")
             with self._lock:
                 capacity, quota_status = self._resolve_quota_capacity(
                     use_machine, report.get("scope", ""), hud, can_reuse=auth_scope is not None
                 )
                 provider_order = list(self._provider_order)
-            report["quotaStatus"] = quota_status
-            report["providers"] = merge_provider_entries(
-                report,
-                hud={"capacity": capacity},
-                hud_usage=hud_usage,
-                today_report=today_report,
-                week_report=week_report,
-                provider_order=provider_order,
-                connections=connections,
-                local_machine_id=report.get("localMachineId") or "local",
-                machine=use_machine,
-            )
-            report["providersAuthoritative"] = True
-            if not self._demo and (
-                use_machine in ("all", report.get("localMachineId") or "local")
-                or report.get("scope") == "local-fallback"
-            ):
-                codex = next((row for row in report["providers"] if row["key"] == "codex"), None)
-                if codex is not None:
-                    speed = configured_codex_speed(connections)
-                    if speed is not None:
-                        codex["configuredSpeed"] = speed
-            activity = (hud or {}).get("activity")
-            if not isinstance(activity, list):
-                activity = _demo_activity() if self._demo and hud is not None else []
-            report["activity"] = activity
-            today_total = (today_report or {}).get("total")
-            if isinstance(today_total, dict):
-                report["todayTotal"] = today_total
-            else:
-                report.pop("todayTotal", None)
-            if not self._demo and not isinstance(report.get("sync"), dict):
-                sync_meta = self._local_spoke_sync_meta(report)
-                if sync_meta is not None:
-                    report["sync"] = sync_meta
+            self._decorate_usage(report, use_machine, today_report, week_report, hud, hud_usage,
+                                 connections, capacity, quota_status, provider_order)
             with self._refresh_state:
                 is_latest = request == self._usage_request
             if is_latest:
                 with self._lock:
                     self._tab_model.publish_report(report, today_report=today_report)
                     self._published_usage_machine = use_machine
-            return {"ok": True, "report": report}
+            result = {"ok": True, "report": report}
+            if auth_scope and auth_scope[0] == "spoke" and isinstance(self._client, NativeClient):
+                result["viewEpoch"] = epoch
+            return result
         except DesktopError as exc:
             message, code = str(exc), exc.code
             if code == "APP-901":
@@ -1186,6 +1198,116 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                 self._tab_model.publish_error(message, code, retain_providers=same_scope)
         return error
 
+    @staticmethod
+    def _usage_scope(auth_scope, machine, report):
+        # A warm read across midnight must not carry yesterday's
+        # Today counters into a new local calendar day.
+        stamp = parse_utc(report.get("to") or report.get("generatedAt"))
+        timezone = report.get("timezone") or "UTC"
+        try:
+            day = stamp.astimezone(ZoneInfo(timezone)).date() if stamp else None
+        except (ZoneInfoNotFoundError, TypeError, ValueError):
+            day = stamp.date() if stamp else None
+        return (auth_scope, machine, report.get("scope"), report.get("localMachineId"), timezone, day)
+
+    def _decorate_usage(self, report, use_machine, today_report, week_report, hud, hud_usage,
+                        connections, capacity, quota_status, provider_order):
+        report["quotaStatus"] = quota_status
+        report["providers"] = merge_provider_entries(
+            report,
+            hud={"capacity": capacity},
+            hud_usage=hud_usage,
+            today_report=today_report,
+            week_report=week_report,
+            provider_order=provider_order,
+            connections=connections,
+            local_machine_id=report.get("localMachineId") or "local",
+            machine=use_machine,
+        )
+        report["providersAuthoritative"] = True
+        if not self._demo and (
+            use_machine in ("all", report.get("localMachineId") or "local")
+            or report.get("scope") == "local-fallback"
+        ):
+            codex = next((row for row in report["providers"] if row["key"] == "codex"), None)
+            if codex is not None:
+                speed = configured_codex_speed(connections)
+                if speed is not None:
+                    codex["configuredSpeed"] = speed
+        activity = (hud or {}).get("activity")
+        if not isinstance(activity, list):
+            activity = _demo_activity() if self._demo and hud is not None else []
+        report["activity"] = activity
+        today_total = (today_report or {}).get("total")
+        if isinstance(today_total, dict):
+            report["todayTotal"] = today_total
+        else:
+            report.pop("todayTotal", None)
+        if not self._demo and not isinstance(report.get("sync"), dict):
+            sync_meta = self._local_spoke_sync_meta(report)
+            if sync_meta is not None:
+                report["sync"] = sync_meta
+
+    def preview_range(self, epoch: int, machine: str, period: str, summary: bool = False) -> dict:
+        """Warm one visible desktop range without ever publishing it to the tray.
+
+        Only hub-only reads may bypass the foreground lock. Failure, including a
+        session change, is a cache miss. Never queue previews behind one another.
+        """
+        if (self._demo or self._database_upgraded or not isinstance(self._client, NativeClient)
+                or not isinstance(period, str) or period not in (ANALYTICS_WINDOWS if summary else PERIOD_LABELS)
+                or not self._preview_lock.acquire(blocking=False)):
+            return {}
+        try:
+            auth = self._quota_session_scope()
+            with self._lock:
+                cached = self._usage_extras
+                if (not auth or auth[0] != "spoke" or epoch != self._view_epoch
+                        or not cached or cached.scope[:2] != (auth, machine)
+                        or cached.scope[2] not in ("all-computers", "computer")
+                        or time.monotonic() - cached.at >= _RANGE_TTL):
+                    return {}
+                order = list(self._provider_order)
+                previous_capacity = self._quota_capacity.get((machine, cached.scope[2]))
+            if summary:
+                key = period
+                query = urlencode({"window": key, "tool": "all", "machine": machine, "hub_only": "true"})
+                data = self._client.request("/api/spend/summary?" + query)
+                if (data.get("ok") is False or data.get("selectedMachine") != machine
+                        or not isinstance(data.get("window"), dict) or data["window"].get("key") != key
+                        or data.get("scope") in ("unavailable", "local-fallback") or data.get("hubCached")):
+                    return {}
+                if data.get("generatedAt"):
+                    stamp = {"to": data["generatedAt"], "timezone": data.get("displayTimezone")}
+                    if self._usage_scope(auth, machine, stamp)[-2:] != cached.scope[-2:]:
+                        return {}
+                result = {"summary": data}
+            else:
+                report = self._client.snapshot(period, machine, hub_only=True)
+                if (report.get("ok") is False or report.get("period") != period or report.get("machine") != machine
+                        or report.get("hubCached") or self._usage_scope(auth, machine, report) != cached.scope):
+                    return {}
+                connections = (self._safe_request("/api/connections") or {}).get("connections")
+                capacity = cached.hud["capacity"] if cached.hud else (previous_capacity or [])
+                status = "fresh" if cached.hud else ("stale" if capacity else "unavailable")
+                self._decorate_usage(
+                    report, machine, report if period == "today" else cached.today,
+                    report if period == "week" else cached.week, cached.hud, cached.hud_usage,
+                    connections, capacity, status, order,
+                )
+                result = {"report": report}
+            if auth != self._quota_session_scope():
+                return {}
+            with self._lock:
+                remaining = _RANGE_TTL - (time.monotonic() - cached.at)
+                if epoch != self._view_epoch or self._usage_extras is not cached or remaining <= 0:
+                    return {}
+            return {**result, "ttlMs": int(remaining * 1000)}
+        except (DesktopError, OSError, RuntimeError, ValueError, KeyError, TypeError):
+            return {}
+        finally:
+            self._preview_lock.release()
+
     def _quota_session_scope(self) -> tuple | None:
         """Use persisted connection metadata so a changed hub cannot inherit capacity."""
         db_path = self._db_path()
@@ -1194,21 +1316,22 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         if not db_path.is_file():
             return None
         from spend_app.config import resolve_hub_url
-        from spend_app.db import connect
+        from spend_app.db import connect_readonly
         from spend_app.setup_wizard import read_setup_state
 
         try:
-            with connect(db_path) as conn:
+            with connect_readonly(db_path, busy_timeout_ms=1000) as conn:
                 state = read_setup_state(conn)
             spoke = state.get("spokeConfig") or {}
             account = state.get("account") or {}
             hub = (resolve_hub_url() or spoke.get("hubUrl")) if spoke.get("enabled") else None
-            return (
+            return _ConnectionScope(
                 state.get("role"),
                 hub,
                 spoke.get("credentialGeneration"),
                 account.get("machineId"),
-                account.get("connectedAt"),
+                spoke.get("ownerSessionRenewAfter") or spoke.get("ownerSessionExpiresAt") or account.get("connectedAt"),
+                account.get("username") or account.get("email"),
             )
         except (OSError, RuntimeError, ValueError, TypeError, sqlite3.Error):
             return None
@@ -1238,6 +1361,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
 
     def _clear_quota_cache(self) -> None:
         with self._lock:
+            self._view_epoch += 1
             self._quota_capacity.clear()
             self._usage_extras = None
             self._published_usage_machine = None

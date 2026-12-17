@@ -877,6 +877,7 @@ function applySyncResultToCachedState(res) {
         fresh.sync.circuitOpen = false;
         fresh.sync.nextRetrySeconds = null;
         fresh.sync.pendingEvents = spoke && spoke.pendingEvents !== undefined ? Number(spoke.pendingEvents || 0) : 0;
+        fresh.sync.pendingEventsCapped = !!spoke?.pendingEventsCapped;
         if (res.triggeredAt) fresh.sync.lastSuccessAt = res.triggeredAt;
         fresh.sync.ageSeconds = 0;
       }
@@ -888,7 +889,10 @@ function applySyncResultToCachedState(res) {
       fresh.sync.failing = true;
       fresh.sync.lastError = rawErr;
       if (spoke) {
-        if (spoke.pendingEvents !== undefined) fresh.sync.pendingEvents = Number(spoke.pendingEvents || 0);
+        if (spoke.pendingEvents !== undefined) {
+          fresh.sync.pendingEvents = Number(spoke.pendingEvents || 0);
+          fresh.sync.pendingEventsCapped = !!spoke.pendingEventsCapped;
+        }
         if (spoke.nextRetrySeconds !== undefined) fresh.sync.nextRetrySeconds = spoke.nextRetrySeconds;
         if (spoke.circuitOpen !== undefined) fresh.sync.circuitOpen = !!spoke.circuitOpen;
       }
