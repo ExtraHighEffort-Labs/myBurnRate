@@ -9,7 +9,7 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
-## [0.6.37] - Unreleased
+## [0.6.37] - 2026-12-17
 
 - **Cloud usage** now shares one download per minute across Overview, standard Spend ranges and the tray for the selected computer scope. Cloud updates totals in the background and recalculates affected history when records arrive late or change.
 - **Time ranges** can appear immediately when you switch between prepared views. The desktop checks for a fresh reading and clears saved views when the account changes.
