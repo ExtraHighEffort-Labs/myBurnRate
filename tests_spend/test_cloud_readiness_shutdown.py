@@ -222,9 +222,9 @@ def test_cloud_lifespan_drains_in_flight_request_and_checkpoints_auth_db(
         return {"ok": True}
 
     # Add an allowlisted public route bypass for the test via an authenticated session
-    _, code = store.start_registration("drain@example.com", "strong-drain-password-123")
+    _, code = store.start_registration("drain@example.com", "strong-drain-password-123", now=FIXED_NOW)
     assert code is not None
-    verified = store.verify_registration("drain@example.com", code, computer_name="Drain-PC")
+    verified = store.verify_registration("drain@example.com", code, computer_name="Drain-PC", now=FIXED_NOW)
     token = verified["sessionToken"]
 
     wal_pragmas: list[str] = []
@@ -318,9 +318,9 @@ def test_cloud_lifespan_drain_respects_timeout_and_swallows_checkpoint_errors(
         await release.wait()
         return {"ok": True}
 
-    _, code = store.start_registration("timeout@example.com", "strong-timeout-pass-123")
+    _, code = store.start_registration("timeout@example.com", "strong-timeout-pass-123", now=FIXED_NOW)
     assert code is not None
-    verified = store.verify_registration("timeout@example.com", code, computer_name="Timeout-PC")
+    verified = store.verify_registration("timeout@example.com", code, computer_name="Timeout-PC", now=FIXED_NOW)
     token = verified["sessionToken"]
 
     monkeypatch.setenv("BURNRATE_SHUTDOWN_DRAIN_SECONDS", "0.15")
@@ -579,9 +579,9 @@ def test_cloud_draining_rejects_new_non_probe_requests_while_allowing_in_flight_
         await release.wait()
         return {"ok": True}
 
-    _, code = store.start_registration("inflight@example.com", "strong-inflight-pass-123")
+    _, code = store.start_registration("inflight@example.com", "strong-inflight-pass-123", now=FIXED_NOW)
     assert code is not None
-    token = store.verify_registration("inflight@example.com", code, computer_name="Box")["sessionToken"]
+    token = store.verify_registration("inflight@example.com", code, computer_name="Box", now=FIXED_NOW)["sessionToken"]
 
     async def exercise() -> None:
         lifespan_cm = app.router.lifespan_context(app)
