@@ -332,6 +332,7 @@ function positionH9RangePopover() {
 }
 
 function closeH9RangePopover(returnFocus = true) {
+  preferredPreview = null;
   const pop = document.getElementById("h9RangePopover");
   if (!pop || !pop.classList.contains("open")) return false;
   pop.classList.remove("open");
@@ -1336,16 +1337,20 @@ function matchesReportScope(payload) {
     (payload.scope === "local-fallback") === (state.report?.scope === "local-fallback");
 }
 
+function paintCachedSummary(requestScope) {
+  const cached = h9SummaryCache.get(requestScope);
+  if (!cached || Date.now() - cached.at >= H9_SUMMARY_CACHE_TTL_MS) return false;
+  state.h9SummaryScope = requestScope;
+  renderH9Summary(cached.summary);
+  return true;
+}
+
 async function fetchH9Summary(requestScope, reqId, showErrors, opts) {
-  const cached = opts.fromSwitch ? h9SummaryCache.get(requestScope) : null;
   if (state.h9SummaryScope !== requestScope) {
     document.getElementById("h9AnalyticsSection").hidden = true;
     if (h9NeedsSummary()) showAnalysisNotice("Loading");
   }
-  if (cached && (Date.now() - cached.at) < H9_SUMMARY_CACHE_TTL_MS) {
-    state.h9SummaryScope = requestScope;
-    renderH9Summary(cached.summary);
-  } else if (opts.fromSwitch && (isMoreWindowActive() || state.tool !== "all")) {
+  if (opts.fromSwitch && !paintCachedSummary(requestScope) && (isMoreWindowActive() || state.tool !== "all")) {
     setHeroSwitching(true);
     h9SyncHeroFromFilter();
   }
@@ -1358,6 +1363,7 @@ async function fetchH9Summary(requestScope, reqId, showErrors, opts) {
       state.h9Deferred = !!state.diagnosticsOpen;
       if (!document.hidden) rememberClientView(h9SummaryCache, requestScope, { at: Date.now(), summary: res.summary });
       renderH9Summary(res.summary);
+      scheduleRangePreviews();
     } else {
       showAnalysisFailure(requestScope, showErrors, res?.error);
     }
@@ -1602,6 +1608,14 @@ function bindH9Events() {
   document.getElementById("h9RangeBackdrop")?.addEventListener("click", () => closeH9RangePopover(true));
   const rPop = document.getElementById("h9RangePopover");
   if (rPop) {
+    const suggestWindow = e => {
+      const key = e.target.closest("[data-h9-window]")?.dataset.h9Window;
+      if (usageViewEpoch == null || !key || state.h9View === "detail") return;
+      preferredPreview = key;
+      scheduleRangePreviews();
+    };
+    rPop.addEventListener("pointerover", suggestWindow);
+    rPop.addEventListener("focusin", suggestWindow);
     rPop.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-h9-window]");
       if (!btn) return;

@@ -371,6 +371,29 @@ def test_rotating_a_session_replaces_the_token_and_keeps_what_it_may_do(
 # -- Machine tokens -----------------------------------------------------------
 
 
+def test_migrated_display_flags_cannot_force_rotation_on_every_cloud_push(server, client, alice):
+    from spend_app.db import connect
+    from spend_app.sync import _read_state, _write_state
+
+    db_path = server[0].state.tenant_manager.existing_user_db(alice["user"]["id"])
+    mid = alice["machine"]["id"]
+    with connect(db_path) as db:
+        state = _read_state(db)
+        state["machines"][mid].update(rotation_required=True, rotation_deadline="2020-01-01T00:00:00Z",
+                                      expires_at="2020-01-01T00:00:00Z")
+        _write_state(db, state)
+    token = alice["machineToken"]
+    for name in ("first", "next"):
+        pushed = _push(client, token, name, 1)
+        assert pushed.status_code == 200
+        assert pushed.json()["rotationRequired"] is False
+        assert pushed.json()["tokenExpiresAt"] == alice["machine"]["expiresAt"]
+    with connect(db_path) as db:
+        rec = _read_state(db)["machines"][mid]
+        assert rec["rotation_required"] is False and "rotation_deadline" not in rec
+        assert rec["expires_at"] == alice["machine"]["expiresAt"] and not rec["token_hash"]
+
+
 def test_rotating_a_machine_token_replaces_it_for_that_computer_only(
     client: TestClient, alice: dict, laptop: dict, bob: dict
 ) -> None:

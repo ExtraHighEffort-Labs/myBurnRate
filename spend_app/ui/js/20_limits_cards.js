@@ -878,7 +878,10 @@ function renderNoticeBanner(data, providers = null) {
       cachedSync.failing = false;
       cachedSync.circuitOpen = false;
       cachedSync.nextRetrySeconds = null;
-      if (data.sync.pendingEvents !== undefined) cachedSync.pendingEvents = data.sync.pendingEvents;
+      if (data.sync.pendingEvents !== undefined) {
+        cachedSync.pendingEvents = data.sync.pendingEvents;
+        cachedSync.pendingEventsCapped = !!data.sync.pendingEventsCapped;
+      }
       const syncTs = data.sync.lastSyncAt || data.sync.lastSuccessAt;
       if (syncTs) {
         cachedSync.lastSyncAt = syncTs;

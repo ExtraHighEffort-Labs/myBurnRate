@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import sqlite3
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -14,7 +15,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
@@ -56,6 +57,7 @@ from spend_app.cloud.router import (
     cloud_auth_router,
 )
 from spend_app.cloud.tenant import StorageQuotaExceeded, TenantManager
+from spend_app.cloud.usage_snapshot import minute_snapshot
 from spend_app.config import Settings, load_settings
 from spend_app.connection_api import _MACHINE_READ_PATHS, csrf_mutation_allowed, host_allowed
 from spend_app.db import connect
@@ -66,6 +68,7 @@ from spend_app.error_codes import (
 )
 from spend_app.exposure import TrustedProxyHeadersMiddleware, resolve_client_ip, trusted_proxies
 from spend_app.hud_data import live_snapshot, recorded_usage, week_card
+from spend_app.hub_response import MAX_HUB_RESPONSE_BYTES
 from spend_app.limits import snapshot_limits
 from spend_app.machine_data import delete_machine_data
 from spend_app.native_usage import usage_report
@@ -159,6 +162,57 @@ def create_cloud_app(
         db_path = tenants.existing_user_db(user_id)
         return replace(base_settings, database_path=db_path)
 
+    # Warm only recently active tenants. One worker at most, sharing the
+    # bounded analytics pool and the same calculation as a foreground read.
+    active_views: OrderedDict[tuple[str, str], float] = OrderedDict()
+    wake_snapshots = asyncio.Event()
+
+    def _activate_view(uid: str, machine: str) -> None:
+        key = (uid, machine)
+        if key not in active_views:
+            wake_snapshots.set()
+        active_views[key] = current_now().timestamp() + 180
+        active_views.move_to_end(key)
+        while len(active_views) > 24:
+            active_views.popitem(last=False)
+
+    def _snapshot(uid, machine, stamp):
+        return minute_snapshot(_user_settings(uid), pricing, stamp, machine)
+
+    async def _warm_snapshots():
+        try:
+            for uid in await run_in_threadpool(store.recent_dashboard_users, current_now()):
+                if len(active_views) < 24:
+                    _activate_view(uid, "all")
+        except (sqlite3.Error, OSError):
+            LOGGER.warning("Could not resume recent Cloud dashboards", exc_info=True)
+        built = {}
+        while not app.state.draining:
+            wake_snapshots.clear()
+            stamp = current_now().replace(second=0, microsecond=0)
+            built = {key: at for key, at in built.items() if key in active_views and at == stamp}
+            for key, expires in list(active_views.items()):
+                if current_now().timestamp() >= expires:
+                    if active_views.get(key) == expires:
+                        active_views.pop(key, None)
+                    continue
+                if key in built or key not in active_views:
+                    continue
+                if app.state.draining or current_now().replace(second=0, microsecond=0) != stamp:
+                    break
+                try:
+                    await bounded_reads.run(_snapshot, *key, stamp)
+                    built[key] = stamp
+                except (ReadCapacityExceeded, FileNotFoundError):
+                    continue
+                except Exception:
+                    LOGGER.warning("Cloud usage preparation failed", exc_info=True)
+            delay = max(0.05, stamp.timestamp() + 60 - current_now().timestamp())
+            try:
+                await asyncio.wait_for(wake_snapshots.wait(), timeout=delay)
+            except TimeoutError:
+                pass
+
     async def _read_for_tenant(request: Request, read, *, bounded: bool = False):
         """Call ``read(user_id)`` for the signed-in tenant, on the bounded read pool or the default one."""
         uid = request.state.principal.user_id
@@ -187,6 +241,7 @@ def create_cloud_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         purge_task: asyncio.Task | None = None
+        snapshot_task = asyncio.create_task(_warm_snapshots()) if now is None else None
         if enable_purge_loop:
             try:
                 await run_in_threadpool(store.purge_expired)
@@ -206,6 +261,12 @@ def create_cloud_app(
             yield
         finally:
             _app.state.draining = True
+            if snapshot_task is not None:
+                snapshot_task.cancel()
+                try:
+                    await snapshot_task
+                except asyncio.CancelledError:
+                    pass
             if purge_task is not None:
                 purge_task.cancel()
                 try:
@@ -509,6 +570,7 @@ def create_cloud_app(
                     body=body,
                     now=current_now(),
                     expected_token_hash=None,
+                    cloud_machine_expires_at=principal.machine_expires_at,
                 )
             tenants.maybe_prune_user_db(uid)
             return result
@@ -519,9 +581,20 @@ def create_cloud_app(
             return error_response("CLOUD-413", status_code=413, include_message=True)
         except ValueError as exc:
             return _no_store({"error": str(exc)}, 422)
+        _activate_view(uid, "all")
         return _no_store(result)
 
     # -- Tenant-Scoped Spend, HUD & Analytics Routes ----------------------------
+
+    @app.get("/api/spend/snapshot")
+    async def spend_snapshot(request: Request, machine: str = Query(default="all", max_length=128)):
+        uid = request.state.principal.user_id
+        assert uid is not None
+        payload = await _run_bounded_read(_snapshot, uid, machine, current_now())
+        if len(payload) > MAX_HUB_RESPONSE_BYTES:
+            return _no_store({"error": "Use individual reports for this account."}, 413)
+        _activate_view(uid, machine)
+        return Response(payload, media_type="application/json", headers={"Cache-Control": "no-store"})
 
     @app.get("/api/spend/summary")
     async def spend_summary(

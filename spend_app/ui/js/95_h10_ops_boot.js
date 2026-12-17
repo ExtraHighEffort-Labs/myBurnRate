@@ -73,9 +73,9 @@ async function boot() {
     if (usageTimer) clearInterval(usageTimer);
     usageTimer = 0;
     if (document.hidden) {
-      usageReportCache.clear();
-      h9SummaryCache.clear();
+      discardRangePreviews();
     } else if (!upgradeStateLatched()) {
+      resumeRangePreviews();
       usageTimer = setInterval(refreshVisibleUsage, 15000);
     }
   };
@@ -303,7 +303,7 @@ function syncBackoffBadgeHtml(meta) {
   const pills = [];
   const pending = Number(meta.pendingEvents || 0);
   if (Number.isFinite(pending) && pending > 0) {
-    pills.push(`<span class="sync-meta-pill">${esc(pending.toLocaleString())} pending ${pending === 1 ? "event" : "events"}</span>`);
+    pills.push(`<span class="sync-meta-pill">${esc(pending.toLocaleString())}${meta.pendingEventsCapped ? "+" : ""} pending ${pending === 1 ? "event" : "events"}</span>`);
   }
   const retrySec = meta.nextRetrySeconds;
   if (retrySec !== null && retrySec !== undefined && Number.isFinite(Number(retrySec))) {

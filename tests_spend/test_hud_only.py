@@ -58,6 +58,169 @@ def _wait_for_hub_renewal(deadline_s: float = 5) -> None:
         time.sleep(0.01)
 
 
+def test_cloud_usage_all_ranges_and_tray_share_one_download_per_minute(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+    from spend_app import cloud_views
+    from spend_app.setup_wizard import read_setup_state
+
+    clock = [200.0]
+    monkeypatch.setattr(cloud_views, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    calls = []
+    periods = ("today", "week", "month", "all")
+
+    class Cloud:
+        def get(self, path, params=None, headers=None):
+            calls.append((path, params))
+            if len(calls) == 3:
+                return FakeResponse({}, 503)
+            if len(calls) == 4:
+                return FakeResponse({}, 401)
+            scope = params["machine"]
+            common = {"selectedMachine": scope, "read": len(calls)}
+            return FakeResponse({
+                "version": 1, "machine": scope, "hud": common, "hudUsage": common,
+                "usage": {p: dict(common, machine=scope, period=p) for p in periods},
+                "summaries": {w: dict(common, window={"key": w}) for w in cloud_views.WINDOWS},
+            })
+
+    settings = _spoke(tmp_path, monkeypatch, Cloud(), owner_session=secrets.token_hex(32))
+    with connect(settings.database_path) as db:
+        state = read_setup_state(db)
+        state["spokeConfig"]["hubMode"] = "cloud"
+        write_setup_state(db, state)
+
+    def fetch(period):
+        return sync_module.fetch_from_configured_hub(
+            settings, "/api/spend/usage", {"period": period}, ttl_seconds=10, max_fallback_seconds=300)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        assert [r["period"] for r in pool.map(fetch, periods)] == list(periods)
+    for delta in (1, 15, 30, 45, 59.99):
+        clock[0] = 200 + delta
+        sync_module.expire_hub_proxy_cache()  # collector just pushed a new event
+        for route in ("/api/spend/hud", "/api/spend/hud/usage"):
+            assert sync_module.fetch_from_configured_hub(settings, route, stale_seconds=300)["read"] == 1
+        for window in cloud_views.WINDOWS:
+            data = sync_module.fetch_from_configured_hub(settings, "/api/spend/summary",
+                                                        {"window": window, "tool": "all"})
+            assert data["window"]["key"] == window and data["read"] == 1
+    assert calls == [(cloud_views.SNAPSHOT_PATH, {"machine": "all"})]
+    clock[0] = 260
+    assert fetch("month")["read"] == 2
+    clock[0] = 320
+    assert fetch("all")["hubCached"]
+    assert fetch("today")["hubCacheAgeSeconds"] == 60
+    assert len(calls) == 3
+    clock[0] = 380
+    assert fetch("week") is None
+    assert fetch("today") is None
+    assert len(calls) == 4
+
+
+def test_cloud_tracker_and_server_use_one_authenticated_report_for_standard_views(tmp_path, monkeypatch):
+    from spend_app.cloud_views import SNAPSHOT_PATH, WINDOWS
+    from spend_app.setup_wizard import read_setup_state
+    from tests_spend.test_cloud_phase2_api_isolation import HEADERS, _make_cloud, _register_user, _sample_push
+
+    server, _, _, mailer, _ = _make_cloud(tmp_path)
+    calls = []
+    with server:
+        account = _register_user(server, mailer, "test@example.com", "examplepassword1111", "PC", "user-pc-0001")
+        assert server.post("/api/sync/push", json=_sample_push("new-1"),
+                           headers={**HEADERS, "Authorization": f"Bearer {account['machineToken']}"}).is_success
+        server.event_hooks["request"].append(lambda request: calls.append(request.url.path))
+        settings = _spoke(tmp_path, monkeypatch, server, owner_session=account["sessionToken"])
+        with connect(settings.database_path) as db:
+            state = read_setup_state(db)
+            state["spokeConfig"]["hubMode"] = "cloud"
+            write_setup_state(db, state)
+        app = create_app(settings, enable_scheduler=False)
+        with local_client(app, settings.database_path) as tracker:
+            for period in ("today", "week", "month", "all"):
+                data = tracker.get("/api/spend/usage", params={"period": period}).json()
+                assert data["period"] == period and data["total"]["tokens"] == 1250
+                assert data["scope"] == "all-computers"
+            for win in WINDOWS:
+                data = tracker.get("/api/spend/summary", params={"window": win, "hub_only": "true"}).json()
+                assert data["window"]["key"] == win and data["selectedMachine"] == "all"
+            assert tracker.get("/api/spend/hud").json()["scope"] == "all-computers"
+            assert tracker.get("/api/spend/hud/usage").json()["navigation"]["todayTokens"] == 1250
+    assert calls == [SNAPSHOT_PATH]
+
+
+@pytest.mark.parametrize("status", [404, 405, 413])
+def test_older_cloud_uses_individual_reads_without_reprobing_every_range(tmp_path, monkeypatch, status):
+    from spend_app import cloud_views
+    from spend_app.setup_wizard import read_setup_state
+
+    calls = []
+
+    class OlderCloud:
+        def get(self, path, params=None, headers=None):
+            calls.append(path)
+            if path == cloud_views.SNAPSHOT_PATH:
+                return FakeResponse({}, status)
+            return FakeResponse({"period": params["period"]})
+
+    settings = _spoke(tmp_path, monkeypatch, OlderCloud(), owner_session=secrets.token_hex(32))
+    with connect(settings.database_path) as db:
+        state = read_setup_state(db)
+        state["spokeConfig"]["hubMode"] = "cloud"
+        write_setup_state(db, state)
+    path = "/api/spend/usage"
+    for period in ("today", "all"):
+        result = sync_module.fetch_from_configured_hub(settings, path, {"period": period})
+        assert result["period"] == period
+    assert calls == [cloud_views.SNAPSHOT_PATH, path, path]
+
+
+@pytest.mark.parametrize("path", ["/api/spend/usage", "/api/spend/summary"])
+def test_range_preview_and_click_share_a_read_until_expired(tmp_path, monkeypatch, path):
+    from concurrent.futures import Future, ThreadPoolExecutor
+
+    entered = threading.Event()
+    joined = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    class Read(Future):
+        def result(self, timeout=None):
+            joined.set()
+            return super().result(timeout)
+
+    class SlowHub:
+        def get(self, path, params=None, headers=None):
+            calls.append(path)
+            number = len(calls)
+            if number == 1:
+                entered.set()
+                release.wait(5)
+            return FakeResponse({"read": number})
+
+    settings = _spoke(tmp_path, monkeypatch, SlowHub())
+    monkeypatch.setattr(sync_module, "Future", Read)
+
+    def fetch():
+        return sync_module.fetch_from_configured_hub(settings, path, ttl_seconds=60)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            preview = pool.submit(fetch)
+            assert entered.wait(5)
+            click = pool.submit(fetch)
+            assert joined.wait(5)
+            assert calls == [path]
+            sync_module.expire_hub_proxy_cache()
+            assert fetch() == {"read": 2}
+        finally:
+            release.set()
+        assert preview.result() == click.result() == {"read": 1}
+    assert fetch() == {"read": 2}
+    assert calls == [path, path]
+    assert not sync_module._HUB_RANGE_READS
+
+
 def test_spoke_hud_serves_the_last_hub_copy_while_renewing_it(tmp_path, monkeypatch):
     calls = []
     release = threading.Event()

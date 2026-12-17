@@ -10,17 +10,18 @@ import math
 from array import array
 from collections import defaultdict
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from spend_app import aggregate
-from spend_app.db import connect_readonly
+from spend_app.db import connect_readonly, usage_cache_revision
 from spend_app.organization import ORGANIZATION_SOURCES, admin_row_pricing_args, verified_bucket_id
 from spend_app.plans_value_groups import canonical_tool_key, profile_family_tool_key
 from spend_app.pricing import PricingEngine, UnpricedModelError, pricing_digest, snapshot_pricing
 from spend_app.sync import list_machines
-from spend_app.timeutil import EPOCH, iso_utc, month_start, parse_utc
+from spend_app.timeutil import EPOCH, epoch_micros, from_epoch_micros, iso_utc, month_start, parse_utc
 
 PERIODS = {
     "today": "Today",
@@ -290,6 +291,69 @@ def _native_weight(tables):
                for a in tables if a)
 
 
+@dataclass(frozen=True)
+class _LiveHour:
+    revision: int
+    rows: int
+    through: int
+    included: int
+    chunks: tuple
+
+
+def _minute_chunks(connection, scope, start, end, compute):
+    """Extend the previous Cloud minute if its rows are still an unchanged prefix.
+
+    Every insertion, edit, move and deletion touches the hour's revision.
+    It can grow by exactly the increase in the hour's row count only when
+    rows were added. Check the old prefix separately for late arrivals.
+    Both counts use the timestamp indexes, including future-dated rows in
+    the full-hour count so the clock alone cannot masquerade as an insert.
+    """
+    stamps = usage_cache_revision(connection, start, end)
+    revision = stamps[0][1] if stamps else 0
+    lo = epoch_micros(start)
+    hi = lo + 3_600_000_000
+    tables = ("usage_events", "unpriced_usage_events")
+
+    def count_from(lower):
+        return sum(connection.execute(
+            f"SELECT COUNT(*) FROM {table} WHERE occurred_epoch_us>=? AND occurred_epoch_us<?",
+            (lower, hi),
+        ).fetchone()[0] for table in tables)
+
+    def build():
+        prev_key = (*scope, start, end - timedelta(minutes=1))
+        prev = aggregate._memo_snapshot("cloud_live_hour", (prev_key,)).get(prev_key)
+        unchanged = prev is not None and revision == prev.revision
+        if unchanged and prev.included == prev.rows:
+            return prev  # No mutations and no future-dated rows to check.
+        rows = prev.rows if unchanged else count_from(lo)
+        chunks, after, included = (), lo, 0
+        if unchanged or (prev and revision > prev.revision and revision - prev.revision == rows - prev.rows
+                         and rows - count_from(prev.through) == prev.included):
+            chunks, after, included = prev.chunks, prev.through, prev.included
+        latest = max(connection.execute(
+            f"SELECT COALESCE(MAX(occurred_epoch_us), ?) FROM {table} "
+            "WHERE occurred_epoch_us>=? AND occurred_epoch_us<?",
+            (after - 1, after, epoch_micros(end)),
+        ).fetchone()[0] for table in tables)
+        if latest >= after:
+            delta = compute(from_epoch_micros(after), end)
+            if delta is None:
+                return None  # cross-source identity requires whole-range reconciliation
+            chunks = (*chunks, delta)
+            included = rows - count_from(latest + 1)
+        return _LiveHour(revision, rows, latest + 1, included, chunks)
+
+    entry = aggregate._memo(
+        "cloud_live_hour", (*scope, start, end), build,
+        weight=lambda item: sum(map(_native_weight, item.chunks)) if item else 1,
+    )
+    if entry and entry.revision != revision:
+        entry = build()
+    return entry.chunks if entry else None
+
+
 def _build_series_from_arrays(
     chunks: list[tuple[array, array, array]],
     *,
@@ -408,6 +472,7 @@ def usage_report(
     now: datetime,
     period: str = "today",
     machine: str = "all",
+    _snapshot=None,
 ) -> dict:
     pricing = snapshot_pricing(pricing)
     now = now.astimezone(UTC)
@@ -416,7 +481,13 @@ def usage_report(
     p_digest = pricing_digest(pricing)
     zone = ZoneInfo(settings.timezone)
     reference_zone = zone if machine == "all" else None
-    with connect_readonly(settings.database_path) as connection:
+
+    def source():
+        if _snapshot is None:
+            return connect_readonly(settings.database_path)
+        return aggregate._shared_report_connection(settings.database_path, _snapshot)
+
+    with source() as connection:
         fingerprint = aggregate._range_fingerprint(connection, start, now, "all")
         machines = list_machines(connection, now=now)
         terms = aggregate.effective_terms(connection, include_plan_end=True) if machine == "all" else []
@@ -473,8 +544,8 @@ def usage_report(
             settled_start += timedelta(hours=1)
 
         slices = None
-        with connect_readonly(settings.database_path) as connection, aggregate._report_snapshot(connection):
-            if settled_end > settled_start:
+        with source() as connection, aggregate._report_snapshot(connection):
+            if settled_end > settled_start or (_snapshot is not None and start == settled_end < now):
                 # A read-only report on a pre-upgrade database must work
                 # without creating credit columns or inferring a billed amount.
                 credits = all(
@@ -491,7 +562,34 @@ def usage_report(
                     for a, b in ((start, settled_start), (settled_end, now)):
                         if b <= a:
                             continue
-                        edge = _native_slice(connection, a, b, machine, pricing, projection, reference_zone)
+                        if _snapshot is not None and a == settled_end and not b.second and not b.microsecond:
+                            chunks = _minute_chunks(
+                                connection, (db_resolved, p_digest, machine, projection, settings.timezone), a, b,
+                                lambda left, right: _native_slice(
+                                    connection, left, right, machine, pricing, projection, reference_zone
+                                ),
+                            )
+                            if chunks is None:
+                                slices = None
+                                break
+                            # Keep the original table and time order for chart sums.
+                            slices.extend((a, chunk[i]) for i in (0, 1) for chunk in chunks if chunk[i])
+                            continue
+                        # Every period ends at the same live clock tick. Reuse
+                        # the partial hour only at these exact boundaries and
+                        # revisions, without letting moving edges evict history.
+                        revisions = usage_cache_revision(connection, a, b)
+                        if not revisions:
+                            continue
+                        edge = aggregate._memo(
+                            "native_edge",
+                            (db_resolved, p_digest, machine, projection, settings.timezone,
+                             a, b, revisions),
+                            lambda a=a, b=b: _native_slice(
+                                connection, a, b, machine, pricing, projection, reference_zone
+                            ),
+                            weight=_native_weight,
+                        )
                         if edge is None:
                             slices = None
                             break

@@ -71,6 +71,7 @@ class CloudPrincipal:
     password_authenticated: bool = False
     max_devices: int = DEFAULT_MAX_DEVICES
     max_db_bytes: int = DEFAULT_MAX_DB_BYTES
+    machine_expires_at: str | None = None
 
     @property
     def id(self) -> str | None:
@@ -1029,6 +1030,20 @@ class CloudAuthStore:
 
     # -- Authentication & Rotation ----------------------------------------------
 
+    def recent_dashboard_users(self, now: datetime) -> list[str]:
+        """Resume a bounded set of recently active dashboards after a restart.
+
+        Only look at activity metadata. Preparing reports never extends a
+        session or authorizes a read on a client's behalf.
+        """
+        with self._connect(busy_timeout_ms=500) as conn:
+            return [row[0] for row in conn.execute(
+                "SELECT s.user_id FROM user_sessions s JOIN users u ON s.user_id=u.id "
+                "WHERE u.status='active' AND s.revoked_at IS NULL AND s.expires_at>? "
+                "AND s.last_used_at>=? GROUP BY s.user_id ORDER BY MAX(s.last_used_at) DESC LIMIT 24",
+                (_stamp(now), _stamp(now - timedelta(minutes=3))),
+            )]
+
     def authenticate_session(self, token: str, *, now: datetime | None = None) -> CloudPrincipal | None:
         raw = str(token or "").strip()
         if not raw.startswith(CLOUD_SESSION_PREFIX):
@@ -1105,6 +1120,7 @@ class CloudAuthStore:
             user_id=row["user_id"],
             email=row["email"],
             machine_id=mid,
+            machine_expires_at=row["expires_at"],
             max_devices=int(row["max_devices"]),
             max_db_bytes=int(row["max_db_bytes"]),
         )

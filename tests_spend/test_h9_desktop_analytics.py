@@ -457,6 +457,50 @@ document.querySelector('#viewNavBar [data-view="spend"]').click();
 
 @browser
 @needs_chrome
+def test_visible_range_previews_paint_before_refresh_and_clear_on_account_change(tmp_path):
+    html = build_page(
+        api_js=_h9_api_js() + """
+        REPORT.sync = {role: "spoke", failing: false};
+        REPORT.scope = "all-computers";
+        api.fetch_usage = async period => {
+          if (period === "all") return new Promise(resolve => {
+            window.finishRead = () => resolve({ok: true, viewEpoch: 2, report: {
+              ...REPORT, period, total: {...REPORT.total, valueUsd: 77}
+            }});
+          });
+          return {ok: true, viewEpoch: 1, report: {...REPORT, period}};
+        };
+        api.preview_range = async (epoch, machine, period, summary) => {
+          if (epoch !== 1 || machine !== "all") return {};
+          if (summary) return {summary: __H9.summariesAll[period]};
+          return {report: {...REPORT, period, total: {...REPORT.total, valueUsd: 42}}};
+        };
+        """,
+        probe=OPEN_SPEND + """
+        await until(() => h9SummaryCache.has(JSON.stringify(["all", "all", "all", "requested"])));
+        document.getElementById("h9MoreRangeBtn").click();
+        document.querySelector('#h9RangePopover [data-h9-window="6h"]').focus();
+        await until(() => h9SummaryCache.has(h9ScopeKey("6h")));
+        const more = [h9SummaryCache.get(h9ScopeKey("6h")).summary.window.key, state.report.period];
+        closeH9RangePopover(false);
+        document.querySelector('.period-pill[data-period="all"]').click();
+        const before = [state.report.period, document.getElementById("heroValue").textContent,
+                        state.h9Summary?.window.key, usageScopeChanging];
+        window.finishRead();
+        await until(() => !usageInFlight);
+        report({more, before, after: state.report.total.valueUsd, entries: usageReportCache.size,
+                capped: syncBackoffBadgeHtml({pendingEvents: 1000, pendingEventsCapped: true}).includes("+ pending")});
+        """,
+        extra_css=FAST,
+    )
+    assert probe(html, 380, tmp_path) == {
+        "more": ["6h", "today"], "before": ["all", "$42.00", "all", False],
+        "after": 77, "entries": 1, "capped": True,
+    }
+
+
+@browser
+@needs_chrome
 def test_model_click_keyboard_and_refresh_keep_profile(tmp_path):
     fixtures = _build_h9_fixtures()
     model = next(m for m in fixtures["summariesAll"]["1d"]["models"] if m["key"] == "claude-opus-4-6")

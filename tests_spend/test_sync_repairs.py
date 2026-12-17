@@ -1,5 +1,6 @@
 """Usage repairs replicate transactionally without echoing imported history."""
 
+from contextlib import contextmanager
 from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 import json
@@ -115,6 +116,31 @@ def test_small_batches_coalesce_repeated_changes_and_deliver_all(pair):
     assert total(hub) == 80
     payload, _ = push(pair, cursor, limit=1)
     assert payload["usageChanges"]["changes"] == []
+
+
+def test_backfill_uses_index_even_with_one_row_planner_statistics(pair, monkeypatch):
+    from spend_app import sync
+
+    local, _, _ = pair
+    with connect(local) as db:
+        upsert_usage_event(db, event())
+        db.execute("ANALYZE idx_usage_change_marks_raw")
+        db.executemany("INSERT INTO usage_changes(raw_id) VALUES (?)",
+                       ((f"old-{i}",) for i in range(10000)))
+        upsert_usage_event(db, event("old-0", tokens=50))
+        last = db.execute("SELECT seq,mark FROM usage_change_marks ORDER BY seq DESC LIMIT 1").fetchone()
+
+    @contextmanager
+    def bounded_connect(path):
+        with connect(path) as db:
+            # A table walk per identity would take millions of SQLite instructions.
+            db.set_progress_handler(lambda: 1, 200000)
+            yield db
+
+    monkeypatch.setattr(sync, "connect", bounded_connect)
+    payload, cursor = export_sync_batch(local, limit=100, now=NOW)
+    assert cursor["change_seq"] == 100
+    assert payload["usageContinuity"]["revisions"] == [[2, last["seq"], last["mark"]]]
 
 
 def test_legacy_cursor_replays_existing_events_into_new_protocol(pair):

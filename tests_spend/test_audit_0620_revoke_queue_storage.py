@@ -140,6 +140,14 @@ def _restart(vault: _Vault) -> _Vault:
     return _Vault(vault.store)
 
 
+def test_empty_revoke_queue_never_waits_for_usage_database_writer(tmp_path, monkeypatch):
+    def unexpected_write(*args, **kwargs):
+        pytest.fail("An empty queue must not initialize or open a write transaction")
+
+    monkeypatch.setattr(connection_secrets, "_pending_revoke_tx", unexpected_write)
+    assert flush_pending_revokes(tmp_path / "usage.db", HUB, vault=_Vault(), now=T0)
+
+
 def _fp(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 

@@ -99,8 +99,8 @@ function isMoreWindowActive() {
   );
 }
 
-function h9ScopeKey() {
-  return JSON.stringify([state.analyticsWindow, state.machine, state.tool || "all",
+function h9ScopeKey(windowKey = state.analyticsWindow) {
+  return JSON.stringify([windowKey, state.machine, state.tool || "all",
     state.report?.scope === "local-fallback" ? "local-fallback" : "requested"]);
 }
 

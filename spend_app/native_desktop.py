@@ -944,16 +944,19 @@ class NativeClient:
         with self._state_lock:
             base_url = self.base_url
         headers = {"Origin": base_url, "X-BURNRATE-Request": "1"}
+        from spend_app.hub_response import local_reads
         from spend_app.local_access import read_local_key
 
         token = read_local_key(self.settings.database_path) or os.getenv("BURNRATE_ACCESS_TOKEN", "").strip()
         try:
             with httpx.Client(
+                transport=local_reads if body is None else None,
                 timeout=httpx.Timeout(
                     45
                     if path.startswith(
                         (
                             "/api/spend/usage",
+                            "/api/spend/summary",
                             "/api/spend/quotas/refresh",
                             # H11 settings
                             "/api/setup/scan",
@@ -1018,14 +1021,15 @@ class NativeClient:
                 code="APP-901",
             ) from None
 
-    def snapshot(self, period: str, machine: str) -> dict:
+    def snapshot(self, period: str, machine: str, *, hub_only: bool = False) -> dict:
         from urllib.parse import urlencode
 
         if period not in PERIOD_LABELS:
             raise ValueError("Invalid usage period")
-        data = self.request(
-            "/api/spend/usage?" + urlencode({"period": period, "machine": machine})
-        )
+        params = {"period": period, "machine": machine}
+        if hub_only:
+            params["hub_only"] = "true"
+        data = self.request("/api/spend/usage?" + urlencode(params))
         if not isinstance(data.get("total"), dict) or not isinstance(
             data.get("tools"), list
         ):

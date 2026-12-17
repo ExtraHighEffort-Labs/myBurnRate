@@ -656,6 +656,7 @@ def create_app(
         window: str = Query(default="1d"),
         tool: str = Query(default="all"),
         machine: str = Query(default="all"),
+        hub_only: bool = False,
     ) -> dict:
         resolved = resolve_spend_window(window)
         request_history(request)
@@ -667,9 +668,12 @@ def create_app(
             {"window": resolved, "tool": tool, "machine": machine},
             ttl_seconds=10.0,
             max_fallback_seconds=HUD_HUB_STALE_SECONDS,
+            read_timeout=35.0 if resolved in {"all", "ytd"} else 15.0,
         )
         if hub_data is not None:
             return hub_data
+        if hub_only:
+            return {"scope": "unavailable"}
         if machine == "all":
             record_summary_request(resolved, tool)
         return await _run_bounded_read(_spend_summary_sync, resolved, tool, machine)
@@ -702,10 +706,11 @@ def create_app(
 
     @app.get("/api/spend/usage")
     async def native_usage(period: str = Query(default="today", pattern="^(today|week|month|all)$"),
-                           machine: str = Query(default="all")) -> dict:
+                           machine: str = Query(default="all"), hub_only: bool = False) -> dict:
         from spend_app.sync import fetch_from_configured_hub
 
-        request_collection()
+        if not hub_only:
+            request_collection()
         hub = await asyncio.to_thread(
             fetch_from_configured_hub,
             settings,
@@ -713,7 +718,7 @@ def create_app(
             {"period": period, "machine": machine},
             ttl_seconds=10.0,
             max_fallback_seconds=HUD_HUB_STALE_SECONDS,
-            read_timeout=20.0,
+            read_timeout=35.0 if period == "all" else 20.0,
         )
         if hub is not None and isinstance(hub.get("total"), dict):
             _local_machine, _scope, own_id = await asyncio.to_thread(_spoke_fallback_scope, machine)
@@ -722,6 +727,10 @@ def create_app(
                 "scope": "all-computers" if machine == "all" else "computer",
                 "localMachineId": own_id or "local",
             }
+        if hub_only:
+            # Background range previews must never occupy the local analytics
+            # worker or populate the requested computer with fallback data.
+            return {"scope": "unavailable"}
         return await _run_bounded_read(_native_usage_sync, period, machine)
 
     @app.get("/api/spend/entity")

@@ -8,7 +8,7 @@ import time as time_module
 from array import array
 from bisect import bisect_right
 from collections import OrderedDict, defaultdict
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
@@ -71,17 +71,21 @@ _MEMO_ENTRIES_PER_NAME = 6
 # One "enriched_hour" entry per hour of valued events, shared by every window that covers it:
 # enough for a two-day window plus its edges, and no more than one copy of each hour.
 _MEMO_ENTRY_LIMITS = {
+    "cloud_snapshot": 24, "cloud_live_hour": 32,
     "enriched_hour": 50, "usage_slice": 2048, "detail_slice": 2048,
-    "native_slice": 2048, "inventory_slice": 2048,
+    "native_slice": 2048, "native_edge": 12, "inventory_slice": 2048,
     "hud_slice": 96, "hud_lane_slice": 512, "pace_slice": 256,
 }
 # Cap both entries and retained contents. Dense hours and high-cardinality
 # histories must not be able to turn the small-window cache into an event log.
 _MEMO_BUDGETS = {
+    "cloud_snapshot": 32 * 1024 * 1024,
+    "cloud_live_hour": 200000,
     "enriched_hour": 24000,
     "usage_slice": 1250000,
     "detail_slice": 150000,
     "native_slice": 1800000,
+    "native_edge": 90000,
     "inventory_slice": 75000,
     "hud_slice": 24000,
     "hud_lane_slice": 48000,
@@ -1676,6 +1680,14 @@ def _tracked_from_loaded(
 
 _SETTLED_WINDOW_MAX = timedelta(hours=48)
 _REPORT_DB: ContextVar[sqlite3.Connection | None] = ContextVar("usage_report_snapshot", default=None)
+
+
+def _shared_report_connection(path, connection):
+    """Only share the active report's read transaction, on its own tenant database."""
+    if (_REPORT_DB.get() is not connection or not connection.in_transaction
+            or Path(_connection_identity(connection)).resolve() != Path(path).resolve()):
+        raise ValueError("Mismatched usage report snapshot")
+    return nullcontext(connection)
 
 
 @contextmanager
@@ -3594,12 +3606,14 @@ def aggregate_summary(
     activity: list[dict] | None = None,
     machine: str = "all",
     include_plan_comparison: bool = False,
+    _snapshot=None,
 ) -> dict:
     pricing = _snapshot_pricing(pricing)
     now = (now or datetime.now(UTC)).astimezone(UTC)
     window = resolve_window(window_key, now=now, timezone=timezone)
     zone = ZoneInfo(timezone)
-    with connect_readonly(database_path) as connection, _report_snapshot(connection):
+    source = connect_readonly(database_path) if _snapshot is None else _shared_report_connection(database_path, _snapshot)
+    with source as connection, _report_snapshot(connection):
         window = _actualize_all_window(connection, window, timezone)
         buckets = _bucket_plan(window, zone)
         bucket_starts = [b[0] for b in buckets]
