@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
 import spend_app
@@ -326,6 +327,13 @@ def test_desktop_shell_and_supply_chain_inputs_are_pinned() -> None:
     )
     prices = (ROOT / ".github" / "workflows" / "prices.yml").read_text(encoding="utf-8")
     assert "--require-hashes" in prices and "requirements-build.txt" in prices
+
+
+def test_both_hub_services_share_a_complete_image_override() -> None:
+    services = yaml.safe_load((ROOT / "deploy/hub/compose.yaml").read_text(encoding="utf-8"))["services"]
+    image = services["hub"]["image"]
+    assert services["publish-check"]["image"] == image
+    assert re.fullmatch(r"\$\{BURNRATE_HUB_IMAGE:-ghcr\.io/kamol-nazarov/myburnrate-hub:[^{}\s]+\}", image)
 
 
 def test_compose_image_pin_rule_rejects_tag_only_on_dated_changelog_or_version_mismatch() -> None:

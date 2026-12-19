@@ -13,7 +13,7 @@ from spend_app.adapters.local_common import count, project_name
 from spend_app.source_health import quarantine
 from spend_app.timeutil import parse_utc
 
-PARSER_VERSION = "codex-rollout-5"
+PARSER_VERSION = "codex-rollout-6"
 ORIGINATORS = frozenset({"Codex Desktop", "codex_cli_rs", "codex-tui", "codex_exec", "T3 Code", "codex_sdk_ts"})
 KINDS = frozenset({"cli", "exec", "vscode"})
 
@@ -147,6 +147,10 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
                 if isinstance(cwd, str):
                     session["project"] = project_name(cwd)
                 replaying = bool(session["forked_from_id"])
+                history = payload.get("history_base")
+                if (payload.get("history_mode") == "paginated" and payload.get("forked_from_id")
+                        and isinstance(history, dict) and history.get("thread_id") == payload["forked_from_id"]):
+                    session["external_history"] = True
                 current_model = model_from(payload)
             if when is not None:
                 legacy_session = sid
@@ -215,6 +219,7 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
             health.note(quarantine("codex_historical_model_unavailable"))
         selected = last
         form = "last"
+        inherited = 0
         if cumulative:
             base = previous or {"values": accounted, "known": (True, True, True, True), "total": accounted_total, "complete": True, "reasoning": 0}
             if previous is not None and pending_total:
@@ -265,6 +270,17 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
                 prior_known = base.get("known", (True, True, True, True))
                 partial = tuple(value if known[i] and prior_known[i] and value >= 0 else 0 for i, value in enumerate(values))
                 selected = {"values": partial, "total": delta_total, "complete": False, "reasoning": None}
+            # Paginated forks reference the parent instead of replaying its
+            # counters. Keep the full endpoint for subsequent child deltas.
+            if previous is None and session.get("external_history") and delta_total > 0:
+                if not last or last.get("conflict") or not 0 < last["total"] <= delta_total:
+                    health.note(quarantine("codex_fork_baseline_unknown"))
+                    previous = cumulative
+                    continue
+                inherited = delta_total - last["total"]
+                if inherited:
+                    base = {**base, "total": cumulative["total"] - last["total"]}
+                    selected = last
             previous = cumulative
             pending_values, pending_total = (0, 0, 0, 0), 0
             pending_complete, pending_known, pending_reasoning = True, (True, True, True, True), 0
@@ -315,7 +331,9 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
                               ("counter_reset", epoch != "initial"))
         if earlier and old_values == values and old_total == selected["total"]:
             components = tuple({**dict(earlier.components), **dict(components)}.items())
-        observations[key] = Observation(row, (), when.timestamp(), form, components=components)
+        if inherited:
+            components += (("inherited_tokens", inherited),)
+        observations[key] = Observation(row, (), when.timestamp(), form, authority=inherited, components=components)
         if legacy:
             aliases.setdefault(key, []).append(legacy)
         accounted = tuple(a+b-old for a,b,old in zip(accounted, values, old_values))
