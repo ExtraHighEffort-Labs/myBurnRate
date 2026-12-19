@@ -9,6 +9,10 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+## [0.6.38] - 2026-12-19
+
+- Fixed a spike in cached tokens and API-equivalent value when a forked Codex conversation inherited usage from its parent. The desktop corrects affected entries when it rereads the original session logs.
+
 ## [0.6.37] - 2026-12-17
 
 - **Cloud usage** now shares one download per minute across Overview, standard Spend ranges and the tray for the selected computer scope. Cloud updates totals in the background and recalculates affected history when records arrive late or change.

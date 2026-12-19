@@ -61,6 +61,50 @@ def ingest(db, folder, pricing):
     )
 
 
+def test_paginated_fork_repairs_first_interval_and_keeps_later_deltas(tmp_path, pricing_engine):
+    db = tmp_path / "fork.db"
+    path = tmp_path / "child.jsonl"
+    child = (
+        line("event_msg", dict(type="task_started", turn_id="child", started_at=1800000000))
+        + context(turn="child")
+        + usage(1, cumulative=10001)
+        + usage(2, cumulative=10001)
+    )
+    # Seed the zero-based interval written by the previous parser.
+    path.write_bytes(header(forked_from_id="parent") + child)
+    ingest(db, tmp_path, pricing_engine)
+    old = facts(db)[0][0]
+    assert old["input_tokens"] == 1000100
+    path.write_bytes(header(forked_from_id="parent", history_mode="paginated",
+                            history_base={"thread_id": "parent"}) + child)
+    ingest(db, tmp_path, pricing_engine)
+    first, = facts(db)[0]
+    assert first["raw_id"] == old["raw_id"]
+    assert (first["input_tokens"], first["cached_input_tokens"], first["output_tokens"]) == (100, 25, 20)
+    with path.open("ab") as stream:
+        stream.write(usage(3, cumulative=10004, last=1))
+    ingest(db, tmp_path, pricing_engine)
+    result = facts(db)
+    assert sorted(row["input_tokens"] for row in result[0]) == [100, 300]
+    codex_local.clear_cache(db)
+    path.write_bytes(path.read_bytes() + line("response_item", {}))
+    ingest(db, tmp_path, pricing_engine)
+    assert facts(db) == result
+
+
+def test_paginated_fork_missing_first_request_only_counts_later_delta(tmp_path):
+    path = tmp_path / "child.jsonl"
+    path.write_bytes(
+        header(forked_from_id="parent", history_mode="paginated", history_base={"thread_id": "parent"})
+        + line("event_msg", dict(type="task_started", turn_id="child", started_at=1800000000))
+        + context(turn="child")
+        + usage(1, cumulative=10001, last=None)
+        + usage(2, cumulative=10003)
+    )
+    _, events = codex_local.parse_file(path)
+    assert [event.row.input_tokens for event in events] == [200]
+
+
 def facts(db):
     with connect_readonly(db) as c:
         data = []

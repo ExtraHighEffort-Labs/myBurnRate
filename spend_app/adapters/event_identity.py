@@ -329,6 +329,12 @@ def guard_counter_fragments(connection, observations, issues):
         by_start = defaultdict(list)
         for item in group:
             details = dict(item.components)
+            # Replace the pre-v6 zero-based interval only for the same
+            # endpoint with positive evidence of external parent history.
+            if (details.get("inherited_tokens") == details["counter_start"] > 0
+                    and ranges.get(item.row.raw_id) == [0, details["counter_end"]]):
+                ranges[item.row.raw_id] = [details["counter_start"], details["counter_end"]]
+                dirty.add(key)
             by_start[details["counter_start"]].append((details["counter_end"], item))
             alias = details.get("request_equivalent_counter")
             if alias in ranges and ranges[alias] == [details["counter_start"], details["counter_end"]]:
