@@ -4853,6 +4853,8 @@ html.is-diagnostics #scrollBody { display: none !important; }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+#heroMeta .btn-secondary { background: var(--overview-highlight); }
+
 /* Keep the timeline and its labels on one high-contrast surface in both themes. */
 .sec.hero {
   --ink: var(--overview-ink);
@@ -6919,8 +6921,9 @@ function fmtTokens(val) {
   if (val === null || val === undefined || val === "") return "\u2014";
   const n = Number(val);
   if (!Number.isFinite(n)) return "—";
-  if (Math.abs(n) >= 1e9) return (n / 1e9).toFixed(2) + "B";
-  if (Math.abs(n) >= 1e6) return (n / 1e6).toFixed(1) + "M";
+  // The unit is chosen after rounding: 999,950 reads 1.0M, not 1000.0K.
+  if (Math.abs(n) >= 999.95e6) return (n / 1e9).toFixed(2) + "B";
+  if (Math.abs(n) >= 999.95e3) return (n / 1e6).toFixed(1) + "M";
   if (Math.abs(n) >= 1e3) return (n / 1e3).toFixed(1) + "K";
   return Math.round(n).toLocaleString();
 }
@@ -6939,7 +6942,7 @@ function creditReading(row) {
 function fmtCredits(val) {
   const n = finiteOrNull(val);
   if (n == null) return "—";
-  if (Math.abs(n) >= 1e6) return (n / 1e6).toFixed(1) + "M";
+  if (Math.abs(n) >= 999.95e3) return (n / 1e6).toFixed(1) + "M";
   if (Math.abs(n) >= 1e3) return (n / 1e3).toFixed(1) + "K";
   return formatUnits(n);
 }
@@ -7010,6 +7013,7 @@ const state = {
   idleOpacity: 0.38,
   pillLimit: null,
   providerOrder: [],
+  dismissedPlans: [],
   demo: false,
   report: null,
   firstRender: true,
@@ -7663,6 +7667,28 @@ function providerCountText(tools) {
   return count ? "across " + count + (count === 1 ? " provider" : " providers") : "";
 }
 
+function heroMetaText(data) {
+  const machines = data.machines || [];
+  const selected = data.scope === "local-fallback"
+    ? machines.filter(m => m.isLocal)
+    : state.machine === "all" ? machines : machines.filter(m => m.id === state.machine);
+  const count = Math.max(1, selected.length);
+  const offline = selected.filter(m => m.online === false).length;
+  const scope = data.scope === "local-fallback" ? "This computer only" :
+    `${count} ${count === 1 ? "computer" : "computers"}${offline ? ` (${offline} offline)` : ""}`;
+  let freshness = "Updated just now";
+  if (state.demo) {
+    freshness = "Sample data";
+  } else if (data.generatedAt) {
+    const ageSec = Math.max(0, Math.round((Date.now() - Date.parse(data.generatedAt)) / 1000));
+    if (!Number.isFinite(ageSec)) freshness = "Update time unknown";
+    else if (ageSec >= 86400) freshness = `Updated ${Math.floor(ageSec / 86400)}d ago`;
+    else if (ageSec >= 3600) freshness = `Updated ${Math.floor(ageSec / 3600)}h ago`;
+    else if (ageSec >= 60) freshness = `Updated ${Math.floor(ageSec / 60)}m ago`;
+  }
+  return `${scope} · ${freshness}`;
+}
+
 function paintHeroText(data, animate = true) {
   const heroSection = document.getElementById("heroSection");
   heroSection.classList.remove("is-loading", "is-first-start");
@@ -7688,11 +7714,6 @@ function paintHeroText(data, animate = true) {
   }
 
   const providers = getNormalizedProviders(data).filter(p => !p.organization);
-  const machines = data.machines || [];
-  const selectedMachines = data.scope === "local-fallback"
-    ? machines.filter(m => m.isLocal)
-    : state.machine === "all" ? machines : machines.filter(m => m.id === state.machine);
-  const machineCount = Math.max(1, selectedMachines.length);
 
   if (unavailable) {
     document.getElementById("heroTokens").textContent = "—";
@@ -7706,20 +7727,7 @@ function paintHeroText(data, animate = true) {
     document.getElementById("heroTokensContext").textContent = providerCountText(data.tools?.length ? data.tools : providers);
   }
 
-  let freshness = "Updated just now";
-  if (state.demo) {
-    freshness = "Sample data";
-  } else if (data.generatedAt) {
-    const ageSec = Math.max(0, Math.round((Date.now() - Date.parse(data.generatedAt)) / 1000));
-    if (!Number.isFinite(ageSec)) freshness = "Update time unknown";
-    else if (ageSec >= 86400) freshness = `Updated ${Math.floor(ageSec / 86400)}d ago`;
-    else if (ageSec >= 3600) freshness = `Updated ${Math.floor(ageSec / 3600)}h ago`;
-    else if (ageSec >= 60) freshness = `Updated ${Math.floor(ageSec / 60)}m ago`;
-  }
-  const offline = selectedMachines.filter(m => m.online === false).length;
-  const syncText = data.scope === "local-fallback" ? "This computer only" :
-    `${machineCount} ${machineCount === 1 ? "computer" : "computers"}${offline ? ` (${offline} offline)` : ""}`;
-  document.getElementById("heroMeta").textContent = unavailable ? "Usage could not be loaded" : `${syncText} · ${freshness}`;
+  document.getElementById("heroMeta").textContent = unavailable ? "Usage could not be loaded" : heroMetaText(data);
   document.getElementById("footerStatus").textContent =
     `Click a provider for its tokens and models${data.timezone ? " · " + data.timezone : ""}`;
   document.getElementById("heroTitle").textContent = isMoreWindowActive()
@@ -8722,6 +8730,8 @@ function renderReport(data, animateChart = false) {
   // Skip rebuilding DOM while holding or actively dragging so pointer state stays intact
   if (dragState.active || dragState.pointerId !== null) {
     dragState.pendingRender = true;
+    // paintHeroText above wrote the whole period's total: put the selection's back.
+    if ((state.tool && state.tool !== "all") || isMoreWindowActive()) h9SyncHeroFromFilter();
     return;
   }
   dragState.pendingRender = false;
@@ -8916,7 +8926,7 @@ function paintPriceDisclosure() {
   document.getElementById("reviewCoverage").hidden = !apiHas("get_usage_coverage") || !!state.demo;
   document.getElementById("pricingHelp").textContent =
     "Measured tokens are included. Value only covers usage with a known price. A rate or part of the token breakdown may be missing." +
-    (refresh.hidden ? "" : " Refresh pricing rechecks saved rates for all history.");
+    (refresh.hidden ? "" : " Refresh pricing downloads the latest rates and applies them to all history.");
 }
 
 document.getElementById("subtotalPill").addEventListener("click", e => {
@@ -9371,7 +9381,7 @@ function onboardingPlanCardsHtml(scan) {
   const ob = state.onboarding;
   const rawSuggestions = scan && scan.plans && Array.isArray(scan.plans.suggestions) ? scan.plans.suggestions : [];
   if (!rawSuggestions.length) return "";
-  const dismissed = new Set(getDismissedPlans());
+  const dismissed = new Set(state.dismissedPlans);
   const suggestions = rawSuggestions.filter(item => item && !dismissed.has(String(item.lane || item.tool_key || "")));
   if (!suggestions.length) return "";
   const cards = suggestions.map(sug => {
@@ -9920,9 +9930,7 @@ async function confirmOnboardingPlan(laneKey) {
 
 function dismissOnboardingPlan(laneKey) {
   if (!laneKey) return;
-  const existing = getDismissedPlans();
-  const next = [...new Set([...existing, laneKey])];
-  try { localStorage.setItem("burnrate:hud-dismissed-plans", JSON.stringify(next)); } catch (err) {}
+  rememberDismissedPlan(laneKey);
   delete state.onboarding.planDrafts[laneKey];
   delete state.onboarding.planErrors[laneKey];
   const qp = document.getElementById("hudQuickPlan");
@@ -10392,6 +10400,11 @@ function showUsageFailure(res) {
   badge.classList.remove("pending");
   badge.classList.add("warn");
   document.getElementById("liveText").textContent = "Unavailable";
+  if (state.report && state.report.scope !== "unavailable") {
+    // The last figures stay up, so say how old they are now.
+    document.getElementById("heroMeta").textContent = heroMetaText(state.report);
+    if (dragState.pointerId === null) renderChart(false);
+  }
   showFirstLoadFailure(parts.code || "");
 }
 
@@ -10403,6 +10416,10 @@ function showFirstLoadFailure(code = "") {
   document.getElementById("heroValue").textContent = "Unavailable";
   document.getElementById("heroTokens").textContent = "Usage could not be loaded";
   document.getElementById("heroTokensContext").textContent = "";
+  const list = document.getElementById("providerList");
+  if (list.querySelector(".limits-skel")) {
+    list.innerHTML = '<p class="results-empty">Your providers appear here once usage loads.</p>';
+  }
   const heroMeta = document.getElementById("heroMeta");
   if (code === "APP-901") {
     heroMeta.innerHTML = 'Local tracker stopped responding. <button class="btn-secondary recovery-btn" id="firstLoadRestartBtn" type="button" data-recovery-action="restart_service">Restart service</button>';
@@ -10879,6 +10896,7 @@ function sourcesEditorHasActiveDraft() {
 }
 
 let settingsRequest = 0;
+let settingsRepaintDue = false;
 async function refreshSettingsData() {
   if (!apiAvailable()) return;
   const request = ++settingsRequest;
@@ -10892,7 +10910,11 @@ async function refreshSettingsData() {
   if (request !== settingsRequest) return;
   if (res && res.ok) {
     state.settingsData = res;
-    if (state.settingsOpen && state.settingsTab !== "plans" && !sourcesEditorHasActiveDraft()) renderSettingsBody();
+    if (state.settingsOpen && state.settingsTab !== "plans" && !sourcesEditorHasActiveDraft()) {
+      // A repaint would close a menu under the pointer. closeCpSelect does it instead.
+      if (document.querySelector("#sheetBody .cp-select.open")) settingsRepaintDue = true;
+      else renderSettingsBody();
+    }
   } else if (res && res.error) {
     showToast(res.error);
   }
@@ -13705,6 +13727,7 @@ window.h5ConfirmRemoveComputer = async function(id) {
         }
       }
       showToast("Computer removed");
+      if (state.machine === mid) selectScope("all");
       if (!h5PatchSignedIn("machines")) h5RenderComputersTabIfOpen();
     } else {
       state.accountError = h5NormalizeErr(res, "Could not remove computer.");
@@ -14051,7 +14074,7 @@ function buildCpSelectHtml({ id = "", name = "", labelledBy = "", value = "", di
       <button class="cp-select-btn" type="button"${id ? ` id="${esc(id)}"` : ""}${labelledBy ? ` aria-labelledby="${esc(labelledBy)}"` : ""} role="combobox" aria-haspopup="listbox" aria-expanded="false" data-value="${esc(active.value)}" ${disabled ? "disabled" : ""}>
         <span class="cp-select-val">
           ${active.iconHtml || ""}
-          <span class="cp-select-label">${esc(active.label)}</span>
+          <span class="cp-select-label" title="${esc(active.label)}">${esc(active.label)}</span>
         </span>
         <span class="cp-select-right">${activeBadge}${CP_CHEVRON_SVG}</span>
       </button>
@@ -14062,7 +14085,7 @@ function buildCpSelectHtml({ id = "", name = "", labelledBy = "", value = "", di
             <button class="cp-select-opt${isSel ? " is-selected" : ""}" type="button" role="option" aria-selected="${isSel ? "true" : "false"}" data-cp-opt-value="${esc(opt.value)}" data-cp-opt-label="${esc(opt.label)}" data-cp-opt-badge="${esc(opt.badge || "")}" data-cp-opt-tone="${esc(opt.badgeTone || "")}">
               ${opt.iconHtml || ""}
               <span class="cp-select-opt-text">
-                <span class="cp-select-opt-main">${esc(opt.label)}</span>
+                <span class="cp-select-opt-main" title="${esc(opt.label)}">${esc(opt.label)}</span>
                 ${opt.sub ? `<span class="cp-select-opt-sub">${esc(opt.sub)}</span>` : ""}
               </span>
               ${opt.badge ? `<span class="cp-select-badge ${esc(opt.badgeTone || "")}">${esc(opt.badge)}</span>` : ""}
@@ -14084,8 +14107,22 @@ function closeCpSelect(restoreFocus = false) {
     btn.setAttribute("aria-expanded", "false");
     if (restoreFocus) btn.focus();
   }
+  if (settingsRepaintDue) {
+    // After the click or key that closed the menu has done its work.
+    setTimeout(() => {
+      if (!settingsRepaintDue || document.querySelector("#sheetBody .cp-select.open")) return;
+      settingsRepaintDue = false;
+      if (state.settingsOpen && state.settingsTab !== "plans" && !sourcesEditorHasActiveDraft()) renderSettingsBody();
+    }, 0);
+  }
   return true;
 }
+
+document.addEventListener("focusout", (e) => {
+  const wrap = e.target.closest && e.target.closest(".cp-select.open");
+  // No related target means the window lost focus, or a click that closes the menu itself.
+  if (wrap && e.relatedTarget && !wrap.contains(e.relatedTarget)) closeCpSelect(false);
+});
 
 document.addEventListener("click", (e) => {
   const opt = e.target.closest(".cp-select-opt");
@@ -14105,7 +14142,7 @@ document.addEventListener("click", (e) => {
       const ico = opt.querySelector(".cp-select-ico");
       const valWrap = btn.querySelector(".cp-select-val");
       if (valWrap) {
-        valWrap.innerHTML = `${ico ? ico.outerHTML : ""}<span class="cp-select-label">${esc(lbl)}</span>`;
+        valWrap.innerHTML = `${ico ? ico.outerHTML : ""}<span class="cp-select-label" title="${esc(lbl)}">${esc(lbl)}</span>`;
       }
       const rightWrap = btn.querySelector(".cp-select-right");
       if (rightWrap) {
@@ -16579,7 +16616,7 @@ function renderH9Heat(data) {
   if (peakShare == null || !band) spanEl.textContent = "No reference usage in this pattern.";
   else if (band.len >= 24) spanEl.textContent = `Spread across the day. ${clock(peakHour)} is the peak hour.`;
   else if (band.len <= 1) spanEl.textContent = `Half of this pattern sits at ${clock(band.s)}. Peak hour ${clock(peakHour)}.`;
-  else spanEl.textContent = `Half of this pattern sits in ${clock(band.s)}\u2013${clock((band.s + band.len - 1) % 24)}. Peak hour ${clock(peakHour)}.`;
+  else spanEl.textContent = `Half of this pattern sits in ${clock(band.s)}\u2013${clock((band.s + band.len) % 24)}. Peak hour ${clock(peakHour)}.`;
 
   let peakIdx = 0;
   let peakVal = -1;
@@ -17005,7 +17042,8 @@ function closeH9Detail(returnFocus = true) {
   if (state.report?.scope !== "unavailable" && state.report?.period !== state.period) {
     loadUsage(false, true, { fromSwitch: true, restoreSpendScroll: savedScroll });
   } else {
-    loadH9Analytics(false);
+    // The range may have changed on the detail page; its total must not carry over.
+    loadH9Analytics(false, { fromSwitch: true });
   }
   return true;
 }
@@ -17360,6 +17398,7 @@ async function boot() {
     state.idleOpacity = Number.isFinite(Number(init.idleOpacity)) ? Number(init.idleOpacity) : 0.38;
     state.pillLimit = init.pillLimit ? String(init.pillLimit) : null;
     state.providerOrder = Array.isArray(init.providerOrder) ? init.providerOrder : [];
+    state.dismissedPlans = Array.isArray(init.dismissedPlans) ? init.dismissedPlans.map(String) : [];
     state.demo = !!init.demo;
     if (init.glass && typeof init.glass === "object") applyGlassState(init.glass);
     if (init.theme === "system" || init.theme === "light" || init.theme === "dark") {
@@ -17773,7 +17812,14 @@ function renderDiagnosticsView() {
       parts.push(`Last collection pass ${beat.lastPassSeconds}s, ${diagAgoText(beat.lastPassAgeSeconds)} ago`);
     }
     if (fresh?.sync) {
-      parts.push(fresh.sync.failing ? "Hub sync failing" : `Hub sync ${diagAgoText(fresh.sync.ageSeconds)} ago`);
+      parts.push(fresh.sync.failing ? "Hub sync failing"
+        : fresh.sync.ageSeconds === null || fresh.sync.ageSeconds === undefined ? "Hub has not synced yet"
+        : `Hub sync ${diagAgoText(fresh.sync.ageSeconds)} ago`);
+    }
+    if (fresh?.prices) {
+      const checked = Date.parse(fresh.prices.confirmedAt || "");
+      parts.push(Number.isFinite(checked) ? `Prices checked ${diagAgoText(Math.max(0, (Date.now() - checked) / 1000))} ago`
+        : fresh.prices.enabled ? "Prices from this version" : "Live prices off");
     }
     if (fresh?.hub?.version) {
       parts.push(`Hub ${fresh.hub.version}${fresh.hub.matches === false && fresh.version ? `, this computer ${fresh.version}` : ""}`);
@@ -18294,13 +18340,14 @@ async function shareWeek() {
   }
 }
 
-function getDismissedPlans() {
-  try {
-    const raw = JSON.parse(localStorage.getItem("burnrate:hud-dismissed-plans") || "[]");
-    return Array.isArray(raw) ? raw.map(String) : [];
-  } catch (err) {
-    return [];
-  }
+// The page has no storage of its own here, so the host keeps dismissed suggestions.
+function rememberDismissedPlan(laneKey) {
+  state.dismissedPlans = [...new Set([...state.dismissedPlans, String(laneKey)])];
+  if (!apiHas("save_dismissed_plans")) return;
+  window.pywebview.api.save_dismissed_plans(state.dismissedPlans).then(
+    res => { if (!res?.ok) showToast("This suggestion may come back: it could not be saved"); },
+    () => showToast("This suggestion may come back: it could not be saved")
+  );
 }
 
 // An older setup read can return after a save, a dismissal or a newer read.
@@ -18330,7 +18377,7 @@ async function checkSuggestedPlan(force = false) {
     if (!res?.ok || !res.check) return;
     state.lastPlanCheckAt = Date.now();
     const suggestions = res.check.plans?.suggestions || [];
-    const dismissed = new Set(getDismissedPlans());
+    const dismissed = new Set(state.dismissedPlans);
     const sug = suggestions.find(item => !dismissed.has(String(item.lane || item.tool_key || "")));
     if (!sug) {
       banner.hidden = true;
@@ -18450,8 +18497,7 @@ async function checkSuggestedPlan(force = false) {
     document.getElementById("quickPlanDismissBtn").addEventListener("click", () => {
       if (state.savingQuickPlan) return;
       ++suggestionRevision;
-      const next = [...new Set([...getDismissedPlans(), laneKey])];
-      try { localStorage.setItem("burnrate:hud-dismissed-plans", JSON.stringify(next)); } catch (err) {}
+      rememberDismissedPlan(laneKey);
       banner.hidden = true;
       banner.innerHTML = "";
       delete banner.dataset.planKey;
@@ -18628,6 +18674,7 @@ window.triggerRefreshPricing = async function(triggerBtn = null) {
       } else {
         msg = "Pricing is up to date";
       }
+      if (res.feed === "unreachable") msg += " · latest prices could not be downloaded";
       showToast(msg);
       announce(msg);
       clearClientViewCaches();

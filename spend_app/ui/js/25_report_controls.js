@@ -174,7 +174,7 @@ function paintPriceDisclosure() {
   document.getElementById("reviewCoverage").hidden = !apiHas("get_usage_coverage") || !!state.demo;
   document.getElementById("pricingHelp").textContent =
     "Measured tokens are included. Value only covers usage with a known price. A rate or part of the token breakdown may be missing." +
-    (refresh.hidden ? "" : " Refresh pricing rechecks saved rates for all history.");
+    (refresh.hidden ? "" : " Refresh pricing downloads the latest rates and applies them to all history.");
 }
 
 document.getElementById("subtotalPill").addEventListener("click", e => {

@@ -980,6 +980,8 @@ function renderReport(data, animateChart = false) {
   // Skip rebuilding DOM while holding or actively dragging so pointer state stays intact
   if (dragState.active || dragState.pointerId !== null) {
     dragState.pendingRender = true;
+    // paintHeroText above wrote the whole period's total: put the selection's back.
+    if ((state.tool && state.tool !== "all") || isMoreWindowActive()) h9SyncHeroFromFilter();
     return;
   }
   dragState.pendingRender = false;

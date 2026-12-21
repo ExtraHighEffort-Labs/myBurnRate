@@ -109,6 +109,8 @@ CI fails if a committed export differs. Actions are pinned to commit SHAs; Depen
 
 Each row in `pricing/*.yaml` needs `model_key`, per-million-token `input`, `cached_input`, `cache_write` and `output` rates, `effective_from` and an official `https://` `source_url` (no resellers). Optional: `aliases`, `effective_to`, long-context multipliers, cache-write variants. Revisions of one `model_key` must not overlap: set the old card's `effective_to` (exclusive) to the next `effective_from`. Events before the first `effective_from` stay unpriced; do not back-date. `exact` is billed math; `derived` is published-rate attribution of included-plan usage. For an unpriced model, store the event as unpriced; never invent spend.
 
+The [live price feed](docs/pricing.md#live-prices) already covers new models and price changes on the pages it can read. Run `python scripts/build_price_feed.py --write-cards` before a release to copy what it found into `pricing/`. A card you edit by hand wins over the feed's own version. Add `automatic: false` to a row the feed must never change.
+
 ## Documentation
 
 A user-visible change updates the relevant `docs/` page or README matrix in the same pull request. Keep relative links valid, document behavior as shipped (including what is unavailable), and regenerate screenshots from `burnrate demo` / `burnrate desktop --demo`.

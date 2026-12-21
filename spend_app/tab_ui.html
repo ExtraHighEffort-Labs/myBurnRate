@@ -909,6 +909,7 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
     if (el.hasAttribute && el.hasAttribute("data-refresh")) return { k: "card-refresh" };
     if (el.hasAttribute && el.hasAttribute("data-toggle-rest")) return { k: "card-rest" };
     if (el.hasAttribute && el.hasAttribute("data-toggle-picker")) return { k: "card-picker" };
+    if (el.hasAttribute && el.hasAttribute("data-pick-limit")) return { k: "card-pick", id: el.getAttribute("data-pick-limit") };
     return null;
   }
   function restoreFocus(token) {
@@ -918,6 +919,11 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
     else if (token.k === "card-refresh") target = document.querySelector("#card [data-refresh]");
     else if (token.k === "card-rest") target = document.querySelector("#card [data-toggle-rest]");
     else if (token.k === "card-picker") target = document.querySelector("#card [data-toggle-picker]");
+    else if (token.k === "card-pick") {
+      // The list closes after a choice: focus returns to the button that opened it.
+      target = document.querySelector('#card [data-pick-limit="' + CSS.escape(token.id) + '"]') ||
+        document.querySelector("#card [data-toggle-picker]");
+    }
     else target = $(token.k);
     if (!target || target.hidden) return;
     restoring = true;
@@ -1195,9 +1201,12 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
     var html = cardHtml(state);
     if (card.dataset.html !== html) {
       var token = focusToken();
+      var list = card.querySelector(".pill-picker-list");
+      var listTop = list ? list.scrollTop : 0;
       rebuilding = true;
       card.innerHTML = html;
       card.dataset.html = html;
+      if (listTop && (list = card.querySelector(".pill-picker-list"))) list.scrollTop = listTop;
       restoreFocus(token);
       rebuilding = false;
     }

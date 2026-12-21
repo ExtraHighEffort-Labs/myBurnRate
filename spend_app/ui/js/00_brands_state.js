@@ -71,8 +71,9 @@ function fmtTokens(val) {
   if (val === null || val === undefined || val === "") return "\u2014";
   const n = Number(val);
   if (!Number.isFinite(n)) return "—";
-  if (Math.abs(n) >= 1e9) return (n / 1e9).toFixed(2) + "B";
-  if (Math.abs(n) >= 1e6) return (n / 1e6).toFixed(1) + "M";
+  // The unit is chosen after rounding: 999,950 reads 1.0M, not 1000.0K.
+  if (Math.abs(n) >= 999.95e6) return (n / 1e9).toFixed(2) + "B";
+  if (Math.abs(n) >= 999.95e3) return (n / 1e6).toFixed(1) + "M";
   if (Math.abs(n) >= 1e3) return (n / 1e3).toFixed(1) + "K";
   return Math.round(n).toLocaleString();
 }
@@ -91,7 +92,7 @@ function creditReading(row) {
 function fmtCredits(val) {
   const n = finiteOrNull(val);
   if (n == null) return "—";
-  if (Math.abs(n) >= 1e6) return (n / 1e6).toFixed(1) + "M";
+  if (Math.abs(n) >= 999.95e3) return (n / 1e6).toFixed(1) + "M";
   if (Math.abs(n) >= 1e3) return (n / 1e3).toFixed(1) + "K";
   return formatUnits(n);
 }
@@ -162,6 +163,7 @@ const state = {
   idleOpacity: 0.38,
   pillLimit: null,
   providerOrder: [],
+  dismissedPlans: [],
   demo: false,
   report: null,
   firstRender: true,

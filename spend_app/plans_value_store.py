@@ -164,6 +164,14 @@ def _normalize_event(row: dict) -> dict:
     return event
 
 
+# What the report reads from an event; the rows also carry ingest bookkeeping it never uses.
+_EVENT_COLUMNS = (
+    "id", "raw_id", "source", "tool_key", "model_key", "session_id", "project", "occurred_at", "occurred_epoch_us",
+    "input_tokens", "cached_input_tokens", "cache_write_tokens", "cache_write_1h_tokens", "output_tokens",
+    "unclassified_tokens", "telemetry_complete", "computed_cost_usd", "cost_usd",
+)
+
+
 def _load_usage_events(
     connection,
     table: str,
@@ -171,13 +179,16 @@ def _load_usage_events(
     end: datetime,
     *,
     default_telemetry_complete: bool = False,
+    condition: str = "",
 ) -> list[dict]:
+    present = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+    columns = ", ".join(name for name in _EVENT_COLUMNS if name in present)
     rows = connection.execute(
         f"""
-        SELECT * FROM {table}
+        SELECT {columns} FROM {table}
         WHERE occurred_epoch_us IS NOT NULL
           AND occurred_epoch_us >= ? AND occurred_epoch_us < ?
-          AND source NOT IN {_ADMIN_SQL}
+          AND source NOT IN {_ADMIN_SQL} {condition}
         ORDER BY occurred_epoch_us
         """,
         (epoch_micros(start), epoch_micros(end)),
@@ -197,9 +208,14 @@ def load_priced_usage_events(connection, start: datetime, end: datetime) -> list
 
 
 def load_unpriced_usage_events(connection, start: datetime, end: datetime) -> list[dict]:
-    """Single bounded read of unpriced usage for ``[start, end)``, admin sources excluded."""
+    """Single bounded read of unpriced usage for ``[start, end)``, admin sources excluded.
+
+    A record that also has a priced row counts once, as it does on every other screen.
+    """
     return _load_usage_events(
-        connection, "unpriced_usage_events", start, end, default_telemetry_complete=True
+        connection, "unpriced_usage_events", start, end, default_telemetry_complete=True,
+        condition="AND NOT EXISTS (SELECT 1 FROM usage_events AS priced "
+                  "WHERE priced.raw_id = unpriced_usage_events.raw_id)",
     )
 
 

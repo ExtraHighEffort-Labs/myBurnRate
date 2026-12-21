@@ -1,0 +1,17 @@
+provider: xai
+exactness: derived
+source_policy: owner-asserted
+prices:
+  - model_key: supergrok:grok-4.6-build
+    input_per_mtok: 0.34
+    cached_input_per_mtok: 0.085
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 1.02
+    effective_from: 2026-08-27T00:00:00Z
+    effective_to: 2026-09-22T00:00:00Z
+    source_url: https://docs.x.ai/developers/pricing
+    source_note: >-
+      Owner-approved fallback for the observed Grok Build 4.6 period. Recorded
+      base charges match 17% of Grok 4.6 list rates. Turns can combine many
+      calls, so use the base rate without inferring a long-context tier from
+      the turn total. Provider-reported charges always take precedence.

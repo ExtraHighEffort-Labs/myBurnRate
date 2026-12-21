@@ -38,6 +38,11 @@ def parent_id(payload):
     return spawn.get("parent_thread_id") if isinstance(spawn, dict) else None
 
 
+def _turn_id(payload):
+    value = payload.get("turn_id")
+    return value if isinstance(value, str) else None
+
+
 def uuid_millis(value):
     if not isinstance(value, str) or not re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", value):
         return None
@@ -72,6 +77,18 @@ def usage_vector(raw):
     if measured != values[0] + values[2] + values[3]:
         complete = False
     return {"values": values, "known": tuple(value is not None for value in (inp, cache, write, out)), "total": measured, "complete": complete, "reasoning": count(raw.get("reasoning_output_tokens"))}
+
+
+def _restarted(last, cumulative):
+    """The new totals hold one request only, so the counter began again at zero."""
+    return bool(last and last["complete"] and cumulative["complete"]
+                and last["values"] == cumulative["values"] and last["total"] == cumulative["total"])
+
+
+def _continues(previous, cumulative, last):
+    """The counter grew by exactly this request: new usage, whatever the computer's clock says."""
+    return bool(previous and cumulative and last and last["total"] > 0
+                and cumulative["total"] - previous["total"] == last["total"])
 
 
 class ReplayRequired(Exception):
@@ -159,7 +176,7 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
             continue
         event = payload.get("type")
         if kind == "event_msg" and event == "task_started":
-            tid = payload.get("turn_id")
+            tid = _turn_id(payload)
             root_ms = uuid_millis(session["id"])
             turn_ms = uuid_millis(tid)
             start = payload.get("started_at")
@@ -170,7 +187,7 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
         if kind == "turn_context":
             if payload.get("model"):
                 legacy_model = str(payload["model"])
-            turn = payload.get("turn_id") or turn
+            turn = _turn_id(payload) or turn
             if replaying:
                 own = turn in own_turns
                 root_ms, turn_ms = uuid_millis(session["id"]), uuid_millis(turn)
@@ -206,7 +223,7 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
             previous = cumulative or previous
             session["inherited_skipped"] = session.get("inherited_skipped", 0) + 1
             continue
-        if latest_time and when < latest_time:
+        if latest_time and when < latest_time and not _continues(previous, cumulative, last):
             health.note(quarantine("codex_stale_snapshot"))
             if legacy and previous_key:
                 aliases.setdefault(previous_key, []).append(legacy)
@@ -233,10 +250,12 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
                                   if previous["reasoning"] is not None and pending_reasoning is not None else None),
                 }
             delta_total = cumulative["total"] - base["total"]
-            if delta_total < 0:
-                # An evidenced hard reset starts with last == the new totals.
+            restarted = _restarted(last, cumulative)
+            if delta_total < 0 or (delta_total > 0 and restarted and previous is not None and base["total"] > 0):
+                # An evidenced hard reset starts with last == the new totals, also
+                # when that first request is larger than the old total.
                 # Otherwise retain the established counter, never append a guess.
-                if last and last["complete"] and cumulative["complete"] and last["values"] == cumulative["values"] and last["total"] == cumulative["total"]:
+                if restarted:
                     epoch = stable_id(session["id"], turn, outer.get("timestamp"), "reset")
                     base = {"values": (0, 0, 0, 0), "known": (True, True, True, True), "total": 0, "complete": True, "reasoning": 0}
                     delta_total = cumulative["total"]

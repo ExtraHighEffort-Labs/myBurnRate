@@ -1051,7 +1051,7 @@ function renderH9Heat(data) {
   if (peakShare == null || !band) spanEl.textContent = "No reference usage in this pattern.";
   else if (band.len >= 24) spanEl.textContent = `Spread across the day. ${clock(peakHour)} is the peak hour.`;
   else if (band.len <= 1) spanEl.textContent = `Half of this pattern sits at ${clock(band.s)}. Peak hour ${clock(peakHour)}.`;
-  else spanEl.textContent = `Half of this pattern sits in ${clock(band.s)}\u2013${clock((band.s + band.len - 1) % 24)}. Peak hour ${clock(peakHour)}.`;
+  else spanEl.textContent = `Half of this pattern sits in ${clock(band.s)}\u2013${clock((band.s + band.len) % 24)}. Peak hour ${clock(peakHour)}.`;
 
   let peakIdx = 0;
   let peakVal = -1;
@@ -1477,7 +1477,8 @@ function closeH9Detail(returnFocus = true) {
   if (state.report?.scope !== "unavailable" && state.report?.period !== state.period) {
     loadUsage(false, true, { fromSwitch: true, restoreSpendScroll: savedScroll });
   } else {
-    loadH9Analytics(false);
+    // The range may have changed on the detail page; its total must not carry over.
+    loadH9Analytics(false, { fromSwitch: true });
   }
   return true;
 }

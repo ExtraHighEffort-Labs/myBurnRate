@@ -21,6 +21,7 @@ from spend_app.adapters.traycer_local import ingest as ingest_traycer_local
 from spend_app.config import Settings, load_settings
 from spend_app.db import connect, full_integrity_ok, initialize
 from spend_app.exposure import trusted_proxies, validate_bind_host
+from spend_app.price_feed import load_pricing
 from spend_app.pricing import PricingEngine
 from spend_app.subscriptions import add_subscription, materialize_subscription_days
 
@@ -90,7 +91,7 @@ def _backfill_direct(args, settings: Settings) -> dict | None:
     }.get(args.source)
     if local is not None:
         ingest, keyword = local
-        pricing = PricingEngine.load(settings.pricing_path)
+        pricing = load_pricing(settings)
         location = _local_path(args.source, args.session_glob, settings)
         if keyword == "source_database":
             location = Path(location)
@@ -110,7 +111,7 @@ def _backfill_direct(args, settings: Settings) -> dict | None:
     start = _parse_utc(args.start, end - timedelta(hours=2))
     return ingest(
         database_path=settings.database_path,
-        pricing=PricingEngine.load(settings.pricing_path),
+        pricing=load_pricing(settings),
         admin_key=getattr(settings, key_attribute),
         start=start,
         end=end,
@@ -538,9 +539,9 @@ def _main() -> int:
     if args.command == "pricing-refresh":
         from spend_app.pricing_refresh import (
             approved_rates_at,
+            card_expiries,
             draft_refresh,
             expiring_cards,
-            load_card_expiries,
             snapshot_observed_at,
         )
 
@@ -563,7 +564,7 @@ def _main() -> int:
             print(json.dumps({"error": str(exc)}))
             return 2
         approved_cards, approved_model_names = approved_rates_at(
-            PricingEngine.load(settings.pricing_path),
+            load_pricing(settings),
             provider=args.provider,
             observed_at=observed_at,
         )
@@ -574,7 +575,7 @@ def _main() -> int:
             observed_at=observed_at,
             approved_model_names=approved_model_names,
         )
-        expiring = load_card_expiries(settings.pricing_path)
+        expiring = card_expiries(load_pricing(settings).prices)
 
         payload = json.loads(draft.to_json())
         payload["expiring"] = expiring_cards(expiring, now=now)
@@ -585,9 +586,9 @@ def _main() -> int:
         print(json.dumps(payload, indent=2))
         return 0
     if args.command == "pricing-audit":
-        from spend_app.pricing_refresh import expiring_cards, load_card_expiries
+        from spend_app.pricing_refresh import card_expiries, expiring_cards
 
-        expiring = expiring_cards(load_card_expiries(settings.pricing_path), now=datetime.now(UTC))
+        expiring = expiring_cards(card_expiries(load_pricing(settings).prices), now=datetime.now(UTC))
         print(json.dumps({"expiring": expiring, "generatedAt": datetime.now(UTC).isoformat()}, indent=2))
         return 0
     if args.command in {"init", "init-db"}:
@@ -610,7 +611,7 @@ def _main() -> int:
                     return 2
                 end = _parse_utc(args.end, datetime.now(UTC))
                 start = _parse_utc(args.start, end - timedelta(hours=2))
-                result = execute(settings, PricingEngine.load(settings.pricing_path), spec, spec.ingest, {"start": start, "end": end})
+                result = execute(settings, load_pricing(settings), spec, spec.ingest, {"start": start, "end": end})
                 print(json.dumps(result, indent=2))
                 return 2 if result["status"] == "failed" else 0
         result = _backfill_direct(args, settings)
@@ -799,7 +800,7 @@ def _main() -> int:
                 file=sys.stderr,
             )
             return 2
-        pricing = PricingEngine.load(settings.pricing_path)
+        pricing = load_pricing(settings)
         while True:
             try:
                 out = sync_once(

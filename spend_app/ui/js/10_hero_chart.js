@@ -507,6 +507,28 @@ function providerCountText(tools) {
   return count ? "across " + count + (count === 1 ? " provider" : " providers") : "";
 }
 
+function heroMetaText(data) {
+  const machines = data.machines || [];
+  const selected = data.scope === "local-fallback"
+    ? machines.filter(m => m.isLocal)
+    : state.machine === "all" ? machines : machines.filter(m => m.id === state.machine);
+  const count = Math.max(1, selected.length);
+  const offline = selected.filter(m => m.online === false).length;
+  const scope = data.scope === "local-fallback" ? "This computer only" :
+    `${count} ${count === 1 ? "computer" : "computers"}${offline ? ` (${offline} offline)` : ""}`;
+  let freshness = "Updated just now";
+  if (state.demo) {
+    freshness = "Sample data";
+  } else if (data.generatedAt) {
+    const ageSec = Math.max(0, Math.round((Date.now() - Date.parse(data.generatedAt)) / 1000));
+    if (!Number.isFinite(ageSec)) freshness = "Update time unknown";
+    else if (ageSec >= 86400) freshness = `Updated ${Math.floor(ageSec / 86400)}d ago`;
+    else if (ageSec >= 3600) freshness = `Updated ${Math.floor(ageSec / 3600)}h ago`;
+    else if (ageSec >= 60) freshness = `Updated ${Math.floor(ageSec / 60)}m ago`;
+  }
+  return `${scope} · ${freshness}`;
+}
+
 function paintHeroText(data, animate = true) {
   const heroSection = document.getElementById("heroSection");
   heroSection.classList.remove("is-loading", "is-first-start");
@@ -532,11 +554,6 @@ function paintHeroText(data, animate = true) {
   }
 
   const providers = getNormalizedProviders(data).filter(p => !p.organization);
-  const machines = data.machines || [];
-  const selectedMachines = data.scope === "local-fallback"
-    ? machines.filter(m => m.isLocal)
-    : state.machine === "all" ? machines : machines.filter(m => m.id === state.machine);
-  const machineCount = Math.max(1, selectedMachines.length);
 
   if (unavailable) {
     document.getElementById("heroTokens").textContent = "—";
@@ -550,20 +567,7 @@ function paintHeroText(data, animate = true) {
     document.getElementById("heroTokensContext").textContent = providerCountText(data.tools?.length ? data.tools : providers);
   }
 
-  let freshness = "Updated just now";
-  if (state.demo) {
-    freshness = "Sample data";
-  } else if (data.generatedAt) {
-    const ageSec = Math.max(0, Math.round((Date.now() - Date.parse(data.generatedAt)) / 1000));
-    if (!Number.isFinite(ageSec)) freshness = "Update time unknown";
-    else if (ageSec >= 86400) freshness = `Updated ${Math.floor(ageSec / 86400)}d ago`;
-    else if (ageSec >= 3600) freshness = `Updated ${Math.floor(ageSec / 3600)}h ago`;
-    else if (ageSec >= 60) freshness = `Updated ${Math.floor(ageSec / 60)}m ago`;
-  }
-  const offline = selectedMachines.filter(m => m.online === false).length;
-  const syncText = data.scope === "local-fallback" ? "This computer only" :
-    `${machineCount} ${machineCount === 1 ? "computer" : "computers"}${offline ? ` (${offline} offline)` : ""}`;
-  document.getElementById("heroMeta").textContent = unavailable ? "Usage could not be loaded" : `${syncText} · ${freshness}`;
+  document.getElementById("heroMeta").textContent = unavailable ? "Usage could not be loaded" : heroMetaText(data);
   document.getElementById("footerStatus").textContent =
     `Click a provider for its tokens and models${data.timezone ? " · " + data.timezone : ""}`;
   document.getElementById("heroTitle").textContent = isMoreWindowActive()

@@ -2086,7 +2086,7 @@ def test_browser_round2_onboarding_profile_connect_polling_deferral_and_summary_
     out.hudPlanHiddenAfterObDismiss = document.getElementById('hudQuickPlan').hidden;
 
     // Clear dismissed plans & re-show both, then confirm via onboarding -> #hudQuickPlan clears
-    localStorage.removeItem('burnrate:hud-dismissed-plans');
+    state.dismissedPlans = [];
     rebuildOnboarding();
     await checkSuggestedPlan(true);
     out.hudPlanVisibleBeforeConfirm = !document.getElementById('hudQuickPlan').hidden;

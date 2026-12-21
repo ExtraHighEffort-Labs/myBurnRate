@@ -47,7 +47,9 @@ prices:
     effective_from: 2026-11-23T00:00:00Z
     source_url: https://docs.z.ai/guides/overview/pricing.md
   - model_key: zcode:glm-5.3
-    aliases: [opencode:glm-5.3, opencode:z-ai/glm-5.3]
+    # Coding Plan equivalent. ZCode maps the highspeed suffix to GLM-5.3:
+    # https://zcode.z.ai/en/docs/configuration
+    aliases: [opencode:glm-5.3, opencode:z-ai/glm-5.3, opencode:glm-5.3-highspeed]
     input_per_mtok: 1.40
     cached_input_per_mtok: 0.26
     cache_write_per_mtok: 0.00
@@ -136,4 +138,85 @@ prices:
     cache_write_per_mtok: 0.00
     output_per_mtok: 1.10
     effective_from: 2026-11-19T00:00:00Z
+    source_url: https://docs.z.ai/guides/overview/pricing.md
+  # Read from the provider's official page by scripts/build_price_feed.py, 2026-12-21.
+  - model_key: zcode:glm-4-32b-0414-128k
+    aliases: [opencode:glm-4-32b-0414-128k, opencode:z-ai/glm-4-32b-0414-128k, opencode:zhipuai/glm-4-32b-0414-128k, zai:glm-4-32b-0414-128k, glm-4-32b-0414-128k]
+    input_per_mtok: 0.10
+    cached_input_per_mtok: 0.10
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.10
+    effective_from: 2026-12-21T00:00:00Z
+    source_url: https://docs.z.ai/guides/overview/pricing.md
+  - model_key: zcode:glm-4.5-airx
+    aliases: [opencode:glm-4.5-airx, opencode:z-ai/glm-4.5-airx, opencode:zhipuai/glm-4.5-airx, zai:glm-4.5-airx, glm-4.5-airx]
+    input_per_mtok: 1.10
+    cached_input_per_mtok: 0.22
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 4.50
+    effective_from: 2026-12-21T00:00:00Z
+    source_url: https://docs.z.ai/guides/overview/pricing.md
+  - model_key: zcode:glm-4.5-flash
+    aliases: [opencode:glm-4.5-flash, opencode:z-ai/glm-4.5-flash, opencode:zhipuai/glm-4.5-flash, zai:glm-4.5-flash, glm-4.5-flash]
+    input_per_mtok: 0.00
+    cached_input_per_mtok: 0.00
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.00
+    effective_from: 2026-12-21T00:00:00Z
+    source_url: https://docs.z.ai/guides/overview/pricing.md
+  - model_key: zcode:glm-4.5-x
+    aliases: [opencode:glm-4.5-x, opencode:z-ai/glm-4.5-x, opencode:zhipuai/glm-4.5-x, zai:glm-4.5-x, glm-4.5-x]
+    input_per_mtok: 2.20
+    cached_input_per_mtok: 0.45
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 8.90
+    effective_from: 2026-12-21T00:00:00Z
+    source_url: https://docs.z.ai/guides/overview/pricing.md
+  - model_key: zcode:glm-4.5v
+    aliases: [opencode:glm-4.5v, opencode:z-ai/glm-4.5v, opencode:zhipuai/glm-4.5v, zai:glm-4.5v, glm-4.5v]
+    input_per_mtok: 0.60
+    cached_input_per_mtok: 0.11
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 1.80
+    effective_from: 2026-12-21T00:00:00Z
+    source_url: https://docs.z.ai/guides/overview/pricing.md
+  - model_key: zcode:glm-4.6v
+    aliases: [opencode:glm-4.6v, opencode:z-ai/glm-4.6v, opencode:zhipuai/glm-4.6v, zai:glm-4.6v, glm-4.6v]
+    input_per_mtok: 0.30
+    cached_input_per_mtok: 0.05
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.90
+    effective_from: 2026-12-21T00:00:00Z
+    source_url: https://docs.z.ai/guides/overview/pricing.md
+  - model_key: zcode:glm-4.6v-flash
+    aliases: [opencode:glm-4.6v-flash, opencode:z-ai/glm-4.6v-flash, opencode:zhipuai/glm-4.6v-flash, zai:glm-4.6v-flash, glm-4.6v-flash]
+    input_per_mtok: 0.00
+    cached_input_per_mtok: 0.00
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.00
+    effective_from: 2026-12-21T00:00:00Z
+    source_url: https://docs.z.ai/guides/overview/pricing.md
+  - model_key: zcode:glm-4.6v-flashx
+    aliases: [opencode:glm-4.6v-flashx, opencode:z-ai/glm-4.6v-flashx, opencode:zhipuai/glm-4.6v-flashx, zai:glm-4.6v-flashx, glm-4.6v-flashx]
+    input_per_mtok: 0.04
+    cached_input_per_mtok: 0.004
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.40
+    effective_from: 2026-12-21T00:00:00Z
+    source_url: https://docs.z.ai/guides/overview/pricing.md
+  - model_key: zcode:glm-5.3-flashx-legal
+    aliases: [opencode:glm-5.3-flashx-legal, opencode:z-ai/glm-5.3-flashx-legal, opencode:zhipuai/glm-5.3-flashx-legal, zai:glm-5.3-flashx-legal, glm-5.3-flashx-legal]
+    input_per_mtok: 0.37
+    cached_input_per_mtok: 0.075
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 1.25
+    effective_from: 2026-12-21T00:00:00Z
+    source_url: https://docs.z.ai/guides/overview/pricing.md
+  - model_key: zcode:glm-ocr
+    aliases: [opencode:glm-ocr, opencode:z-ai/glm-ocr, opencode:zhipuai/glm-ocr, zai:glm-ocr, glm-ocr]
+    input_per_mtok: 0.03
+    cached_input_per_mtok: 0.03
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.03
+    effective_from: 2026-12-21T00:00:00Z
     source_url: https://docs.z.ai/guides/overview/pricing.md

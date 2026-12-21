@@ -352,6 +352,8 @@ def _hud_slice(connection, pricing, start, end, machine):
                 connection, pricing, start, end, machine, staged=staged, projection="detail"
             ):
                 for event in group:
+                    if event["source"] in ORGANIZATION_SOURCES:
+                        continue  # the organization's usage, not this person's
                     measured = aggregate._measured(event)
                     aggregate._record(parts, event, measured, exact=aggregate._event_is_exact(event), sessions=False)
                     mix.add_event(event)
@@ -368,6 +370,22 @@ def _hud_weight(tables):
     return sum(4 + len(s[2]) + len(s[0].unpriced_models) for s in tables if s)
 
 
+def _personal(events: list[dict]) -> list[dict]:
+    """Without organization admin usage, which the desktop also lists apart from personal totals."""
+    return [event for event in events if event.get("source") not in ORGANIZATION_SOURCES]
+
+
+def _has_organization_usage(connection, start, end) -> bool:
+    sources = ",".join(f"'{source}'" for source in sorted(ORGANIZATION_SOURCES))
+    return any(
+        connection.execute(
+            f"SELECT EXISTS(SELECT 1 FROM {table} WHERE occurred_epoch_us >= ? AND occurred_epoch_us < ? "
+            f"AND source IN ({sources}))", (epoch_micros(start), epoch_micros(end))
+        ).fetchone()[0]
+        for table in ("usage_events", "unpriced_usage_events")
+    )
+
+
 def _recorded_totals(connection, pricing, today_start, now, timezone, machine):
     # On a DST transition the local day may contain 23 or 25 hours. Split
     # at both cutoffs to keep the rolling cache ratio and calendar day exact.
@@ -381,13 +399,15 @@ def _recorded_totals(connection, pricing, today_start, now, timezone, machine):
     mix = aggregate.TokenMix()
     if slices is None:
         # Shared identities must be resolved separately for each original range.
-        today = aggregate._tracked_value(connection, pricing, today_start, now, "all", timezone,
-                                         cap_date=now.astimezone(ZoneInfo(timezone)).date(), machine=machine)
-        recent = aggregate.usage_projection(connection, pricing, since, now, machine=machine)
+        recent = _personal(aggregate.usage_projection(connection, pricing, since, now, machine=machine))
         for event in recent:
             if event["when"] >= recent_start:
                 mix.add_event(event)
-        return today, mix, repo_breakdown([e for e in recent if e["when"] >= today_start])
+        todays = [event for event in recent if event["when"] >= today_start]
+        today = aggregate._tracked_from_loaded(
+            enriched=todays, subscriptions=Decimal(0), pricing=pricing, enriched_unpriced=[]
+        )
+        return today, mix, repo_breakdown(todays)
     today = aggregate.TrackedParts()
     totals = {}
     for begin, (parts, segment_mix, projects) in slices:
@@ -409,7 +429,9 @@ def recorded_usage(settings, pricing, *, now: datetime, machine: str = "all", _s
     source = connect_readonly(path) if _snapshot is None else aggregate._shared_report_connection(path, _snapshot)
     with source as connection, aggregate._report_snapshot(connection):
         today, mix, repos = _recorded_totals(connection, pricing, today_start, now, settings.timezone, machine)
-        burn, average = aggregate._seven_day_pace(connection, pricing, now, settings.timezone, machine)
+        burn, average = aggregate._seven_day_pace(
+            connection, pricing, now, settings.timezone, machine, organizations=False
+        )
         last_import = _last_success_stamp(connection)
         capacity = apply_antigravity_hud_quota(
             aggregate._capacity_from_rows(
@@ -451,9 +473,11 @@ def week_card(settings, pricing, *, now: datetime, machine: str = "all") -> dict
         subscriptions = Decimal(0)
         if machine == "all":
             subscriptions, _ = aggregate._subscription_cost(connection, start, now, settings.timezone)
-        slices = aggregate._usage_slices(connection, pricing, start, now, machine, zone)
+        # Slices do not record who reported the usage, so read the events when an organization did.
+        slices = (None if _has_organization_usage(connection, start, now)
+                  else aggregate._usage_slices(connection, pricing, start, now, machine, zone))
         if slices is None:
-            events = aggregate.usage_projection(connection, pricing, start, now, machine=machine)
+            events = _personal(aggregate.usage_projection(connection, pricing, start, now, machine=machine))
             parts = aggregate._tracked_from_loaded(
                 enriched=events, subscriptions=subscriptions, pricing=pricing, enriched_unpriced=[]
             )

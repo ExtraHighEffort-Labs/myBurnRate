@@ -9,6 +9,17 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+- **Live prices** keep rate cards current between releases. The app checks for new models and price changes every 15 minutes, applies them to recorded usage and shows the time of the last check in Diagnostics. `BURNRATE_NO_PRICE_FEED=1` turns this off.
+- **Rate cards** cover Claude Opus 5.6 and Sonnet 5.6, 15 more OpenAI models, 13 OpenCode Go models, 10 Z.AI models and 196 more OpenRouter models. Long-context rates now apply to GPT-6 Cyber, GPT-6 Rosalind and GPT-6.2 Astra Law.
+- **Plans & Value** uses current rate cards for past usage, as the other screens do, and counts a record once when it is stored as both priced and unpriced.
+- **Plan advice** no longer calls a plan idle when only its 5-hour window is empty, or underused when the usage is in a second profile.
+- **Floating HUD and share card** leave out organization admin usage, matching the desktop totals.
+- **Log readers** keep going after a malformed record or file. Codex usage is no longer lost when its counter restarts or the computer's clock steps back.
+- **Hub sync** no longer stops on one record with a very long name or an impossible count, and dashboard reads no longer cancel the wait between failed uploads.
+- **Dismissed plan suggestions** stay dismissed.
+- **Overview** shows the real age of its figures when the tracker stops, and keeps the selected range's total while you drag a card or return from a detail page. Removing the computer you are viewing returns to All computers.
+- **Settings menus** stay open during a background refresh and close when you tab past them. The pill's limit list keeps its place while figures update.
+
 ## [0.6.38] - 2026-12-19
 
 - Fixed a spike in cached tokens and API-equivalent value when a forked Codex conversation inherited usage from its parent. The desktop corrects affected entries when it rereads the original session logs.

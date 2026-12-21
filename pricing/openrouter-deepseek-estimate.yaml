@@ -1,0 +1,18 @@
+provider: openrouter
+exactness: derived
+source_policy: owner-asserted
+prices:
+  - model_key: openrouter:deepseek/deepseek-v4.1-flash
+    input_per_mtok: 0.15
+    cached_input_per_mtok: 0.003
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.60
+    peak_hours_utc: [[1, 4], [6, 10]]
+    peak_weekdays: [mon, tue, wed, thu, fri]
+    peak_multiplier: 2
+    effective_from: 2026-09-10T04:00:00Z
+    effective_to: 2026-10-01T00:00:00Z
+    source_url: https://api-docs.deepseek.com/news/news260910/
+    source_note: >-
+      Owner-approved September estimate using DeepSeek's direct launch rates
+      when the routed price is unavailable. Reported OpenRouter charges win.

@@ -6,6 +6,26 @@
 provider: anthropic
 exactness: exact
 prices:
+  # Opus 5.6 and Sonnet 5.6 launched 2026-12-21 at the 5.5 rates:
+  # https://platform.claude.com/docs/en/release-notes/overview
+  - model_key: claude-opus-5-6
+    aliases: [antigravity:claude-opus-5-6, antigravity:claude-opus-5-6-low, antigravity:claude-opus-5-6-medium, antigravity:claude-opus-5-6-high, opencode:anthropic/claude-opus-5.6, opencode:claude-opus-5-6]
+    input_per_mtok: 4.00
+    cached_input_per_mtok: 0.20
+    cache_write_per_mtok: 5.00
+    cache_write_1h_per_mtok: 8.00
+    output_per_mtok: 20.00
+    effective_from: 2026-12-21T00:00:00Z
+    source_url: https://platform.claude.com/docs/en/about-claude/pricing
+  - model_key: claude-sonnet-5-6
+    aliases: [antigravity:claude-sonnet-5-6, antigravity:claude-sonnet-5-6-low, antigravity:claude-sonnet-5-6-medium, antigravity:claude-sonnet-5-6-high, opencode:anthropic/claude-sonnet-5.6, opencode:claude-sonnet-5-6]
+    input_per_mtok: 2.00
+    cached_input_per_mtok: 0.10
+    cache_write_per_mtok: 2.50
+    cache_write_1h_per_mtok: 4.00
+    output_per_mtok: 10.00
+    effective_from: 2026-12-21T00:00:00Z
+    source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-fable-5-2
     aliases: [opencode:claude-fable-5-2, opencode:anthropic/claude-fable-5.2, opencode:anthropic/claude-fable-5-2, antigravity:claude-fable-5-2, antigravity:claude-fable-5-2-low, antigravity:claude-fable-5-2-medium, antigravity:claude-fable-5-2-high]
     # Released 2026-11-09. Standard API pricing, including the full 1M

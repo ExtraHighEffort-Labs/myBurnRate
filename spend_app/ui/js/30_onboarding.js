@@ -279,7 +279,7 @@ function onboardingPlanCardsHtml(scan) {
   const ob = state.onboarding;
   const rawSuggestions = scan && scan.plans && Array.isArray(scan.plans.suggestions) ? scan.plans.suggestions : [];
   if (!rawSuggestions.length) return "";
-  const dismissed = new Set(getDismissedPlans());
+  const dismissed = new Set(state.dismissedPlans);
   const suggestions = rawSuggestions.filter(item => item && !dismissed.has(String(item.lane || item.tool_key || "")));
   if (!suggestions.length) return "";
   const cards = suggestions.map(sug => {
@@ -828,9 +828,7 @@ async function confirmOnboardingPlan(laneKey) {
 
 function dismissOnboardingPlan(laneKey) {
   if (!laneKey) return;
-  const existing = getDismissedPlans();
-  const next = [...new Set([...existing, laneKey])];
-  try { localStorage.setItem("burnrate:hud-dismissed-plans", JSON.stringify(next)); } catch (err) {}
+  rememberDismissedPlan(laneKey);
   delete state.onboarding.planDrafts[laneKey];
   delete state.onboarding.planErrors[laneKey];
   const qp = document.getElementById("hudQuickPlan");

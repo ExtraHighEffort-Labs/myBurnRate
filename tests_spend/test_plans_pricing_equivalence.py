@@ -1910,12 +1910,20 @@ def test_full_report_randomized_equivalence(
     start = as_of - timedelta(days=70)
     end = as_of + timedelta(days=5)
     with connect(db_path) as conn:
-        assert load_priced_usage_events(conn, start, end) == _baseline_load_priced_usage_events(
-            conn, start, end
+        _assert_same_events(
+            load_priced_usage_events(conn, start, end), _baseline_load_priced_usage_events(conn, start, end)
         )
-        assert load_unpriced_usage_events(conn, start, end) == _baseline_load_unpriced_usage_events(
-            conn, start, end
+        _assert_same_events(
+            load_unpriced_usage_events(conn, start, end), _baseline_load_unpriced_usage_events(conn, start, end)
         )
+
+
+def _assert_same_events(current: list[dict], baseline: list[dict]) -> None:
+    """The loader leaves out ingest bookkeeping; every column it does read is unchanged."""
+    dropped = {key for event in baseline for key in event} - {key for event in current for key in event}
+    assert dropped <= {"reasoning_tokens", "ingested_at", "is_exact", "admin_request_count",
+                       "admin_context_window", "organization_scope", "grok_turn_elapsed_ms", "credit_usage"}, dropped
+    assert current == [{key: value for key, value in event.items() if key not in dropped} for event in baseline]
 
 
 def test_empty_db_and_no_active_cycles_equivalence(tmp_path: Path) -> None:
@@ -2078,12 +2086,12 @@ def test_load_usage_events_ordering_bounds_and_telemetry_defaulting(tmp_path: Pa
 
         base_priced = _baseline_load_priced_usage_events(conn, t0, t2)
         curr_priced = load_priced_usage_events(conn, t0, t2)
-        assert curr_priced == base_priced
+        _assert_same_events(curr_priced, base_priced)
         assert [r["raw_id"] for r in curr_priced] == ["p-start", "p-mid", "p-bucket"]
 
         base_unpriced = _baseline_load_unpriced_usage_events(conn, t0, t2)
         curr_unpriced = load_unpriced_usage_events(conn, t0, t2)
-        assert curr_unpriced == base_unpriced
+        _assert_same_events(curr_unpriced, base_unpriced)
         assert [r["raw_id"] for r in curr_unpriced] == ["u-ok", "u-inc"]
         assert [r["telemetry_complete"] for r in curr_unpriced] == [True, False]
         assert all(isinstance(r["telemetry_complete"], bool) for r in curr_unpriced)

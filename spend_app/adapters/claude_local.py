@@ -748,6 +748,9 @@ def _ingest(*, database_path: Path, pricing: PricingEngine, session_glob: str) -
                 standing[cache_key] = cached_quarantined
             continue
         path = path or Path(file_name)
+        if file_cache.known_malformed(cache_key, stat):
+            issues.append("claude_file_malformed")
+            continue
         try:
             reasons = Counter()
             session, events, total_events, unusable, _partial_history, raw_usage_lines, next_tail = _parse_for_ingest(
@@ -755,6 +758,10 @@ def _ingest(*, database_path: Path, pricing: PricingEngine, session_glob: str) -
             )
         except OSError:
             issues.append("claude_file_unavailable")
+            continue
+        except Exception as exc:  # noqa: BLE001 -- one malformed file must not stop the others
+            file_cache.note_malformed(cache_key, signature, SOURCE, exc)
+            issues.append("claude_file_malformed")
             continue
         if unusable > cached_quarantined:
             # Only records this file never had before are this pass's problem.

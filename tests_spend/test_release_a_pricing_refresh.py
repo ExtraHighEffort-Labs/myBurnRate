@@ -7,10 +7,11 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
+from spend_app.pricing import PricingEngine
 from spend_app.pricing_refresh import (
+    card_expiries,
     draft_refresh,
     expiring_cards,
-    load_card_expiries,
     parse_snapshot,
 )
 
@@ -222,6 +223,21 @@ prices:
 """,
         encoding="utf-8",
     )
-    cards = load_card_expiries(tmp_path)
+    cards = card_expiries(PricingEngine.load(tmp_path).prices)
     assert len(cards) == 1
     assert cards[0]["effective_to"] == datetime(2026, 9, 9, 16, 0, tzinfo=UTC)
+
+
+def test_a_card_with_a_successor_is_not_expiring():
+    """A dated price change is a handover, not a gap: the health check warned about it."""
+    source = "https://ai.google.dev/gemini-api/docs/pricing"
+    row = {"model_key": "g", "input_per_mtok": 1, "cached_input_per_mtok": 0, "cache_write_per_mtok": 0, "output_per_mtok": 2, "source_url": source}
+    handover = [
+        {**row, "effective_from": "2026-08-01", "effective_to": "2026-09-10"},
+        {**row, "effective_from": "2026-09-10", "input_per_mtok": 3},
+    ]
+    gap = [{**handover[0]}, {**handover[1], "effective_from": "2026-09-12"}]
+    expected = [([], handover), ([datetime(2026, 9, 10, tzinfo=UTC)], gap)]
+    for ends, prices in expected:
+        engine = PricingEngine.from_documents([(Path("g.yaml"), {"provider": "google", "exactness": "derived", "prices": prices})])
+        assert [card["effective_to"] for card in card_expiries(engine.prices)] == ends

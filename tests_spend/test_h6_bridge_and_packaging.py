@@ -223,7 +223,7 @@ def test_desktop_bridge_public_method_allowlist_and_removed_setup_routes(
         "opacity_state", "open_external", "preview_range", "quit_app", "refresh_pricing",
         "remove_computer", "remove_profile", "rename_profile", "restart_service",
         "publish_effective_theme", "run_diagnostics_health", "run_diagnostics_repair",
-        "run_setup_scan", "save_analytics_window", "save_period", "save_provider_order",
+        "run_setup_scan", "save_analytics_window", "save_dismissed_plans", "save_period", "save_provider_order",
         "send_test_notification", "service_start_state", "set_account_email",
         "set_auto_fade", "set_close_to_tray", "set_close_to_tab", "set_glass_window",
         "set_hide_from_taskbar", "set_hud_density", "set_hud_mini",

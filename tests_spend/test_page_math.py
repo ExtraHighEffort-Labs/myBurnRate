@@ -209,6 +209,14 @@ def chips(html: str) -> list[str]:
     return re.findall(r'<span class="plan-roi-badge[^"]*">([^<]*)</span>', html)
 
 
+def test_a_count_that_rounds_up_to_the_next_unit_uses_that_unit(tmp_path):
+    counts = [999, 999_949, 999_950, 1_200_000, 999_949_999, 999_950_000]
+
+    out = run_page(tmp_path, "return fixture.counts.map(fmtTokens);", fixture={"counts": counts})
+
+    assert out == ["999", "999.9K", "1.0M", "1.2M", "999.9M", "1.00B"]
+
+
 # ---- T8a-1: the headline of a period whose usage has no price ----------------------
 
 

@@ -38,6 +38,7 @@ async function boot() {
     state.idleOpacity = Number.isFinite(Number(init.idleOpacity)) ? Number(init.idleOpacity) : 0.38;
     state.pillLimit = init.pillLimit ? String(init.pillLimit) : null;
     state.providerOrder = Array.isArray(init.providerOrder) ? init.providerOrder : [];
+    state.dismissedPlans = Array.isArray(init.dismissedPlans) ? init.dismissedPlans.map(String) : [];
     state.demo = !!init.demo;
     if (init.glass && typeof init.glass === "object") applyGlassState(init.glass);
     if (init.theme === "system" || init.theme === "light" || init.theme === "dark") {
@@ -451,7 +452,14 @@ function renderDiagnosticsView() {
       parts.push(`Last collection pass ${beat.lastPassSeconds}s, ${diagAgoText(beat.lastPassAgeSeconds)} ago`);
     }
     if (fresh?.sync) {
-      parts.push(fresh.sync.failing ? "Hub sync failing" : `Hub sync ${diagAgoText(fresh.sync.ageSeconds)} ago`);
+      parts.push(fresh.sync.failing ? "Hub sync failing"
+        : fresh.sync.ageSeconds === null || fresh.sync.ageSeconds === undefined ? "Hub has not synced yet"
+        : `Hub sync ${diagAgoText(fresh.sync.ageSeconds)} ago`);
+    }
+    if (fresh?.prices) {
+      const checked = Date.parse(fresh.prices.confirmedAt || "");
+      parts.push(Number.isFinite(checked) ? `Prices checked ${diagAgoText(Math.max(0, (Date.now() - checked) / 1000))} ago`
+        : fresh.prices.enabled ? "Prices from this version" : "Live prices off");
     }
     if (fresh?.hub?.version) {
       parts.push(`Hub ${fresh.hub.version}${fresh.hub.matches === false && fresh.version ? `, this computer ${fresh.version}` : ""}`);
@@ -972,13 +980,14 @@ async function shareWeek() {
   }
 }
 
-function getDismissedPlans() {
-  try {
-    const raw = JSON.parse(localStorage.getItem("burnrate:hud-dismissed-plans") || "[]");
-    return Array.isArray(raw) ? raw.map(String) : [];
-  } catch (err) {
-    return [];
-  }
+// The page has no storage of its own here, so the host keeps dismissed suggestions.
+function rememberDismissedPlan(laneKey) {
+  state.dismissedPlans = [...new Set([...state.dismissedPlans, String(laneKey)])];
+  if (!apiHas("save_dismissed_plans")) return;
+  window.pywebview.api.save_dismissed_plans(state.dismissedPlans).then(
+    res => { if (!res?.ok) showToast("This suggestion may come back: it could not be saved"); },
+    () => showToast("This suggestion may come back: it could not be saved")
+  );
 }
 
 // An older setup read can return after a save, a dismissal or a newer read.
@@ -1008,7 +1017,7 @@ async function checkSuggestedPlan(force = false) {
     if (!res?.ok || !res.check) return;
     state.lastPlanCheckAt = Date.now();
     const suggestions = res.check.plans?.suggestions || [];
-    const dismissed = new Set(getDismissedPlans());
+    const dismissed = new Set(state.dismissedPlans);
     const sug = suggestions.find(item => !dismissed.has(String(item.lane || item.tool_key || "")));
     if (!sug) {
       banner.hidden = true;
@@ -1128,8 +1137,7 @@ async function checkSuggestedPlan(force = false) {
     document.getElementById("quickPlanDismissBtn").addEventListener("click", () => {
       if (state.savingQuickPlan) return;
       ++suggestionRevision;
-      const next = [...new Set([...getDismissedPlans(), laneKey])];
-      try { localStorage.setItem("burnrate:hud-dismissed-plans", JSON.stringify(next)); } catch (err) {}
+      rememberDismissedPlan(laneKey);
       banner.hidden = true;
       banner.innerHTML = "";
       delete banner.dataset.planKey;
@@ -1306,6 +1314,7 @@ window.triggerRefreshPricing = async function(triggerBtn = null) {
       } else {
         msg = "Pricing is up to date";
       }
+      if (res.feed === "unreachable") msg += " · latest prices could not be downloaded";
       showToast(msg);
       announce(msg);
       clearClientViewCaches();

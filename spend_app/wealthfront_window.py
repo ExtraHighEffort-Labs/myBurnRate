@@ -136,6 +136,11 @@ class _UsageExtras(NamedTuple):
     hud_usage: dict | None
 
 
+def _plan_keys(value) -> list[str]:
+    items = value if isinstance(value, list) else []
+    return list(dict.fromkeys(key.strip()[:128] for key in items if isinstance(key, str) and key.strip()))[:200]
+
+
 class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
     """In-process Python bridge exposed to the local WebView2 UI."""
 
@@ -211,6 +216,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             if isinstance(raw_order, list)
             else []
         )
+        self._dismissed_plans = _plan_keys(saved.get("dismissedPlans"))
         self._theme = normalize_theme(saved.get("theme"))
         self._close_to_tray = bool(saved.get("closeToTray", True))
         self._close_to_tab = bool(saved.get("closeToTab", True))
@@ -337,6 +343,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             "glass": self.glass_state(),
             "idleOpacity": round(self._idle_opacity, 2),
             "providerOrder": list(self._provider_order),
+            "dismissedPlans": list(self._dismissed_plans),
             "demo": self._demo,
             "theme": self._theme,
             "closeToTray": self._close_to_tray,
@@ -723,6 +730,14 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         if period in PERIOD_LABELS and not self.save_analytics_window(period)["ok"]:
             return {"ok": False, "error": "Could not save the selected period."}
         return {"ok": True}
+
+    def save_dismissed_plans(self, keys: list[str]) -> dict:
+        """Plan suggestions this person closed; they stay closed after a restart."""
+        cleaned = _plan_keys(keys)
+        if not self._prefs.update({"dismissedPlans": cleaned}):
+            return {"ok": False, "error": "Could not save this choice."}
+        self._dismissed_plans = cleaned
+        return {"ok": True, "dismissedPlans": list(cleaned)}
 
     def save_provider_order(self, order: list[str]) -> dict:
         if not isinstance(order, list):

@@ -26,7 +26,7 @@ from spend_app import __version__, db, pricing_audit, pricing_refresh
 from spend_app.config import default_logs_path
 from spend_app.connection_paths import is_name_surrogate
 from spend_app.local_access import protect_file
-from spend_app.pricing import PricingEngine
+from spend_app.price_feed import load_pricing
 
 LOGGER = logging.getLogger(__name__)
 
@@ -406,7 +406,7 @@ def _check_pricing(
     settings, *, db_path: Path, db_readable: bool, now_dt: datetime
 ) -> tuple[dict, int]:
     try:
-        engine = PricingEngine.load(settings.pricing_path)
+        engine = load_pricing(settings)
     except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
         return (
             {
@@ -432,7 +432,10 @@ def _check_pricing(
     if db_readable and db_path.is_file() and not _is_symlink_or_surrogate(db_path):
         try:
             audit_res = pricing_audit.audit(db_path, engine, now=now_dt)
-            unpriced_models = int(audit_res.get("modelsWithoutCurrentRate") or 0)
+            # A retired model whose records are all priced needs nothing.
+            unpriced_models = sum(
+                1 for row in audit_res.get("models") or [] if int(row.get("missingRateRecords") or 0) > 0
+            )
         except (sqlite3.DatabaseError, OSError, ValueError, KeyError, TypeError):
             return (
                 {
@@ -448,7 +451,7 @@ def _check_pricing(
     expiring_soon_count = 0
     try:
         expiring_all = pricing_refresh.expiring_cards(
-            pricing_refresh.load_card_expiries(settings.pricing_path), now=now_dt
+            pricing_refresh.card_expiries(engine.prices), now=now_dt
         )
         soon_cutoff = _iso_utc(now_dt + timedelta(days=EXPIRING_WARN_DAYS))
         expiring_soon_count = sum(
@@ -686,7 +689,7 @@ def _repair_refresh_pricing(settings, *, client=None) -> dict:
                 "detail": "Could not refresh pricing via local service.",
             }
     try:
-        engine = PricingEngine.load(settings.pricing_path)
+        engine = load_pricing(settings)
         if not engine.prices:
             return {
                 "id": "refresh_pricing",

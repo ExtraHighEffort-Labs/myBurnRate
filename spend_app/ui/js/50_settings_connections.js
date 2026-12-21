@@ -205,6 +205,7 @@ function sourcesEditorHasActiveDraft() {
 }
 
 let settingsRequest = 0;
+let settingsRepaintDue = false;
 async function refreshSettingsData() {
   if (!apiAvailable()) return;
   const request = ++settingsRequest;
@@ -218,7 +219,11 @@ async function refreshSettingsData() {
   if (request !== settingsRequest) return;
   if (res && res.ok) {
     state.settingsData = res;
-    if (state.settingsOpen && state.settingsTab !== "plans" && !sourcesEditorHasActiveDraft()) renderSettingsBody();
+    if (state.settingsOpen && state.settingsTab !== "plans" && !sourcesEditorHasActiveDraft()) {
+      // A repaint would close a menu under the pointer. closeCpSelect does it instead.
+      if (document.querySelector("#sheetBody .cp-select.open")) settingsRepaintDue = true;
+      else renderSettingsBody();
+    }
   } else if (res && res.error) {
     showToast(res.error);
   }

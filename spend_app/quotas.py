@@ -1512,12 +1512,12 @@ from spend_app.capacity_forecast import record_balance_sample, record_pace_sampl
 def _sync_after_update(path, *, kind: str, settings=None, pricing=None) -> None:
     """Best-effort follow-up without hiding configuration/programming errors."""
     from spend_app.config import load_settings
-    from spend_app.pricing import PricingEngine
+    from spend_app.price_feed import load_pricing
     from spend_app.setup_wizard import maybe_run_configured_spoke_sync
 
     try:
         configured = settings if settings is not None else replace(load_settings(), database_path=path)
-        engine = pricing if pricing is not None else PricingEngine.load(configured.pricing_path)
+        engine = pricing if pricing is not None else load_pricing(configured)
         result = maybe_run_configured_spoke_sync(configured, engine)
         if isinstance(result, dict) and result.get("ok") is False:
             LOG.warning("Immediate %s sync failed; periodic sync will retry", kind)

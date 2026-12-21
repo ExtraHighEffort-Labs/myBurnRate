@@ -1570,6 +1570,7 @@ window.h5ConfirmRemoveComputer = async function(id) {
         }
       }
       showToast("Computer removed");
+      if (state.machine === mid) selectScope("all");
       if (!h5PatchSignedIn("machines")) h5RenderComputersTabIfOpen();
     } else {
       state.accountError = h5NormalizeErr(res, "Could not remove computer.");

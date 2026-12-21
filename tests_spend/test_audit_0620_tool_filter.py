@@ -175,7 +175,7 @@ def _two_plans_both_in_use(tmp_path):
 
 def test_waste_is_the_same_whichever_tool_is_selected(tmp_path):
     database, pricing, now, worth, quotas = _two_plans_both_in_use(tmp_path)
-    assert worth == {"claude-code": 240.0, "codex": 280.0}
+    assert worth == {"claude-code": 240.0, "codex": 380.0}
 
     by_tool = {
         tool: _summary(database, pricing, "30d", tool, now, quotas=quotas)
@@ -183,7 +183,7 @@ def test_waste_is_the_same_whichever_tool_is_selected(tmp_path):
     }
 
     waste = by_tool["all"]["waste"]
-    assert waste["perDay"] == 6.45
+    assert waste["perDay"] == 7.35
     assert [item["key"] for item in waste["items"]] == ["cache_gap"]
     # Before the fix: 10.27 with "Claude Max ... $0.00 of reference usage this
     # month" under the Codex filter, and 9.52 naming ChatGPT Pro under the other.
@@ -199,10 +199,10 @@ def test_the_tool_filter_still_narrows_the_cards_that_belong_to_the_tool(tmp_pat
 
     assert [tool["key"] for tool in codex["tools"]] == ["codex"]
     assert [model["toolKey"] for model in codex["models"]] == ["codex"]
-    assert codex["totals"]["trackedValue"] == 280.0
+    assert codex["totals"]["trackedValue"] == 380.0
     # "Plans against value" compares the selected tool with its own plan.
-    assert codex["projected"]["value"] == 280.0
-    assert everything["projected"]["value"] == 520.0
+    assert codex["projected"]["value"] == 380.0
+    assert everything["projected"]["value"] == 620.0
     assert codex["projected"]["planCost"] == pytest.approx(
         everything["projected"]["planCost"] / 2
     )
@@ -256,7 +256,7 @@ def test_pay_as_you_go_card_keeps_its_month_to_date_under_another_tool(tmp_path)
 
 
 def _codex_last_night_and_this_morning(tmp_path):
-    """09:00 in New York: $28.00 of Codex at 20:00 yesterday, $0.80 at 08:00 today."""
+    """09:00 in New York: $38.00 of Codex at 20:00 yesterday, $1.10 at 08:00 today."""
     settings = make_settings(tmp_path / "today.db")
     assert settings.timezone == NEW_YORK
     initialize(settings.database_path)
@@ -283,7 +283,7 @@ def _codex_last_night_and_this_morning(tmp_path):
             100_000,
             20_000,
         )
-    assert (last_night, this_morning) == (28.0, 0.8)
+    assert (last_night, this_morning) == (38.0, 1.1)
     return settings, pricing, now
 
 
@@ -296,7 +296,7 @@ def test_tool_filtered_1d_summary_carries_that_tool_since_local_midnight(tmp_pat
 
     # What 1d means has not changed: the last 24 hours.
     assert codex["window"]["from"] == "2026-12-06T14:00:00Z"
-    assert codex["totals"]["trackedValue"] == 28.8
+    assert codex["totals"]["trackedValue"] == 39.1
     # The headline's figures cover the span of the unfiltered Today headline.
     today = codex["today"]
     assert today["window"] == {
@@ -308,17 +308,17 @@ def test_tool_filtered_1d_summary_carries_that_tool_since_local_midnight(tmp_pat
     }
     assert report["activeFrom"] == "2026-12-07T05:00:00Z"
     assert today["totals"] == {
-        "trackedValue": 0.8,
-        "knownValue": 0.8,
+        "trackedValue": 1.1,
+        "knownValue": 1.1,
         "tokens": 120_000,
         "records": 1,
         "cacheReusePct": 0.0,
     }
-    assert today["totals"]["trackedValue"] <= report["total"]["valueUsd"] == 0.8
+    assert today["totals"]["trackedValue"] <= report["total"]["valueUsd"] == 1.1
     # One bar per started hour since midnight: ten bars of 54 minutes, and the
     # 08:00 call falls in the ninth (07:12 to 08:06).
     assert [bar["label"] for bar in today["series"]][:2] == ["00:00", "00:54"]
-    assert [bar["bucketUsd"] for bar in today["series"]] == [0.0] * 8 + [0.8, 0.0]
+    assert [bar["bucketUsd"] for bar in today["series"]] == [0.0] * 8 + [1.1, 0.0]
     assert [bar["total"] for bar in today["series"]] == [0.0] * 8 + [120_000.0, 0.0]
     assert all(bar["bucketUsdComplete"] for bar in today["series"])
 
@@ -383,11 +383,11 @@ def test_since_midnight_block_does_not_price_usage_that_has_no_price(tmp_path):
 
     # A known subtotal, never a complete total and never a measured zero.
     assert today["totals"]["trackedValue"] is None
-    assert today["totals"]["knownValue"] == 0.8
+    assert today["totals"]["knownValue"] == 1.1
     assert today["totals"]["tokens"] == 125_000 and today["totals"]["records"] == 2
     # 08:03 is in the same bar as the priced 08:00 call.
     shared_bar = today["series"][8]
-    assert shared_bar["bucketUsd"] == 0.8 and shared_bar["bucketUsdComplete"] is False
+    assert shared_bar["bucketUsd"] == 1.1 and shared_bar["bucketUsdComplete"] is False
 
 
 def test_since_midnight_block_covers_all_25_hours_of_the_day_the_clocks_go_back(
@@ -520,8 +520,8 @@ def _window_summary(key: str, start: str, end: str, value: float) -> dict:
 
 
 # Codex over the last 24 hours, as a 1d summary has always been.
-CODEX_1D = _window_summary("1d", "2026-12-06T14:00:00Z", "2026-12-07T14:00:00Z", 28.8)
-CODEX_1D["series"] = _bars(28.0, 0.8)
+CODEX_1D = _window_summary("1d", "2026-12-06T14:00:00Z", "2026-12-07T14:00:00Z", 39.1)
+CODEX_1D["series"] = _bars(38.0, 1.1)
 # What a 0.6.21 hub adds to it: Codex since local midnight.
 CODEX_SINCE_MIDNIGHT = {
     "window": {
@@ -529,8 +529,8 @@ CODEX_SINCE_MIDNIGHT = {
         "from": "2026-12-07T05:00:00Z",
         "to": "2026-12-07T14:00:00Z",
     },
-    "totals": _totals(0.8, 120_000, 40.0, records=1),
-    "series": _bars(0.0, 0.8),
+    "totals": _totals(1.1, 120_000, 40.0, records=1),
+    "series": _bars(0.0, 1.1),
 }
 
 
@@ -566,16 +566,16 @@ def test_today_headline_filtered_to_a_tool_reads_since_midnight(tmp_path):
         "plans": "1.9× of plan cost",
         "timeline": None,
     }
-    # Before the fix: "Today", "$28.80", against $2.30 for every tool together.
+    # Before the fix: "Today", "$39.10", against $2.30 for every tool together.
     assert out["codex"] == {
         "title": "Today",
-        "value": "$0.80",
+        "value": "$1.10",
         "tokens": "120.0K tokens filtered to Codex",
         "cache": "40%",
-        # $0.80 over the nine hours since midnight; plans are an all-tools figure.
-        "rate": "$0.09 per hour",
+        # $1.10 over the nine hours since midnight; plans are an all-tools figure.
+        "rate": "$0.12 per hour",
         "plans": "— all tools",
-        "timeline": [0, 0.8],
+        "timeline": [0, 1.1],
     }
 
 
@@ -591,12 +591,12 @@ def test_today_headline_from_a_hub_without_the_block_is_titled_last_24_hours(
 
     assert out["codex"] == {
         "title": "Last 24 hours",
-        "value": "$28.80",
+        "value": "$39.10",
         "tokens": "2.5M tokens filtered to Codex",
         "cache": "55%",
-        "rate": "$1.20 per hour",
+        "rate": "$1.63 per hour",
         "plans": "— all tools",
-        "timeline": [28, 28.8],
+        "timeline": [38, 39.1],
     }
 
 
@@ -661,11 +661,11 @@ def test_page_shows_what_the_server_sends_for_the_audit_scenario(tmp_path):
 
     shown = {name: [row["title"], row["value"]] for name, row in out.items()}
     assert shown == {
-        "every tool": ["Today", "$0.80"],
-        "codex": ["Today", "$0.80"],
-        "codex, older hub": ["Last 24 hours", "$28.80"],
+        "every tool": ["Today", "$1.10"],
+        "codex": ["Today", "$1.10"],
+        "codex, older hub": ["Last 24 hours", "$39.10"],
     }
     assert out["codex"]["tokens"] == "120.0K tokens filtered to Codex"
-    assert out["codex"]["rate"] == "$0.09 per hour"
-    assert out["codex"]["timeline"][-1] == 0.8
-    assert out["codex, older hub"]["timeline"][-1] == pytest.approx(28.8)
+    assert out["codex"]["rate"] == "$0.12 per hour"
+    assert out["codex"]["timeline"][-1] == 1.1
+    assert out["codex, older hub"]["timeline"][-1] == pytest.approx(39.1)

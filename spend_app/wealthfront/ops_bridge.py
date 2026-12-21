@@ -1136,6 +1136,7 @@ class _OpsBridgeMixin:
                 "remainingUnpriced": int(res.get("remainingUnpriced") or 0),
                 "expiringSoon": list(res.get("expiringSoon") or []),
                 "updateAvailable": bool(res.get("updateAvailable") or cached_update),
+                "feed": str(res.get("feed") or ""),
                 "error": None,
             }
         except DesktopError as exc:

@@ -107,14 +107,13 @@ def is_charge_only(event: Mapping[str, Any]) -> bool:
     """Provider charge without defensible measured reference components."""
     if event.get("charge_only") is True or event.get("reference_eligible") is False:
         return True
-    tokens = measured_tokens(event)
+    # Almost no event carries a reported charge, so that is checked before counting tokens.
+    if _decimal(event.get("cost_usd")) is None or measured_tokens(event) > 0:
+        return False
     computed = _decimal(event.get("computed_cost_usd"))
     if computed is None:
         computed = _decimal(event.get("computed_total"))
-    reported = _decimal(event.get("cost_usd"))
-    if tokens <= 0 and reported is not None and (computed is None or computed == ZERO):
-        return True
-    return False
+    return computed is None or computed == ZERO
 
 
 def is_noncomparable(event: Mapping[str, Any]) -> bool:
@@ -132,8 +131,9 @@ def resolve_event_reference_usd(
 ) -> Decimal | None:
     """Defensible reference USD for one event.
 
-    Uses stored ``computed_cost_usd`` (event-time pricing) when present.
-    Optionally prices token components via ``PricingEngine`` at event time.
+    Prices the token components with the card in effect at event time, as every other
+    screen does, so a corrected or added card moves this report with them. The value
+    stored at ingest is only for an event that no card (or no engine) can price now.
     Never falls back to provider-reported ``cost_usd``.
     """
     if is_api_only_source(event.get("source")):
@@ -146,15 +146,19 @@ def resolve_event_reference_usd(
     if not event.get("telemetry_complete", True):
         return None
 
+    live = _card_value_usd(event, pricing)
+    if live is not None:
+        return live
     computed = _decimal(event.get("computed_cost_usd"))
     if computed is None:
         computed = _decimal(event.get("computed_total"))
     if computed is None:
         computed = _decimal(event.get("reference_value_usd"))
-    if computed is not None:
-        return computed if computed >= ZERO else None
+    return computed if computed is not None and computed >= ZERO else None
 
-    if pricing is None:
+
+def _card_value_usd(event: Mapping[str, Any], pricing: PricingEngine | None) -> Decimal | None:
+    if pricing is None or event.get("input_tokens") is None:
         return None
     when = _parse_when(event)
     model_key = event.get("model_key")

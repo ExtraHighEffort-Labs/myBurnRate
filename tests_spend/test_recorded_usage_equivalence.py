@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import math
 from datetime import UTC, datetime, time, timedelta
+from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -28,7 +29,7 @@ from spend_app.hud_data import (
     repo_breakdown,
     window_burn,
 )
-from spend_app.organization import organization_scope, scoped_raw_id
+from spend_app.organization import ORGANIZATION_SOURCES, organization_scope, scoped_raw_id
 from spend_app.pricing import PricingEngine, snapshot_pricing
 from spend_app.timeutil import epoch_micros, iso_utc
 
@@ -36,20 +37,26 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _old_recorded_usage(settings, pricing, *, now: datetime, machine: str = "all") -> dict:
-    # Baseline from git show 7c90b0d:spend_app/hud_data.py
+    # Baseline from git show 7c90b0d:spend_app/hud_data.py, without organization usage (since 0.6.39)
     pricing = snapshot_pricing(pricing)
     zone = ZoneInfo(settings.timezone)
     local_now = now.astimezone(zone)
     today_start = datetime.combine(local_now.date(), time.min, zone).astimezone(UTC)
     with connect_readonly(settings.database_path) as connection:
-        today = aggregate._tracked_value(connection, pricing, today_start, now, "all", settings.timezone,
-                                         cap_date=local_now.date(), machine=machine)
-        burn, average = aggregate._seven_day_pace(connection, pricing, now, settings.timezone, machine)
+        personal = [
+            event for event in aggregate.usage_projection(connection, pricing, today_start, now, machine=machine)
+            if event["source"] not in ORGANIZATION_SOURCES
+        ]
+        today = aggregate._tracked_from_loaded(enriched=personal, subscriptions=Decimal(0), pricing=pricing,
+                                               enriched_unpriced=[])
+        burn, average = aggregate._seven_day_pace(connection, pricing, now, settings.timezone, machine,
+                                                  organizations=False)
         mix = aggregate.TokenMix()
         # The local day can exceed 24 hours at a DST transition. Keep the
         # cache statistic's rolling day and the repository calendar day apart.
         recent_start = now - timedelta(days=1)
         recent = aggregate.usage_projection(connection, pricing, min(today_start, recent_start), now, machine=machine)
+        recent = [event for event in recent if event["source"] not in ORGANIZATION_SOURCES]
         for event in recent:
             if event["when"] < recent_start:
                 continue

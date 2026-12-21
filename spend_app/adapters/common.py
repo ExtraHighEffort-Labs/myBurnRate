@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Callable, Iterable
 
+from spend_app.adapters.local_common import MAX_TOKENS
 from spend_app.db import (
     EXACT_USAGE_SOURCES,
     ProviderCostBucket,
@@ -18,6 +19,7 @@ from spend_app.db import (
     initialize,
     record_coverage_gap,
     record_pricing_gap,
+    storable_text,
     sync_model_prices,
     upsert_cost_bucket,
     upsert_usage_event,
@@ -578,6 +580,11 @@ def _usage_delta(connection: sqlite3.Connection, start: int, end: int, *, resume
     ).fetchone()[0]
 
 
+def _storable(row: UsageRow) -> UsageRow:
+    clean = {name: storable_text(getattr(row, name)) for name in ("model_key", "project", "session_id", "raw_id")}
+    return replace(row, **clean) if any(value != getattr(row, name) for name, value in clean.items()) else row
+
+
 def persist_rows(
     *,
     database_path: Path,
@@ -626,7 +633,12 @@ def persist_rows(
             if PRESERVE_EXISTING_TOOL_KEYS.get() and usage_rows:
                 usage_rows = _preserve_existing_tool_keys(connection, usage_rows)
             issues = tuple(issues)
+            usage_rows = tuple(map(_storable, usage_rows))
             for row in usage_rows:
+                if max(row.input_tokens, row.cached_input_tokens, row.cache_write_tokens, row.output_tokens,
+                       row.unclassified_tokens) > MAX_TOKENS:
+                    quarantined += 1
+                    continue
                 if not row.telemetry_complete or row.unclassified_tokens:
                     try:
                         pricing.resolve(row.model_key, row.occurred_at)

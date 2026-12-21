@@ -1241,10 +1241,11 @@ def test_browser_quick_plan_banner_confirm_and_dismiss(tmp_path):
     const banner = document.getElementById('hudQuickPlan');
     const firstCopy = banner.textContent.replace(/\\s+/g, ' ').trim();
 
-    // 1. Dismiss first suggestion -> stored in localStorage, shows second suggestion
+    // 1. Dismiss first suggestion -> kept by the host, shows second suggestion
+    window.pywebview.api.save_dismissed_plans = async keys => { window.__dismissedPlans = keys; return { ok: true }; };
     document.getElementById('quickPlanDismissBtn').click();
     await until(() => banner.textContent.includes('Codex Pro'));
-    const dismissedAfterOne = JSON.parse(localStorage.getItem('burnrate:hud-dismissed-plans') || '[]');
+    const dismissedAfterOne = window.__dismissedPlans;
     const secondCopy = banner.textContent.replace(/\\s+/g, ' ').trim();
 
     // 2. Confirm second suggestion -> calls confirm_suggested_plan, hides banner, refreshes usage
@@ -1281,7 +1282,8 @@ def test_browser_quick_plan_banner_confirm_and_dismiss(tmp_path):
 @browser
 def test_browser_quick_plan_skips_pre_dismissed_plans(tmp_path):
     api_js = """
-    localStorage.setItem('burnrate:hud-dismissed-plans', JSON.stringify(['claude-code']));
+    const initialState = api.get_initial_state;
+    api.get_initial_state = async () => ({ ...(await initialState()), dismissedPlans: ['claude-code'] });
     api.get_setup_check = async function() {
       return {
         ok: true,

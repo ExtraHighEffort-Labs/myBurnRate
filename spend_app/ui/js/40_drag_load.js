@@ -334,6 +334,11 @@ function showUsageFailure(res) {
   badge.classList.remove("pending");
   badge.classList.add("warn");
   document.getElementById("liveText").textContent = "Unavailable";
+  if (state.report && state.report.scope !== "unavailable") {
+    // The last figures stay up, so say how old they are now.
+    document.getElementById("heroMeta").textContent = heroMetaText(state.report);
+    if (dragState.pointerId === null) renderChart(false);
+  }
   showFirstLoadFailure(parts.code || "");
 }
 
@@ -345,6 +350,10 @@ function showFirstLoadFailure(code = "") {
   document.getElementById("heroValue").textContent = "Unavailable";
   document.getElementById("heroTokens").textContent = "Usage could not be loaded";
   document.getElementById("heroTokensContext").textContent = "";
+  const list = document.getElementById("providerList");
+  if (list.querySelector(".limits-skel")) {
+    list.innerHTML = '<p class="results-empty">Your providers appear here once usage loads.</p>';
+  }
   const heroMeta = document.getElementById("heroMeta");
   if (code === "APP-901") {
     heroMeta.innerHTML = 'Local tracker stopped responding. <button class="btn-secondary recovery-btn" id="firstLoadRestartBtn" type="button" data-recovery-action="restart_service">Restart service</button>';

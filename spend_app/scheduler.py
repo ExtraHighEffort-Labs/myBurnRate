@@ -870,6 +870,19 @@ def create_scheduler(settings: Settings, pricing: PricingEngine, *, history_acti
         max_instances=1,
     )
 
+    from spend_app import price_feed
+
+    if price_feed.enabled(settings):
+        scheduler.add_job(
+            lambda: price_feed.keep_current(settings, pricing, collector_worker=worker),
+            "interval",
+            minutes=price_feed.INTERVAL_MINUTES,
+            id="price-feed",
+            coalesce=True,
+            max_instances=1,
+            next_run_time=datetime.now(UTC) + timedelta(seconds=45),
+        )
+
     # The native usage utility needs collection and multi-computer sync only.
     # Existing deployments retain their configured dashboard/HUD jobs.
     if os.getenv("BURNRATE_USAGE_ONLY") == "1":

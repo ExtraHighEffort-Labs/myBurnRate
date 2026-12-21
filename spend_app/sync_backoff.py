@@ -32,6 +32,7 @@ class _BackoffEntry:
     next_retry_at: datetime | None = None
     last_error: str | None = None
     updated_at: datetime | None = None
+    retried_after_read: bool = False
 
 
 _LOCK = threading.Lock()
@@ -155,7 +156,10 @@ def clear_hub_unreachable_backoff(
     database_path: Path | str,
     hub_url: str,
 ) -> bool:
-    """Clear an active ``hub_unreachable`` backoff once the hub responds to a read.
+    """End an active ``hub_unreachable`` wait once the hub responds to a read.
+
+    Only once until a push succeeds: when reads work but pushes keep failing, the
+    dashboard's reads would otherwise cancel every wait and each pass would stall.
 
     Never clears ``hub_rejected`` circuits (which depend on the machine token rather
     than the owner session) or ``sync_failed`` backoffs (such as 429/503 Retry-After
@@ -164,9 +168,11 @@ def clear_hub_unreachable_backoff(
     key = (_db_key(database_path), _hub_key(hub_url))
     with _LOCK:
         entry = _STATE.get(key)
-        if entry is None or entry.circuit_open or entry.last_error != "hub_unreachable":
+        if (entry is None or entry.circuit_open or entry.last_error != "hub_unreachable"
+                or entry.next_retry_at is None or entry.retried_after_read):
             return False
-        _STATE.pop(key, None)
+        entry.next_retry_at = None
+        entry.retried_after_read = True
         return True
 
 
@@ -188,8 +194,9 @@ def record_spoke_sync_failure(
         existing = _STATE.get(key)
         if existing is not None and existing.token_fingerprint == token_fingerprint:
             failures = existing.consecutive_failures + 1
+            retried = existing.retried_after_read
         else:
-            failures = 1
+            failures, retried = 1, False
 
         if normalized_code == "hub_rejected":
             entry = _BackoffEntry(
@@ -228,6 +235,7 @@ def record_spoke_sync_failure(
                 next_retry_at=current_now + timedelta(seconds=delay_seconds),
                 last_error=normalized_code,
                 updated_at=current_now,
+                retried_after_read=retried,
             )
 
         _STATE[key] = entry
