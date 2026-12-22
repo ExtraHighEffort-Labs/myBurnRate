@@ -41,6 +41,80 @@ def _claude_rows(database, lane="usage_events"):
         )]
 
 
+def _fork_usage():
+    cache = {"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 56}
+    original = dict(input_tokens=4, cache_read_input_tokens=269218,
+                    cache_creation_input_tokens=56, output_tokens=1082)
+    return {**dict.fromkeys(original, 0), "cache_creation": cache,
+            "iterations": [dict(original, type="message", cache_creation=cache.copy())]}
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_fork_iterations_repair_saved_conflict_once(tmp_path, monkeypatch, reverse):
+    from spend_app.adapters import claude_local, claude_records
+
+    db = tmp_path / "spend.db"
+    path = tmp_path / "fork.jsonl"
+    pricing = PricingEngine.load(ROOT / "pricing")
+    usage = _fork_usage()
+    original = {**usage, **usage["iterations"][0]}
+    records = [_assistant(usage=usage), _assistant(usage=original)]
+    if reverse:
+        records.reverse()
+    with monkeypatch.context() as old:
+        old.setattr(claude_local, "PARSER_VERSION", "claude-message-5")
+        old.setattr(claude_records, "_message_counts", lambda *_: None)
+        _ingest_assistants(path, db, pricing, *records)
+    prior, = _claude_rows(db, "unpriced_usage_events")
+    assert not prior["telemetry_complete"]
+    for replay in range(2):
+        if replay:
+            path = tmp_path / "copy.jsonl"
+            path.write_bytes((tmp_path / "fork.jsonl").read_bytes())
+        reset_file_cache()
+        ingest(database_path=db, pricing=pricing, session_glob=str(path))
+        row, = _claude_rows(db)
+        assert row["raw_id"] == prior["raw_id"]
+        assert (row["input_tokens"], row["cached_input_tokens"], row["cache_write_1h_tokens"],
+                row["output_tokens"]) == (269222, 269218, 56, 1082)
+        assert not _claude_rows(db, "unpriced_usage_events")
+        with connect(db) as conn:
+            assert not conn.execute("SELECT 1 FROM coverage_gap_events").fetchone()
+
+
+def test_fork_iteration_requires_agreeing_breakdown(tmp_path):
+    usage = _fork_usage()
+    item, = usage["iterations"]
+    for invalid in ([], [item, item], [None], [dict(item, type="redacted")],
+                    [dict(item, output_tokens=True)], [dict(item, cache_creation_input_tokens=57)],
+                    [dict(item, cache_creation={})]):
+        path = tmp_path / "bad.jsonl"
+        path.write_text(json.dumps(_assistant(usage=dict(usage, iterations=invalid))), encoding="utf-8")
+        _, (obs,) = parse_file(path)
+        assert not obs.row.telemetry_complete
+    path.write_text(json.dumps(_assistant(usage=usage)), encoding="utf-8")
+    _, (obs,) = parse_file(path)
+    assert obs.row.telemetry_complete and obs.row.output_tokens == 1082
+    path.write_text(json.dumps(_assistant(usage=dict(usage, input_tokens=7))), encoding="utf-8")
+    _, (obs,) = parse_file(path)
+    assert obs.row.input_tokens == 7 and not obs.row.telemetry_complete
+
+
+def test_conflicting_fork_iterations_stay_unpriced_until_newer_revision(tmp_path):
+    first, second = _fork_usage(), _fork_usage()
+    second["iterations"][0]["output_tokens"] += 1
+    db = tmp_path / "fork.db"
+    pricing = PricingEngine.load(ROOT / "pricing")
+    _ingest_assistants(tmp_path / "a.jsonl", db, pricing, _assistant(usage=first))
+    _ingest_assistants(tmp_path / "b.jsonl", db, pricing, _assistant(usage=second))
+    assert not _claude_rows(db)
+    assert len(_claude_rows(db, "unpriced_usage_events")) == 1
+    revised = dict(first["iterations"][0], output_tokens=100)
+    _ingest_assistants(tmp_path / "c.jsonl", db, pricing, _assistant(second=3, usage=revised))
+    row, = _claude_rows(db)
+    assert row["output_tokens"] == 100
+
+
 def _session_model(database, sid="session"):
     with connect(database) as connection:
         return connection.execute("SELECT model_key FROM sessions WHERE session_id=?", (sid,)).fetchone()[0]

@@ -237,7 +237,7 @@ def test_pinned_key_matches_powershell_verifier_and_parses():
     key = nu.parse_public_key(nu.PUBLIC_KEY_B64)
     assert len(key.key) == 32 and key.key_id[::-1].hex().upper() == "5CACF4C15C1FCD6D"
     assert nu.FEED_URL == (
-        "https://github.com/kamol-nazarov/myBurnRate/releases/latest/download/native-latest.json"
+        "https://github.com/ExtraHighEffort/myBurnRate/releases/latest/download/native-latest.json"
     )
 
 
@@ -384,7 +384,7 @@ def test_invalid_versions_are_refused(bad):
 # harness for feed / download / install
 # ---------------------------------------------------------------------------------------
 
-GH = "https://github.com/kamol-nazarov/myBurnRate/releases"
+GH = "https://github.com/ExtraHighEffort/myBurnRate/releases"
 ASSET_HOST = "https://release-assets.githubusercontent.com/github-production-release-asset/1/abc?sig=1"
 INSTALLER = b"MZ" + bytes(range(256)) * 40
 KEY_SEED = bytes(range(100, 132))
@@ -419,6 +419,23 @@ class Net:
 
 def asset_url(version=NEW_VERSION):
     return f"{GH}/download/v{version}/myBurnRate_{version}_x64-setup.exe"
+
+
+def test_pre_transfer_manifest_is_rewritten_without_contacting_old_owner():
+    _, feed = make_feed()
+    old = "https://github.com/kamol-nazarov/myBurnRate/releases"
+    feed["notes"] = f"See {old}/tag/v{NEW_VERSION}"
+    entry = feed["platforms"][nu.PLATFORM_KEY]
+    entry["url"] = asset_url().replace(GH, old)
+    wheel = nu.wheel_name(NEW_VERSION)
+    feed["wheel"] = dict(entry, url=f"{old}/download/v{NEW_VERSION}/{wheel}")
+    parsed = nu.parse_feed(json.dumps(feed).encode())
+    assert parsed.asset.url == asset_url()
+    assert parsed.notes == f"See {GH}/tag/v{NEW_VERSION}"
+    assert parsed.wheel.url == f"{GH}/download/v{NEW_VERSION}/{wheel}"
+    for url in (old + "/latest", GH + "/../other", GH + "/%2e%2e/other"):
+        with pytest.raises(nu.UpdateError):
+            nu.validate_redirect(url)
 
 
 def make_feed(
@@ -624,23 +641,23 @@ def test_feed_rejects_non_feeds(raw):
     "url",
     [
         asset_url().replace("https://", "http://"),  # not https
-        "https://github.com.evil.example/kamol-nazarov/myBurnRate/releases/download/v1/x.exe",
-        "https://evil.example/kamol-nazarov/myBurnRate/releases/download/v1/x.exe",
-        "https://objects.githubusercontent.com/kamol-nazarov/myBurnRate/releases/download/v1/x.exe",
+        "https://github.com.evil.example/ExtraHighEffort/myBurnRate/releases/download/v1/x.exe",
+        "https://evil.example/ExtraHighEffort/myBurnRate/releases/download/v1/x.exe",
+        "https://objects.githubusercontent.com/ExtraHighEffort/myBurnRate/releases/download/v1/x.exe",
         "https://github.com/someone-else/myBurnRate/releases/download/v1/x.exe",  # foreign repo
         "https://github.com/kamol-nazarov/other/releases/download/v1/x.exe",
-        "https://github.com/kamol-nazarov/myBurnRate/archive/v1.zip",
-        "https://github.com/kamol-nazarov/myBurnRate/releases/latest/download/x.exe",
-        "https://github.com/kamol-nazarov/myBurnRate/releases/download/",
-        "https://github.com/kamol-nazarov/myBurnRate/releases/download/../../../x.exe",
-        "https://github.com/kamol-nazarov/myBurnRate/releases/download/v1/%2e%2e/x.exe",
-        "https://user@github.com/kamol-nazarov/myBurnRate/releases/download/v1/x.exe",
-        "https://github.com:8443/kamol-nazarov/myBurnRate/releases/download/v1/x.exe",
-        "https://github.com/kamol-nazarov/myBurnRate/releases/download/v1/x.exe?x=1",
-        "https://github.com/kamol-nazarov/myBurnRate/releases/download/v1/x.exe#frag",
-        "https://github.com/kamol-nazarov/myBurnRate/releases/download/v1/x y.exe",
-        "ftp://github.com/kamol-nazarov/myBurnRate/releases/download/v1/x.exe",
-        "//github.com/kamol-nazarov/myBurnRate/releases/download/v1/x.exe",
+        "https://github.com/ExtraHighEffort/myBurnRate/archive/v1.zip",
+        "https://github.com/ExtraHighEffort/myBurnRate/releases/latest/download/x.exe",
+        "https://github.com/ExtraHighEffort/myBurnRate/releases/download/",
+        "https://github.com/ExtraHighEffort/myBurnRate/releases/download/../../../x.exe",
+        "https://github.com/ExtraHighEffort/myBurnRate/releases/download/v1/%2e%2e/x.exe",
+        "https://user@github.com/ExtraHighEffort/myBurnRate/releases/download/v1/x.exe",
+        "https://github.com:8443/ExtraHighEffort/myBurnRate/releases/download/v1/x.exe",
+        "https://github.com/ExtraHighEffort/myBurnRate/releases/download/v1/x.exe?x=1",
+        "https://github.com/ExtraHighEffort/myBurnRate/releases/download/v1/x.exe#frag",
+        "https://github.com/ExtraHighEffort/myBurnRate/releases/download/v1/x y.exe",
+        "ftp://github.com/ExtraHighEffort/myBurnRate/releases/download/v1/x.exe",
+        "//github.com/ExtraHighEffort/myBurnRate/releases/download/v1/x.exe",
         "",
         None,
         7,
@@ -702,7 +719,7 @@ def test_portable_and_source_get_a_page_but_cannot_install(tmp_path, kind):
     result = fx.updater.check()
     assert result["available"] is True and result["canInstall"] is False
     assert result["pageUrl"].startswith(
-        "https://github.com/kamol-nazarov/myBurnRate/releases/"
+        "https://github.com/ExtraHighEffort/myBurnRate/releases/"
     )
     out = fx.updater.install()
     assert out["ok"] is False and "error" in out
@@ -828,7 +845,7 @@ def test_feed_redirect_chain_through_github_is_followed():
             nu.FEED_URL: lambda: Resp(
                 302,
                 headers={
-                    "Location": f"/kamol-nazarov/myBurnRate/releases/download/v{NEW_VERSION}/native-latest.json"
+                    "Location": f"/ExtraHighEffort/myBurnRate/releases/download/v{NEW_VERSION}/native-latest.json"
                 },
             ),
             LATEST_DOWNLOAD: lambda: Resp(302, headers={"Location": ASSET_HOST}),
@@ -844,9 +861,9 @@ def test_feed_redirect_chain_through_github_is_followed():
     "target",
     [
         "https://evil.example/native-latest.json",
-        "https://github.com.evil.example/kamol-nazarov/myBurnRate/releases/download/v1/x",
+        "https://github.com.evil.example/ExtraHighEffort/myBurnRate/releases/download/v1/x",
         "http://objects.githubusercontent.com/x",  # downgrade to http
-        "https://raw.githubusercontent.com/kamol-nazarov/myBurnRate/main/x",
+        "https://raw.githubusercontent.com/ExtraHighEffort/myBurnRate/main/x",
         "https://github.com/someone-else/repo/releases/download/v1/x",
         "https://user@objects.githubusercontent.com/x",
         "https://objects.githubusercontent.com:444/x",
@@ -1422,7 +1439,7 @@ def test_native_feed_describes_the_installer_and_is_parseable_by_the_app(tmp_pat
     feed = _load("make_latest_json")
     _, native = _signed_release_dir(tmp_path)
     document = feed.build_native_feed(
-        tmp_path, tag="v0.6.0", repo="kamol-nazarov/myBurnRate", notes="Hi"
+        tmp_path, tag="v0.6.0", repo="ExtraHighEffort/myBurnRate", notes="Hi"
     )
     entry = document["platforms"]["windows-x86_64"]
     assert set(document) == {"version", "notes", "pub_date", "platforms"}

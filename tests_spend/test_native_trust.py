@@ -609,7 +609,7 @@ def test_install_native_via_iex_verifies_signature_and_blocks_tampering_in_ps5_a
 
     version = "9.8.7"
     expected_name = f"myBurnRate_{version}_x64-setup.exe"
-    expected_url = f"https://github.com/kamol-nazarov/myBurnRate/releases/download/v{version}/{expected_name}"
+    expected_url = f"https://github.com/ExtraHighEffort/myBurnRate/releases/download/v{version}/{expected_name}"
     installer_bytes = b"MZ" + b"burnrate-setup-payload-" * 64
     installer_sha = hashlib.sha256(installer_bytes).hexdigest()
     feed_json = json.dumps(

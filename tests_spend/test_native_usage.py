@@ -329,6 +329,7 @@ def test_unpriced_incomplete_and_zero_usage_are_distinguishable(tmp_path):
     assert total["valueUsd"] == 0
     assert total["complete"] is False
     assert total["tokens"] == 82
+    assert total["telemetryComplete"] is False
 
 
 def test_period_ranges_use_local_day_and_month_across_dst_and_keep_all_history(

@@ -25,7 +25,7 @@ from pathlib import Path
 from spend_app.pricing import _OFFICIAL_SOURCE_PREFIXES, PricingEngine, pricing_digest
 
 LOGGER = logging.getLogger("burnrate.price_feed")
-FEED_URL = "https://raw.githubusercontent.com/kamol-nazarov/myBurnRate/price-feed/price-feed.json"
+FEED_URL = "https://raw.githubusercontent.com/ExtraHighEffort/myBurnRate/price-feed/price-feed.json"
 OPT_OUT_ENV = "BURNRATE_NO_PRICE_FEED"
 FILE_NAME = "price-feed.json"
 SCHEMA = 1

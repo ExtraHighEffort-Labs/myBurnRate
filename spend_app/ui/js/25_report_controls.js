@@ -88,6 +88,9 @@ function paintPriceDisclosure() {
     if (allKnown && counted > 0 && counted === events) tokens = measured;
     else if (report.total?.pricedEvents === 0) tokens = h9Finite(report.total.tokens);
   }
+  // A filtered summary may lack the flag. Never borrow it from a different window.
+  const telemetry = (totals || report.total)?.telemetryComplete;
+  const incomplete = telemetry === false;
   const missing = [events > 0 ? h9Num(events) + (events === 1 ? " event" : " events") : "",
     tokens > 0 ? fmtTokens(tokens) + " tokens" : ""].filter(Boolean);
   const inWindow = document.getElementById("heroTitle").textContent;
@@ -95,7 +98,8 @@ function paintPriceDisclosure() {
     state.tool !== "all" ? reportToolName() : ""].filter(Boolean);
   document.getElementById("pricingScope").textContent = scope.join(" · ");
   document.getElementById("pricingReason").textContent = missing.length ?
-    missing.join(" · ") + " without a price" : "Some usage has no price";
+    missing.join(" · ") + (incomplete ? " without a value" : " without a price") :
+    (incomplete ? "Incomplete token counts" : "Some usage has no price");
   const list = document.getElementById("pricingGaps");
   list.hidden = !rows.length;
   const markup = rows.map(([name,n]) => `<li><span>${esc(name)}</span>${n > 0 ? `<b>${h9Num(n)} ${n === 1 ? "event" : "events"}</b>` : ""}</li>`).join("");
@@ -107,7 +111,11 @@ function paintPriceDisclosure() {
   refresh.hidden = !apiHas("refresh_pricing") || !!state.demo;
   document.getElementById("reviewCoverage").hidden = !apiHas("get_usage_coverage") || !!state.demo;
   document.getElementById("pricingHelp").textContent =
-    "Measured tokens are included. Value only covers usage with a known price. A rate or part of the token breakdown may be missing." +
+    incomplete ?
+    "Some token counts are incomplete. Measured tokens are included, but the subtotal leaves out usage we can’t value. Refreshing rates can’t restore missing counts." :
+    (telemetry === true ?
+      "Measured tokens are included. The subtotal only includes usage with a known price." :
+      "Measured tokens are included. A rate or part of the token breakdown may be missing.") +
     (refresh.hidden ? "" : " Refresh pricing downloads the latest rates and applies them to all history.");
 }
 
