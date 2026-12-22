@@ -10,7 +10,7 @@ myBurnRate reads the usage your tools already record on your computer, prices it
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4c566a)](#install)
 
-> **Current release:** `v0.6.40` · [Release notes](docs/releases/RELEASE-0.6.40.md) · [Changelog](CHANGELOG.md)
+> **Current release:** `v0.6.41` · [Release notes](docs/releases/RELEASE-0.6.41.md) · [Changelog](CHANGELOG.md)
 
 **Start here:** [connect a provider](docs/providers.md#connecting-sources) · [where a number came from](docs/pricing.md#methodology) · [stale or missing data](docs/troubleshooting.md)
 
@@ -44,7 +44,7 @@ Run in PowerShell (installs per user into `%LOCALAPPDATA%\Programs\BURNRATE`, no
 irm https://github.com/ExtraHighEffort/myBurnRate/releases/latest/download/install-native.ps1 | iex
 ```
 
-If an older version reports an unexpected redirect, run the latest installer once to restore update checks.
+**Updating an existing installation** — On 0.6.40, use **Settings → General → Check for updates** to install 0.6.41. If 0.6.39 or earlier reports an unexpected redirect, use the [release downloads](https://github.com/ExtraHighEffort/myBurnRate/releases/latest) once. Keep the same installation type. The [update guide](docs/native-app.md#install-and-update) explains the transition to ExtraHighEffort Labs.
 
 The script verifies `native-latest.json`, release URL, byte size, SHA-256 digest, and Ed25519 minisign signature against the pinned key before installing silently. You can also download `myBurnRate_<version>_x64-setup.exe` directly from the [latest release](https://github.com/ExtraHighEffort/myBurnRate/releases/latest). Installed copies and managed Python installs support verified one-click **Install & restart** updates under **Settings → General → Check for updates**.
 

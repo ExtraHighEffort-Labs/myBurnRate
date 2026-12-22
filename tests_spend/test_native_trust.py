@@ -520,6 +520,7 @@ def _run_install_native_via_iex(
     feed_json: str,
     installer_bytes: bytes,
     sig_text: str,
+    route: str = "direct",
 ) -> tuple[subprocess.CompletedProcess[str], list[str], Path, Path]:
     case_dir.mkdir(parents=True, exist_ok=True)
     empty_cwd = case_dir / "empty_cwd"
@@ -545,6 +546,8 @@ $feedFile = {_ps_quote(feed_file)}
 $installerFixture = {_ps_quote(installer_fixture)}
 $sigFixture = {_ps_quote(sig_fixture)}
 $startLog = {_ps_quote(start_log)}
+$requestLog = {_ps_quote(case_dir / "requests.log")}
+$route = {_ps_quote(route)}
 $candidateScript = Get-Content -LiteralPath {_ps_quote(script_file)} -Raw
 
 function Invoke-WebRequest {{
@@ -552,18 +555,36 @@ function Invoke-WebRequest {{
         [string]$Uri,
         [string]$OutFile,
         [switch]$UseBasicParsing,
-        [int]$TimeoutSec
+        [int]$TimeoutSec,
+        [int]$MaximumRedirection,
+        [switch]$PassThru
     )
+    if ($MaximumRedirection -ne 0) {{ throw 'Unexpected automatic redirects' }}
+    [IO.File]::AppendAllText($requestLog, $Uri + [Environment]::NewLine)
+    if ($Uri -eq 'https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/latest/download/native-latest.json') {{
+        if ($route -eq 'missing') {{ return [pscustomobject]@{{ StatusCode = 404 }} }}
+        if ($route -eq 'error') {{ return [pscustomobject]@{{ StatusCode = 503 }} }}
+        if ($route -eq 'unexpected') {{
+            return [pscustomobject]@{{ StatusCode = 302; Headers = @{{ Location = 'https://example.net/native-latest.json' }} }}
+        }}
+        if ($route -eq 'encoded') {{
+            $signed = [uri]'https://release-assets.githubusercontent.com/test/feed?name=a%20b'
+            return [pscustomobject]@{{ StatusCode = 302; Headers = @{{ Location = $signed }} }}
+        }}
+    }}
+    if ($Uri -eq 'https://release-assets.githubusercontent.com/test/feed?name=a%20b') {{
+        return [pscustomobject]@{{ StatusCode = 200; Content = (Get-Content -LiteralPath $feedFile -Raw) }}
+    }}
     if ($Uri -like '*native-latest.json') {{
-        return [pscustomobject]@{{ Content = (Get-Content -LiteralPath $feedFile -Raw) }}
+        return [pscustomobject]@{{ StatusCode = 200; Content = (Get-Content -LiteralPath $feedFile -Raw) }}
     }}
     if ($Uri -like '*.exe.sig') {{
         [IO.File]::Copy($sigFixture, $OutFile, $true)
-        return
+        return [pscustomobject]@{{ StatusCode = 200 }}
     }}
     if ($Uri -like '*.exe') {{
         [IO.File]::Copy($installerFixture, $OutFile, $true)
-        return
+        return [pscustomobject]@{{ StatusCode = 200 }}
     }}
     throw "Unexpected Invoke-WebRequest Uri: $Uri"
 }}
@@ -687,6 +708,43 @@ def test_install_native_via_iex_verifies_signature_and_blocks_tampering_in_ps5_a
         assert starts == [], f"{label} invoked Start-Process on tampered sig: {starts}"
         assert not (local_app_data / "Programs" / "BURNRATE" / "BURNRATE.exe").exists()
         assert list(temp_dir.glob("myburnrate-install-*")) == []
+
+
+@pytest.mark.parametrize("route", ["missing", "encoded", "error", "unexpected", "wrong-repo"])
+def test_bootstrap_selects_only_pinned_release_assets(tmp_path, route):
+    shells = _available_shells()
+    if not shells:
+        pytest.skip("PowerShell is not available")
+
+    host = "https://github.com/ExtraHighEffort-Labs/myBurnRate/releases"
+    if route == "missing":
+        host = "https://github.com/ExtraHighEffort/myBurnRate/releases"
+    if route == "wrong-repo":
+        host += "-untrusted"
+    version = "0.6.42"
+    key, feed = tnu.make_feed(version=version)
+    installer = f"{host}/download/v{version}/{nu.installer_name(version)}"
+    entry = feed["platforms"][nu.PLATFORM_KEY]
+    entry["url"] = installer
+    original = (SCRIPTS / "install-native.ps1").read_text(encoding="utf-8")
+    assert original.count(nu.PUBLIC_KEY_B64) == 1
+    candidate = original.replace(nu.PUBLIC_KEY_B64, key)
+    for label, shell in shells:
+        folder = tmp_path / label
+        res, starts, _, _ = _run_install_native_via_iex(
+            shell, folder, candidate, feed_json=json.dumps(feed), installer_bytes=tnu.INSTALLER,
+            sig_text=entry["signature"], route=route,
+        )
+        requests = (folder / "requests.log").read_text(encoding="utf-8").splitlines()
+        if route in {"missing", "encoded"}:
+            assert res.returncode == 0, f"{label} {route}: {res.stderr}"
+            second = (nu.BRIDGE_FEED_URL if route == "missing"
+                      else "https://release-assets.githubusercontent.com/test/feed?name=a%20b")
+            assert requests == [nu.FEED_URL, second, installer, installer + ".sig"]
+            assert len(starts) == 2
+        else:
+            assert res.returncode != 0 and starts == []
+            assert requests == [nu.FEED_URL]
 
 
 def test_powershell_scripts_do_not_inspect_git_remote_origin() -> None:

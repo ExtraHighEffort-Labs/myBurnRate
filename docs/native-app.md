@@ -86,9 +86,13 @@ Quiet hours default to **22:00–07:00** in `SPEND_TIMEZONE` (bypassed if run-dr
 
 `myBurnRate_<version>_x64-setup.exe` installs per user (no admin prompt) into `%LOCALAPPDATA%\Programs\BURNRATE` with Start Menu and Desktop shortcuts; data stays in `%LOCALAPPDATA%\BURNRATE`. `/S` installs silently. Uninstalling keeps your data unless you opt in interactively.
 
-Installed copies (`BURNRATE.installed` beside `BURNRATE.exe`) check `https://github.com/kamol-nazarov/myBurnRate/releases/latest/download/native-latest.json` a minute after launch and daily, or via **Settings → General → Check for updates**. **Install & restart** downloads to `%LOCALAPPDATA%\BURNRATE\updates` and runs silently (`/S /UPDATE`) **only** after every check passes:
+Installed copies (`BURNRATE.installed` beside `BURNRATE.exe`) check about a minute after launch and daily. You can also use **Settings → General → Check for updates**.
 
-- exact release URL on `github.com` (redirects only to GitHub release-asset hosts over HTTPS);
+Version 0.6.41 first requests `releases/latest/download/native-latest.json` from `ExtraHighEffort-Labs/myBurnRate`. If that first request returns HTTP 404, it requests the feed from `ExtraHighEffort/myBurnRate`. A malformed response, a failed signature check or an unexpected redirect stops the update. The Windows installation script uses the same two release locations.
+
+**Install & restart** downloads to `%LOCALAPPDATA%\BURNRATE\updates` and runs silently (`/S /UPDATE`) only after every check passes.
+
+- an exact versioned download URL from either pinned repository, with HTTPS redirects restricted to their release paths and GitHub release-asset hosts,
 - size ≤ 300 MiB matching the feed's `size` and `sha256`;
 - Ed25519 minisign signature from the pinned app key over the exact installer filename;
 - version strictly newer than the running build;

@@ -237,6 +237,9 @@ def test_pinned_key_matches_powershell_verifier_and_parses():
     key = nu.parse_public_key(nu.PUBLIC_KEY_B64)
     assert len(key.key) == 32 and key.key_id[::-1].hex().upper() == "5CACF4C15C1FCD6D"
     assert nu.FEED_URL == (
+        "https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/latest/download/native-latest.json"
+    )
+    assert nu.BRIDGE_FEED_URL == (
         "https://github.com/ExtraHighEffort/myBurnRate/releases/latest/download/native-latest.json"
     )
 

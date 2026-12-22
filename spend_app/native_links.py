@@ -1,7 +1,6 @@
 """The one place that decides which URLs the native window may open.
 
-Shared by the bridge's ``open_external`` and, later, the update module, so the
-pinned repository lives in exactly one constant.
+The desktop bridge and updater share the same pinned repository names.
 """
 
 from __future__ import annotations
@@ -9,16 +8,18 @@ from __future__ import annotations
 from urllib.parse import urlsplit
 
 try:  # the update module owns the repository name; one source of truth
+    from spend_app.native_update import ORG_REPO
     from spend_app.native_update import REPO as PINNED_REPO
 except ImportError:  # builds without the update module keep the same pin
     PINNED_REPO = "ExtraHighEffort/myBurnRate"
+    ORG_REPO = "ExtraHighEffort-Labs/myBurnRate"
 
 PINNED_REPO_HOST = "github.com"
-PINNED_REPO_PATH_PREFIX = f"/{PINNED_REPO}/"
+PINNED_REPO_PATH_PREFIXES = (f"/{PINNED_REPO}/", f"/{ORG_REPO}/")
 
 
 def is_allowed_external_url(url: object) -> bool:
-    """True only for ``https://github.com/ExtraHighEffort/myBurnRate/...``.
+    """Allow HTTPS links inside either pinned GitHub repository.
 
     Strict on purpose: no surrounding or embedded whitespace or control
     characters, no userinfo or port, no backslashes, no ``..`` segments, and
@@ -36,6 +37,6 @@ def is_allowed_external_url(url: object) -> bool:
         return False
     if parts.scheme != "https" or parts.netloc != PINNED_REPO_HOST:
         return False
-    if not parts.path.startswith(PINNED_REPO_PATH_PREFIX):
+    if not parts.path.startswith(PINNED_REPO_PATH_PREFIXES):
         return False
-    return ".." not in parts.path.split("/")
+    return "%" not in parts.path and ".." not in parts.path.split("/")

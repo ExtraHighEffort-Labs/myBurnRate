@@ -87,6 +87,16 @@ on each device that should connect to a particular hub.
 Private builds may still set `BURNRATE_BUILTIN_HUB_URL` to a bare HTTPS origin.
 The packaging helper rejects credentials, paths, query strings, and fragments.
 
+## Desktop update transition
+
+Publish 0.6.41 from `ExtraHighEffort/myBurnRate` using the existing release workflow and signing key. The updater in 0.6.40 verifies both the repository in each asset URL and the destination of each redirect. A redirect straight to the organization would be rejected.
+
+Before a later organization release, verify these steps with disposable installations.
+
+1. Check that the 0.6.41 manifest names the personal repository for both artifacts. Verify an installed 0.6.40 app and a managed 0.6.40 wheel can each reach the signed 0.6.41 update.
+2. Check that 0.6.41 accepts a newer organization release, including its signed wheel and installer, and rejects a bad signature or unrelated host. Confirm the price feed is published for the new catalog version.
+3. Keep the original public release path, versioned downloads, signatures and checksums available for clients that have not upgraded. Changing the repository address or visibility before that path is secured can strand those clients.
+
 ## The update-signing key
 
 In-app updates and `scripts/install-native.ps1` are verified with an Ed25519
@@ -98,9 +108,9 @@ corresponding public key is pinned in `spend_app/native_update.py`
 Keep an offline backup of the private key: if it is lost, installed apps
 cannot verify any later update, and people would have to reinstall.
 
-Rotating the key requires updating `PUBLIC_KEY_B64` in
-`spend_app/native_update.py` and `$MinisignPublicKey` in
-`scripts/minisign-verify.ps1` together. The app reads `native-latest.json`
+If you rotate the key, update `PUBLIC_KEY_B64` in `spend_app/native_update.py`
+and both `$MinisignPublicKey` values in `scripts/minisign-verify.ps1` and
+`scripts/install-native.ps1` together. The app reads `native-latest.json`
 (`{version, notes, pub_date, platforms: {"windows-x86_64": {url, signature, sha256, size}}}`)
 from the release marked Latest, and accepts an installer only when its signature, size, SHA-256,
 file name and version all match (see [native app](native-app.md#install-and-update)). The

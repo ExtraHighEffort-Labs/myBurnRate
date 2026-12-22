@@ -999,6 +999,7 @@ def test_install_update_reports_restart_quits_and_forwards_progress(monkeypatch)
     [
         "https://github.com/ExtraHighEffort/myBurnRate/releases/latest",
         "https://github.com/ExtraHighEffort/myBurnRate/releases/tag/v0.6.0?x=1#top",
+        "https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/tag/v0.6.42",
     ],
 )
 def test_open_external_accepts_only_the_pinned_repository(url, monkeypatch):

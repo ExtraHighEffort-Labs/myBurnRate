@@ -9,6 +9,14 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+## [0.6.41] - 2026-12-22
+
+### Changed
+
+- Windows installers and managed Python desktops can update from ExtraHighEffort Labs. Until the new feed exists, the app checks the current release repository. Signature, checksum, size, publisher and version checks still apply.
+- Live prices prefer the organization feed. Each source uses its own cache validator.
+- Desktop release links open the repository that hosts the download.
+
 ## [0.6.40] - 2026-12-22
 
 - **Claude Code** now recovers token counts when a copied session reports zeros but preserves a matching, detailed usage record. Each request counts once. BURNRATE rechecks available transcripts on the next scan.

@@ -5,7 +5,7 @@ The host bridge calls three functions: :func:`update_status` (no network),
 
 Trust model, all of it checked before anything is executed:
 
-* The feed and the installer come only from this repository's GitHub release assets. The
+* The feed and installers come only from the two pinned GitHub repositories. The
   feed URL is pinned, the installer URL must sit under the repository's release-download
   path, and redirects are followed by hand to GitHub's release-asset hosts over https.
 * The installer's size and SHA-256 must equal the feed's, and its minisign signature
@@ -39,9 +39,12 @@ from spend_app.child_environment import child_environment
 from typing import Any, BinaryIO, Protocol
 from urllib.parse import urljoin, urlsplit
 
+# Keep the bridge release on the repository pinned by 0.6.40.
 REPO = "ExtraHighEffort/myBurnRate"
+ORG_REPO = "ExtraHighEffort-Labs/myBurnRate"
 _LEGACY_REPO = "kamol-nazarov/myBurnRate"
-FEED_URL = f"https://github.com/{REPO}/releases/latest/download/native-latest.json"
+FEED_URL = f"https://github.com/{ORG_REPO}/releases/latest/download/native-latest.json"
+BRIDGE_FEED_URL = f"https://github.com/{REPO}/releases/latest/download/native-latest.json"
 RELEASES_URL = f"https://github.com/{REPO}/releases"
 LATEST_PAGE_URL = f"{RELEASES_URL}/latest"
 PLATFORM_KEY = "windows-x86_64"
@@ -62,7 +65,9 @@ CHUNK = 256 * 1024
 
 _DOWNLOAD_PATH = f"/{REPO}/releases/download/".casefold()
 _LEGACY_DOWNLOAD_PATH = f"/{_LEGACY_REPO}/releases/download/".casefold()
-_RELEASES_PATH = f"/{REPO}/releases/".casefold()
+_ORG_DOWNLOAD_PATH = f"/{ORG_REPO}/releases/download/".casefold()
+_DOWNLOAD_PATHS = (_ORG_DOWNLOAD_PATH, _DOWNLOAD_PATH, _LEGACY_DOWNLOAD_PATH)
+_RELEASES_PATHS = tuple(f"/{repo}/releases/".casefold() for repo in (ORG_REPO, REPO))
 _ASSET_HOSTS = frozenset(
     {"objects.githubusercontent.com", "release-assets.githubusercontent.com"}
 )
@@ -433,6 +438,12 @@ class Feed:
     asset: Asset
     wheel: Asset | None = None
 
+    @property
+    def releases_url(self) -> str:
+        if urlsplit(self.asset.url).path.casefold().startswith(_ORG_DOWNLOAD_PATH):
+            return f"https://github.com/{ORG_REPO}/releases"
+        return RELEASES_URL
+
 
 def _clean_notes(value: Any) -> str:
     if not isinstance(value, str):
@@ -442,13 +453,13 @@ def _clean_notes(value: Any) -> str:
 
 
 def validate_asset_url(url: Any) -> str:
-    """The installer must be a plain https github.com release-download URL of this repository."""
+    """Only accept plain HTTPS release downloads from the pinned repositories."""
     if not isinstance(url, str) or not url or len(url) > 2048:
         raise FeedError("The update has no download address.")
     if any(ord(ch) < 33 or ord(ch) > 126 for ch in url):
         raise FeedError("The update's download address is not allowed.")
-    parts = urlsplit(url)
     try:
+        parts = urlsplit(url)
         port = parts.port
     except ValueError:
         raise FeedError("The update's download address is not allowed.") from None
@@ -457,13 +468,13 @@ def validate_asset_url(url: Any) -> str:
         or parts.hostname != "github.com"
         or port not in (None, 443)
         or "@" in parts.netloc
-        or parts.query
-        or parts.fragment
+        or "?" in url
+        or "#" in url
         or "%" in parts.path
         or "\\" in parts.path
         or ".." in parts.path.split("/")
-        or not parts.path.casefold().startswith((_DOWNLOAD_PATH, _LEGACY_DOWNLOAD_PATH))
-        or parts.path.casefold() in (_DOWNLOAD_PATH, _LEGACY_DOWNLOAD_PATH)
+        or not parts.path.casefold().startswith(_DOWNLOAD_PATHS)
+        or parts.path.casefold() in _DOWNLOAD_PATHS
     ):
         raise FeedError("The update's download address is not allowed.")
     # Pre-transfer manifests still name the former owner. Never connect to
@@ -474,15 +485,17 @@ def validate_asset_url(url: Any) -> str:
 
 
 def validate_redirect(url: str) -> str:
-    """A redirect may only land on github.com's releases or a GitHub release-asset host, over https."""
-    parts = urlsplit(url)
+    """Accept HTTPS redirects within the pinned release paths or GitHub asset hosts."""
+    if "\\" in url or any(ord(ch) < 33 or ord(ch) > 126 for ch in url):
+        raise UpdateError("The download was redirected somewhere unexpected.")
     try:
+        parts = urlsplit(url)
         port = parts.port
     except ValueError:
         raise UpdateError("The download was redirected somewhere unexpected.") from None
     host = parts.hostname or ""
     allowed_host = host in _ASSET_HOSTS or (
-        host == "github.com" and parts.path.casefold().startswith(_RELEASES_PATH)
+        host == "github.com" and parts.path.casefold().startswith(_RELEASES_PATHS)
         and "%" not in parts.path and "\\" not in parts.path and ".." not in parts.path.split("/")
     )
     if (
@@ -490,7 +503,6 @@ def validate_redirect(url: str) -> str:
         or not allowed_host
         or port not in (None, 443)
         or "@" in parts.netloc
-        or any(ord(ch) < 33 or ord(ch) > 126 for ch in url)
     ):
         raise UpdateError("The download was redirected somewhere unexpected.")
     return url
@@ -623,11 +635,17 @@ def _download(
     max_bytes: int,
     sink: BinaryIO,
     on_chunk: Callable[[bytes], None] | None = None,
+    missing_feed_fallback: bool = False,
 ) -> int:
     """Stream ``url`` into ``sink``, following redirects by hand. Returns the byte count."""
-    for _ in range(MAX_REDIRECTS + 1):
+    for attempt in range(MAX_REDIRECTS + 1):
         response = fetch(url, timeout)
         try:
+            # Only absence of the initial organization endpoint allows fallback.
+            # Never retry an asset, a redirected request, or a verification failure.
+            if missing_feed_fallback and attempt == 0 and url == FEED_URL and response.status == 404:
+                url = BRIDGE_FEED_URL
+                continue
             if response.status in _REDIRECT_CODES:
                 location = response.headers.get("location") or response.headers.get(
                     "Location"
@@ -636,6 +654,8 @@ def _download(
                     raise UpdateError(
                         "The download was redirected without a destination."
                     )
+                if any(ord(ch) < 33 or ord(ch) > 126 for ch in location):
+                    raise UpdateError("The download was redirected somewhere unexpected.")
                 url = validate_redirect(urljoin(url, location))
                 continue
             if response.status != 200:
@@ -971,12 +991,12 @@ class Updater:
                 return self._result()
             feed = self._read_feed(timeout)
             if not is_newer(feed.version, self.current_version()):
-                return self._result()
+                return self._result(pageUrl=f"{feed.releases_url}/latest")
             return self._result(
                 available=True,
                 version=feed.version,
                 notes=feed.notes,
-                pageUrl=f"{RELEASES_URL}/tag/v{_file_version(feed.version)}",
+                pageUrl=f"{feed.releases_url}/tag/v{_file_version(feed.version)}",
                 canInstall=self.can_auto_update() and (self.kind() != "wheel" or feed.wheel is not None),
             )
         except Exception as exc:  # noqa: BLE001 -- the contract is "never raises"
@@ -1007,6 +1027,7 @@ class Updater:
             timeout=timeout,
             max_bytes=MAX_FEED_BYTES,
             sink=sink,
+            missing_feed_fallback=True,
         )
         return parse_feed(sink.getvalue())
 

@@ -73,14 +73,14 @@ Empty admin keys skip with a named reason, exit 0 and are never logged. Credenti
 
 ## Live prices
 
-- **What is sent.** An HTTPS `GET` of `https://raw.githubusercontent.com/kamol-nazarov/myBurnRate/price-feed/price-feed.json` every 15 minutes while the app runs, with the header `User-Agent: BURNRATE/<app version>` and the version tag of the copy it already has. No usage, model names, account or computer details. GitHub sees your IP as for any web request.
+- **What is sent.** Every 15 minutes the app requests `price-feed/price-feed.json` from `raw.githubusercontent.com` under `ExtraHighEffort-Labs/myBurnRate`. If the file is missing (HTTP 404), it asks `ExtraHighEffort/myBurnRate`. Each request identifies the app version. A cached ETag goes only to the source that issued it. No usage, model names, account or computer details are sent. GitHub sees your IP address.
 - **What is stored.** The last good price list, as `price-feed.json` beside the database.
 - **Turn it off.** `BURNRATE_NO_PRICE_FEED=1` stops the request; the cards packaged with the app apply.
 
 ## Update checks (native app)
 
 - **Who checks.** Only a copy installed with `myBurnRate_<version>_x64-setup.exe` checks on its own, about a minute after start and daily. Portable zip, source install, `--demo` and the smoke test contact GitHub only if you press **Check for updates** in Settings → General.
-- **What is sent.** An HTTPS `GET` of `https://github.com/kamol-nazarov/myBurnRate/releases/latest/download/native-latest.json` (redirected to GitHub's release-asset host) with only the header `User-Agent: BURNRATE/<app version>`. GitHub sees your IP as for any web request.
+- **What is sent.** The app requests `releases/latest/download/native-latest.json` over HTTPS from `github.com/ExtraHighEffort-Labs/myBurnRate`. Only an initial HTTP 404 causes a second request to `github.com/ExtraHighEffort/myBurnRate`. GitHub may redirect to its asset hosts. GitHub receives the app version and your IP address.
 - **Installing is separate.** Nothing is downloaded or run until you click **Install & restart**. The installer is checked (size, SHA-256, signature against a key built into the app, and for a signed app the publisher's Authenticode signature) before it starts.
 - **Turn it off.** `BURNRATE_NO_UPDATE_CHECK=1` stops all update contact, automatic or manual.
 
