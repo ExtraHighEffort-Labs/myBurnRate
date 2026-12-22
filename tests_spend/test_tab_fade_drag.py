@@ -625,17 +625,18 @@ def test_drag_threshold_click_vs_drag_and_all_pill_targets(tmp_path):
       mouse('click', P, 140, 20, 0, 0);             // a keyboard click is still honoured
       report.keyboardClick = count('open_full');
 
-      // 2) Small press+release stays a click; refresh stays in place
+      // 2) Small press+release stays a click; refreshing from the card does not open the window
       var openBase = count('open_full'), dragBase = count('begin_drag');
-      var home = document.getElementById('home'), refresh = document.getElementById('refresh');
+      var home = document.getElementById('home');
       [P, home].forEach(function (el) {{
         mouse('mousedown', el, 50, 20, 1); mouse('mousemove', el, 52, 21, 1);
         mouse('mouseup', el, 52, 21, 0); mouse('click', el, 52, 21, 0, 1);
       }});
       report.opened = count('open_full') - openBase;
       report.dragsAfterSmallMove = count('begin_drag') - dragBase;
-      mouse('mousedown', refresh, 240, 20, 1); mouse('mouseup', refresh, 240, 20, 0);
-      mouse('click', refresh, 240, 20, 0, 1);
+      window.burnrateTab.show();
+      await tick();
+      mouse('click', document.querySelector('#card [data-refresh]'), 240, 200, 0, 1);
       report.refreshed = count('refresh_now');
       report.openedAfterRefresh = count('open_full') - openBase;
       mouse('mousedown', P, 50, 20, 1); mouse('mousemove', P, 90, 20, 1);
@@ -645,9 +646,9 @@ def test_drag_threshold_click_vs_drag_and_all_pill_targets(tmp_path):
       // 3) Drag can start on any part of the corner pill
       window.burnrateTab.update({fit_json()});
       var targets = {{ pill: document.getElementById('pillMain'), spend: document.getElementById('spend'),
-        primary: document.getElementById('primary'), more: document.getElementById('more'),
+        primary: document.getElementById('primary'), line: document.querySelector('.pline'),
         home: document.getElementById('home'), brand: document.querySelector('.brand'),
-        refresh: document.getElementById('refresh'), strip: document.getElementById('tab'),
+        strip: document.getElementById('tab'),
         chip: document.getElementById('chip') }};
       report.started = {{}};
       Object.keys(targets).forEach(function (name) {{
@@ -665,7 +666,7 @@ def test_drag_threshold_click_vs_drag_and_all_pill_targets(tmp_path):
     assert out["opened"] == 2 and out["dragsAfterSmallMove"] == 0
     assert out["refreshed"] == 1 and out["openedAfterRefresh"] == 2 and out["openedAfter"] == 3
     assert out["started"] and all(v == 1 for v in out["started"].values()), out["started"]
-    assert {"pill", "spend", "primary", "more", "home", "brand", "refresh", "strip", "chip"} <= set(out["started"])
+    assert {"pill", "spend", "primary", "line", "home", "brand", "strip", "chip"} <= set(out["started"])
 
 
 @needs_chrome

@@ -35,10 +35,10 @@
   100% { transform: scale(1); }
 }
 .h5-acct-card {
-  padding: 12px 13px 13px;
+  padding: 7px 12px 9px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: 7px;
   min-width: 0;
   transition: border-color 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -74,9 +74,9 @@
   background: linear-gradient(180deg, var(--accent-soft), transparent 140%);
   border: 1px solid var(--accent);
   border-radius: 10px;
-  padding: 10px 11px;
+  padding: 7px 10px;
   display: grid;
-  gap: 8px;
+  gap: 6px;
   animation: cloudRevealIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .cloud-pair-row {
@@ -142,7 +142,7 @@
   min-width: 0;
 }
 .h5-hint {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-secondary);
   line-height: 1.4;
   min-width: 0;
@@ -198,8 +198,8 @@
   z-index: 1;
   flex: 1 1 0;
   min-width: 0;
-  font: 600 11.5px var(--font);
-  padding: 6px 8px;
+  font: 600 12px var(--font);
+  padding: 4px 8px;
   border-radius: 7px;
   border: 1px solid transparent;
   background: transparent;
@@ -211,6 +211,7 @@
   text-overflow: ellipsis;
   transition: color 0.18s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
 }
+@media (max-width: 379px) { .h5-seg-btn { padding-inline: 2px; } }
 .h5-seg-btn[hidden] {
   display: none !important;
 }
@@ -234,7 +235,7 @@
   color: var(--danger);
   border-radius: 8px;
   padding: 8px 10px;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.38;
   display: grid;
   gap: 2px;
@@ -247,7 +248,7 @@
   font-weight: 700;
 }
 .h5-err span {
-  font-size: 11px;
+  font-size: 12px;
 }
 .h5-form {
   display: grid;
@@ -262,7 +263,7 @@
   min-width: 0;
 }
 .h5-field label {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--ink-secondary);
   min-width: 0;
@@ -278,7 +279,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 4px;
+  padding: 5px 0;
   border-top: 1px solid var(--divider);
   border-radius: 6px;
   min-width: 0;
@@ -297,7 +298,6 @@
   flex: 1 1 150px;
   min-width: 0;
   display: grid;
-  gap: 2px;
 }
 .h5-comp-name-row {
   display: flex;
@@ -313,7 +313,7 @@
   overflow-wrap: anywhere;
 }
 .h5-comp-meta {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-secondary);
   overflow-wrap: anywhere;
 }
@@ -332,7 +332,7 @@
   gap: 8px;
   flex-wrap: wrap;
   padding-top: 4px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-secondary);
   min-width: 0;
   overflow-wrap: anywhere;
@@ -348,8 +348,8 @@
 .h5-pw-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 7px;
-  padding-top: 9px;
+  gap: 6px;
+  padding-top: 6px;
   border-top: 1px solid var(--divider);
   min-width: 0;
   animation: cloudRevealIn 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -357,8 +357,8 @@
 .h11-ob-account.h5-ob-account {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 9px;
-  padding: 11px 12px;
+  gap: 7px;
+  padding: 7px 10px;
   background: var(--surface);
 }
 /* <!-- /H5 --> */

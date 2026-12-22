@@ -18,6 +18,7 @@ from tests_spend.test_wealthfront_ui import (
     FAST,
     browser,
     build_page,
+    demo_report,
     needs_chrome,
     probe,
 )
@@ -36,8 +37,10 @@ def test_demo_client_summary_all_12_windows(window):
     assert summary["window"]["key"] == window
     assert summary["window"]["label"]
     assert summary["status"] == "ok"
-    assert len(summary["tools"]) == 5
-    assert len(summary["models"]) == 6
+    # Whole weeks also hold the tools that were not used today.
+    whole_weeks = window in {"1w", "1mo", "mtd", "ytd", "all"}
+    assert len(summary["tools"]) == (8 if whole_weeks else 5)
+    assert len(summary["models"]) == (12 if whole_weeks else 6)
     assert len(summary["series"]) >= 14
     assert len(summary["heatmap"]) == 7 * 24
 
@@ -55,7 +58,7 @@ def test_demo_client_summary_all_12_windows(window):
 
     coverage = summary["coverage"]
     assert len(coverage["exactProviders"]) == 2
-    assert len(coverage["derivedProviders"]) == 3
+    assert len(coverage["derivedProviders"]) == (6 if whole_weeks else 3)
     assert summary["totals"]["trackedValueMarker"] == "≈"
 
     assert len(summary["mix"]) == 4
@@ -104,8 +107,8 @@ def test_demo_client_summary_unknown_window_and_tool_filter():
 @pytest.mark.parametrize(
     ("kind", "key", "expected_exact", "expected_marker"),
     [
-        ("model", "claude-opus-4-6", True, ""),
-        ("model", "glm-4.7", False, "≈"),
+        ("model", "claude-opus-5-6", True, ""),
+        ("model", "zcode:glm-5.4", False, "≈"),
         ("tool", "claude-code", True, ""),
         ("tool", "opencode", False, "≈"),
     ],
@@ -326,12 +329,12 @@ def test_bridge_fetch_entity_detail_validation_forwarding_and_errors(tmp_path):
     assert client.ensured == 0
     assert client.calls == []
 
-    res = bridge.fetch_entity_detail(" Model ", " claude-opus-4-6 ", window="30d", machine="m2")
+    res = bridge.fetch_entity_detail(" Model ", " claude-opus-5-6 ", window="30d", machine="m2")
     assert res["ok"] is True
     assert client.ensured == 1
     assert res["entity"]["query"] == {
         "kind": ["model"],
-        "key": ["claude-opus-4-6"],
+        "key": ["claude-opus-5-6"],
         "window": ["1mo"],
         "machine": ["m2"],
     }
@@ -402,8 +405,8 @@ def _build_h9_fixtures() -> dict:
     entities = {}
     for win in ("1d", "6h", "1w"):
         for kind, key in (
-            ("model", "claude-opus-4-6"),
-            ("model", "glm-4.7"),
+            ("model", "claude-opus-5-6"),
+            ("model", "zcode:glm-5.4"),
             ("tool", "claude-code"),
             ("tool", "codex"),
         ):
@@ -452,6 +455,20 @@ def _h9_api_js(fixtures: dict | None = None, *, health: dict | None = None) -> s
 OPEN_SPEND = """
 await until(() => state.report);
 document.querySelector('#viewNavBar [data-view="spend"]').click();
+const listed = (kind, tool, key = '') => [...document.querySelectorAll('#breakdown .entry')].find(el => el.dataset.do === `entity:${kind}:${tool}:${key}`);
+// The longer view of one model or tool opens from its card, as a person gets there.
+const openDetailOf = (...entry) => {
+  document.querySelector(`#breakdownTabs [data-group="${entry[0]}"]`).click();
+  listed(...entry).click();
+  document.querySelector('#sheet [data-do^="detail:"]').click();
+};
+"""
+
+# The longer analysis is the last tab of the breakdown.
+OPEN_DETAILS = OPEN_SPEND + """
+await until(() => state.h9Summary);
+document.querySelector('#breakdownTabs [data-group="details"]').click();
+await until(() => !document.getElementById('h9AnalyticsSection').hidden);
 """
 
 
@@ -501,35 +518,39 @@ def test_visible_range_previews_paint_before_refresh_and_clear_on_account_change
 
 @browser
 @needs_chrome
-def test_model_click_keyboard_and_refresh_keep_profile(tmp_path):
+def test_model_detail_and_refresh_keep_the_account(tmp_path):
     fixtures = _build_h9_fixtures()
-    model = next(m for m in fixtures["summariesAll"]["1d"]["models"] if m["key"] == "claude-opus-4-6")
+    model = next(m for m in fixtures["summariesAll"]["1d"]["models"] if m["key"] == "claude-opus-5-6")
     fixtures["summariesAll"]["1d"]["models"].append({**model, "toolKey": "claude-code-work", "tokens": 9000})
-    fixtures["entities"]["model:claude-opus-4-6:1d:claude-code-work"] = {
-        **fixtures["entities"]["model:claude-opus-4-6:1d"],
+    fixtures["entities"]["model:claude-opus-5-6:1d:claude-code-work"] = {
+        **fixtures["entities"]["model:claude-opus-5-6:1d"],
         "tokens": 9000,
         "providerName": "Claude Work",
         "selectedTool": "claude-code-work",
     }
+    report = demo_report()
+    report["tools"].append({**report["tools"][0], "key": "claude-code-work", "name": "Claude Work"})
     html = build_page(
+        report=report,
         init={"analyticsWindow": "1d"},
         api_js=_h9_api_js(fixtures),
         extra_css=FAST,
         probe=OPEN_SPEND + """
-const selector = '[data-h9-entity-key="claude-opus-4-6"][data-h9-entity-tool="claude-code-work"]';
-await until(() => document.querySelector('.h9-model-row' + selector));
-document.querySelector('.h9-model-row' + selector).dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+const work = ['model', 'claude-code-work', 'claude-opus-5-6'];
+await until(() => state.h9Summary && listed(...work));
+openDetailOf(...work);
 await until(() => state.h9EntityData?.selectedTool === 'claude-code-work');
-const keyboard = state.h9EntityData.tokens;
+const first = state.h9EntityData.tokens;
 const before = window.__calls.length;
 await loadUsage();
 await until(() => window.__calls.slice(before).some(c => c[0] === 'fetch_entity_detail'));
 const refresh = window.__calls.slice(before).find(c => c[0] === 'fetch_entity_detail');
 document.getElementById('h9DetailBack').click();
-await until(() => document.querySelector('.h9-model-card' + selector));
-document.querySelector('.h9-model-card' + selector).click();
+await wait(30);
+const focusBack = document.activeElement === listed(...work);
+openDetailOf(...work);
 await until(() => state.h9EntityData?.selectedTool === 'claude-code-work');
-const click = state.h9EntityData.tokens;
+const again = state.h9EntityData.tokens;
 const requestDetail = window.pywebview.api.fetch_entity_detail;
 let releaseOldMachine;
 window.pywebview.api.fetch_entity_detail = async (...args) => {
@@ -544,11 +565,11 @@ const hiddenAtSwitch = !state.h9EntityData;
 await until(() => document.getElementById('h9DetailStatus').textContent.includes('unavailable on Laptop'));
 releaseOldMachine();
 await delayed;
-report({keyboard, refreshTool: refresh[5], click, hiddenAtSwitch, hiddenAfterDelay: !state.h9EntityData});
+report({first, refreshTool: refresh[5], focusBack, again, hiddenAtSwitch, hiddenAfterDelay: !state.h9EntityData});
 """,
     )
     assert probe(html, 960, tmp_path, height=700) == {
-        "keyboard": 9000, "refreshTool": "claude-code-work", "click": 9000,
+        "first": 9000, "refreshTool": "claude-code-work", "focusBack": True, "again": 9000,
         "hiddenAtSwitch": True, "hiddenAfterDelay": True,
     }
 
@@ -748,11 +769,10 @@ def test_h9_ui_range_and_tool_filter(tmp_path):
 
     assert r["filtered"]["activeTool"] == "claude-code"
     assert r["filtered"]["drillVisible"] is True
-    assert "Detail" in r["filtered"]["drillText"]
-    visible_keys = [k for k, hidden in r["filtered"]["providers"] if not hidden]
-    hidden_keys = [k for k, hidden in r["filtered"]["providers"] if hidden]
-    assert visible_keys and all(k.startswith("claude") for k in visible_keys)
-    assert len(hidden_keys) >= 3
+    assert r["filtered"]["drillText"] == "Claude Code in detail"
+    # Overview answers "what has room?", so a Spend filter never hides a tool there.
+    assert len(r["filtered"]["providers"]) >= 4
+    assert not any(hidden for _, hidden in r["filtered"]["providers"])
     assert r["filtered"]["heroValChanged"] is True
     assert r["filtered"]["heroCtx"] == "filtered to Claude Code"
 
@@ -824,7 +844,7 @@ report({ after6h, afterToday });
     }
 
 
-COVERAGE_AND_KPI_PROBE = OPEN_SPEND + """
+COVERAGE_AND_KPI_PROBE = OPEN_DETAILS + """
 await until(() => !document.getElementById('h9AnalyticsSection').hidden && document.getElementById('h9KpiTrackedVal').textContent !== '—');
 report({
   bannerState: document.getElementById('h9CoverageBanner').dataset.state,
@@ -916,7 +936,7 @@ def test_h9_ui_coverage_exact_mixed_and_partial_lower_bound(tmp_path):
     assert "Mystery Model unpriced, so this is a lower bound." in partial["forecastNote"]
 
 
-CHARTS_INSIGHTS_MIX_MODELS_PROBE = OPEN_SPEND + """
+CHARTS_INSIGHTS_MIX_MODELS_PROBE = OPEN_DETAILS + """
 await until(() => !document.getElementById('h9AnalyticsSection').hidden && document.querySelectorAll('#h9ChartHits [data-h9-hit]').length > 0);
 const out = {};
 
@@ -981,25 +1001,22 @@ mixToggle.click();
 await wait(20);
 out.mixReopened = { expanded: mixToggle.getAttribute('aria-expanded'), hidden: mixDetails.hidden, caret: document.getElementById('h9MixCaret').textContent };
 
-// 5. Price board & model table sorting (at 960px width)
+// 5. Price board and the model list's order
 out.priceBoard = {
   kicker: document.querySelector('#h9PriceBoard .h9-price-kicker')?.textContent,
   rungs: document.querySelectorAll('#h9PriceBoard .h9-price-rung').length,
 };
-const modelKeys = () => [...document.querySelectorAll('#h9ModelBody .h9-model-row')].map(r => r.dataset.h9EntityKey);
+document.querySelector('#breakdownTabs [data-group="model"]').click();
+document.getElementById('showMoreModels').click();
+const modelKeys = () => [...document.querySelectorAll('#h9ModelBody .h9-model-row')].map(r => r.dataset.do.split(':').slice(3).join(':'));
+const sort = document.getElementById('modelSort'), flip = document.getElementById('modelDirection');
+const sortBy = key => { sort.value = key; sort.dispatchEvent(new Event('change', { bubbles: true })); return modelKeys(); };
+const flipped = () => { flip.click(); return modelKeys(); };
 out.modelsInitial = modelKeys();
-document.querySelector('#h9ModelHead [data-h9-sort="name"]').click();
-await wait(20);
-out.modelsNameDesc = modelKeys();
-document.querySelector('#h9ModelHead [data-h9-sort="name"]').click();
-await wait(20);
-out.modelsNameAsc = modelKeys();
-document.querySelector('#h9ModelHead [data-h9-sort="tokens"]').click();
-await wait(20);
-out.modelsTokDesc = modelKeys();
-document.querySelector('#h9ModelHead [data-h9-sort="tokens"]').click();
-await wait(20);
-out.modelsTokAsc = modelKeys();
+out.byName = sortBy('name');
+out.byNameFlipped = flipped();
+out.byTokens = sortBy('tokens');
+out.byTokensFlipped = flipped();
 
 report(out);
 """
@@ -1048,16 +1065,16 @@ def test_h9_ui_charts_insights_mix_prices_and_models(tmp_path):
     assert r["priceBoard"]["kicker"] == "Steepest model"
     assert r["priceBoard"]["rungs"] >= 2
 
-    # Value desc: GPT-5.3 Codex ($41.82) is first, Grok 4 Fast ($5.10) last.
-    assert r["modelsInitial"][0] == "gpt-5.3-codex"
-    assert r["modelsInitial"][-1] == "grok-4-fast"
-    assert r["modelsNameAsc"][0] == "claude-opus-4-6"
-    assert r["modelsNameDesc"] == list(reversed(r["modelsNameAsc"]))
-    assert r["modelsTokDesc"][0] == "gpt-5.3-codex"
-    assert r["modelsTokAsc"][0] == "grok-4-fast"
+    # Value desc: GPT-6.3 Astra is first, Grok 4.7 last.
+    assert r["modelsInitial"][0] == "gpt-6.3-astra"
+    assert r["modelsInitial"][-1] == "xai:grok-4.7"
+    assert sorted([r["byName"][0], r["byNameFlipped"][0]]) == ["claude-opus-5-6", "muse:muse-wonder-1.0"]
+    assert r["byNameFlipped"] == r["byName"][::-1]
+    assert r["byTokens"][0] == r["byTokensFlipped"][-1] == "zcode:glm-5.4"
+    assert r["byTokensFlipped"][0] == r["byTokens"][-1] == "xai:grok-4.7"
 
 
-HEATMAP_PROBE = OPEN_SPEND + """
+HEATMAP_PROBE = OPEN_DETAILS + """
 await until(() => !document.getElementById('h9AnalyticsSection').hidden && document.querySelectorAll('#h9Heatmap .h9-heat-cell').length === 168);
 await wait(40);
 const out = {};
@@ -1140,10 +1157,10 @@ def test_h9_ui_heatmap_and_roving_keyboard(tmp_path):
     assert rv["heatLabel"]
 
 
-DETAIL_DRILLDOWN_PROBE = OPEN_SPEND + """
-await until(() => !document.getElementById('h9AnalyticsSection').hidden && document.querySelectorAll('#h9ModelBody .h9-model-row').length > 0);
+DETAIL_DRILLDOWN_PROBE = OPEN_DETAILS + """
 const out = {};
-const scrollBody = document.getElementById('scrollBody');
+// Side by side, each view scrolls itself. The detail has the whole page.
+const scrollBody = document.getElementById('scrollBody'), pane = scrollRoot('spend');
 const hero = document.getElementById('heroSection');
 const stack = document.querySelector('.section-stack');
 const detailView = document.getElementById('h9DetailView');
@@ -1167,17 +1184,17 @@ function snapDetail() {
     oppTitle: document.getElementById('h9OppTitle').textContent,
     oppVal: document.getElementById('h9OppVal').textContent,
     limitRows: document.querySelectorAll('#h9EntityLimits .limit-row').length,
-    sessions: document.querySelectorAll('#h9SessionsBody .h9-session-row').length,
+    sessions: document.querySelectorAll('#h9SessionsBody .h9-session').length,
     sessionsFoot: document.getElementById('h9SessionsFoot').textContent,
   };
 }
 
-// 1. Scroll overview to ~360px, open from model row, test #h9DetailRangeBtn 12-option popover, return via #h9DetailBack
-scrollBody.scrollTo({ top: 360, behavior: 'instant' });
-out.scrollBeforeModel = scrollBody.scrollTop;
-document.querySelector('#h9ModelBody .h9-model-row[data-h9-entity-key="claude-opus-4-6"]').click();
-await until(() => !detailView.hidden && state.h9EntityData?.key === 'claude-opus-4-6');
-out.fromModel = snapDetail();
+// 1. Scroll to ~360px, open a tool from the chart legend, test #h9DetailRangeBtn 12-option popover, return via #h9DetailBack
+pane.scrollTo({ top: 360, behavior: 'instant' });
+out.scrollBeforeLegend = pane.scrollTop;
+document.querySelector('#h9LegendCards [data-h9-entity-key="codex"]').click();
+await until(() => !detailView.hidden && state.h9EntityData?.key === 'codex');
+out.fromLegend = snapDetail();
 
 // Open detail range popover -> verify all 12 windows, pick 1w, then open again & close via Escape without closing detail
 document.getElementById('h9DetailRangeBtn').click();
@@ -1204,32 +1221,33 @@ out.detailAfterPopEsc = {
 
 document.getElementById('h9DetailBack').click();
 await until(() => detailView.hidden && !hero.hidden);
-await until(() => scrollBody.scrollTop >= 350, 30);
+await until(() => pane.scrollTop >= 350, 30);
 out.afterBackBtn = {
   detailHidden: detailView.hidden,
   heroHidden: hero.offsetParent === null,
   stackHidden: stack.hidden,
   heroDisplay: hero.offsetParent === null ? 'none' : getComputedStyle(hero).display,
   stackDisplay: getComputedStyle(stack).display,
-  restoredScrollTop: scrollBody.scrollTop,
+  restoredScrollTop: pane.scrollTop,
 };
 
-// 2. Scroll overview to ~360px, open from legend card, close via Escape & verify scroll restoration
-scrollBody.scrollTo({ top: 360, behavior: 'instant' });
-out.scrollBeforeLegend = scrollBody.scrollTop;
-document.querySelector('#h9LegendCards [data-h9-entity-key="codex"]').click();
-await until(() => !detailView.hidden && state.h9EntityData?.key === 'codex');
-out.fromLegend = snapDetail();
+// 2. Open a model from the list, close via Escape & verify scroll restoration
+document.querySelector('#breakdownTabs [data-group="model"]').click();
+pane.scrollTo({ top: 60, behavior: 'instant' });
+out.scrollBeforeModel = pane.scrollTop;
+openDetailOf('model', 'claude-code', 'claude-opus-5-6');
+await until(() => !detailView.hidden && state.h9EntityData?.key === 'claude-opus-5-6');
+out.fromModel = snapDetail();
 document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 await until(() => detailView.hidden);
-await until(() => scrollBody.scrollTop >= 350, 30);
+await until(() => Math.abs(pane.scrollTop - out.scrollBeforeModel) <= 4, 30);
 out.afterEsc = {
   detailHidden: detailView.hidden,
   heroHidden: hero.offsetParent === null,
   stackHidden: stack.hidden,
   heroDisplay: hero.offsetParent === null ? 'none' : getComputedStyle(hero).display,
   stackDisplay: getComputedStyle(stack).display,
-  restoredScrollTop: scrollBody.scrollTop,
+  restoredScrollTop: pane.scrollTop,
 };
 
 // 3. Filter to claude-code and open via "Detail →" button
@@ -1254,7 +1272,6 @@ def test_h9_ui_entity_detail_drilldown_and_navigation(tmp_path):
     )
     r = probe(html, 960, tmp_path, height=900)
 
-    assert r["scrollBeforeModel"] >= 350
     m = r["fromModel"]
     assert m["detailHidden"] is False
     assert m["heroHidden"] is True
@@ -1262,12 +1279,12 @@ def test_h9_ui_entity_detail_drilldown_and_navigation(tmp_path):
     assert m["heroDisplay"] == "none"
     assert m["stackDisplay"] == "none"
     assert m["detailScrollTop"] == 0
-    assert m["detailRangeLabel"] == "1d"
-    assert m["kind"] == "Model detail"
-    assert m["name"] == "Claude Opus 4.6"
+    assert m["detailRangeLabel"] == "1w"
+    assert m["kind"] == "Model"
+    assert m["name"] == "Claude Opus 5.6"
     assert m["shareWidth"] not in ("", "0%")
     assert m["kpis"] == 4
-    assert m["bars"] == 24
+    assert m["bars"] == 14
     assert m["mixRows"] == 4
     assert m["oppTitle"]
     assert m["oppVal"].startswith("$")
@@ -1303,7 +1320,7 @@ def test_h9_ui_entity_detail_drilldown_and_navigation(tmp_path):
     assert ab["stackHidden"] is False
     assert ab["heroDisplay"] != "none"
     assert ab["stackDisplay"] != "none"
-    assert abs(ab["restoredScrollTop"] - r["scrollBeforeModel"]) <= 4
+    assert abs(ab["restoredScrollTop"] - r["scrollBeforeLegend"]) <= 4
 
     assert r["scrollBeforeLegend"] >= 350
     lg = r["fromLegend"]
@@ -1311,8 +1328,9 @@ def test_h9_ui_entity_detail_drilldown_and_navigation(tmp_path):
     assert lg["heroDisplay"] == "none"
     assert lg["stackDisplay"] == "none"
     assert lg["detailScrollTop"] == 0
-    assert lg["kind"] == "Tool detail"
+    assert lg["kind"] == "Tool"
     assert lg["name"] == "Codex"
+    assert lg["detailRangeLabel"] == "1d" and lg["bars"] == 24
     assert lg["kpis"] == 4
     assert lg["sessions"] == 3
 
@@ -1322,20 +1340,20 @@ def test_h9_ui_entity_detail_drilldown_and_navigation(tmp_path):
     assert ae["stackHidden"] is False
     assert ae["heroDisplay"] != "none"
     assert ae["stackDisplay"] != "none"
-    assert abs(ae["restoredScrollTop"] - r["scrollBeforeLegend"]) <= 4
+    assert abs(ae["restoredScrollTop"] - r["scrollBeforeModel"]) <= 4
 
     dr = r["fromDrillBtn"]
     assert dr["detailHidden"] is False
     assert dr["heroDisplay"] == "none"
     assert dr["stackDisplay"] == "none"
-    assert dr["kind"] == "Tool detail"
+    assert dr["kind"] == "Tool"
     assert dr["name"] == "Claude Code"
     assert dr["limitRows"] >= 1
     assert dr["sessions"] == 3
 
 
-RESPONSIVE_PROBE = OPEN_SPEND + """
-await until(() => !document.getElementById('h9AnalyticsSection').hidden && document.querySelectorAll('#h9ModelBody .h9-model-card').length > 0);
+RESPONSIVE_PROBE = OPEN_DETAILS + """
+await until(() => document.querySelectorAll('#h9Heatmap .h9-heat-cell').length === 168);
 const out = {};
 out.theme = document.documentElement.dataset.theme;
 out.overview = {
@@ -1344,9 +1362,9 @@ out.overview = {
   smallText: smallText(),
 };
 
-// Open detail view (using model card or row depending on width) and check fit + font floor
-document.querySelector('#h9ModelBody [data-h9-entity-key="claude-opus-4-6"]').click();
-await until(() => !document.getElementById('h9DetailView').hidden && state.h9EntityData?.key === 'claude-opus-4-6');
+// Open detail view and check fit + font floor
+openDetailOf('model', 'claude-code', 'claude-opus-5-6');
+await until(() => !document.getElementById('h9DetailView').hidden && state.h9EntityData?.key === 'claude-opus-5-6');
 out.detail = {
   scrollWidth: document.documentElement.scrollWidth,
   innerWidth: window.innerWidth,
@@ -1385,15 +1403,16 @@ def test_h9_ui_responsive_fit_and_font_floor_in_light_and_dark(
     assert r["detail"]["smallText"] == [], (pref, width, r["detail"]["smallText"])
 
 
-NARROW_OVERFLOW_PROBE = OPEN_SPEND + """
+NARROW_OVERFLOW_PROBE = OPEN_DETAILS + """
 await until(() =>
-  !document.getElementById('h9AnalyticsSection').hidden &&
   !document.getElementById('h9MoreRangeBtn').hidden &&
-  document.querySelectorAll('#h9ModelBody .h9-model-card').length > 0 &&
   document.querySelectorAll('#h9Heatmap .h9-heat-cell').length === 168
 );
 const scrollBody = document.getElementById('scrollBody');
+const wide = () => [...scrollBody.querySelectorAll('*')].filter(el => el.getBoundingClientRect().right > window.innerWidth + 0.5 && !el.closest('svg, .sr-only'))
+  .slice(0, 5).map(el => el.id || el.className || el.tagName);
 const snapFit = () => ({
+  wide: wide(),
   docScroll: document.documentElement.scrollWidth,
   docClient: document.documentElement.clientWidth,
   bodyScroll: scrollBody.scrollWidth,
@@ -1418,12 +1437,12 @@ out.overviewPopover = {
 document.getElementById('h9RangeBackdrop').click();
 await until(() => !pop.classList.contains('open'));
 
-// Open Detail view via mobile model card and check overflow
-document.querySelector('#h9ModelBody .h9-model-card[data-h9-entity-key="claude-opus-4-6"]').click();
+// Open the detail view and check overflow
+openDetailOf('model', 'claude-code', 'claude-opus-5-6');
 await until(() =>
   !document.getElementById('h9DetailView').hidden &&
-  state.h9EntityData?.key === 'claude-opus-4-6' &&
-  document.querySelectorAll('#h9SessionsBody .h9-session-card').length > 0
+  state.h9EntityData?.key === 'claude-opus-5-6' &&
+  document.querySelectorAll('#h9SessionsBody .h9-session').length > 0
 );
 out.detail = snapFit();
 report(out);
@@ -1476,7 +1495,7 @@ const snap = () => ({
   tokens: document.getElementById('heroTokens').textContent,
   context: document.getElementById('heroTokensContext').textContent,
   selected: document.querySelector('#h9ToolBar .h9-tool-pill.active')?.dataset.h9Tool,
-  point: chart._scrubIdx,
+  tip: document.getElementById('chartTip').hidden ? null : document.getElementById('chartTip').textContent.split(' · ').at(-1),
 });
 const key = name => chart.dispatchEvent(new KeyboardEvent('keydown', {key: name, bubbles: true}));
 const out = {all: snap()};
@@ -1507,19 +1526,23 @@ report(out);
         tmp_path,
         height=900,
     )
+    last = fixtures["summariesClaude"]["1d"]["series"][-1]
+    last_value = f"${last.get('bucketUsd') or 0:.2f}"
+    last_tokens = f"{last['total'] / 1e6:.1f}M tokens"
     assert result["all"]["value"] == "$127.34"
-    assert result["all"]["tokens"] == "8.2M tokens"
+    assert result["all"]["tokens"] == "103.1M tokens"
     assert result["filtered"] == {
         "value": "$52.10",
-        "tokens": "2.9M tokens",
+        "tokens": "46.2M tokens",
         "context": "filtered to Claude Code",
         "selected": "claude-code",
-        "point": None,
+        "tip": None,
     }
     for step in ("inspected", "pointer"):
-        assert result[step]["value"] == ("Unpriced" if legacy_summary else "$52.10")
-        assert result[step]["tokens"] == "2.9M tokens"
-        assert result[step]["context"].startswith("through ")
+        # One interval reads its own amount, or its tokens when an older summary has no prices. The total stays put.
+        tip = result[step].pop("tip")
+        assert tip == (last_tokens if legacy_summary else last_value)
+        assert result[step] == {k: v for k, v in result["filtered"].items() if k != "tip"}
     assert result["escaped"] == result["left"] == result["blurred"] == result["filtered"]
     assert result["restored"] == result["all"]
 
@@ -1539,8 +1562,8 @@ def test_h9_detail_poll_preserves_scroll_focus_and_current_entity(tmp_path):
             init={"analyticsWindow": "1d"},
             api_js=api_js,
             extra_css=FAST,
-            probe=OPEN_SPEND + """
-await until(() => state.h9Summary && window.__usagePoll);
+            probe=OPEN_DETAILS + """
+await until(() => window.__usagePoll && document.querySelector('#h9LegendCards [data-h9-entity-key]'));
 const scroll = document.getElementById('scrollBody');
 scroll.style.scrollBehavior = 'auto';
 document.querySelector('#h9LegendCards [data-h9-entity-key="claude-code"]').click();
@@ -1595,21 +1618,21 @@ report(out);
     }
 
 
-H9_H10_DIAGNOSTICS_ESCAPE_PROBE = OPEN_SPEND + """
-await until(() => !document.getElementById('h9AnalyticsSection').hidden && document.querySelectorAll('#h9ModelBody .h9-model-row').length > 0);
-const scrollBody = document.getElementById('scrollBody');
+H9_H10_DIAGNOSTICS_ESCAPE_PROBE = OPEN_DETAILS + """
+await until(() => document.querySelector('#h9LegendCards [data-h9-entity-key="codex"]'));
+const scrollBody = document.getElementById('scrollBody'), pane = scrollRoot('spend');
 const detail = document.getElementById('h9DetailView');
 const diagView = document.getElementById('diagnosticsView');
 const pop = document.getElementById('h9RangePopover');
 const out = {};
 
 scrollBody.style.scrollBehavior = 'auto';
-scrollBody.scrollTop = 340;
+pane.scrollTo({ top: 340, behavior: 'instant' });
 await wait(20);
-out.overviewScrollBefore = scrollBody.scrollTop;
+out.overviewScrollBefore = pane.scrollTop;
 
-document.querySelector('#h9ModelBody .h9-model-row[data-h9-entity-key="claude-opus-4-6"]').click();
-await until(() => !detail.hidden && state.h9EntityData?.key === 'claude-opus-4-6');
+document.querySelector('#h9LegendCards [data-h9-entity-key="codex"]').click();
+await until(() => !detail.hidden && state.h9EntityData?.key === 'codex');
 scrollBody.scrollTop = 180;
 await wait(20);
 out.detailScrollBefore = scrollBody.scrollTop;
@@ -1625,7 +1648,6 @@ out.diagOpened = {
   diagHidden: diagView.hidden,
   scrollHidden: scrollBody.hidden,
   scrollDisplay: getComputedStyle(scrollBody).display,
-  opsDisplay: getComputedStyle(document.getElementById('opsBar')).display,
 };
 
 // First Escape closes Diagnostics only and restores Detail scroll (~180px)
@@ -1648,7 +1670,7 @@ out.afterSecondEsc = {
   detailHidden: detail.hidden,
   heroHidden: document.getElementById('heroSection').offsetParent === null,
   stackHidden: document.querySelector('.section-stack').hidden,
-  overviewScrollRestored: scrollBody.scrollTop,
+  overviewScrollRestored: pane.scrollTop,
 };
 report(out);
 """
@@ -1682,7 +1704,6 @@ def test_h9_ui_diagnostics_detail_popover_escape_and_scroll_restore(tmp_path):
     assert d["diagHidden"] is False
     assert d["scrollHidden"] is True
     assert d["scrollDisplay"] == "none"
-    assert d["opsDisplay"] == "none"
 
     e1 = r["afterFirstEsc"]
     assert e1["isDiagClass"] is False
@@ -1698,12 +1719,10 @@ def test_h9_ui_diagnostics_detail_popover_escape_and_scroll_restore(tmp_path):
     assert abs(e2["overviewScrollRestored"] - r["overviewScrollBefore"]) <= 4
 
 
-NARROW_OPS_AND_ANALYTICS_PROBE = OPEN_SPEND + """
+NARROW_OPS_AND_ANALYTICS_PROBE = OPEN_DETAILS + """
 await until(() =>
-  !document.getElementById('h9AnalyticsSection').hidden &&
   !document.getElementById('hudQuickPlan').hidden &&
-  !document.getElementById('runningNowCard').hidden &&
-  document.querySelectorAll('#h9ModelBody .h9-model-card').length > 0
+  !document.getElementById('runningNowCard').hidden
 );
 const scrollBody = document.getElementById('scrollBody');
 report({
@@ -1711,7 +1730,8 @@ report({
   docClient: document.documentElement.clientWidth,
   bodyScroll: scrollBody.scrollWidth,
   bodyClient: scrollBody.clientWidth,
-  opsHeight: document.getElementById('opsBar').getBoundingClientRect().height,
+  dockHeight: document.getElementById('dockWrap').getBoundingClientRect().height,
+  moreRight: document.getElementById('moreBtn').getBoundingClientRect().right,
   quickPlanVisible: !document.getElementById('hudQuickPlan').hidden,
   runningVisible: !document.getElementById('runningNowCard').hidden,
   analyticsVisible: !document.getElementById('h9AnalyticsSection').hidden,
@@ -1723,13 +1743,11 @@ report({
 @browser
 def test_h9_ui_narrow_fit_with_ops_bar_and_hud(tmp_path):
     width = 304
-    from tests_spend.test_wealthfront_ui import demo_report as _demo_report
-
-    rep = _demo_report()
+    rep = demo_report()
     rep["activity"] = [
         {
             "name": "Fix analytics merge in narrow desktop viewport",
-            "modelKey": "claude-opus-4-6",
+            "modelKey": "claude-opus-5-6",
             "toolKey": "claude-code",
             "machineName": "Desktop",
             "startedAt": "2026-11-16T22:00:00Z",
@@ -1760,7 +1778,7 @@ def test_h9_ui_narrow_fit_with_ops_bar_and_hud(tmp_path):
     r = probe(html, width, tmp_path, height=900)
     assert r["docScroll"] <= r["docClient"], (width, r)
     assert r["bodyScroll"] <= r["bodyClient"], (width, r)
-    assert r["opsHeight"] > 0
+    assert r["dockHeight"] > 0 and 0 < r["moreRight"] <= width
     assert r["quickPlanVisible"] is True
     assert r["runningVisible"] is True
     assert r["analyticsVisible"] is True

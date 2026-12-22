@@ -3,7 +3,6 @@ function updatePinButton() {
   const label = state.topmost ? "Unpin window" : "Pin window above other apps";
   button.classList.toggle("active", state.topmost);
   button.setAttribute("aria-pressed", String(state.topmost));
-  button.setAttribute("aria-label", label);
   button.title = label;
 }
 
@@ -109,7 +108,8 @@ function updateGearDot() {
   const btn = document.getElementById("settingsBtn");
   if (!btn) return;
   btn.classList.toggle("has-update", has);
-  btn.setAttribute("aria-label", has ? "Settings and sources, update available" : "Settings and sources");
+  btn.setAttribute("aria-label", has ? "Settings, update available" : "Settings");
+  paintMoreDot();
 }
 
 window.checkForUpdates = async function() {
@@ -227,7 +227,7 @@ function pillLimitOptionsData() {
   const providers = Array.isArray(state.report?.providers) ? state.report.providers : [];
   const opts = [{
     value: "",
-    label: "Auto (most urgent)",
+    label: "Most urgent",
     sub: "Tracks tightest active window",
     iconHtml: CP_AUTO_SVG,
     badge: "Auto",
@@ -624,6 +624,6 @@ window.resetProviderOrder = async function() {
   usageReportCache.clear();
   if (state.report) renderLimits(getNormalizedProviders(state.report));
   renderGeneralTabIfOpen();
-  loadUsage(false, false);
+  loadUsage(false);
   showToast("Provider order reset");
 };

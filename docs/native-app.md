@@ -1,6 +1,6 @@
 # Native Desktop App
 
-The desktop window is a compact, frameless interface on Edge WebView2 (Tk/ttk fallback when WebView2 is unavailable) with offline-bundled **Inter** and **JetBrains Mono** fonts; no CDN or font network calls.
+The desktop window is a compact, frameless interface on Edge WebView2 (Tk/ttk fallback when WebView2 is unavailable) with offline-bundled **Inter**, **Manrope** and **JetBrains Mono** fonts; no CDN or font network calls.
 
 ## Opening & CLI flags
 
@@ -28,25 +28,46 @@ A guided setup opens on first launch (**Set up later** skips it; reopen from Set
 
 ## Everyday use
 
-**Overview** shows the API-equivalent value of recorded usage for the selected computer and period. The timeline can show value or tokens. Bars show each interval and the line shows the running total, each on its own scale. Use the arrow keys, Home or End to inspect the chart. Escape returns to the full period.
+The window shows one view at a time. From about 690 px wide it shows two side by side, and from about 1,110 px all three. **Focus one view** in the **…** menu goes back to one.
 
-- Choose **At risk** or **In use** to narrow a long list of quotas. Expand a provider to see its reset times, model breakdown and available token or credit readings. With filters cleared, drag cards or press Alt+Up or Alt+Down to reorder them. Reset the order in **Settings → General**.
-- A wider window shows the leading tools by token count. Select one to open its breakdown in **Spend**. Clear a tool filter using the × next to the total.
-- A **Subtotal** leaves out usage without a price. Select it for the affected models and any known counts. **Refresh pricing** is a separate action and applies to saved history. The tracker shows billed credits only when the source supplies them.
+### Overview
 
-**Spend** lets you search models and tools with Ctrl+F. Sort by value, tokens, cache reuse, runs, name or tool. Unknown figures sort last. If a model lacks a price, use **Unpriced** to find it. Press Enter on a model to inspect its details. Use the arrow keys to move through the activity charts and Enter to pin a reading. Escape releases it.
+**Overview** answers one question: when does your main tool run out, and what covers the gap? The headline says it in a sentence, with the time left and the length of the gap.
+
+- **Pace** shows what happens if you work slower or faster, from 0.5× to 2×. Turn the dial, use **−** and **+**, or the arrow keys. This only changes what is on screen.
+- The row under the headline names a tool that stays available for the whole gap. **Preview** marks the gap as covered. You still switch tools yourself. When no single tool covers it, the row says so.
+- **Availability** puts the main tool and the next two on one clock, for 4 hours, 36 hours or 7 days. Blue means the tool has room, grey means it is empty and the orange dot marks the run-out. Point at a line, or use the arrow keys on the ruler, to read every tool at that moment. Escape returns to now. The button beside the ranges shows every tool on the clock.
+- **Other tools** lists what each remaining tool has left. Drag them with a mouse, or press Alt+Up or Alt+Down, to change their order. **Settings → General** resets it.
+- Select any tool for its limits, reset times, model breakdown and token or credit readings. **Make primary** keeps that tool in the headline. Without a choice, the headline follows the tool that needs attention first.
+- A tool without enough readings has no forecast. BURNRATE never calls it clear and never suggests it as a backup.
+
+### Spend
+
+**Spend** shows the API-equivalent value of recorded usage for the selected computer and period, as an amount or as tokens. Point at a bar, or use the arrow keys, Home and End, to read one interval. Select a bar for the runs behind it.
+
+- **What if one model did it all?** prices the same tokens at another model's list price. **Customize** replays only some models, or only part of their usage. It covers usage with a known price and token split, and another model may need more or fewer tokens for the same work.
+- **Models**, **Projects** and **Tools** list where the amount went. Select a row for its tokens, cache share and runs. **Details** holds the longer analysis: live sessions, token mix, potential savings, the activity heatmap and charts you can move through with the arrow keys.
+- Projects are named after the folder a session ran in. An older hub cannot send run history, so the list then covers only this computer and says so.
+- A **Subtotal** leaves out usage without a price. Select it for the affected models and any known counts. **Refresh pricing** is a separate action and applies to saved history. BURNRATE shows billed credits only when the source supplies them.
+- Long model lists have a search field and sorting. Unknown figures sort last. **Unpriced** finds models without a price.
 
 The **Today** headline starts at local midnight. The detailed **Last 24 hours** breakdown is a rolling window. Older hubs may supply only the rolling window for a selected tool. The headline labels that case. Published API rates are marked with ≈ and kept separate from missing rates and subscription charges.
 
-**Plans** compares the API-equivalent value of all tools with plan cost accrued in the selected period. Use **All computers** for the account-wide comparison. The individual comparisons allocate the period cost by monthly price. A + marks a lower bound. When several subscriptions share a source, the tracker shows **Shared usage** and counts that value once in the total. **Manage** opens the plan settings.
+### Plans
+
+**Plans** compares the API-equivalent value of all tools with plan cost over the same days. It always covers every computer and has its own period, so a one-day Spend view never judges a monthly fee. A + marks a lower bound. Plans that share a source appear as one row, because the logs cannot tell them apart.
+
+**Simulate** tries pausing plans. It shows what you would save and which gaps would lose their backup. It never changes or cancels a plan.
+
+### Menu, search and Diagnostics
+
+The **…** menu holds search, **Refresh now**, the computer scope, **Sources & diagnostics**, **Run-out reminders**, **Plan prices**, **Copy weekly card**, the theme, **Keep on top** and **Settings**. Ctrl+K searches tools, models, projects and actions. In a long **Sources** list, press Ctrl+F to search provider and profile names.
 
 **Diagnostics** shows freshness, recovery actions and the support bundle. Expand **What was counted?** for seven days of local collection evidence. **Needs review** filters to missing rates, incomplete events and partial or failed reads. A quiet source or a historical parse note alone does not indicate missing calls.
 
-The bottom bar also offers **Share week**, **Keep on top** and **Settings**. In a long **Sources** list, press Ctrl+F to search provider and profile names. Escape clears the search. With no editor or search active it closes Settings.
+## Floating corner pill (mini monitor)
 
-## Floating corner pill (Shrink to tab)
-
-**Shrink to tab** in the title bar (or **Show tab** in the tray) collapses the app to a `40 px` always-on-top capsule with no taskbar button. It shows today's spend, the most urgent limit (or lowest balance), a `+N` badge for calm providers and a refresh button. Hover or focus unfurls a card with burn rate, cache share, at-risk bars and an **All fine** list. Drag to any screen edge; optional auto-fade; the launch arrow restores the window, and the app remembers which surface you left open.
+The mini monitor button in the title bar (or **Show tab** in the tray) collapses the app to a `40 px` always-on-top capsule with no taskbar button. It names one tool with its time left, return time, share left or balance, plus today's spend. A count appears when other tools are out or about to run out. Hover or focus unfurls a card with the run-out, its backup, other tools at risk, today's spend, **Refresh** and **Open BURNRATE**. The names of backups come from the main window's real forecast, never from a pace or a pause you are trying out. Drag it to any screen edge. It can fade when idle, and the app remembers which surface you left open.
 
 ## Pace forecasts & desktop notifications
 

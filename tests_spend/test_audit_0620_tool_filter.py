@@ -461,7 +461,7 @@ for (const row of fixture.rows) {
   out[row.name] = {
     title: text("heroTitle"),
     value: text("heroValue"),
-    tokens: text("heroTokens") + " " + text("heroTokensContext"),
+    tokens: document.getElementById("heroTokens").innerHTML + " " + text("heroTokensContext"),
     cache: text("metricCache"),
     rate: text("metricRate") + " " + text("metricRateNote"),
     plans: text("metricPlans") + " " + text("metricPlansNote"),

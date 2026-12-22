@@ -29,11 +29,14 @@ CSS_PARTS: tuple[str, ...] = (
     "60_h9_analytics.css",
     "70_d2_pulse_overrides.css",
     "75_report_controls.css",
+    "76_compact.css",
+    "77_dialogs.css",
     "80_glass_motion.css",
 )
 
 BODY_HTML_PARTS: tuple[str, ...] = (
     "10_brand_sprite.svg",
+    "12_icon_sprite.svg",
     "20_shell_main.html",
     "30_h9_analytics.html",
     "40_h9_detail.html",
@@ -46,7 +49,13 @@ JS_PARTS: tuple[str, ...] = (
     "00_brands_state.js",
     "10_hero_chart.js",
     "20_limits_cards.js",
+    "22_forecast.js",
+    "23_dialogs.js",
+    "24_plans.js",
     "25_report_controls.js",
+    "27_what_if.js",
+    "28_breakdown.js",
+    "29_panes.js",
     "30_onboarding.js",
     "40_drag_load.js",
     "50_settings_connections.js",

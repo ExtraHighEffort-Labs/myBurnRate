@@ -132,7 +132,7 @@ def test_glass_css_block_isolation_and_tokens():
 
     glass_block = text[glass_start:glass_end]
     rules = _parse_css_rules(glass_block)
-    assert len(rules) >= 10
+    assert len(rules) >= 8
 
     by_selector: dict[str, list[str]] = {}
     for prelude, body in rules:
@@ -159,6 +159,9 @@ def test_glass_css_block_isolation_and_tokens():
     for table in (light_vars, dark_vars):
         assert 0.0 < float(table["--glass-tint-alpha"].strip()) < 1.0
         assert 0.0 < float(table["--glass-plate-alpha"].strip()) < 1.0
+        # Gaps in a timeline and raised cards sit on colour, so they cannot be see-through.
+        for name in ("--gap", "--surface-raised"):
+            assert re.fullmatch(r"#[0-9a-f]{6}", table[name].strip()), name
 
     rest_of_stylesheet = text[style_start:glass_start] + text[glass_end:style_end]
     assert "data-glass" not in rest_of_stylesheet
@@ -746,11 +749,12 @@ def test_computed_styles_with_glass_on(tmp_path):
     assert r["theme"] == "dark"
     assert r["html"]["a"] == 0
     assert r["body"]["a"] == 0
-    assert r["scrollBody"]["a"] == 0
+    # One see-through plate behind the text, and one behind the bar the text scrolls under.
     assert r["topbar"]["a"] == 0
-    assert r["dockWrap"]["a"] == 0
     assert 0.0 < r["shell"]["a"] < 1.0
-    assert 0.0 < r["providerItem"]["a"] < 1.0
+    assert 0.5 < r["scrollBody"]["a"] < 1.0
+    assert 0.5 < r["dockWrap"]["a"] < 1.0
+    assert r["providerItem"]["a"] == 0
     assert r["scopePopover"]["a"] >= 0.9
     assert r["settingsSheet"]["a"] >= 0.8
 

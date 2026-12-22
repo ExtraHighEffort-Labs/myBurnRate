@@ -685,7 +685,7 @@ def test_escape_closes_add_profile_and_profile_configure_editors_and_restores_fo
     }
     assert r["afterSheetEsc"] == {
         "sheetOpen": False,
-        "focusId": "settingsBtn",
+        "focusId": "moreBtn",
     }
 
 
@@ -841,28 +841,38 @@ await wait(30);
 out.dismissCall = window.__calls.find(c => c[0] === 'dismiss_candidate');
 
 // 4. Fallback getNormalizedProviders renders escaped tool/profile names on main card
+const second = sheet.querySelector('button[id^="cfg_claude_local__"]').dataset.profile;
 renderReport({
   total: { valueUsd: 1.5, tokens: 100, events: 1, complete: true },
   providers: [],
   tools: [
     {
-      key: sheet.querySelector('button[id^="cfg_claude_local__"]').dataset.profile,
+      key: second,
       name: 'Fallback ' + pImg,
       tokens: 100,
       valueUsd: 1.5,
       complete: true,
       models: [{ key: 'm1', name: 'Model ' + pImg, tokens: 100, valueUsd: 1.5 }],
-    }
+    },
+    // An account is only named beside another one of the same tool.
+    { key: 'default', name: 'Claude Code', tokens: 50, valueUsd: 0.5, complete: true, models: [] },
   ],
   machines: [],
 }, false);
 await wait(40);
 // Model labels are created on demand. Inspect both the collapsed card and the open ledger.
 out.fallbackClosed = checkDomClean();
-document.querySelector('#providerList .provider-row').click();
+[...document.querySelectorAll('#providerList .provider-row')].find(b => b.dataset.rowKey === second).click();
 out.fallbackMain = checkDomClean();
-const cardText = document.getElementById('providerList').textContent;
-out.fallbackLiteral = cardText.includes('Claude ' + pImg) && cardText.includes('Sub ' + pImg) && cardText.includes('Model ' + pImg);
+const card = document.getElementById('sheet');
+switchReportView('spend');
+const written = [card, document.getElementById('breakdown'), document.getElementById('providerList')];
+out.fallbackLiteral = {
+  card: card.textContent.includes('Claude ' + pImg) && card.textContent.includes('Sub ' + pImg) && card.textContent.includes('Model ' + pImg),
+  list: written[2].textContent.includes('Sub ' + pImg) && written[2].textContent.includes('Main ' + pScript),
+  spend: written[1].textContent.includes('Model ' + pImg),
+  elements: written.flatMap(el => [...el.querySelectorAll('img, script')]).length,
+};
 report(out);
 """
 
@@ -893,7 +903,7 @@ def test_p6_xss_escaping_and_quoted_identifiers_work_safely(tmp_path: Path):
 
     assert all(r["renderedLiterals"].values()), r["renderedLiterals"]
     assert r["addPanelLiteralFolder"] is True
-    assert r["fallbackLiteral"] is True
+    assert r["fallbackLiteral"] == {"card": True, "list": True, "spend": True, "elements": 0}
 
     # Interactive actions still passed exact decoded IDs through dataset attributes
     assert r["addCall"][0:3] == [

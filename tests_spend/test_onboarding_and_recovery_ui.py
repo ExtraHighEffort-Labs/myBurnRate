@@ -4080,14 +4080,14 @@ def test_browser_round6_onboarding_connect_race_and_escape_guard(
     }, false);
     await wait(20);
     out.expandedClearedOnLiveReport = state.onboarding.expanded === null
-      && !!document.querySelector('#providerList .provider-item[data-key="claude-code"]');
+      && !!document.querySelector('#ovLanes [data-tool="claude-code"]');
 
     // Even if state.onboarding.expanded is somehow stale while live cards are mounted,
     // pressing Escape MUST NOT call rebuildOnboarding() or overwrite live provider cards!
     state.onboarding.expanded = 'openrouter';
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await wait(20);
-    out.escapeKeptLiveProviderCards = !!document.querySelector('#providerList .provider-item[data-key="claude-code"]')
+    out.escapeKeptLiveProviderCards = !!document.querySelector('#ovLanes [data-tool="claude-code"]')
       && !document.querySelector('#providerList .ob')
       && state.onboarding.expanded === null;
 

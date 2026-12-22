@@ -36,13 +36,6 @@ function paceState(w) {
   return pace && (pace.state === "tight" || pace.state === "dry" || pace.state === "safe") ? pace.state : null;
 }
 
-/* The forecast, only when it says the window runs dry before it resets. */
-function paceOf(w) {
-  const state = paceState(w);
-  if (state !== "tight" && state !== "dry") return null;
-  return Number.isFinite(Number(w.pace.hoursToDry)) ? w.pace : null;
-}
-
 /* How old the reading behind a limit is. The service sends readingAge only for sources that say when a
    reading was taken (Claude's cached plan usage can be days old), so most limits have none. An age the
    service does not know stays unknown: it is never shown as a time. */
@@ -82,65 +75,13 @@ function currentUrgency(prov) {
   return String(prov.urgency?.level || "");
 }
 
-/* One limit as the card shows it: share left, tone, and the forecast and refill text.
-   Tone thresholds are the page's long-standing ones (10% left, or dry within 2h, is "about to run out"). */
+/* What one limit has left now, or why there is no reading. */
 function limitInfo(w) {
-  const name = limitName(w);
   const key = String(w.limitKey || "");
-  const hasPct = currentWindow(w) && w.remainingPct !== null && w.remainingPct !== undefined && Number.isFinite(Number(w.remainingPct));
-  if (!hasPct) {
-    return { key, name, muted: true, why: String(w.reason || "").trim() || "Awaiting reading", rem: null, tone: "", dry: "", reset: "", detail: "" };
+  if (!currentWindow(w) || finiteOrNull(w.remainingPct) === null) {
+    return { key, muted: true, why: String(w.reason || "").trim() || "Awaiting reading", rem: null, age: null };
   }
-  const rem = Math.max(0, Math.min(100, Number(w.remainingPct)));
-  const resetH = hoursUntil(w.resetsAt);
-  const pace = paceOf(w);
-  const hasClock = resetH !== null && resetH > 0;
-  const cd = fmtCountdown(w.resetsAt);
-  const resetWords = !hasClock ? "" : (cd === "resets soon" ? "resets soon" : `resets in ${cd}`);
-  const notes = [];
-  let tone = rem <= 10 ? "is-soon" : "";
-  let dry = "";
-  let reset = resetWords;
-  if (w.unit === "credits" && w.remainingCredits !== null && w.remainingCredits !== undefined) {
-    notes.push(`${fmtCredits(w.remainingCredits)} cr left`);
-  }
-  if (!hasClock) {
-    if (!pace && (w.runway || w.forecast)) notes.push(w.runway || w.forecast);
-  } else if (rem <= 0) {
-    tone = "is-soon";
-    reset = `out · ${resetWords}`;
-    notes.push(`Out · refills in ${fmtSpan(resetH)}`);
-  } else if (pace) {
-    const hd = Number(pace.hoursToDry);
-    tone = (hd <= 2 || rem <= 10) ? "is-soon" : "is-warn";
-    dry = `dry in ~${fmtSpan(hd)}`;
-    notes.push(`Dry in ~${fmtSpan(hd)}`, `refills in ${fmtSpan(resetH)}`);
-  } else {
-    notes.push(`Refills in ${fmtSpan(resetH)}`);
-    if (w.runway || w.forecast) notes.push(w.runway || w.forecast);
-    else if (paceState(w) !== "safe") notes.push("no pace forecast yet");
-  }
-  const age = readingAge(w);
-  if (age) notes.push(age.text);
-  return { key, name, muted: false, why: "", rem, tone, dry, reset, detail: notes.join(" · "), age };
-}
-
-/* One bar: the limit's short name and share left above a 6px level bar. The forecast stays in the hover title and accessible label. */
-function renderLimitBar(info) {
-  if (info.muted) {
-    const label = `${info.name}: ${info.why}`;
-    return `
-      <div class="pc-bar is-muted" data-limit="${esc(info.key)}" role="img" aria-label="${esc(label)}" title="${esc(label)}">
-        <span class="pc-bl"><span class="pc-bn">${esc(info.name)}</span><b class="pc-bp">—</b></span>
-        <span class="pc-track"></span>
-      </div>`;
-  }
-  const label = `${info.name}: ${Math.round(info.rem)}% left${info.detail ? ". " + info.detail : ""}`;
-  return `
-    <div class="pc-bar ${info.tone}" data-limit="${esc(info.key)}" role="img" aria-label="${esc(label)}" title="${esc(label)}">
-      <span class="pc-bl"><span class="pc-bn">${esc(info.name)}</span><b class="pc-bp">${Math.round(info.rem)}%</b></span>
-      <span class="pc-track"><i class="pc-fill" style="width:${info.rem.toFixed(1)}%"></i></span>
-    </div>`;
+  return { key, muted: false, why: "", rem: Math.max(0, Math.min(100, Number(w.remainingPct))), age: readingAge(w) };
 }
 
 function fundsRunwayText(prov, w) {
@@ -153,66 +94,37 @@ function fundsRunwayText(prov, w) {
   return (w && (w.runway || w.forecast)) || (prov.remaining && prov.remaining.summary) || "";
 }
 
-/* Anything to read a limit or a balance from: a measured window, funds, or an older service's headline. */
-function hasReading(prov) {
-  const measured = (prov.windows || []).some(w => currentWindow(w) && (finiteOrNull(w.remainingPct) !== null || (w.unit === "usd" && finiteOrNull(w.remainingUsd) !== null)));
-  const kind = prov.remaining && prov.remaining.kind;
-  return measured || (!prov.windows?.length && (finiteOrNull(prov.fundsRemainingUsd) !== null || kind === "quota" || kind === "balance"));
-}
-
 /* The provider's headline limit: the one the service ranked most urgent (urgency.limitKey, the same
    limit that orders the list and the edge tab); the least left when an older service names none. */
 function headlineLimit(infos, prov) {
   const measured = infos.filter(i => !i.muted);
   if (!measured.length) return null;
-  const key = prov.urgency && prov.urgency.limitKey ? String(prov.urgency.limitKey) : "";
+  const key = String(prov.urgency?.limitKey || "");
   const named = key ? measured.find(i => i.key === key) : null;
   return named || measured.reduce((a, b) => (b.rem < a.rem ? b : a));
 }
 
-const URGENCY_TONE = { out: "is-soon", soon: "is-soon", warn: "is-warn", ok: "is-ok" };
-const BALANCE_TONE = { danger: "is-soon", warn: "is-warn", mint: "" };
-
-/* The card's right-hand headline and the line under it, plus its bars and an optional quiet note. */
+/* What a tool has left in a few words, and for a tool without limits the line that explains it. */
 function cardSummary(prov, windows) {
-  if (prov.quotaNote) {
-    return { head: "—", tone: "is-muted", sub: "", bars: [], note: String(prov.quotaNote), extra: "", age: null };
-  }
-  const level = currentUrgency(prov);
+  if (prov.quotaNote) return { head: "—", tone: "", sub: "", note: String(prov.quotaNote) };
   const rem = prov.remaining || {};
-  const isBalance = (w) => currentWindow(w) && w.unit === "usd" && w.remainingUsd !== null && w.remainingUsd !== undefined;
-  const balWin = windows.find(isBalance);
+  const isBalance = (w) => currentWindow(w) && w.unit === "usd" && finiteOrNull(w.remainingUsd) !== null;
   const infos = windows.filter(w => !isBalance(w)).map(limitInfo);
   const head = headlineLimit(infos, prov);
-  const bars = infos.map(renderLimitBar);
-  if (head) {
-    const tone = (URGENCY_TONE[level] !== undefined ? URGENCY_TONE[level] : head.tone) || "is-ok";
-    /* A provider that also reports a dollar balance keeps it visible, in the quiet line. */
-    const extra = balWin ? `${fmtMoney(Number(balWin.remainingUsd))} left` : "";
-    return { head: `${Math.round(head.rem)}% left`, tone, sub: head.dry || head.reset, bars, note: "", extra, age: cardReadingAge(infos) };
-  }
+  if (head) return { head: `${Math.round(head.rem)}% left`, rem: head.rem, tone: "", sub: "", note: "", age: cardReadingAge(infos) };
+  const balWin = windows.find(isBalance);
   if (balWin) {
     const bal = Number(balWin.remainingUsd);
-    const t = bal < 1 ? "danger" : bal < 5 ? "warn" : "mint";
-    const runway = fundsRunwayText(prov, balWin).replace(/^runway (?=~)/, "");
-    return { head: `${fmtMoney(bal)} left`, tone: BALANCE_TONE[t], sub: runway || "balance", bars, note: "" };
+    return { head: `${fmtMoney(bal)} left`, tone: bal < 1 ? "is-soon" : "", sub: "Prepaid balance", note: "" };
   }
-  if (infos.length) {
-    return { head: "—", tone: "is-muted", sub: infos[0].why, bars, note: "" };
-  }
-  if (rem.kind === "idle") {
-    const why = String(rem.summary || rem.headline || "").trim() || "Awaiting reading";
-    const dashed = renderLimitBar({ muted: true, key: "", name: rem.headline || "Idle", why });
-    return { head: "—", tone: "is-muted", sub: why, bars: [dashed], note: "" };
-  }
+  if (infos.length) return { head: "—", tone: "", sub: infos[0].why, note: "" };
+  if (rem.kind === "idle") return { head: "—", tone: "", sub: "", note: String(rem.summary || rem.headline || "").trim() || "Awaiting reading" };
   /* Usage-only provider: its own headline, and the explanation as a quiet note. */
-  const cd = fmtCountdown(rem.resetsAt);
-  const sub = cd ? `${rem.sub || ""} · ${cd}` : (rem.sub || "");
   const text = String(prov.key || "").startsWith("opencode-provider:")
     ? "Usage recorded by OpenCode. No provider allowance is connected."
     : (rem.summary || "Pay-as-you-go telemetry feed — no fixed subscription cap.");
-  const t = rem.tone === "danger" ? "is-soon" : rem.tone === "warn" ? "is-warn" : rem.tone === "muted" ? "is-muted" : "";
-  return { head: rem.headline || "—", tone: t, sub: sub.replace(/^ · /, ""), bars: [], note: text };
+  const sub = [rem.sub, fmtCountdown(rem.resetsAt)].filter(Boolean).join(" · ");
+  return { head: rem.headline || "—", tone: rem.tone === "danger" ? "is-soon" : "", sub, note: text };
 }
 
 const finiteOrNull = (v) => (v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v))) ? Number(v) : null;
@@ -223,107 +135,11 @@ function orderProviders(providers) {
   if (state.providerOrder.length) {
     // Cached reports and replies already in flight can predate the last drop.
     const rank = new Map(state.providerOrder.map((key, i) => [key, i]));
-    return { list: [...providers].sort((a, b) =>
-      (rank.get(a.key) ?? rank.size) - (rank.get(b.key) ?? rank.size)), byUrgency: false };
+    return [...providers].sort((a, b) =>
+      (rank.get(a.key) ?? rank.size) - (rank.get(b.key) ?? rank.size));
   }
   const ranked = providers.length > 0 && providers.every(p => finiteOrNull(p.displayRank) !== null);
-  if (!ranked) return { list: providers, byUrgency: false };
-  const list = providers.map((p, i) => ({ p, i })).sort((a, b) => Number(a.p.displayRank) - Number(b.p.displayRank) || a.i - b.i).map(x => x.p);
-  return { list, byUrgency: true };
-}
-
-const CALM_LEVELS = new Set(["ok", "balance", "idle"]);
-function isCalmProvider(prov) {
-  const level = currentUrgency(prov);
-  if (!CALM_LEVELS.has(level)) return false;
-  const windows = Array.isArray(prov.windows) ? prov.windows : [];
-  for (const w of windows) {
-    if (w.unit === "usd" || !currentWindow(w)) continue;
-    const rem = finiteOrNull(w.remainingPct);
-    const resetH = hoursUntil(w.resetsAt);
-    if (rem !== null && resetH !== null && resetH > 0 && (rem <= 0 || paceOf(w) || paceState(w) === "safe")) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function renderLimitGroup(prov, idx, allowCalm = false) {
-  const key = String(prov.key || "");
-  const isOpen = state.expandedTools.has(key);
-  const burn = prov.burn || {};
-  const level = currentUrgency(prov);
-  const isCalm = allowCalm && isCalmProvider(prov);
-  const windows = Array.isArray(prov.windows) ? prov.windows : [];
-  const profile = prov.profile ? String(prov.profile) : "";
-  const title = prov.name || "Unknown provider";
-  /* An older service names the profile only through the badge; keep showing it as a tag. */
-  const badge = prov.badge && prov.badge !== profile ? String(prov.badge) : "";
-  const badgeCls = (badge === "Primary" || badge === "Org API") ? "acct-tag neutral" : "acct-tag";
-  const plan = prov.plan === "PAYG" ? "Pay as you go" : String(prov.plan || "");
-  const speedLabels = { standard: "Standard", fast: "Fast", ultrafast: "Ultrafast" };
-  const configuredSpeed = prov.key === "codex" && Object.hasOwn(speedLabels, prov.configuredSpeed) ? speedLabels[prov.configuredSpeed] : "";
-  const urgencyLabel = LIMIT_TAGS[level] || "";
-
-  const creditMetered = !!burn.creditMetered;
-  const dayValue = creditMetered ? burn.dayCredits : burn.dayTokens;
-  const hoverSummary = dayValue === null || dayValue === undefined
-    ? (creditMetered ? "No credit data for today" : "No token data for today")
-    : Number(dayValue) === 0
-      ? (creditMetered ? "No credits recorded today" : "No tokens recorded today")
-      : creditMetered ? `Today: ${fmtCredits(dayValue)} credits` : `Today: ${fmtTokens(dayValue)} tokens`;
-  const summary = cardSummary(prov, windows);
-  const creditWin = windows.find(w => currentWindow(w) && w.unit === "credits" && w.remainingCredits !== null && w.remainingCredits !== undefined);
-  /* The reading's age is always in the quiet line; an old reading on a tool in use gets its own warning line instead. */
-  const age = summary.age || null;
-  const oldReading = age && age.flagged ? `Old reading · taken ${age.span}` : "";
-  const quiet = [plan, prov.inUse ? "in use" : "", creditWin ? `${fmtCredits(creditWin.remainingCredits)} credits left` : "", summary.extra || "", age && !age.flagged ? age.text : ""].filter(Boolean).join(" · ");
-  const cols = summary.bars.length <= 3 ? Math.max(1, summary.bars.length) : (summary.bars.length === 4 ? 2 : 3);
-
-  return `
-    <div class="provider-item ${isCalm ? "is-calm" : ""} ${isOpen ? "open" : ""}" data-key="${esc(key)}" data-level="${esc(level)}" data-active="${!!prov.inUse}">
-      <button class="provider-row" type="button" data-row-key="${esc(key)}" aria-expanded="${isOpen}" aria-controls="providerDrawer${idx}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" title="${esc(hoverSummary)}">
-        ${logoHtml(key, "logo-badge", !!prov.inUse)}
-        <span class="tile-ident">
-          <span class="pc-nameline">
-            <span class="provider-name">${esc(title)}</span>
-            ${profile ? `<span class="acct-tag neutral">${esc(profile)}</span>` : ""}
-            ${badge ? `<span class="${badgeCls}">${esc(badge)}</span>` : ""}
-          </span>
-          ${prov.inUse ? '<span class="sr-only">Active now</span>' : ""}
-          ${urgencyLabel ? `<span class="sr-only">${esc(urgencyLabel)}</span>` : ""}
-          ${oldReading ? '<span class="sr-only">Old reading</span>' : ""}
-          ${quiet ? `<span class="provider-sub">${esc(quiet)}</span>` : ""}
-        </span>
-        <span class="pc-stat">
-          <span class="pc-head ${summary.tone}">${esc(summary.head)}</span>
-          ${summary.sub ? `<span class="pc-sub" title="${esc(summary.sub)}">${esc(summary.sub)}</span>` : ""}
-        </span>
-        <span class="tile-affordance" aria-hidden="true">
-          <span class="drag-grip" title="Drag to reorder">
-            <svg width="8" height="12" viewBox="0 0 10 16" fill="currentColor">
-              <circle cx="3" cy="3" r="1.25"/><circle cx="7" cy="3" r="1.25"/>
-              <circle cx="3" cy="8" r="1.25"/><circle cx="7" cy="8" r="1.25"/>
-              <circle cx="3" cy="13" r="1.25"/><circle cx="7" cy="13" r="1.25"/>
-            </svg>
-          </span>
-          <span class="chevron">
-            <svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
-          </span>
-        </span>
-      </button>
-      ${prov.authError && prov.sourceKey && !state.demo ? `
-        <div class="provider-recovery-row">
-          <span class="provider-recovery-text">API key rejected or expired</span>
-          <button class="btn-secondary recovery-btn" type="button" data-recovery-action="update_api_key" data-source-key="${esc(prov.sourceKey)}">Update API key</button>
-        </div>
-      ` : ""}
-      ${configuredSpeed ? `<div class="provider-speed" title="Saved Codex default. Individual chats or turns can select another speed.">${configuredSpeed} · configured on this PC</div>` : ""}
-      ${oldReading ? `<div class="pc-age" title="${esc(`${title} is in use, but the reading shown here was taken ${age.span}. It is replaced as soon as a newer reading arrives.`)}">${esc(oldReading)}</div>` : ""}
-      ${summary.bars.length ? `<div class="pc-bars" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${summary.bars.join("")}</div>` : ""}
-      ${summary.note ? `<div class="pc-note">${esc(summary.note)}</div>` : ""}
-      <div class="drawer-collapse" id="providerDrawer${idx}">${isOpen ? providerDrawerHtml(prov) : ""}</div>
-    </div>`;
+  return ranked ? [...providers].sort((a, b) => Number(a.displayRank) - Number(b.displayRank)) : providers;
 }
 
 /* Build the token ledger and the potentially long model list only on demand. */
@@ -385,7 +201,7 @@ function providerDrawerHtml(prov) {
 
   return `
     <div class="drawer-inner">
-      <div class="model-drawer">
+      <div>
         <div class="drawer-box">
           <div class="burn-section-label burn-first">${creditMetered ? "Credits used" : "Tokens recorded"}</div>
           <div class="drawer-burn-strip">
@@ -501,45 +317,13 @@ function renderLimits(providers) {
     return;
   }
   const list = document.getElementById("providerList");
-  const doStagger = state.firstRender;
-  state.firstRender = false;
-  const focusedKey = list.contains(document.activeElement) ? document.activeElement.dataset.rowKey : null;
-  const { list: ordered, byUrgency } = orderProviders(providers);
+  const ordered = orderProviders(providers);
   const previousOrder = state.providerOrder.length ? state.providerOrder : list._knownOrder || [];
   list._knownOrder = mergeProviderOrder(previousOrder, ordered.map(p => String(p.key)));
-  const emptyCard = !ordered.some(hasReading) ? `
-    <div class="limits-empty">
-      <b>Waiting for the first readings</b>
-      <span>Limits show here as each source reports.</span>
-      <button class="limits-empty-link" type="button" onclick="openSettings('sources')">Add a source</button>
-    </div>` : "";
-  list.classList.toggle("is-custom-order", !byUrgency);
-  // A closed drawer never carries a stale reading, even when a changed
-  // token count leaves the visible card exactly as it was.
-  list._providersByKey = new Map(ordered.map(p => [String(p.key), p]));
-  const previous = list._limitsMarkup;
-  const cards = ordered.map((prov, idx) => renderLimitGroup(prov, idx, byUrgency));
-  const current = list.querySelectorAll(".provider-item");
-  if (!previous || previous.emptyCard !== emptyCard || current.length !== cards.length) {
-    list.innerHTML = emptyCard + cards.join("");
-    if (doStagger && !prefersReducedMotion()) {
-      list.querySelectorAll(".provider-item").forEach((item, index) => {
-        item.style.animationDelay = Math.min(index * 26, 220) + "ms";
-        item.classList.add("enter-anim");
-      });
-    }
-  } else {
-    // Keep untouched rows, focus and expanded neighbours mounted on refresh.
-    for (let i = 0; i < cards.length; i++) {
-      if (cards[i] !== previous.cards[i]) current[i].outerHTML = cards[i];
-    }
-  }
-  list._limitsMarkup = { emptyCard, cards };
-  applyProviderView();
-  if (focusedKey && !list.contains(document.activeElement)) {
-    const again = Array.from(list.querySelectorAll(".provider-row")).find(el => el.dataset.rowKey === focusedKey);
-    if (again) again.focus({ preventScroll: true });
-  }
+  const now = Date.now();
+  const names = ordered.map(prov => prov.name);
+  renderForecast(ordered.map(prov => readTool(prov, cardSummary(prov, Array.isArray(prov.windows) ? prov.windows : []), now,
+    names.indexOf(prov.name) !== names.lastIndexOf(prov.name))));
 }
 
 function renderWindowItem(w) {
@@ -562,11 +346,8 @@ function renderWindowItem(w) {
     usedText = `${used.toFixed(0)}% used`;
     barPct = Math.max(0, Math.min(100, rem));
     barTone = rem <= 8 ? "danger" : rem <= 20 ? "warn" : "accent";
-    if (w.unit === "credits" && w.remainingCredits !== null && w.remainingCredits !== undefined) {
-      rightHtml = `${esc(fmtCredits(w.remainingCredits))} cr left`;
-    } else {
-      rightHtml = `${rem.toFixed(0)}% left`;
-    }
+    rightHtml = w.unit === "credits" && finiteOrNull(w.remainingCredits) !== null
+      ? `${esc(fmtCredits(w.remainingCredits))} cr left` : `${rem.toFixed(0)}% left`;
   } else {
     rightHtml = `<span class="used-muted">Awaiting reading</span>`;
   }
@@ -607,7 +388,7 @@ function fmtMultiple(n) {
 
 /* Burn rate, cache hit and value vs plans. Unknown stays a dash, never a zero. */
 function paintSummary(data) {
-  const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  const set = (id, text) => { const el = document.getElementById(id); if (el && el.textContent !== text) el.textContent = text; };
   const hourly = state.period === "today";
   const rate = data.rate || null;
   const perVal = rate ? (hourly ? rate.perHourUsd : rate.perDayUsd) : null;
@@ -642,186 +423,22 @@ function paintSummary(data) {
   }
 }
 
-/* Plans use the usage report, with a Spend fallback for older hubs. */
-const PLAN_CADENCE = { monthly: "/mo", annual: "/yr", yearly: "/yr", quarterly: "/qtr", weekly: "/wk" };
-
-function planPrice(sub) {
-  const amount = finiteOrNull(sub.amountUsd);
-  if (amount === null) return sub.planState ? String(sub.planState) : "no paid plan";
-  const text = "$" + amount.toLocaleString(undefined, { minimumFractionDigits: amount % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 });
-  return text + (PLAN_CADENCE[sub.cadence] || (sub.cadence ? "/" + sub.cadence : ""));
-}
-
-function planSourceKey(toolKey) {
-  // Keep the group names in sync with plans_value_groups.py.
-  const key = String(toolKey || "").trim().toLowerCase();
-  return key === "zcode" ? "opencode" : key === "cursor" ? "grok" : key;
-}
-
-function sharedPlanSources(keys) {
-  const seen = new Set();
-  const shared = new Set();
-  for (const raw of keys) {
-    const key = planSourceKey(raw);
-    if (seen.has(key)) shared.add(key);
-    seen.add(key);
-  }
-  return shared;
-}
-
-function matchProviders(toolKey, providers) {
-  const tk = planSourceKey(toolKey);
-  if (!tk || !Array.isArray(providers)) return [];
-  // OpenCode Go is a separate subscription from OpenCode / ZCode.
-  return providers.filter(p => {
-    const pk = String(p.key || "").toLowerCase();
-    if (tk === "opencode") return pk === "opencode" || pk === "zcode";
-    return pk === tk || pk.startsWith(tk + "-");
-  });
-}
-
-function matchProvidersValue(toolKey, providers) {
-  return matchProviders(toolKey, providers).reduce((sum, p) => sum + Math.max(0, Number(p.valueUsd || 0)), 0);
-}
-
-/* True when a plan's providers have usage this period that carries no price. With
-   no priced value beside it, the plan's value is unknown, never a measured zero. */
-function matchProvidersUnpriced(toolKey, providers) {
-  return matchProviders(toolKey, providers).some(p => p.complete === false
-    || ((p.valueUsd === null || p.valueUsd === undefined) && Number(p.tokens || 0) > 0));
-}
-
-/* The ledger includes actual start/end dates and price changes. A legacy
-   account total can only be used directly for a single paid plan. */
-function planAccruedCost(plans, toolKey, count, amount) {
-  if (!(Number(amount) > 0)) return null;
-  const cost = plans?.accruedByTool
-    ? finiteOrNull(plans.accruedByTool[planSourceKey(toolKey)])
-    : count === 1 && Number(amount) > 0 ? finiteOrNull(plans?.accruedUsd) : null;
-  return cost > 0 ? cost : null;
-}
-
-function planRoiHtml(toolKey, periodCost, providers, maxVal, comparison = null, compact = false) {
-  const val = comparison ? comparison.valueUsd : matchProvidersValue(toolKey, providers);
-  const incomplete = comparison ? !comparison.complete : matchProvidersUnpriced(toolKey, providers);
-  if (periodCost > 0 && state.machine === "all" && state.report?.scope !== "local-fallback") {
-    const mult = val / periodCost;
-    const missing = comparison && !comparison.events;
-    const unknown = val <= 0 && incomplete;
-    const cls = missing || unknown ? "" : mult >= 1 ? "is-good" : "is-warn";
-    const label = missing ? "No comparable usage" : unknown ? "—"
-      : val > 0 ? `${fmtMultiple(mult)}${incomplete ? "+" : ""} · ${fmtMoney(val)}${compact ? "" : " value"}`
-      : compact ? "0×"
-      : comparison?.events || matchProviders(toolKey, providers).some(p => p.tokens > 0 || p.creditEvents > 0) ? "0× · $0.00 value" : "0× · unused";
-    const badge = `<span class="plan-roi-badge${cls ? " " + cls : ""}">${esc(label)}</span>`;
-    if (compact) return badge;
-    const pct = Math.max(0, Math.min(100, mult * 100));
-    const fill = cls ? `<span class="plan-roi-fill ${cls}" style="width:${pct.toFixed(1)}%"></span>` : "";
-    const track = missing ? "" : `<div class="plan-roi-track">${fill}</div>`;
-    return `<div class="plan-roi">${track}${badge}</div>`;
-  }
-  if (!compact && val > 0 && maxVal > 0) {
-    const pct = Math.min(100, (val / maxVal) * 100);
-    return `<div class="plan-roi"><div class="plan-roi-track"><span class="plan-roi-fill" style="width:${pct.toFixed(1)}%"></span></div><span class="plan-roi-badge">${esc(fmtMoney(val))}${incomplete ? "+" : ""} API value</span></div>`;
-  }
-  return "";
-}
-
-function planComparisons(data, subs, providers) {
-  const paid = subs.filter(s => Number(s.amountUsd) > 0);
-  const shared = sharedPlanSources(paid.map(s => s.toolKey));
-  // Only older reports lack per-term comparisons. Keep hidden providers in
-  // historical amounts when the report supplies an unfiltered tool list.
-  const history = Array.isArray(data?.subscriptions) && data.tools?.length
-    ? data.tools.filter(t => !t.organization) : providers;
-  const maxVal = providers.reduce((m, p) => Math.max(m, Number(p.valueUsd || 0)), 0);
-  function roi(s, compact = false) {
-    if (data?.plans?.pending) return "";
-    if (Number(s.amountUsd) > 0 && shared.has(planSourceKey(s.toolKey))) {
-      const badge = '<span class="plan-roi-badge">Shared usage</span>';
-      return compact ? badge : `<div class="plan-roi">${badge}</div>`;
-    }
-    const cost = s.comparison?.accruedUsd ?? planAccruedCost(data?.plans, s.toolKey, paid.length, s.amountUsd);
-    return planRoiHtml(s.toolKey, cost, history, maxVal, s.comparison, compact);
-  }
-  return { shared, roi, maxVal };
-}
-
-function renderPlans(data, providers) {
-  const card = document.getElementById("plansCard");
-  const listEl = document.getElementById("plansList");
-  const canManage = !state.demo && apiHas("get_plan_settings");
-  document.getElementById("managePlansBtn").hidden = !canManage;
-  card.classList.toggle("has-management", canManage);
-  const subs = Array.isArray(data?.subscriptions) ? data.subscriptions.filter(s => s && s.name)
-    : (!state.h9SummaryScope || state.h9SummaryScope === h9ScopeKey()) && Array.isArray(state.h9Summary?.subscriptions)
-    ? state.h9Summary.subscriptions.filter(s => s && s.name) : [];
-  const rows = [];
-  const plans = data?.plans;
-  const { shared, roi, maxVal } = planComparisons(data, subs, providers);
-  if (subs.length) {
-    for (const s of subs) {
-      rows.push({
-        label: String(s.name),
-        price: planPrice(s),
-        roi: roi(s),
-      });
-    }
-  } else if (!canManage) {
-    const seen = new Set();
-    for (const p of providers) {
-      if (p.isPayg || p.remaining?.kind === "usage_only" || !p.plan) continue;
-      const label = p.profile ? `${p.name} · ${p.profile}` : p.name;
-      const id = `${label}|${p.plan}`;
-      if (seen.has(id)) continue;
-      seen.add(id);
-      rows.push({
-        label,
-        price: p.plan,
-        roi: planRoiHtml(p.key, null, [p], maxVal),
-      });
-    }
-  }
-  const plansHtml = rows.map(r => `<li><span>${esc(r.label)}</span><b>${esc(r.price)}</b>${r.roi}</li>`).join("");
-  if (listEl._planMarkup !== plansHtml) {
-    listEl.innerHTML = plansHtml;
-    listEl._planMarkup = plansHtml;
-  }
-  const accrued = plans && plans.accruedUsd !== null && plans.accruedUsd !== undefined ? Number(plans.accruedUsd) : NaN;
-  const hasAccrued = state.machine === "all" && data.scope !== "local-fallback" && Number.isFinite(accrued) && accrued > 0;
-  document.getElementById("plansSub").textContent = hasAccrued
-    ? `${fmtMoney(accrued)} accrued this period` : "";
-  const plansMeta = document.getElementById("glancePlansMeta");
-  if (plansMeta) plansMeta.textContent = hasAccrued ? `· ${fmtMoney(accrued)}` : "";
-  card.classList.toggle("has-rows", rows.length > 0);
-  paintPlanSummary(data, rows.length > 0, canManage, shared.size > 0);
-  if (state.settingsOpen && state.settingsTab === "plans") refreshPlanBadges();
-}
-
-function setActiveViewTab(view, animate = false) {
+function setActiveViewTab(view) {
   const next = view === "spend" || view === "plans" ? view : "limits";
   const nav = document.getElementById("viewNavBar");
   const stack = document.getElementById("sectionStack");
   const idx = next === "spend" ? "1" : next === "plans" ? "2" : "0";
   if (nav) nav.dataset.idx = idx;
   const changed = stack && stack.dataset.activeView !== next;
-  if (stack) {
-    stack.dataset.activeView = next;
-    if (animate && changed && !prefersReducedMotion()) {
-      stack.classList.remove("cp-view-enter");
-      void stack.offsetWidth;
-      stack.classList.add("cp-view-enter");
-    }
-  }
+  if (stack) stack.dataset.activeView = next;
   document.querySelectorAll("#viewNavBar .view-tab").forEach(btn => {
     const on = btn.dataset.view === next;
     btn.classList.toggle("active", on);
-    if (on) btn.setAttribute("aria-current", "true");
+    if (on) btn.setAttribute("aria-current", "page");
     else btn.removeAttribute("aria-current");
   });
-  if (changed && !h9NeedsSummary()) showAnalysisNotice();
-  else if (changed && !usageScopeChanging) h9EnterView();
-  if (changed && next === "limits") renderUsageLeaders();
+  // Side by side, choosing a view that is already there changes nothing on screen.
+  if (layoutPanes() || (changed && panes.count === 1)) enterShownViews();
 }
 
 function updateGlanceBar(providers) {
@@ -946,7 +563,7 @@ function renderNoticeBanner(data, providers = null) {
   banner.classList.toggle("visible", notices.length > 0 || !!actionBtn);
 }
 
-function renderReport(data, animateChart = false) {
+function renderReport(data) {
   const previous = state.report;
   const sameSelection = !previous || (previous.scope === data.scope && previous.period === data.period &&
     previous.machine === data.machine);
@@ -956,13 +573,12 @@ function renderReport(data, animateChart = false) {
   // period. Show the new amount as soon as its headline changes.
   paintHeroText(data, sameSelection && !state.heroUsedSummary);
   state.heroUsedSummary = false;
-  renderChart(animateChart);
+  renderChart();
 
-  const total = data.total || {};
   const providers = getNormalizedProviders(data);
-  const ordinary = providers.filter(p => !p.organization);
   const machines = data.machines || [];
   paintSummary(data);
+  paintCashStrip(data);
   renderHudOps(data);
 
   renderNoticeBanner(data, providers);
@@ -987,15 +603,20 @@ function renderReport(data, animateChart = false) {
   dragState.pendingRender = false;
 
   setOnboardingChrome(!providers.length);
-  renderPlans(data, ordinary);
-  renderUsageLeaders();
+  renderPlans();
+  renderBreakdown();
   updateGlanceBar(providers);
   if ((state.tool && state.tool !== "all") || isMoreWindowActive()) h9SyncHeroFromFilter();
   if (!providers.length) {
     renderOnboarding();
-    return;
+  } else {
+    if (state.onboarding) state.onboarding.expanded = null;
+    renderLimits(providers);
   }
-
-  if (state.onboarding) state.onboarding.expanded = null;
-  renderLimits(providers);
+  if (viewShown("spend")) {
+    loadWhatIfRates();
+    loadRuns();
+  }
+  if (viewShown("plans")) loadPlanReport();
+  refreshCard();
 }

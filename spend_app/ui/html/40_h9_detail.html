@@ -1,7 +1,7 @@
     <!-- H9 analytics detail view -->
     <section class="h9-detail-view" id="h9DetailView" aria-label="Entity analytics detail" hidden>
       <div class="h9-detail-topbar">
-        <button type="button" class="h9-back-btn" id="h9DetailBack">&#8592; Overview</button>
+        <button type="button" class="h9-back-btn" id="h9DetailBack"><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-back"/></svg><span>Spend</span></button>
         <button type="button" class="h9-more-btn active" id="h9DetailRangeBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="h9RangePopover" aria-label="Detail time range">
           <span id="h9DetailRangeLabel">1d</span>
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
@@ -11,18 +11,14 @@
       <p class="h9-empty" id="h9DetailStatus" role="status" hidden></p>
       <article class="h9-card">
         <div class="h9-card-head">
-          <div>
-            <span class="h9-card-sub" id="h9DetailKind">Detail</span>
-            <div style="display:flex;align-items:center;gap:6px;margin-top:2px">
-              <span id="h9DetailLogo"></span>
-              <strong class="h9-card-title" id="h9DetailName" style="font-size:15px">—</strong>
-              <span class="h9-chip" id="h9DetailPlan">—</span>
-            </div>
+          <div class="h9-detail-name">
+            <span id="h9DetailLogo"></span>
+            <div><strong id="h9DetailName">—</strong><span class="h9-card-sub"><span id="h9DetailKind">Detail</span> · <span id="h9DetailPlan">—</span></span></div>
           </div>
           <span class="h9-chip" id="h9DetailCov">—</span>
         </div>
         <p class="h9-banner-note" id="h9DetailSub"></p>
-        <div class="h9-detail-share-track"><span class="h9-detail-share-fill" id="h9DetailShareBar" style="width:0%"></span></div>
+        <span class="bar"><i id="h9DetailShareBar" style="width:0%"></i></span>
         <span class="h9-card-sub" id="h9DetailShareLabel">—</span>
       </article>
 
@@ -56,7 +52,7 @@
       </div>
 
       <div class="h9-two-col">
-        <article class="h9-card h9-opp-card" id="h9OpportunityPanel">
+        <article class="h9-card" id="h9OpportunityPanel">
           <div class="h9-card-head">
             <span class="h9-card-title" id="h9OppTitle">Opportunity</span>
             <span class="h9-card-sub" id="h9OppUnit">in this window</span>
@@ -81,10 +77,7 @@
           <span class="h9-card-title">Most expensive sessions</span>
           <span class="h9-card-sub" id="h9SessionsFoot">—</span>
         </div>
-        <div class="h9-session-head">
-          <span>Session</span><span>Project</span><span class="h9-num">Duration</span><span class="h9-num">Tokens</span><span class="h9-num">Cache</span><span class="h9-num">Value</span>
-        </div>
-        <div id="h9SessionsBody" class="h9-list"></div>
+        <div id="h9SessionsBody"></div>
       </article>
     </section>
   </main>

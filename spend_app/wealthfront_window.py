@@ -141,6 +141,35 @@ def _plan_keys(value) -> list[str]:
     return list(dict.fromkeys(key.strip()[:128] for key in items if isinstance(key, str) and key.strip()))[:200]
 
 
+def _tool_key(value) -> str:
+    return value.strip()[:128] if isinstance(value, str) else ""
+
+
+# What Plans compares. The rest of a usage report belongs to the main refresh.
+_PLAN_REPORT_KEYS = (
+    "period", "periodLabel", "scope", "machine", "total", "tools", "plans", "subscriptions", "activeFrom",
+    "seriesFrom", "from", "to", "generatedAt", "timezone", "hubCached", "warning", "localMachineId",
+)
+
+
+def _runs_query(query) -> str:
+    """Only the filters the runs endpoint knows, in a fixed order."""
+    query = query if isinstance(query, dict) else {}
+    period = query.get("period")
+    params = {
+        "period": period if period in PERIOD_LABELS else "today",
+        "machine": str(query.get("machine") or "all").strip() or "all",
+    }
+    # An empty project is a filter of its own: usage recorded without one.
+    for name in ("start", "end", "tool", "model", "project"):
+        value = query.get(name)
+        if isinstance(value, str) and (value or name == "project"):
+            params[name] = value
+    if type(query.get("limit")) is int:
+        params["limit"] = query["limit"]
+    return urlencode(params)
+
+
 class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
     """In-process Python bridge exposed to the local WebView2 UI."""
 
@@ -217,6 +246,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             else []
         )
         self._dismissed_plans = _plan_keys(saved.get("dismissedPlans"))
+        self._primary_tool = _tool_key(saved.get("primaryTool"))
         self._theme = normalize_theme(saved.get("theme"))
         self._close_to_tray = bool(saved.get("closeToTray", True))
         self._close_to_tab = bool(saved.get("closeToTab", True))
@@ -344,6 +374,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             "idleOpacity": round(self._idle_opacity, 2),
             "providerOrder": list(self._provider_order),
             "dismissedPlans": list(self._dismissed_plans),
+            "primaryTool": self._primary_tool,
             "demo": self._demo,
             "theme": self._theme,
             "closeToTray": self._close_to_tray,
@@ -739,6 +770,14 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         self._dismissed_plans = cleaned
         return {"ok": True, "dismissedPlans": list(cleaned)}
 
+    def save_primary_tool(self, key: str = "") -> dict:
+        """The tool Overview leads with. An empty key goes back to choosing one automatically."""
+        chosen = _tool_key(key)
+        if not self._prefs.update({"primaryTool": chosen}):
+            return {"ok": False, "error": "Could not save this choice.", "primaryTool": self._primary_tool}
+        self._primary_tool = chosen
+        return {"ok": True, "primaryTool": chosen}
+
     def save_provider_order(self, order: list[str]) -> dict:
         if not isinstance(order, list):
             return {"ok": False, "error": "Invalid provider order."}
@@ -866,6 +905,11 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             )
         return {"ok": True, "pillLimit": self._pill_limit}
 
+    def share_backups(self, backups: dict | None = None) -> dict:
+        """Overview worked out which tool covers a run-out. The corner pill names the same one."""
+        self._tab_model.set_backups(backups)
+        return {"ok": True}
+
     def set_ui_busy(self, busy: bool) -> dict:
         self._ui_busy = bool(busy)
         return {"ok": True}
@@ -901,6 +945,33 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                 self._refreshes_running -= 1
                 if self._refreshes_running == 0:
                     self._refresh_idle.set()
+
+    def fetch_plans(self, period: str = "month") -> dict:
+        """Plan costs against usage for a period of their own, beside a Spend view on another one.
+
+        Reads one report for every computer. It never reaches the tray or replaces the main refresh.
+        """
+        if not isinstance(period, str) or period not in PERIOD_LABELS:
+            return {"ok": False, "error": "Unknown period."}
+        try:
+            client = self._ensure_ready()
+            auth = self._quota_session_scope()
+            with self._lock:
+                epoch = self._view_epoch
+            with self._bounded_read_lock:
+                report = client.snapshot(period, "all")
+            with self._lock:
+                current = epoch == self._view_epoch
+            if not current or auth != self._quota_session_scope():
+                return {"ok": False, "error": "Computer connection changed. Refresh to load current usage."}
+            result = {"ok": True, "report": {key: report[key] for key in _PLAN_REPORT_KEYS if key in report}}
+            if auth and auth[0] == "spoke" and isinstance(client, NativeClient):
+                result["viewEpoch"] = epoch
+            return result
+        except DesktopError as exc:
+            return {"ok": False, "error": str(exc)}
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+            return {"ok": False, "error": "Could not load plan costs."}
 
     def service_start_state(self) -> dict:
         """What the window may say while the tracker is starting (polled by the UI).
@@ -1089,7 +1160,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                             and not report.get("hubCached") and report.get("ok") is not False):
                         today, week = cached.today, cached.week
                         if use_period == "today":
-                            today = {key: report.get(key) for key in ("total", "rate", "tools")}
+                            today = {key: report.get(key) for key in ("total", "rate", "tools", "series")}
                         elif use_period == "week":
                             week = {"tools": report.get("tools")}
                         # Keep the newest reading without renewing the lifetime of
@@ -1131,7 +1202,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                                 and today.get("scope") == week.get("scope") == report.get("scope")
                                 and report.get("scope") not in ("local-fallback", "unavailable")):
                             # Keep only the fields used by provider cards and the tray.
-                            day_inputs = {key: today.get(key) for key in ("total", "rate", "tools")}
+                            day_inputs = {key: today.get(key) for key in ("total", "rate", "tools", "series")}
                             week_inputs = {"tools": week.get("tools")}
                             # Quota reads can still be warming on the first Cloud
                             # poll. Allow previews, but retry missing data on click.
@@ -1256,8 +1327,11 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         today_total = (today_report or {}).get("total")
         if isinstance(today_total, dict):
             report["todayTotal"] = today_total
+            # Overview always shows today, whichever period Spend is on.
+            report["today"] = {"total": today_total, "series": today_report.get("series") or []}
         else:
             report.pop("todayTotal", None)
+            report.pop("today", None)
         if not self._demo and not isinstance(report.get("sync"), dict):
             sync_meta = self._local_spoke_sync_meta(report)
             if sync_meta is not None:
@@ -1474,6 +1548,18 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             return {"ok": False, "error": str(exc)}
         except (OSError, RuntimeError, ValueError, KeyError, TypeError):
             return {"ok": False, "error": "Could not load detail view."}
+
+    def fetch_runs(self, query: dict | None = None) -> dict:
+        """Recorded runs and projects behind one Spend figure."""
+        try:
+            report = self._ensure_ready().request("/api/spend/runs?" + _runs_query(query))
+            if not isinstance(report, dict) or not isinstance(report.get("runs"), list):
+                return {"ok": False, "error": "Could not load run history."}
+            return {"ok": True, "report": report}
+        except DesktopError as exc:
+            return {"ok": False, "error": str(exc)}
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+            return {"ok": False, "error": "Could not load run history."}
 
     def get_settings_data(self) -> dict:
         try:

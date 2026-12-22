@@ -119,17 +119,13 @@ function setOnboardingChrome(on) {
     state.onboarding.draft = { source: "", value: "" };
   }
   document.getElementById("providersCard").classList.toggle("is-onboarding", on);
-  document.getElementById("providersTitle").textContent = on ? "Get started" : "Active quotas";
-  document.getElementById("providersSub").hidden = on;
-  if (on) {
-    document.getElementById("providerFilters").hidden = true;
-    document.getElementById("providerEmpty").hidden = true;
-    state.providerFilter = "all";
-    const list = document.getElementById("providerList");
-    list._providersByKey = null;
-    list._limitsMarkup = null;
-  }
-  document.getElementById("footerStatus").hidden = on;
+  if (!on) return;
+  clearForecast();
+  sayOverview("", "", "setup");
+  document.getElementById("ovAlerts").hidden = true;
+  document.getElementById("moreTools").hidden = false;
+  document.getElementById("providersTitle").textContent = "Get started";
+  document.getElementById("providerList")._limitsMarkup = null;
 }
 
 async function loadOnboarding(opts = {}) {
@@ -629,7 +625,7 @@ async function connectOnboardingSource(source) {
     ob.status = "idle";
     showToast(`${entry.name || "Source"} connected`);
     announce(`${entry.name || "Source"} connected`);
-    await loadUsage(true, false);
+    await loadUsage(true);
     if (!state.report || !getNormalizedProviders(state.report).length) {
       if (ob.fetching || ob.status !== "ready") await loadOnboarding();
       if ((!state.report || !getNormalizedProviders(state.report).length) && (ob.status === "ready" || ob.status === "failed")) {
@@ -673,7 +669,7 @@ async function connectAllDetectedTools() {
       announce(msg);
       ob.status = "idle";
       await loadOnboarding();
-      if (connected.length > 0) await loadUsage(true, false);
+      if (connected.length > 0) await loadUsage(true);
     } else {
       const firstFailedErr = res && Array.isArray(res.failed) && res.failed[0] && res.failed[0].error;
       showToast((res && res.error) || firstFailedErr || "Could not connect detected tools");
@@ -730,7 +726,7 @@ async function connectDetectedLocalTool(source) {
         announce(msg);
         ob.status = "idle";
         await loadOnboarding();
-        await loadUsage(true, false);
+        await loadUsage(true);
       } else {
         showToast(firstErr || "Could not connect tool");
       }
@@ -754,7 +750,7 @@ async function connectDetectedLocalTool(source) {
       announce(msg);
       ob.status = "idle";
       await loadOnboarding();
-      await loadUsage(true, false);
+      await loadUsage(true);
     } else {
       showToast((res && res.error) || "Could not connect tool");
     }
@@ -812,7 +808,7 @@ async function confirmOnboardingPlan(laneKey) {
       markPlanReportPending();
       await h11RefreshSetupScan(true);
       await checkSuggestedPlan(true);
-      await loadUsage(true, false);
+      await loadUsage(true);
     } else {
       const errMsg = (res && res.error) || "Could not save plan";
       ob.planErrors[laneKey] = errMsg;

@@ -8,186 +8,202 @@
 <div class="rz rz-sw" data-edge="bottomleft"></div>
 <div class="rz rz-se" data-edge="bottomright"></div>
 
-<div class="app-shell" id="appShell">
+<div class="app-shell" id="appShell" data-panes="1">
   <!-- Frameless title bar -->
   <header class="topbar pywebview-drag-region" id="dragHeader">
     <div class="brand-group">
-      <div class="brand-mark" aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M3 17.5 9.5 11l4 4L21 6.5M14.5 6.5H21V13"/>
-        </svg>
-      </div>
+      <svg class="brand-mark" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8"/><path d="M5.5 20.5 12.4 13l4.3 4.3L24 9M17.5 9H24v6.5" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
       <span class="brand-title">BURNRATE</span>
-      <span class="status-pill pending" id="liveBadge">
-        <span class="status-dot"></span>
-        <span id="liveText">Connecting</span>
-      </span>
     </div>
-
-    <button class="scope-trigger" id="scopeBtn" type="button" title="Select computer scope" aria-label="Computer scope" aria-haspopup="menu" aria-expanded="false" aria-controls="scopePopover">
-      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
-      <span id="scopeLabel">All computers</span>
-      <svg class="scope-caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    <button class="status-btn" id="refreshBtn" type="button" title="Refresh usage &amp; live limits" aria-label="Refresh usage and live limits" aria-describedby="liveBadge">
+      <svg class="i" width="11" height="11" aria-hidden="true"><use href="#i-refresh"/></svg>
+      <span class="status-pill pending" id="liveBadge"><i class="status-dot"></i><span id="liveText">Connecting</span><span id="liveTime"></span></span>
     </button>
-
     <div class="top-actions">
-      <button class="icon-btn" id="refreshBtn" type="button" title="Refresh usage &amp; live limits" aria-label="Refresh usage and live limits">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>
-        </svg>
+      <button class="scope-trigger" id="scopeBtn" type="button" title="Select computer scope" aria-label="Computer scope" aria-haspopup="menu" aria-expanded="false" aria-controls="scopePopover">
+        <svg class="i" width="15" height="15" aria-hidden="true"><use href="#i-devices"/></svg>
+        <span id="scopeLabel">All computers</span>
+        <svg class="i scope-caret" width="12" height="12" aria-hidden="true"><use href="#i-down"/></svg>
       </button>
-      <button class="icon-btn" id="tabBtn" type="button" title="Collapse to 40px edge-tab" aria-label="Shrink to tab">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="8" rx="4"/><circle cx="7.5" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg>
-      </button>
-      <button class="icon-btn close-btn" id="closeBtn" type="button" title="Close" aria-label="Close window">
-        <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
-      </button>
+      <button class="icon-btn wide-item" id="searchBtn" type="button" title="Search · Ctrl K" aria-label="Search" aria-keyshortcuts="Control+k Meta+k"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-search"/></svg></button>
+      <button class="icon-btn wide-item" id="themeBtn" type="button" title="Switch theme" aria-label="Switch theme"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-sun"/></svg></button>
+      <button class="icon-btn" id="tabBtn" type="button" title="Shrink to the mini monitor" aria-label="Open mini monitor"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-mini"/></svg></button>
+      <button class="icon-btn wide-item" id="focusBtn" type="button" title="Focus one view" aria-label="Focus one view" aria-pressed="false"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-panel"/></svg></button>
+      <button class="share-btn wide-item" id="shareBtn" type="button" title="Copy a picture of your week"><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-share"/></svg>Share</button>
+      <button class="icon-btn more-btn" id="moreBtn" type="button" title="More" aria-label="More" aria-haspopup="dialog" aria-expanded="false" aria-controls="opsMenu"><svg class="i" width="19" height="19" aria-hidden="true"><use href="#i-more"/></svg></button>
+      <button class="icon-btn close-btn" id="closeBtn" type="button" title="Close" aria-label="Close window"><svg class="i" width="15" height="15" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
   </header>
 
-  <!-- Main scrollable feed -->
   <main class="scroll-body" id="scrollBody">
     <div class="section-stack" id="sectionStack" data-active-view="limits">
-      <div class="notice-banner" id="noticeBanner"></div>
-      <div class="err-banner" id="errorBanner" role="alert" hidden></div>
-      <div class="analysis-notice" id="reportNotice" hidden>
-        <span id="reportMessage" role="status"></span>
-        <button id="retryReport" type="button" hidden>Retry</button>
-      </div>
-
-      <div class="overview-column">
-      <!-- Today: value, tokens, chart, range -->
-      <section class="sec hero is-loading" id="heroSection" aria-busy="true" aria-label="Spend">
-        <div class="sh">
-          <div class="hero-label"><h2 class="sec-title" id="heroTitle">Today</h2><span class="sec-sub" id="heroEyebrow">API-equivalent value</span></div>
-          <div id="chartUnit" role="group" aria-label="Timeline units" hidden>
-            <button type="button" data-chart-unit="usd" aria-pressed="true" aria-controls="chartWrap">Value</button>
-            <button type="button" data-chart-unit="tokens" aria-pressed="false" aria-controls="chartWrap">Tokens</button>
-          </div>
+      <div class="notices">
+        <div class="notice-banner" id="noticeBanner"></div>
+        <div class="err-banner" id="errorBanner" role="alert" hidden></div>
+        <div class="analysis-notice" id="reportNotice" hidden>
+          <span id="reportMessage" role="status"></span>
+          <button id="retryReport" type="button" hidden>Retry</button>
         </div>
-        <div class="hv">
-          <div class="balance-value" id="heroValue">—</div>
-          <button class="subtotal-pill" id="subtotalPill" type="button" style="display:none" hidden aria-expanded="false" aria-controls="pricingExplanation" title="Why is this a subtotal?">
-            <span>Subtotal</span>
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
-          </button>
-          <button type="button" id="heroToolReset" aria-label="Clear tool filter" hidden>
-            <span></span><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.5"><path d="m2 2 8 8m0-8-8 8"/></svg>
-          </button>
-          <div class="hero-stats">
-            <div class="stat-primary">
-              <span id="heroTokens">Loading usage…</span>
-              <span class="muted" id="heroTokensContext"></span>
+      </div>
+      <div class="workspace" id="workspace">
+
+      <!-- Overview: when the main tool runs out, what covers the gap, and what everything else has left -->
+      <section class="panel" id="paneLimits" data-pane="limits" aria-label="Overview">
+        <div class="panel-inside">
+          <div class="viewtitle"><h2>Overview</h2></div>
+          <div class="overview" id="providersCard" data-state="loading">
+            <div class="forecast-hero">
+              <div class="summary">
+                <h2 class="ov-say" id="ovSay"><span>Reading your tools</span></h2>
+                <div class="subhead" id="ovThen"></div>
+              </div>
+              <div class="gauge" id="paceGauge">
+                <svg id="paceArt" viewBox="0 0 128 108" aria-hidden="true"></svg>
+                <div class="gauge-value"><strong id="paceValue">1.0×</strong><span id="paceLabel">Pace</span></div>
+                <input id="paceDial" type="range" min="0.5" max="2" step="0.1" value="1" aria-label="Simulate usage pace" aria-valuetext="1.0 times the current pace">
+                <button type="button" class="pace-reset" id="paceReset" hidden>Reset</button>
+                <div class="tune">
+                  <button type="button" class="adjust" data-pace-step="-1" aria-label="Slower">−</button>
+                  <button type="button" class="adjust" data-pace-step="1" aria-label="Faster">+</button>
+                </div>
+              </div>
             </div>
-            <div class="stat-secondary" id="heroMeta">Starting local tracker…</div>
-          </div>
-          <div class="stat-secondary" id="heroCredits" hidden></div>
-        </div>
-
-        <section class="pricing-explanation" id="pricingExplanation" aria-labelledby="pricingReason" hidden>
-          <h3 id="pricingReason">Some usage has no price</h3>
-          <p id="pricingScope"></p>
-          <ul id="pricingGaps" aria-label="Models with unpriced usage"></ul>
-          <p id="pricingHelp"></p>
-          <div class="price-actions">
-            <button type="button" id="reviewCoverage" hidden>What was counted?</button>
-            <button type="button" id="heroRefreshPricing" data-recovery-action="refresh_pricing" hidden>Refresh pricing</button>
-          </div>
-        </section>
-
-        <!-- Bars are per interval. The line shows a running total on its own scale. -->
-        <div class="hero-mini-chart">
-          <div class="chart-wrap" id="chartWrap" tabindex="0" role="group" aria-label="Usage timeline. Use the left and right arrow keys to inspect each interval.">
-            <svg class="chart-svg" id="chartSvg" aria-hidden="true"></svg>
-            <div class="chart-empty" id="chartEmpty">No timeline</div>
-          </div>
-          <div class="chart-axis" aria-hidden="true">
-            <span id="chartAxisStart"></span>
-            <div id="chartKey" class="chart-key" hidden>
-              <span class="interval-key">Interval</span><span class="total-key">Total</span>
+            <button type="button" class="decision" id="ovDecision"></button>
+            <div class="ov-alerts" id="ovAlerts" hidden></div>
+            <div class="tool-section">
+              <div class="scale-head" id="providersHead">
+                <h3 id="providersTitle">Availability</h3>
+                <div class="picks" id="ovZoom" role="group" aria-label="Time horizon">
+                  <button type="button" data-hours="4" aria-pressed="false">4h</button>
+                  <button type="button" data-hours="36" aria-pressed="true">36h</button>
+                  <button type="button" data-hours="168" aria-pressed="false">7d</button>
+                </div>
+                <button type="button" class="icon-btn viewmode" id="ovAll" aria-pressed="false"></button>
+              </div>
+              <div class="map" id="ovMap" data-hours="36">
+                <div class="scale" id="ovAxis">
+                  <input type="range" id="ovAim" min="0" max="2160" step="1" value="0" aria-label="Inspect the forecast at a specific time">
+                  <div class="ticks" id="ovTicks" aria-hidden="true"></div>
+                </div>
+                <div class="lanes" id="ovLanes"></div>
+              </div>
+              <div class="more-tools" id="moreTools">
+                <div class="timehead">
+                  <h3 id="peekTime">Other tools</h3>
+                  <div class="picks" id="ovPeek" role="group" aria-label="Inspect at">
+                    <button type="button" data-minute="0" aria-pressed="true">Now</button>
+                    <button type="button" data-minute="60" aria-pressed="false">+1h</button>
+                    <button type="button" data-minute="240" aria-pressed="false">+4h</button>
+                  </div>
+                </div>
+                <div class="provider-list tools-grid" id="providerList">
+                  <div class="limits-skel" role="status">
+                    <span class="sr-only">Loading your AI providers…</span>
+                    <div class="skel-group" aria-hidden="true"><i class="skel skel-logo"></i><i class="skel skel-line skel-w40"></i></div>
+                    <i class="skel skel-bar" aria-hidden="true"></i>
+                    <div class="skel-group" aria-hidden="true"><i class="skel skel-logo"></i><i class="skel skel-line skel-w40"></i></div>
+                    <i class="skel skel-bar" aria-hidden="true"></i>
+                    <div class="skel-group" aria-hidden="true"><i class="skel skel-logo"></i><i class="skel skel-line skel-w40"></i></div>
+                    <i class="skel skel-bar" aria-hidden="true"></i>
+                  </div>
+                </div>
+              </div>
             </div>
-            <span id="chartAxisEnd"></span>
           </div>
-        </div>
-
-        <!-- Time ranges -->
-        <div class="h9-period-row">
-          <div class="period-bar" id="periodBar" role="group" aria-label="Time range">
-            <div class="period-indicator" id="periodIndicator"></div>
-            <button class="period-pill active" data-period="today" type="button">Today</button>
-            <button class="period-pill" data-period="week" type="button">7 days</button>
-            <button class="period-pill" data-period="month" type="button" title="This calendar month">Month</button>
-            <button class="period-pill" data-period="all" type="button">All</button>
-          </div>
-          <button class="h9-more-btn" id="h9MoreRangeBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="h9RangePopover" aria-label="More time ranges" hidden>
-            <span id="h9MoreRangeLabel">More</span>
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          <button class="today" id="cashStrip" type="button" hidden>
+            <span><strong id="cashValue"></strong> <span id="cashLabel"></span></span>
+            <span class="mini-bars" id="cashBars" aria-hidden="true"></span>
+            <svg class="i" width="15" height="15" aria-hidden="true"><use href="#i-right"/></svg>
           </button>
         </div>
-
-        <!-- Rate, cache and plan summary -->
-        <div class="summary-grid hero-summary">
-          <div class="summary-cell" title="Average API-equivalent value across the shown period">
-            <span class="summary-label">Burn rate</span>
-            <span class="summary-val" id="metricRate">—</span>
-            <span class="summary-note" id="metricRateNote">per day</span>
-          </div>
-          <div class="summary-cell" title="Share of prompt tokens served from cache (cached, fresh and cache writes)">
-            <span class="summary-label">Cache hit</span>
-            <span class="summary-val" id="metricCache">—</span>
-            <span class="summary-note" id="metricCacheNote">of input</span>
-          </div>
-          <div class="summary-cell" id="metricPlansCell" title="API-equivalent value versus your configured plan cost over the same span">
-            <span class="summary-label">Value vs plans</span>
-            <span class="summary-val" id="metricPlans">—</span>
-            <span class="summary-note" id="metricPlansNote">of plan cost</span>
-          </div>
-        </div>
       </section>
 
-      <section id="usageLeaders" class="sec" aria-label="Top tools by tokens" hidden>
-        <div class="sh">
-          <h2 class="sec-title">Top tools by tokens</h2>
-          <span class="sec-sub" id="leadersWindow"></span>
-        </div>
-        <div id="leadersList"></div>
-      </section>
-      </div>
-
-      <div class="limits-column">
-      <!-- Limits: one group per provider or profile, most urgent first -->
-      <section class="sec providers-section" id="providersCard" aria-label="Limits">
-        <div class="sh" title="Click a provider for its tokens and models. Drag to sort, or focus a provider and press Alt+Up or Alt+Down to move it.">
-          <h2 class="sec-title" id="providersTitle">Active quotas</h2>
-          <span class="sec-sub" id="providersSub">most urgent first</span>
-        </div>
-        <div id="providerFilters" class="provider-filters" role="group" aria-label="Show providers" hidden>
-          <button type="button" data-provider-filter="all" aria-pressed="true">All <span id="allCount"></span></button>
-          <button type="button" data-provider-filter="attention" aria-pressed="false">At risk <span id="attentionCount"></span></button>
-          <button type="button" data-provider-filter="active" aria-pressed="false">In use <span id="activeCount"></span></button>
-        </div>
-        <p id="providerEmpty" class="results-empty" hidden>
-          <span></span> <button type="button" id="resetProviders">Show all providers</button>
-        </p>
-        <div class="provider-list" id="providerList">
-          <div class="limits-skel" role="status">
-            <span class="sr-only">Loading your AI providers…</span>
-            <div class="skel-group" aria-hidden="true"><i class="skel skel-logo"></i><i class="skel skel-line skel-w40"></i></div>
-            <div class="skel-lane" aria-hidden="true"><i class="skel skel-line skel-w15"></i><i class="skel skel-bar"></i></div>
-            <div class="skel-lane" aria-hidden="true"><i class="skel skel-line skel-w15"></i><i class="skel skel-bar"></i></div>
-            <div class="skel-group" aria-hidden="true"><i class="skel skel-logo"></i><i class="skel skel-line skel-w40"></i></div>
-            <div class="skel-lane" aria-hidden="true"><i class="skel skel-line skel-w15"></i><i class="skel skel-bar"></i></div>
+      <!-- Spend: the period, its value, when it was used and what it went on -->
+      <section class="panel" id="paneSpend" data-pane="spend" aria-label="Spend">
+        <div class="panel-inside">
+          <div class="viewtitle">
+            <h2>Spend</h2>
+            <div class="picks">
+              <div class="period-bar" id="periodBar" role="group" aria-label="Time range">
+                <button class="period-pill active" data-period="today" type="button" aria-pressed="true">Today</button>
+                <button class="period-pill" data-period="week" type="button" aria-pressed="false">7 days</button>
+                <button class="period-pill" data-period="month" type="button" aria-pressed="false" title="This calendar month">Month</button>
+                <button class="period-pill" data-period="all" type="button" aria-pressed="false">All</button>
+              </div>
+              <button class="h9-more-btn" id="h9MoreRangeBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="h9RangePopover" aria-label="More time ranges" hidden>
+                <span id="h9MoreRangeLabel">More</span>
+                <svg class="i" width="11" height="11" aria-hidden="true"><use href="#i-down"/></svg>
+              </button>
+            </div>
           </div>
-        </div>
-      </section>
+          <div class="hero is-loading" id="heroSection" aria-busy="true">
+            <div class="sp-filter" id="h9Controls">
+              <button type="button" class="quiet-btn" id="heroToolReset" aria-label="Clear tool filter" hidden>
+                <span></span><svg class="i" width="12" height="12" aria-hidden="true"><use href="#i-close"/></svg>
+              </button>
+              <button type="button" class="quiet-btn" id="toolFilterBtn" aria-haspopup="true" aria-expanded="false" aria-controls="toolFilterMenu" popovertarget="toolFilterMenu" hidden>
+                <span>All tools</span><svg class="i" width="12" height="12" aria-hidden="true"><use href="#i-down"/></svg>
+              </button>
+              <div class="pop-menu" id="toolFilterMenu" popover>
+                <div class="h9-tool-bar" id="h9ToolBar" role="radiogroup" aria-label="Tool filter" hidden></div>
+              </div>
+              <div class="picks" id="chartUnit" role="group" aria-label="Units" hidden>
+                <button type="button" data-chart-unit="usd" aria-pressed="true" aria-label="Dollars" aria-controls="chartWrap">$</button>
+                <button type="button" data-chart-unit="tokens" aria-pressed="false" aria-controls="chartWrap">Tokens</button>
+              </div>
+            </div>
+            <div class="sp-head">
+              <h3 class="sr-only" id="heroTitle">Today</h3>
+              <div class="between">
+                <div class="headline" id="heroValue">—</div>
+                <span class="diff" id="heroDiff" hidden></span>
+              </div>
+              <div class="caption">
+                <span><span id="heroEyebrow">At API rates</span><span id="heroDot"> · </span><span id="heroTokens">Loading usage…</span></span>
+                <button class="subtotal-pill" id="subtotalPill" type="button" style="display:none" hidden aria-expanded="false" aria-controls="pricingExplanation" title="Why is this a subtotal?">
+                  <span>Subtotal</span><svg class="i" width="11" height="11" aria-hidden="true"><use href="#i-down"/></svg>
+                </button>
+                <button class="icon-btn" id="basisBtn" type="button" title="About estimates" aria-label="About estimates"><svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-info"/></svg></button>
+              </div>
+              <p class="help hero-credits" id="heroCredits" hidden></p>
+              <p class="help hero-note"><span id="heroMeta">Starting local tracker…</span> <span id="heroTokensContext"></span></p>
+            </div>
 
-      <!-- H10 ops/hud -->
-      <section class="sec running-section" id="runningNowCard" aria-label="Running now" hidden>
-        <div class="sh">
-          <h2 class="sec-title">Running now</h2>
-          <span class="sec-sub" id="runningNowCount">0 live</span>
-        </div>
-        <p class="sec-hint" id="runningNowHint" hidden></p>
-        <div class="running-list" id="runningNowList"></div>
-      </section>
-      </div>
+            <section class="pricing-explanation" id="pricingExplanation" aria-labelledby="pricingReason" hidden>
+              <h3 id="pricingReason">Some usage has no price</h3>
+              <p id="pricingScope"></p>
+              <ul id="pricingGaps" aria-label="Models with unpriced usage"></ul>
+              <p id="pricingHelp"></p>
+              <div class="price-actions">
+                <button type="button" id="reviewCoverage" hidden>What was counted?</button>
+                <button type="button" id="heroRefreshPricing" data-recovery-action="refresh_pricing" hidden>Refresh pricing</button>
+              </div>
+            </section>
+
+            <div class="activity">
+              <div class="chart-wrap" id="chartWrap" tabindex="0" role="group" aria-label="Usage timeline. Use the left and right arrow keys to inspect each interval.">
+                <svg class="chart-svg" id="chartSvg" aria-hidden="true"></svg>
+                <div class="chart-empty" id="chartEmpty">No timeline</div>
+                <div class="chart-tip" id="chartTip" hidden></div>
+              </div>
+              <div class="tickline" aria-hidden="true">
+                <span id="chartAxisStart"></span>
+                <span id="chartAxisMid"></span>
+                <span id="chartAxisEnd"></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="analysis-notice" id="analysisNotice" hidden>
+            <span id="analysisMessage" role="status"></span>
+            <button type="button" id="retryAnalysis" hidden>Try again</button>
+          </div>
+
+          <section class="whatif" id="whatIfCard" aria-labelledby="whatIfTitle" hidden>
+            <div class="between">
+              <h3 id="whatIfTitle">What if one model did it all?</h3>
+              <button type="button" class="text-btn" id="whatIfCustom">Customize</button>
+            </div>
+            <div class="choices" id="whatIfModels" role="group" aria-labelledby="whatIfTitle"></div>
+            <p class="help" id="whatIfNote"></p>
+          </section>

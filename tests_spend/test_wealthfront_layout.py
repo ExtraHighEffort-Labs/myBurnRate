@@ -3,22 +3,21 @@
 from __future__ import annotations
 
 import json
-import threading
 from datetime import UTC, datetime, timedelta
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
 from spend_app.native_desktop import DemoClient
 from spend_app.native_onboarding import demo_setup_scan_data
-from spend_app.wealthfront_window import load_ui_html, merge_provider_entries
-from tests_spend.browser_runtime import CHROME, _chrome_dump, _probe
+from spend_app.wealthfront_window import merge_provider_entries
+from tests_spend.browser_runtime import CHROME
+from tests_spend.d2_fixtures import OVERVIEW
 from tests_spend.test_wealthfront_ui import FAST, build_page, needs_chrome, probe
 
 pytestmark = pytest.mark.browser
 
 
-def _quota_fixture() -> str:
+def _quota_report() -> dict:
     now = datetime.now(UTC)
     definitions = [
         ("gemini-5h", "Antigravity Gemini models · Five-hour remaining", 7, 26_300_000),
@@ -62,213 +61,50 @@ def _quota_fixture() -> str:
             }
         },
     )
-    setup = """
-<style>.drawer-collapse,.drawer-box{transition:none!important;transform:none!important}</style>
-<script>
-state.firstRender = false;
-state.expandedTools.add('antigravity');
-renderReport(REPORT, false);
-</script>
-""".replace("REPORT", json.dumps(report))
-    return load_ui_html().replace("</body>", setup + "</body>")
+    return report
 
 
-def test_native_quota_rows_fit_with_the_embedded_font(tmp_path):
-    if not CHROME.exists():
-        pytest.skip("Google Chrome is needed for native quota layout evidence")
-    ui = _quota_fixture().encode("utf-8")
-    wrapper = b"""<!doctype html><html><body>
-<iframe id="native" src="/ui" style="border:0;width:364px;height:720px"></iframe>
-<script>
-document.querySelector('#native').addEventListener('load', async () => {
-  const frame = document.querySelector('#native');
-  const doc = frame.contentDocument;
-  await doc.fonts.ready;
-  const cases = [];
-  for (const width of [304, 320, 336, 360, 364, 380, 440, 480]) {
-    frame.style.width = width + 'px';
-    const card = doc.getElementById('providersCard');
-    const bounds = card.getBoundingClientRect();
-    const box = doc.querySelector('.drawer-box');
-    const clipped = [...card.querySelectorAll('.pc-bn,.pc-bp,.pc-sub,.pc-head,.provider-name')]
-      .filter(el => {
-        const rect = el.getBoundingClientRect();
-        return el.scrollWidth > el.clientWidth + 1 || rect.right > bounds.right + 1 || rect.left < bounds.left - 1;
-      }).map(el => el.className);
-    const overlap = [...card.querySelectorAll('.pc-bl')].some(line => {
-      const name = line.querySelector('.pc-bn').getBoundingClientRect();
-      const pct = line.querySelector('.pc-bp').getBoundingClientRect();
-      return name.right > pct.left + 1 || pct.right > bounds.right + 1;
-    });
-    cases.push({width, actualWidth:frame.contentWindow.innerWidth, clipped, overlap,
-      drawerFits:box.getBoundingClientRect().right <= frame.contentWindow.innerWidth,
-      hscroll:doc.documentElement.scrollWidth > frame.contentWindow.innerWidth});
-  }
-  const result = {fontLoaded:doc.fonts.check('600 11px "Inter"') && doc.fonts.check('600 11px "JetBrains Mono"'), cases,
-    titles:[...doc.querySelectorAll('.pc-bn')].map(el => el.textContent.trim()),
-    values:[...doc.querySelectorAll('.pc-bp')].map(el => el.textContent.trim())};
-  document.title = 'PROBE:' + JSON.stringify(result);
-});
-</script></body></html>"""
-
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *_args):
-            pass
-
-        def do_GET(self):
-            body = ui if self.path == "/ui" else wrapper
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
-    try:
-        html = _chrome_dump(f"http://127.0.0.1:{server.server_port}/", 800, tmp_path)
-        report = _probe(html)
-        assert report["fontLoaded"] is True
-        assert report["titles"] == [
-            "Gemini · Five-hour",
-            "Gemini · Weekly",
-            "Claude / GPT · Five-hour",
-            "Claude / GPT · Weekly",
-        ]
-        assert report["values"] == ["93%", "44%", "100%", "55%"]
-        for case in report["cases"]:
-            assert case["actualWidth"] == case["width"], case
-            assert case["clipped"] == [], case
-            assert case["overlap"] is False, case
-            assert case["drawerFits"] is True, case
-            assert case["hscroll"] is False, case
-    finally:
-        server.shutdown()
-        server.server_close()
-
-
-FIT_PROBE = """
-await until(() => document.querySelector('.provider-row'));
-document.querySelector('.provider-row').click();            // keep one drawer open while measuring
-await wait(40);
-const out = [];
-const clipped = (el) => el.scrollWidth > el.clientWidth + 1;
+QUOTA_FIT_PROBE = (
+    OVERVIEW
+    + """
+await document.fonts.ready;
+await document.fonts.load('600 11px "JetBrains Mono"');   // only code in messages uses it, so nothing here has asked for it yet
+const out = { fonts: ['Inter', 'Manrope', 'JetBrains Mono'].filter(f => document.fonts.check(`600 11px "${f}"`)),
+  quotas: toolCard('antigravity').quotas.map(q => [q.name, q.left, q.fill]), cases: [] };
+const sheet = document.getElementById('sheet');
 for (const width of [304, 320, 336, 360, 364, 380, 440, 480]) {
   await setWidth(width);
-  const issues = [];
-  const scroller = document.getElementById('scrollBody');
-  if (scroller.scrollWidth > scroller.clientWidth + 1) issues.push('page-hscroll');
-  if (document.documentElement.scrollWidth > window.innerWidth) issues.push('document-hscroll');
-  const card = document.getElementById('providersCard').getBoundingClientRect();
-
-  // provider groups
-  document.querySelectorAll('.provider-row').forEach((row) => {
-    const key = row.dataset.rowKey;
-    const rect = row.getBoundingClientRect();
-    const ident = row.querySelector('.tile-ident').getBoundingClientRect();
-    // the chevron and drag grip sit in the card's side gutters; the headline stays clear of them
-    const stat = row.querySelector('.pc-stat').getBoundingClientRect();
-    const chev = row.querySelector('.chevron').getBoundingClientRect();
-    if (stat.right > chev.left + 1 || ident.right > stat.left + 1) issues.push('row-overlap:' + key);
-    if (chev.right > card.right + 1) issues.push('afford-overflow:' + key);
-    if (rect.right > card.right + 1) issues.push('row-overflow:' + key);
-    for (const sel of ['.provider-name', '.provider-sub']) {
-      const el = row.querySelector(sel);
-      if (el && clipped(el)) issues.push('clipped:' + sel + ':' + key);
-    }
-    row.querySelectorAll('.tile-ident > *').forEach((el) => {
-      if (el.getBoundingClientRect().right > ident.right + 1) issues.push('name-line:' + key);
+  const box = sheet.getBoundingClientRect(), issues = [];
+  for (const row of sheet.querySelectorAll('.quota')) {
+    const key = row.dataset.limit, parts = [...row.querySelectorAll('.meter-row > *')].map(e => e.getBoundingClientRect());
+    parts.forEach((p, i) => {
+      if (p.left < box.left || p.right > box.right) issues.push('outside:' + key);
+      for (const q of parts.slice(i + 1)) if (p.right > q.left + 1 && p.left < q.right - 1 && p.bottom > q.top + 1 && p.top < q.bottom - 1) issues.push('overlap:' + key);
     });
-    const nameBox = row.querySelector('.provider-name').getBoundingClientRect();
-    const tagBox = row.querySelector('.acct-tag');
-    if (tagBox) {
-      const t = tagBox.getBoundingClientRect();
-      const sameLine = t.top < nameBox.bottom - 2 && t.bottom > nameBox.top + 2;
-      if (sameLine && t.left < nameBox.right - 1) issues.push('name-tag-overlap:' + key);
-    }
-  });
-
-  // limit bars: name and share left never overlap, stay inside the card, and the headline stays on its card
-  document.querySelectorAll('.pc-bl').forEach((line, i) => {
-    const n = line.querySelector('.pc-bn').getBoundingClientRect();
-    const p = line.querySelector('.pc-bp').getBoundingClientRect();
-    if (n.right > p.left + 1) issues.push('bar-name-overlap:' + i);
-    if (p.right > card.right + 1) issues.push('bar-overflow:' + i);
-    const track = line.parentElement.querySelector('.pc-track').getBoundingClientRect();
-    if (track.right > card.right + 1 || track.left < card.left - 1) issues.push('bar-track-overflow:' + i);
-    if (track.width < 20) issues.push('bar-track-collapsed:' + i);
-  });
-  document.querySelectorAll('.pc-stat > *').forEach((el, i) => {
-    if (clipped(el)) issues.push('headline-clipped:' + i);
-    if (el.getBoundingClientRect().right > card.right + 1) issues.push('headline-overflow:' + i);
-  });
-
-  // hero
-  const hero = document.getElementById('heroSection').getBoundingClientRect();
-  const miniChart = document.querySelector('.hero-mini-chart').getBoundingClientRect();
-  if (miniChart.right > hero.right + 1) issues.push('hero-chart-overflow');
-  for (const sel of ['.balance-value', '#heroTokens', '#heroTokensContext', '#heroMeta', '#subtotalPill']) {
-    const el = document.querySelector(sel);
-    if (!el || el.offsetParent === null) continue;
-    if (el.getBoundingClientRect().right > hero.right + 1) issues.push('hero-overflow:' + sel);
-    if (clipped(el)) issues.push('hero-clipped:' + sel);
+    for (const el of row.querySelectorAll('b, strong, span')) if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'visible') issues.push('cut:' + key);
+    if (row.querySelector('.bar').getBoundingClientRect().width < box.width * 0.8) issues.push('bar:' + key);
   }
-  const period = [...document.querySelectorAll('.period-pill')];
-  if (period.some(clipped)) issues.push('period-clipped');
-  const brand = document.querySelector('.brand-group').getBoundingClientRect();
-  const actions = document.querySelector('.top-actions').getBoundingClientRect();
-  const scope = document.getElementById('scopeBtn').getBoundingClientRect();
-  const sameRow = brand.top < actions.bottom && brand.bottom > actions.top;
-  if ((sameRow && brand.right > actions.left + 1) || actions.right > window.innerWidth + 1) issues.push('topbar');
-  if (clipped(document.getElementById('scopeLabel'))) issues.push('scope-label-clipped');
-  if (scope.right > window.innerWidth + 1) issues.push('scope-overflow');
-  const footer = document.getElementById('opsBar');
-  if (footer.scrollWidth > footer.clientWidth + 1) issues.push('footer-overflow');
-
-  // summary strip
-  const cells = [...document.querySelectorAll('.summary-cell')];
-  cells.forEach((cell, i) => {
-    const r = cell.getBoundingClientRect();
-    for (const el of cell.children) {
-      if (clipped(el) || el.getBoundingClientRect().right > r.right + 1) issues.push('summary-clipped:' + i);
-    }
-    const next = cells[i + 1];
-    if (next && r.right > next.getBoundingClientRect().left + 1) issues.push('summary-overlap:' + i);
-  });
-  const stripCard = document.querySelector('.summary-grid').getBoundingClientRect();
-  if (cells[cells.length - 1].getBoundingClientRect().right > stripCard.right + 1) issues.push('summary-overflow');
-
-  // the token tiles keep their labels on one line and stay the same height
-  const tiles = [...document.querySelectorAll('.provider-item.open .burn-stat')];
-  if (tiles.length < 2) issues.push('no-tiles');
-  tiles.forEach((tile) => {
-    const label = tile.querySelector('.burn-stat-lbl');
-    if (label.getBoundingClientRect().height > 18 || clipped(label)) issues.push('tile-label-wraps');
-  });
-  if (new Set(tiles.map((t) => Math.round(t.getBoundingClientRect().height))).size > 1) issues.push('tiles-uneven');
-
-  // the open drawer still fits inside its card
-  const box = document.querySelector('.provider-item.open .drawer-box');
-  if (box && box.getBoundingClientRect().right > card.right + 1) issues.push('drawer-overflow');
-
-  out.push({ width, actual: window.innerWidth, issues });
+  if (sheet.scrollWidth > sheet.clientWidth + 1 || box.left < 0 || box.right > innerWidth) issues.push('sheet');
+  out.cases.push({ width, inner: innerWidth, issues });
 }
-report({ out, tokens: document.querySelector('#metricRate').textContent });
+report(out);
 """
+)
 
 
-def test_native_rows_hero_and_summary_fit_at_compact_widths(tmp_path):
+def test_quota_rows_fit_their_card_with_the_embedded_fonts(tmp_path):
     if not CHROME.exists():
-        pytest.skip("Google Chrome is needed for native layout evidence")
-    html = build_page(
-        pref="dark",
-        probe=FIT_PROBE,
-        extra_css="*{animation:none!important;transition:none!important}",
-    )
-    report = probe(html, 380, tmp_path, height=800)
-    for case in report["out"]:
-        assert case["actual"] == case["width"], case
-        assert case["issues"] == [], case
+        pytest.skip("Google Chrome is needed for native quota layout evidence")
+    r = probe(build_page(pref="dark", report=_quota_report(), probe=QUOTA_FIT_PROBE, extra_css=FAST), 380, tmp_path, height=640)
+    assert r["fonts"] == ["Inter", "Manrope", "JetBrains Mono"]
+    assert [q[:2] for q in r["quotas"]] == [
+        ["Gemini · Five-hour limit", "93% left"],
+        ["Gemini · Weekly limit", "44% left"],
+        ["Claude / GPT · Five-hour limit", "100% left"],
+        ["Claude / GPT · Weekly limit", "55% left"],
+    ]
+    for case in r["cases"]:
+        assert case["inner"] == case["width"] and case["issues"] == [], case
 
 
 SETTINGS_SCROLL_PROBE = """

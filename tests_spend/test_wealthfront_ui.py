@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from spend_app.native_desktop import DemoClient, demo_hud, demo_hud_usage
+from spend_app.wealthfront.theme import DARK_BACKGROUND, LIGHT_BACKGROUND
 from spend_app.wealthfront_window import load_ui_html, merge_provider_entries
 from tests_spend.browser_runtime import (
     CHROME,
@@ -397,7 +398,7 @@ def _outside_token_blocks(text: str) -> str:
     ):
         a, b = _block(text, start)
         text = text[:a] + text[b:]
-    a = text.index("const MONO_DARK")
+    a = text.index("const MONO = ")
     b = text.index("\n};\n", text.index("const BRAND_STYLES")) + 4
     return text[:a] + text[b:]
 
@@ -448,7 +449,11 @@ def test_dark_tokens_override_only_defined_tokens_and_cover_surfaces():
     )
     assert set(dark) <= set(root), sorted(set(dark) - set(root))
     for token in (
-        "--bg-hero",
+        "--fuel",
+        "--rail",
+        "--ember",
+        "--line",
+        "--press",
         "--bg-canvas",
         "--surface",
         "--surface-subtle",
@@ -466,29 +471,36 @@ def test_dark_tokens_override_only_defined_tokens_and_cover_surfaces():
         "--track",
         "--switch-off",
         "--toast-bg",
-        "--chart-grid",
     ):
         assert token in dark, token
     assert (
-        dark["--bg-canvas"].strip() == "#0b0e14"
+        dark["--bg-canvas"].strip() == DARK_BACKGROUND.lower()
     )  # the host paints its native window with this hex
-    assert root["--bg-canvas"].strip() == "#f2f5fa"
+    assert root["--bg-canvas"].strip() == LIGHT_BACKGROUND.lower()
     used = set(re.findall(r"var\((--[\w-]+)", text))
     # Glass-only tokens live in the opt-in html[data-glass="on"] tables, not in :root.
     glass = set(
         re.findall(
-            r"(--glass-[\w-]+):",
+            r"(--(?:glass-[\w-]+|dock-bg)):",
             text[slice(*_block(text, 'html[data-glass="on"] {'))]
             + text[slice(*_block(text, 'html[data-glass="on"][data-theme="dark"] {'))],
         )
     )
     assert used <= set(root) | glass | {
-        "--bl-bg",
-        "--bl-fg",
-        "--bl-ring",
-        "--bd-bg",
-        "--bd-fg",
-        "--bd-ring",
+        # A brand's colour on a light and on a dark background, and the size of its mark.
+        "--bl",
+        "--bd",
+        "--sz",
+        # Set by a rule or the script beside the markup: positions on the timeline, and where a dragged row would land.
+        "--from",
+        "--from-px",
+        "--width",
+        "--left",
+        "--right",
+        "--position",
+        "--pad",
+        "--drop-x",
+        "--drop-h",
     }, sorted(used - set(root))
 
 
@@ -502,13 +514,24 @@ def test_no_font_size_below_the_floor_in_source():
 CONTRAST_PROBE = """
 await until(() => document.querySelector('.provider-row'));
 const pairs = {
-  ink_on_hero: '.balance-value', ink_on_surface: '.provider-name', secondary: '.provider-sub',
-  tertiary: '.summary-label', tertiary_hero: '.hero .stat-secondary', accent_on_soft: '.period-pill.active',
-  tag_accent: '.acct-tag:not(.neutral)', mint_hero: '.stat-primary', mint_rem: '.pc-head.is-ok',
-  warn_rem: '.pc-head.is-warn'
+  headline: '#ovSay span', ink_on_surface: '.provider-name', reading: '.tool .reading', caption: '.gap-caption',
+  tertiary: '#ovTicks span', family_out: '#ovThen .t-warn',
+};
+const spend = {
+  amount: '#heroValue', eyebrow: '#heroEyebrow', period: '.period-pill.active', period_off: '.period-pill:not(.active)',
+  chart_axis: '#chartAxisStart', entry: '#breakdown .entry b', entry_note: '#breakdown .entry small, #breakdown .entry .entry-sub, #breakdown .entry span:last-child',
+  what_if: '#whatIfNote', summary: '.summary-label',
 };
 const out = {};
-for (const [k, sel] of Object.entries(pairs)) { const el = document.querySelector(sel); out[k] = el ? textContrast(el) : null; }
+const measure = map => { for (const [k, sel] of Object.entries(map)) { const el = document.querySelector(sel); out[k] = el ? textContrast(el) : null; } };
+measure(pairs);
+openToolCard('claude-code');
+measure({ card_sub: '#sheet .dialog-head small', card_reset: '#sheet .meter-row span', card_datum: '#sheet .usage-line span' });
+closeCard();
+switchReportView('spend');
+document.querySelector('#breakdownTabs [data-group="details"]').click();
+await until(() => document.getElementById('heroSummary').offsetParent);
+measure(spend);
 await openSettings('general'); await wait(50);
 for (const [k, sel] of Object.entries({ done_btn: '#settingsDoneBtn', active_tab: '.sheet-tab.active', pill: '.btn-secondary.active',
     meta: '.source-meta', name: '.source-name', quit: '.btn-danger-quiet', update_meta: '.update-block .source-meta' })) {
@@ -526,17 +549,23 @@ def test_dark_theme_text_meets_aa_contrast(tmp_path):
     html = build_page(pref="dark", probe=CONTRAST_PROBE, extra_css=FAST)
     result = probe(html, 380, tmp_path, height=700)
     assert result["theme"] == "dark"
-    assert result["canvas"] == "rgb(11, 14, 20)"
+    assert result["canvas"] == "rgb(18, 23, 32)"
     required = (
-        "ink_on_hero",
+        "headline",
         "ink_on_surface",
-        "secondary",
+        "reading",
+        "caption",
         "tertiary",
-        "tertiary_hero",
-        "accent_on_soft",
-        "tag_accent",
-        "mint_hero",
-        "mint_rem",
+        "card_sub",
+        "card_reset",
+        "card_datum",
+        "amount",
+        "eyebrow",
+        "period",
+        "period_off",
+        "chart_axis",
+        "what_if",
+        "summary",
         "done_btn",
         "active_tab",
         "pill",
@@ -547,18 +576,23 @@ def test_dark_theme_text_meets_aa_contrast(tmp_path):
     for key in required:
         assert result[key] is not None, f"no element for {key}"
         assert result[key] >= 4.5, (key, result[key])
-    if result["warn_rem"] is not None:
-        assert result["warn_rem"] >= 4.5
+    assert result["family_out"] is None or result["family_out"] >= 4.5
 
 
 FONT_PROBE = """
 await until(() => document.querySelector('.provider-row'));
+const settled = () => until(() => !usageInFlight && !state.h9InFlight);
 const out = {};
 out.main = smallText();
-document.querySelectorAll('.provider-row').forEach(r => r.click());
-await wait(50);
-out.drawer = smallText();
-out.drawerOpen = document.querySelectorAll('.provider-item.open').length;
+out.cards = [];
+for (const p of state.report.providers) {
+  openToolCard(p.key);
+  document.querySelectorAll('#sheet details').forEach(d => { d.open = true; });
+  out.cards.push(...smallText());
+}
+out.opened = state.report.providers.length;
+closeCard();
+for (const view of ['spend', 'plans']) { switchReportView(view); await settled(); out[view] = smallText(); }
 for (const tab of ['sources', 'computers', 'general']) {
   await openSettings(tab); await wait(80);
   if (tab === 'sources') { toggleSourceEdit('openrouter'); await wait(30); }
@@ -617,9 +651,9 @@ def test_no_computed_font_size_below_10_5px(tmp_path):
         init={"demo": False},
     )
     result = probe(html, 380, tmp_path, height=800)
-    assert result["drawerOpen"] >= 3
+    assert result["opened"] >= 3
     assert result["sheetNodes"] > 20
-    for scene in ("main", "drawer", "sources", "computers", "general"):
+    for scene in ("main", "cards", "spend", "plans", "sources", "computers", "general"):
         assert result[scene] == [], (scene, result[scene][:8])
 
 
@@ -651,7 +685,7 @@ ONBOARDING_PROBE = """
 await until(() => document.querySelector('.ob-group'));
 const out = {};
 out.title = document.getElementById('providersTitle').textContent;
-out.hintHidden = document.getElementById('providersSub').hidden;
+out.restingParts = ['ovAxis', 'ovZoom', 'paceGauge', 'ovDecision'].filter(id => document.getElementById(id).checkVisibility()).length + document.getElementById('ovSay').textContent;
 out.groups = [...document.querySelectorAll('.ob-label span:first-child')].map(e => e.textContent);
 out.tools = [...document.querySelectorAll('.ob-item')].slice(0, 3).map(e => [
   e.querySelector('.source-name').textContent, e.querySelector('.state-badge').textContent.trim(),
@@ -685,7 +719,7 @@ def test_onboarding_guides_the_first_run(tmp_path):
         pref="dark", report=empty_report(), probe=ONBOARDING_PROBE, extra_css=FAST
     )
     result = probe(html, 380, tmp_path, height=900)
-    assert result["title"] == "Get started" and result["hintHidden"] is True
+    assert result["title"] == "Get started" and result["restingParts"] == "0"
     assert result["groups"] == ["Found on this computer", "Add an API balance"]
     assert result["tools"] == [
         ["Claude Code", "Tracking", True, False],
@@ -853,11 +887,11 @@ def test_escape_closes_layers_in_order_and_closed_layers_are_inert(tmp_path):
         "open": False,
         "inert": True,
         "shellInert": False,
-        "focus": "settingsBtn",
+        "focus": "moreBtn",
         "vis": "hidden",
         "busy": False,
     }
-    assert r["idleEsc"] == "settingsBtn"
+    assert r["idleEsc"] == "moreBtn"
 
 
 SEMANTICS_PROBE = """
@@ -874,7 +908,7 @@ const unnamed = [...document.querySelectorAll('button, [role=button], a[href]')]
   return !name;
 }).map(el => el.id || el.className);
 out.unnamed = unnamed;
-out.rowAttrs = [...document.querySelectorAll('.provider-row')].slice(0, 2).map(r => [r.getAttribute('aria-expanded'), r.getAttribute('aria-keyshortcuts')]);
+out.rowAttrs = [...document.querySelectorAll('.provider-row')].slice(0, 2).map(r => [r.getAttribute('aria-haspopup'), r.getAttribute('aria-keyshortcuts')]);
 out.tabs = [...document.querySelectorAll('.sheet-tab')].map(t => [t.getAttribute('role'), t.getAttribute('aria-selected')]);
 out.dialog = [document.getElementById('settingsSheet').getAttribute('role'), document.getElementById('settingsSheet').getAttribute('aria-modal')];
 out.focusRule = [...document.styleSheets[0].cssRules].some(r => r.selectorText && r.selectorText.includes(':focus-visible'));
@@ -899,7 +933,7 @@ def test_controls_expose_roles_names_and_focus_rings(tmp_path):
     )
     assert r["theme"] == [["System", "false"], ["Light", "true"], ["Dark", "false"]]
     assert r["unnamed"] == []
-    assert r["rowAttrs"][0] == ["false", "Alt+ArrowUp Alt+ArrowDown"]
+    assert r["rowAttrs"][0] == ["dialog", "Alt+ArrowUp Alt+ArrowDown"]
     assert [t[1] for t in r["tabs"]] == ["false", "false", "false", "true"] and r["tabs"][0][
         0
     ] == "tab"
@@ -938,10 +972,10 @@ def test_alt_arrows_reorder_providers_and_persist(tmp_path):
     assert after[0] == before[1] and after[1] == before[0] and after[2:] == before[2:]
     assert r["moved"] == before[0]  # focus stays with the row that moved
     assert r["restored"] == before
-    assert r["calls"] == [
-        ["save_provider_order", after],
-        ["save_provider_order", before],
-    ]
+    # The whole order is saved, so the tools on a timeline keep their places too.
+    saved = [c[1] for c in r["calls"]]
+    assert len(saved) == 2 and [[k for k in order if k in before] for order in saved] == [after, before]
+    assert len(saved[0]) > len(before)
     assert "moved to position 2" in r["live"]
     assert r["firstEdge"] == before
 
@@ -950,25 +984,22 @@ REDUCED_PROBE = """
 await until(() => document.querySelector('.provider-row'));
 const cs = (sel) => getComputedStyle(document.querySelector(sel));
 const out = { reduced: matchMedia('(prefers-reduced-motion: reduce)').matches };
-out.dot = cs('.status-dot').animationName;
-out.halo = cs('#endDotHalo').animationName;
-out.enter = cs('.provider-item').animationName;
+out.enter = [...document.querySelectorAll('.provider-item, .provider-lane, .track *, #paceArt *, .ch-bar, .status-dot')].map(e => getComputedStyle(e).animationName).filter(n => n !== 'none');
 out.sheetTransition = cs('#settingsSheet').transitionDuration;
-out.drawerTransition = cs('.drawer-collapse').transitionDuration;
+openToolCard('claude-code');
+out.cardMotion = [cs('#sheet').transitionDuration, cs('#sheet').animationName];
+closeCard();
 out.scroll = cs('#scrollBody').scrollBehavior;
 document.getElementById('refreshBtn').classList.add('spinning');
 out.spin = getComputedStyle(document.querySelector('#refreshBtn svg')).animationName;
 // hero number snaps: no intermediate frames
 state.displayedUsd = 0;
 const seen = [];
-animateHeroNumber(1234.5, true, false);
+animateHeroMoney(1234.5);
 seen.push(document.getElementById('heroValue').textContent);
 await wait(120);
 seen.push(document.getElementById('heroValue').textContent);
 out.hero = seen;
-out.chartAnim = !!document.querySelector('.chart-line-anim');
-renderChart(true);
-out.chartAnimAfter = !!document.querySelector('.chart-line-anim');
 report(out);
 """
 
@@ -982,28 +1013,23 @@ def test_reduced_motion_removes_loops_springs_and_counting(tmp_path):
         html, 380, tmp_path, height=700, flags=("--force-prefers-reduced-motion",)
     )
     assert r["reduced"] is True
-    assert (r["dot"], r["halo"], r["enter"], r["spin"]) == (
-        "none",
-        "none",
-        "none",
-        "none",
-    )
+    assert r["spin"] == "none" and r["enter"] == []
     assert r["sheetTransition"] == "0s" and r["scroll"] == "auto"
-    assert r["drawerTransition"] in ("0.08s", "0s")
-    assert r["hero"] == ["$1,234.50", "$1,234.50"]
-    assert r["chartAnimAfter"] is False
+    assert r["cardMotion"] == ["0s", "none"]
+    assert r["hero"] == ["$1,235", "$1,235"]
 
 
 @needs_chrome
 @browser
 def test_motion_stays_when_not_reduced(tmp_path):
     # Windows CI runners with animations off report "reduce" by default.
-    # The page is pinned to no-preference, so its entrance animations must still run.
+    # The page is pinned to no-preference, so its transitions must still run.
     html = build_page(pref="light", probe=REDUCED_PROBE)
     r = probe(html, 380, tmp_path, height=700, flags=("--force-prefers-reduced-motion",))
     assert r["reduced"] is False
-    assert r["dot"] != "none" and r["halo"] != "none"
-    assert r["sheetTransition"] != "0s"
+    assert r["spin"] != "none" and r["sheetTransition"] != "0s"
+    # Lines and bars are drawn whole at once: an entrance could stall and leave one looking cut off.
+    assert r["enter"] == []
 
 
 @needs_chrome
@@ -1227,6 +1253,7 @@ def test_system_theme_follows_the_os_preference_live(tmp_path):
 SMOKE_PROBE = """
 await until(() => document.querySelectorAll('#providerList .provider-item').length >= 8);
 await document.fonts.ready;
+await document.fonts.load('600 14px "JetBrains Mono"');
 report({ items: document.querySelectorAll('#providerList .provider-item').length, hero: document.getElementById('heroValue').textContent,
          font: document.fonts.check('700 30px "Inter"') && document.fonts.check('600 14px "JetBrains Mono"') });
 """
@@ -1241,48 +1268,35 @@ def test_host_smoke_contract_holds(tmp_path):
 
 BADGE_PROBE = """
 await until(() => document.querySelector('.provider-row'));
-const out = {};
-const bg = (el) => backdrop(el.parentElement);
-const rows = [...document.querySelectorAll('.brand-chip')];
-out.count = rows.length;
-out.low = rows.map(el => {
-  const chip = parseColor(getComputedStyle(el).backgroundColor);
-  const under = bg(el);
-  const glyph = parseColor(getComputedStyle(el).color);
-  return { key: el.closest('.provider-item').dataset.key, vsBg: contrast(chip.rgb, under.rgb), glyph: contrast(glyph.rgb, chip.rgb),
-           lum: lum(chip.rgb) };
-});
-report(out);
+report([...document.querySelectorAll('#providersCard .logo-badge')].map(el => {
+  const chip = backdrop(el).rgb;
+  return { key: el.closest('[data-tool], [id]').outerHTML.slice(0, 60), glyph: contrast(parseColor(getComputedStyle(el).color).rgb, chip), lum: lum(chip) };
+}));
 """
 
 
 @needs_chrome
 @browser
 def test_dark_badges_neither_vanish_nor_glare(tmp_path):
-    r = probe(
+    marks = probe(
         build_page(pref="dark", probe=BADGE_PROBE, extra_css=FAST),
         380,
         tmp_path,
         height=800,
     )
-    assert r["count"] >= 8
-    for badge in r["low"]:
-        assert badge["glyph"] >= 3.0, (
-            badge
-        )  # logo glyph stays legible on its chip (graphic contrast)
-        assert badge["lum"] < 0.45, badge  # no white-hot chips on a dark canvas
+    assert len(marks) >= 8
+    for mark in marks:
+        assert mark["glyph"] >= 3.0, mark  # graphic contrast
+        assert mark["lum"] < 0.45, mark  # no white-hot chips on a dark canvas
 
 
 EMPTY_PROBE = """
 await until(() => document.querySelector('.ob-group'));
 const svg = document.getElementById('chartSvg');
-const line = svg.querySelector('.ch-flat');
 report({
   tokens: document.getElementById('heroTokens').textContent, context: document.getElementById('heroTokensContext').textContent,
-  footerHidden: document.getElementById('footerStatus').hidden,
-  dots: svg.querySelectorAll('#endDot, #endDotHalo, .halo-pulse').length,
-  flatY: line ? [line.getAttribute('y1'), line.getAttribute('y2')] : null,
-  paths: svg.querySelectorAll('path').length,
+  drawn: svg.children.length, noTimeline: document.getElementById('chartWrap').classList.contains('no-series'),
+  axis: ['Start', 'Mid', 'End'].map(p => document.getElementById('chartAxis' + p).textContent).join(''), units: document.getElementById('chartUnit').hidden,
   hero: document.getElementById('heroValue').textContent,
 });
 """
@@ -1300,8 +1314,9 @@ def test_first_run_hero_is_honest_when_nothing_is_recorded(tmp_path):
         height=800,
     )
     assert r["tokens"] == "No usage recorded yet" and r["context"] == ""
-    assert r["footerHidden"] is True
-    assert r["dots"] == 0 and r["paths"] == 0 and r["flatY"][0] == r["flatY"][1]
+    # Nothing recorded is not a missing timeline: no bars, no times, and no claim that a timeline is gone.
+    assert r["drawn"] == 0 and r["axis"] == "" and r["units"] is True
+    assert r["noTimeline"] is False
     assert r["hero"] == "$0.00"
 
 
@@ -1491,11 +1506,12 @@ def test_missing_timeline_is_labelled_instead_of_invented(tmp_path):
     report = demo_report()
     report.pop("series")  # an older hub sends no timeline
     r = probe(build_page(pref="light", report=report, probe=NO_SERIES_PROBE, extra_css=FAST), 380, tmp_path, height=700)
-    assert r == {"noSeries": True, "label": "flex", "paths": 0, "bars": 0, "axis": ""}
+    assert r == {"noSeries": True, "label": "grid", "paths": 0, "bars": 0, "axis": ""}
 
 
 SUMMARY_PROBE = """
 await until(() => document.querySelector('.provider-row'));
+document.querySelector('#viewNavBar [data-view="spend"]').click();
 await wait(60);
 const text = (id) => document.getElementById(id).textContent;
 const out = { rate: text('metricRate'), rateNote: text('metricRateNote'), cache: text('metricCache'),
@@ -1507,12 +1523,12 @@ const out = { rate: text('metricRate'), rateNote: text('metricRateNote'), cache:
 const wrap = document.getElementById('chartWrap');
 wrap.focus();
 wrap.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
-out.homeCtx = text('heroTokensContext');
-out.homeOn = [...document.querySelectorAll('#chartSvg .ch-bar')].findIndex(b => b.classList.contains('on'));
+out.homeTip = text('chartTip');
+out.homeOn = [...document.querySelectorAll('#chartSvg .ch-slot')].findIndex(b => b.classList.contains('on'));
 wrap.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-out.nextOn = [...document.querySelectorAll('#chartSvg .ch-bar')].findIndex(b => b.classList.contains('on'));
+out.nextOn = [...document.querySelectorAll('#chartSvg .ch-slot')].findIndex(b => b.classList.contains('on'));
 wrap.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-out.afterEsc = { on: document.querySelectorAll('#chartSvg .ch-bar.on').length, ctx: text('heroTokensContext'), focus: document.activeElement.id };
+out.afterEsc = { on: document.querySelectorAll('#chartSvg .ch-slot.on').length, tip: document.getElementById('chartTip').hidden, focus: document.activeElement.id };
 report(out);
 """
 
@@ -1522,103 +1538,80 @@ report(out);
 def test_summary_strip_period_labels_and_keyboard_scrub(tmp_path):
     r = probe(build_page(pref="light", probe=SUMMARY_PROBE, extra_css=FAST), 380, tmp_path, height=800)
     assert r["rate"] == "$12.73" and r["rateNote"] == "per hour"
-    assert r["cache"] == "56%"
+    assert r["cache"] == "87%"
     assert r["plans"].endswith("\u00d7") and r["plansNote"] == "of plan cost"
     assert r["periods"] == ["Today", "7 days", "Month", "All"]
-    assert r["eyebrow"] == "API-equivalent value" and not r["tokens"].startswith("\u25b2")
+    assert r["eyebrow"] == "At API rates" and not r["tokens"].startswith("\u25b2")
     assert r["bars"] == 12 and r["axis"][0] and r["axis"][1] == "Now"
-    assert r["homeCtx"].startswith("through ") and "(+$" in r["homeCtx"] and r["homeOn"] == 0
+    assert " · $" in r["homeTip"] and r["homeOn"] == 0
     assert r["nextOn"] == 1
-    assert r["afterEsc"]["on"] == 0 and r["afterEsc"]["ctx"].startswith("across ")
+    assert r["afterEsc"]["on"] == 0 and r["afterEsc"]["tip"] is True
     assert r["afterEsc"]["focus"] == "chartWrap"  # Escape only ended the scrub
 
 
 GRID_PROBE = """
 await until(() => document.querySelectorAll('#providerList .provider-item').length >= 4);
-await wait(60);
-const items = () => [...document.querySelectorAll('#providerList .provider-item')];
-const r0 = items()[0].getBoundingClientRect();
-const r1 = items()[1].getBoundingClientRect();
-const heroRect = document.getElementById('heroSection').getBoundingClientRect();
-const sumRect = document.querySelector('.hero-summary').getBoundingClientRect();
-const provRect = document.getElementById('providersCard').getBoundingClientRect();
-items()[0].querySelector('.provider-row').click();
-await wait(60);
-const openRect = items()[0].getBoundingClientRect();
-const wasOpen = items()[0].classList.contains('open');
-items()[0].querySelector('.provider-row').click();
-await wait(40);
-await setWidth(320);
-await wait(40);
-report({
-  oneColumn: r1.top >= r0.bottom - 1 && Math.abs(r1.left - r0.left) <= 1 && Math.abs(r1.width - r0.width) <= 1,
-  fullWidth: r0.width >= provRect.width - 32,
-  summaryInHero: sumRect.top > heroRect.top && sumRect.bottom <= heroRect.bottom,
-  heroAboveLimits: provRect.top >= heroRect.bottom - 1,
-  openGrowsInPlace: wasOpen && openRect.height > r0.height + 20 && Math.abs(openRect.width - r0.width) <= 1,
-  narrowNoScroll: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-});
-"""
-
-
-@needs_chrome
-@browser
-def test_limit_groups_stack_in_one_full_width_column_and_open_in_place(tmp_path):
-    r = probe(build_page(pref="light", probe=GRID_PROBE, extra_css=FAST), 380, tmp_path, height=800)
-    assert r == {
-        "oneColumn": True,
-        "fullWidth": True,
-        "summaryInHero": True,
-        "heroAboveLimits": True,
-        "openGrowsInPlace": True,
-        "narrowNoScroll": True,
-    }
-
-
-DRAWER_OVERFLOW_PROBE = """
-await until(() => document.querySelectorAll('#providerList .provider-item').length >= 1);
-const item = document.querySelector('#providerList .provider-item');
-item.querySelector('.provider-row').click();
-await wait(80);
-const box = item.querySelector('.drawer-box');
-const br = box.getBoundingClientRect();
-const shell = document.getElementById('appShell').getBoundingClientRect();
-const overflowers = [];
-for (const el of box.querySelectorAll('.drawer-burn-strip, .burn-stat, .breakdown-box, .breakdown-grid, .api-equivalent, .model-rows, .model-row, .model-val')) {
-  const r = el.getBoundingClientRect();
-  if (r.width === 0) continue;
-  if (el.scrollWidth > el.clientWidth + 1 || r.right > br.right + 1 || r.right > shell.right + 1) {
-    overflowers.push(el.className);
-  }
+const boxes = () => [...document.querySelectorAll('#providerList .provider-item')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); });
+const out = {};
+for (const width of [440, 380, 304]) {
+  await setWidth(width);
+  const now = boxes(), card = document.getElementById('providersCard').getBoundingClientRect();
+  out[width] = { columns: new Set(now.map(b => b[0])).size, widths: new Set(now.map(b => b[2])).size,
+    inside: now.every(b => b[0] >= card.left - 1 && b[0] + b[2] <= card.right + 1) };
 }
-const names = [...box.querySelectorAll('.model-name')];
+await setWidth(380);
+const before = boxes();
+document.querySelector('#providerList .provider-row').click();
+const sheet = document.getElementById('sheet').getBoundingClientRect();
+out.still = JSON.stringify(boxes()) === JSON.stringify(before);
+out.cardFits = sheet.left >= 0 && sheet.right <= innerWidth && sheet.top >= 0 && sheet.bottom <= innerHeight;
+out.spendElsewhere = ['heroSection', 'heroSummary'].every(id => document.getElementById(id).offsetParent === null);
+report(out);
+"""
+
+
+@needs_chrome
+@browser
+def test_the_tool_grid_keeps_even_columns_and_a_card_opens_over_it(tmp_path):
+    r = probe(build_page(pref="light", probe=GRID_PROBE, extra_css=FAST), 440, tmp_path, height=640)
+    for width in ("440", "380", "304"):
+        # Whole pixels can round one column's width up.
+        assert r[width]["columns"] >= 3 and r[width]["widths"] <= 2 and r[width]["inside"], (width, r[width])
+    assert r["still"] and r["cardFits"] and r["spendElsewhere"]
+
+
+CARD_OVERFLOW_PROBE = """
+await until(() => state.report);
+openToolCard(state.report.providers[0].key);
+const sheet = document.getElementById('sheet');
+sheet.querySelector('.usage-line').open = true;
+const box = sheet.getBoundingClientRect();
+const over = [...sheet.querySelectorAll('*')].filter(el => {
+  const r = el.getBoundingClientRect();
+  return r.width && !el.closest('.sr-only, svg') && (r.right > box.right + 1 || r.left < box.left - 1);
+}).map(el => el.className || el.tagName);
+const names = [...sheet.querySelectorAll('.model-name')];
 report({
-  open: item.classList.contains('open'),
-  boxFitsShell: br.right <= shell.right + 1 && box.scrollWidth <= box.clientWidth + 1,
-  overflowers,
-  hasTitles: names.length >= 2 && names.every(n => n.getAttribute('title') === n.textContent),
-  longNameTruncated: names.some(n => n.scrollWidth > n.clientWidth),
+  fits: box.left >= 0 && box.right <= innerWidth && sheet.scrollWidth <= sheet.clientWidth + 1,
+  over,
+  titles: names.length === 3 && names.every(n => n.getAttribute('title') === n.textContent),
+  cut: names.filter(n => n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).textOverflow !== 'ellipsis').length,
+  amounts: [...sheet.querySelectorAll('.model-val')].every(n => n.scrollWidth <= n.clientWidth + 1),
 });
 """
 
 
 @needs_chrome
 @browser
-def test_expanded_drawer_truncates_long_model_names_without_overflow(tmp_path):
+def test_a_tools_card_holds_long_model_names_without_overflow(tmp_path):
     rep = demo_report("today")
     rep["providers"][0]["models"] = [
         {"key": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen", "tokens": 1_700_000, "valueUsd": 0.62, "complete": True},
         {"key": "antigravity:gemini-4-hydrogen-xhigh", "name": "Antigravity Gemini 4 Hydrogen Xhigh", "tokens": 1_500_000, "valueUsd": 0.48, "complete": True},
         {"key": "opencode:qwen/qwen3-235b-a22b-thinking-2507", "name": "OpenCode QWEN/QWEN3-235B-A22B-THINKING-2507", "tokens": 28_500_000, "valueUsd": 7.92, "complete": True},
     ]
-    r = probe(build_page(pref="dark", report=rep, probe=DRAWER_OVERFLOW_PROBE, extra_css=FAST), 360, tmp_path, height=800)
-    assert r == {
-        "open": True,
-        "boxFitsShell": True,
-        "overflowers": [],
-        "hasTitles": True,
-        "longNameTruncated": True,
-    }
+    r = probe(build_page(pref="dark", report=rep, probe=CARD_OVERFLOW_PROBE, extra_css=FAST), 360, tmp_path, height=800)
+    assert r == {"fits": True, "over": [], "titles": True, "cut": 0, "amounts": True}
 
 
 UPDATE_FAILURE_PROGRESS_PROBE = """

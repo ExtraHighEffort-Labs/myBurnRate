@@ -6,7 +6,7 @@ Start with **Diagnostics → Freshness** in the desktop app (or `burnrate doctor
 
 ### 1. Check the status pill & Diagnostics → Freshness
 
-- **Amber pill** (`MUSE WEEKLY HELD`, `TRAYCER FAILED`, `Local copy`): a source, quota meter or hub sync on *this* computer needs attention. Click it or open **Diagnostics** in the bottom bar.
+- **Amber pill** (`MUSE WEEKLY HELD`, `TRAYCER FAILED`, `Local copy`): a source, quota meter or hub sync on *this* computer needs attention. Click it, or open **Sources & diagnostics** in the **…** menu.
 - **Diagnostics → Freshness** lists every collector, quota lane and hub sync target with last success, age, redacted error and one-click recovery (**Retry now**, **Open Sources**, **Restart service**). The same report is `GET http://127.0.0.1:17331/api/spend/freshness`, never proxied to a hub.
 - **Export safely:** **Copy diagnostics** or a redacted `.zip` support bundle; keys, emails, hub URLs and home paths are stripped and nothing is sent.
 - **Logs** in `%LOCALAPPDATA%\BURNRATE\logs\`: `dashboard.log` (API/scheduler, rotates at 5 MB × 3), `collector.log`, `watchdog.log`.

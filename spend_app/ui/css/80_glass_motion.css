@@ -1,27 +1,22 @@
 /* =========================================================================
    Glass window (opt-in): html[data-glass="on"] only.
    The native window is transparent and Windows blurs the desktop behind it.
-   One tint over the whole window (.app-shell), plates for data, and overlays that still cover.
+   One tint over the whole window (.app-shell), one plate behind whatever scrolls, and overlays that still cover.
    With data-glass="off" none of these rules apply and the page is the solid look above.
    ========================================================================= */
 html[data-glass="on"] {
   /* Tuning knobs: shell tint, data plates, the settings sheet and the dock. Per theme below. */
   --glass-tint-alpha: 0.69;
   --glass-plate-alpha: 0.77;
-  --overview-bg: rgb(19 33 61 / 0.92);
   --glass-sheet-alpha: 0.82;
   --glass-dock-alpha: 0.72;
   --glass-shell: 244 246 251;
-  --glass-drag-bg: #ffffff;
   --glass-shell-bg: rgb(var(--glass-shell) / var(--glass-tint-alpha));
   --glass-sheet-bg: rgb(var(--glass-shell) / var(--glass-sheet-alpha));
   --glass-text-shadow: 0 1px 0 rgb(255 255 255 / 0.45);
-  --bg-hero: rgb(255 255 255 / var(--glass-plate-alpha));
   --surface: rgb(255 255 255 / var(--glass-plate-alpha));
   --surface-subtle: rgb(255 255 255 / 0.42);
-  --surface-raised: rgb(255 255 255 / 0.85);
-  --hero-grad: none;
-  --hero-glow: none;
+  --surface-raised: #ffffff;
   --border: rgba(255, 255, 255, 0.78);
   --ink-secondary: #334155;
   --ink-tertiary: #51607a;
@@ -36,30 +31,26 @@ html[data-glass="on"] {
   --warn-bg: rgba(180, 83, 9, 0.12);
   --danger-bg: rgba(225, 29, 72, 0.10);
   --danger-quiet-bg: rgba(225, 29, 72, 0.08);
-  --chart-grid: rgba(15, 23, 42, 0.08);
   --h9-heat-cell: rgba(15, 23, 42, 0.07);
   --h9-banner-exact-bg: rgb(236 253 245 / 0.82);
   --h9-banner-partial-bg: rgb(255 251 235 / 0.82);
-  --h9-banner-quiet-bg: rgb(255 255 255 / 0.42);
-  --shadow-card: none;
+  --rail: rgba(15, 23, 42, 0.13);
+  --gap: #d3dae6;
+  --press: rgba(15, 23, 42, 0.07);
+  --line: rgba(15, 23, 42, 0.12);
   --inner-hi: none;
-  --shadow-brand: none;
-  --shadow-dock-active: none;
   --dock-bg: rgb(255 255 255 / var(--glass-dock-alpha));
-  --dock-bd: rgba(255, 255, 255, 0.72);
 }
 html[data-glass="on"][data-theme="dark"] {
   --glass-shell: 16 20 30;
-  --glass-drag-bg: #1e273b;
   --glass-tint-alpha: 0.70;
   --glass-plate-alpha: 0.68;
   --glass-sheet-alpha: 0.82;
   --glass-dock-alpha: 0.79;
   --glass-text-shadow: 0 1px 2px rgb(0 0 0 / 0.38);
-  --bg-hero: rgb(6 8 14 / var(--glass-plate-alpha));
   --surface: rgb(6 8 14 / var(--glass-plate-alpha));
   --surface-subtle: rgb(255 255 255 / 0.06);
-  --surface-raised: rgb(255 255 255 / 0.12);
+  --surface-raised: #1b2231;
   --border: rgba(255, 255, 255, 0.09);
   --ink-secondary: rgba(236, 241, 250, 0.94);
   --ink-tertiary: rgba(236, 241, 250, 0.86);
@@ -75,13 +66,14 @@ html[data-glass="on"][data-theme="dark"] {
   --warn-bg: rgba(251, 191, 36, 0.14);
   --danger-bg: rgba(244, 63, 94, 0.16);
   --danger-quiet-bg: rgba(244, 63, 94, 0.12);
-  --chart-grid: rgba(255, 255, 255, 0.10);
+  --rail: rgba(255, 255, 255, 0.19);
+  --gap: #3b4456;
+  --press: rgba(255, 255, 255, 0.11);
+  --line: rgba(255, 255, 255, 0.14);
   --h9-heat-cell: rgba(255, 255, 255, 0.08);
   --h9-banner-exact-bg: rgba(52, 211, 153, 0.12);
   --h9-banner-partial-bg: rgba(251, 191, 36, 0.12);
-  --h9-banner-quiet-bg: rgb(255 255 255 / 0.06);
   --dock-bg: rgb(6 8 14 / var(--glass-dock-alpha));
-  --dock-bd: rgba(255, 255, 255, 0.17);
 }
 
 /* The one tint: html and body paint nothing, the shell paints it once. */
@@ -92,52 +84,17 @@ html[data-glass="on"] body {
 html[data-glass="on"] .app-shell {
   background: var(--glass-shell-bg);
 }
-html[data-glass="on"] .scroll-body,
-html[data-glass="on"] .topbar,
-html[data-glass="on"] .dock-wrap {
+html[data-glass="on"] .topbar {
   background: transparent;
 }
-html[data-glass="on"] .hero::before {
-  display: none;
+html[data-glass="on"] :is(.scroll-body, .diagnostics-view) {
+  background: var(--surface);
 }
 
-/* Text that sits straight on the tint (no plate under it) gets the full ink colour and a hairline shadow. */
-html[data-glass="on"] .brand-title,
-html[data-glass="on"] .footer-note,
-html[data-glass="on"] .providers-section:not(.is-onboarding) > .sh .sec-title,
-html[data-glass="on"] .providers-section:not(.is-onboarding) > .sh .sec-sub {
+/* The title bar sits straight on the tint: full ink and a hairline shadow. */
+html[data-glass="on"] .topbar :is(.brand-title, .status-pill:not(.warn), .scope-trigger, .icon-btn) {
   color: var(--ink);
   text-shadow: var(--glass-text-shadow);
-}
-
-html[data-glass="on"] .h9-tool-pill.active,
-html[data-glass="on"] .h9-mode-btn.active {
-  background: var(--soft-focus);
-}
-
-/* Top bar controls sit on a plate so they stay readable over any window behind. */
-html[data-glass="on"] .status-pill {
-  background-color: var(--surface);
-  background-image: linear-gradient(var(--mint-bg), var(--mint-bg));
-}
-html[data-glass="on"] .status-pill.pending {
-  background-image: none;
-}
-html[data-glass="on"] .status-pill.warn {
-  background-image: linear-gradient(var(--warn-bg), var(--warn-bg));
-}
-html[data-glass="on"] .topbar .icon-btn {
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--border);
-}
-html[data-glass="on"] .topbar .icon-btn:hover {
-  background: var(--surface-raised);
-}
-html[data-glass="on"] .topbar .icon-btn.close-btn:hover {
-  background: var(--danger-bg);
-}
-html[data-glass="on"] .brand-mark {
-  box-shadow: none;
 }
 
 /* Overlays keep covering what is under them. */
@@ -145,13 +102,11 @@ html[data-glass="on"] .settings-sheet {
   background: var(--glass-sheet-bg);
   backdrop-filter: blur(28px);
 }
-html[data-glass="on"] .provider-item.dragging {
-  background-color: var(--glass-drag-bg) !important;
-}
 
-/* Floating dock: tint plus an in-page blur, with a light edge. */
-html[data-glass="on"] .dock-capsule {
-  backdrop-filter: blur(20px) saturate(165%);
+/* Fixed to the window's foot: content scrolls behind them, so they blur what is inside the page too. */
+html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
+  background: var(--dock-bg);
+  backdrop-filter: blur(20px);
 }
 
 /* Reduced motion: no loops, no slides or springs; hero and chart snap */
@@ -161,6 +116,6 @@ html[data-glass="on"] .dock-capsule {
     transition: none !important;
     scroll-behavior: auto !important;
   }
-  .toast, .drawer-collapse { transition: opacity 80ms linear !important; }
+  .toast { transition: opacity 80ms linear !important; }
   .icon-btn.spinning svg { opacity: 0.4; }
 }

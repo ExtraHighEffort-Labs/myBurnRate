@@ -74,7 +74,7 @@ _MEMO_ENTRY_LIMITS = {
     "cloud_snapshot": 24, "cloud_live_hour": 32,
     "enriched_hour": 50, "usage_slice": 2048, "detail_slice": 2048,
     "native_slice": 2048, "native_edge": 12, "inventory_slice": 2048,
-    "hud_slice": 96, "hud_lane_slice": 512, "pace_slice": 256,
+    "hud_slice": 96, "hud_lane_slice": 512, "pace_slice": 256, "runs_slice": 1024,
 }
 # Cap both entries and retained contents. Dense hours and high-cardinality
 # histories must not be able to turn the small-window cache into an event log.
@@ -90,6 +90,7 @@ _MEMO_BUDGETS = {
     "hud_slice": 24000,
     "hud_lane_slice": 48000,
     "pace_slice": 256,
+    "runs_slice": 60000,
 }
 _MEMO_WEIGHTS: dict[str, dict[tuple, int]] = {}
 _MEMO_TOTAL: dict[str, int] = {}

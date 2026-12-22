@@ -875,7 +875,6 @@ def test_browser_diagnostics_view_sections_navigation_and_xss(tmp_path):
     const diagBtn = document.getElementById('diagBtn');
     const view = document.getElementById('diagnosticsView');
     const scrollBody = document.getElementById('scrollBody');
-    const opsBar = document.getElementById('opsBar');
     scrollBody.style.scrollBehavior = 'auto';
     scrollBody.scrollTop = 140;
     await wait(20);
@@ -897,8 +896,7 @@ def test_browser_diagnostics_view_sections_navigation_and_xss(tmp_path):
         scrollHidden: scrollBody.hidden,
         scrollDisplay: getComputedStyle(scrollBody).display,
         heroHeight: document.getElementById('heroSection').getBoundingClientRect().height,
-        opsHidden: opsBar.hidden,
-        opsDisplay: getComputedStyle(opsBar).display,
+        menuOpen: document.getElementById('opsMenu').open,
         focusId: document.activeElement.id,
         hasAlarm: diagBtn.classList.contains('has-alarm'),
       },
@@ -946,8 +944,6 @@ def test_browser_diagnostics_view_sections_navigation_and_xss(tmp_path):
       scrollHidden: scrollBody.hidden,
       scrollDisplay: getComputedStyle(scrollBody).display,
       scrollTop: scrollBody.scrollTop,
-      opsHidden: opsBar.hidden,
-      opsDisplay: getComputedStyle(opsBar).display,
       focusId: document.activeElement.id,
     };
 
@@ -966,8 +962,6 @@ def test_browser_diagnostics_view_sections_navigation_and_xss(tmp_path):
       scrollHidden: scrollBody.hidden,
       scrollDisplay: getComputedStyle(scrollBody).display,
       scrollTop: scrollBody.scrollTop,
-      opsHidden: opsBar.hidden,
-      opsDisplay: getComputedStyle(opsBar).display,
       focusId: document.activeElement.id,
     };
     report(out);
@@ -982,8 +976,7 @@ def test_browser_diagnostics_view_sections_navigation_and_xss(tmp_path):
         "scrollHidden": True,
         "scrollDisplay": "none",
         "heroHeight": 0,
-        "opsHidden": True,
-        "opsDisplay": "none",
+        "menuOpen": False,
         "focusId": "diagnosticsBackBtn",
         "hasAlarm": True,
     }
@@ -1026,9 +1019,7 @@ def test_browser_diagnostics_view_sections_navigation_and_xss(tmp_path):
         "scrollHidden": False,
         "scrollDisplay": "flex",
         "scrollTop": r["savedScrollBefore"],
-        "opsHidden": False,
-        "opsDisplay": "flex",
-        "focusId": "diagBtn",
+        "focusId": "moreBtn",
     }
     assert r["savedScrollSecond"] > 0
     assert r["afterEsc"] == {
@@ -1036,9 +1027,7 @@ def test_browser_diagnostics_view_sections_navigation_and_xss(tmp_path):
         "scrollHidden": False,
         "scrollDisplay": "flex",
         "scrollTop": r["savedScrollSecond"],
-        "opsHidden": False,
-        "opsDisplay": "flex",
-        "focusId": "diagBtn",
+        "focusId": "moreBtn",
     }
 
 
@@ -1062,7 +1051,7 @@ def test_browser_hud_density_and_initial_state(tmp_path):
       bootMini: root.classList.contains('is-mini'),
       bootComfy: root.classList.contains('is-comfortable'),
       bootCalls: window.__calls.filter(c => c[0] === 'set_hud_mini' || c[0] === 'set_hud_density'),
-      footerOrder: [...document.querySelectorAll('#opsBar .ops-pill')].map(b => b.id),
+      menuOrder: [...document.querySelectorAll('#opsBar .ops-pill')].map(b => b.id),
       runningCount: document.getElementById('runningNowCount').textContent,
     };
     report(out);
@@ -1081,7 +1070,10 @@ def test_browser_hud_density_and_initial_state(tmp_path):
     assert r["removed"] == []
     assert r["bootMini"] is False and r["bootComfy"] is False
     assert r["bootCalls"] == []
-    assert r["footerOrder"] == ["diagBtn", "shareWeekBtn", "pinBtn", "settingsBtn"]
+    assert r["menuOrder"] == [
+        "menuSearch", "menuRefresh", "menuScope", "diagBtn", "menuAlerts", "menuPrices",
+        "shareWeekBtn", "menuTheme", "menuFocus", "menuMini", "pinBtn", "settingsBtn",
+    ]
     assert r["runningCount"] == "2 live"
 
 
@@ -1091,14 +1083,12 @@ def test_browser_hud_boots_saved_comfortable_ignores_stale_mini_and_shows_empty_
     report = d2_report("no-limits")
     probe_js = """
     await until(() => document.querySelector('.provider-row'));
-    const empty = document.querySelector('#providerList .limits-empty');
     report({
       isMini: document.documentElement.classList.contains('is-mini'),
       isComfy: document.documentElement.classList.contains('is-comfortable'),
-      emptyTitle: empty ? empty.querySelector('b').textContent : null,
-      addSource: empty ? empty.querySelector('button').textContent : null,
-      bars: document.querySelectorAll('#providerList .pc-bar.is-muted').length,
-      noTimeAxis: !document.getElementById('limitTicks') && !document.getElementById('limitLegend'),
+      say: document.getElementById('ovSay').textContent,
+      addSource: document.querySelector('#ovThen button').textContent,
+      unread: [...document.querySelectorAll('#providerList .reading')].map(el => el.textContent),
     });
     """
     html = build_page(
@@ -1112,10 +1102,9 @@ def test_browser_hud_boots_saved_comfortable_ignores_stale_mini_and_shows_empty_
     assert r == {
         "isMini": False,
         "isComfy": False,
-        "emptyTitle": "Waiting for the first readings",
+        "say": "Waiting for readings",
         "addSource": "Add a source",
-        "bars": 5,  # one muted bar per idle provider, each with its reason
-        "noTimeAxis": True,  # the time axis and its legend are gone from the cards
+        "unread": ["—"] * 5,
     }
 
 
@@ -1559,7 +1548,7 @@ def test_browser_diagnostics_and_header_no_overflow_at_304_336_380(tmp_path):
         assert all(b["width"] > 0 and b["right"] <= entry["clientW"] + 0.5 for b in entry["actionBtns"]), entry
         assert entry["topbarNoOverlap"] is True, entry
         assert entry["titleCenterOffset"] <= 12.0, entry
-        if entry["w"] in (304, 336, 380):
+        if entry["w"] in (304, 336):
             assert entry["ingestCols"] == 1, entry
         else:
             assert entry["ingestCols"] == 2, entry

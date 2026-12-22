@@ -15,7 +15,7 @@ myBurnRate reads the usage your tools already record on your computer, prices it
 **Start here:** [connect a provider](docs/providers.md#connecting-sources) · [where a number came from](docs/pricing.md#methodology) · [stale or missing data](docs/troubleshooting.md)
 
 <p align="center">
-  <img src="docs/images/native-desktop.png" width="760" alt="The myBurnRate desktop in light and dark themes, showing the Overview timeline and quota filters alongside the searchable Spend breakdown.">
+  <img src="docs/images/native-desktop.png" width="760" alt="The myBurnRate desktop: Overview says when Claude Code runs out and which tool covers the gap, beside Spend with its chart and model list, in light and dark themes.">
 </p>
 
 <p align="center"><sub>Screenshots use synthetic data from <code>burnrate demo</code> with the sample desktop quota forecasts.</sub></p>
@@ -29,7 +29,7 @@ myBurnRate reads the usage your tools already record on your computer, prices it
 - **Local-first:** loopback-only listener (`127.0.0.1:17331`), read-only harness readers, OS keychain for optional keys, offline fonts, zero telemetry.
 
 <p align="center">
-  <img src="docs/images/corner-pill.png" width="740" alt="The myBurnRate floating corner pill in Light and Dark themes: a compact 40 px capsule showing today's spend and most urgent limit, unfurling a hover-to-peek card with burn rate, cache hit share, at-risk limits, and calm providers">
+  <img src="docs/images/corner-pill.png" width="740" alt="The myBurnRate mini monitor in light and dark themes: a 40 px capsule with the next run-out and today's spend, unfurling a card with the run-out, its backup and other tools at risk">
 </p>
 
 See the [native desktop guide](docs/native-app.md) for everyday HUD features, the floating corner pill, pace forecasts, and desktop notifications.

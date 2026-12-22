@@ -12,11 +12,13 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import sys
 import threading
 import time
-from datetime import UTC, datetime
+from collections import Counter
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from spend_app import native_geometry
@@ -24,6 +26,7 @@ from spend_app.native_memory import WebViewMemoryManager
 from spend_app.native_recovery import WebViewCrashGuard
 from spend_app.native_tray import run_on_ui
 from spend_app.provider_urgency import (
+    DRYING_STATES,
     compute_urgency,
     display_order,
     focus_window,
@@ -33,6 +36,7 @@ from spend_app.provider_urgency import (
     window_has_current_reading,
     window_urgency,
 )
+from spend_app.timeutil import iso_utc, parse_utc
 
 LOGGER = logging.getLogger(__name__)
 
@@ -47,35 +51,51 @@ TAB_HEIGHT = 40
 TAB_RADIUS = 20
 CARD_GAP = 6
 CARD_RADIUS = 14
-CARD_WIDTH = 356
+CARD_WIDTH = 316
 #: How close the tab may come to the work area's edge, in logical pixels.
 BUDGET_MARGIN = 16
 
 #: Resting corner-pill slot widths (kept 1:1 with tab_ui.html CSS).
-PILL_PAD = 10            # 5px left + 5px right inside .tab
-HOME_WIDTH = 31          # 29px home + 2px right margin
-TIGHT_HOME_WIDTH = 28    # 27px home + 1px right margin
-SPEND_WIDTH = 50         # "$127" chip (46px) + 4px right margin
-SPEND_WIDE_WIDTH = 58    # "$12.3K" chip (54px) + 4px right margin
-DIVIDER_WIDTH = 6        # 1px divider + 5px right margin
-PRIMARY_WIDTH = 94       # 20px logo + headline + compact runway ("54% ~1h")
-PRIMARY_WIDE_WIDTH = 106 # balance with runway or idle provider name
-PRIMARY_COMPACT_WIDTH = 72  # 20px logo + headline only ("54%")
-MORE_PILL_WIDTH = 36     # "+9" pill (34px) + 2px left margin
-MORE_PILL_WIDE_WIDTH = 42  # "+10" pill (40px) + 2px left margin
-TIGHT_MORE_WIDTH = 32
-REFRESH_WIDTH = 28       # 26px refresh button + 2px left margin
-TIGHT_REFRESH_WIDTH = 25
-CHIP_WIDTH = 196         # full error chip (error-only state)
-CHIP_CODE_WIDTH = 78     # error code badge ("NET-001")
-CHIP_ICON_WIDTH = 28     # warning icon only
-LOADING_WIDTH = 92       # "Loading…"
-EMPTY_WIDTH = 116        # "No limits yet"
-COMPACT_EMPTY_WIDTH = 84 # "No limits"
+PILL_PAD = 22            # 10px left + 12px right inside .tab
+HOME_WIDTH = 27          # 20px mark + 7px
+TIGHT_HOME_WIDTH = 25
+SEPARATOR_WIDTH = 21     # 1px rule with 10px on each side
+LINE_WIDTH = 62          # 10px gap + the 52px line
+EXPAND_WIDTH = 23        # 10px gap + the 13px icon
+CHIP_MARK_WIDTH = 20     # the warning icon and the space after it, before an error's words
+CHIP_MAX_WIDTH = 320     # a longer error ends in dots (the whole text is in the card and the tooltip)
+CHIP_ICON_WIDTH = 32     # 8px margin + warning icon
+#: The widest times the page can write after "back", in either clock format: later today, or another day.
+WIDEST_TODAY = ("10:00 PM",)
+WIDEST_TIMES = ("10:00 PM", "Wed 12 AM", "Wed 22:00")
+#: How far ahead the pill's line can look, in hours: the same three views as Overview.
+TRACK_HOURS = (4, 36, 168)
 #: Longer idle reasons show as "Awaiting reading" (the full reason is the tooltip).
 IDLE_STATUS_LIMIT = 22
 FOLDABLE_LEVELS = ("ok", "balance", "idle")
 URGENT_LEVELS = ("out", "soon")
+
+#: Advance widths of the pill's text (Inter 620 at 12.5px, -0.02em, even-width numerals), rounded up.
+_GLYPH_WIDTHS = {
+    ch: width
+    for width, chars in (
+        (3.2, "ijl,.:; "), (3.6, "I"), (4.0, "\u00b7!'\\"), (4.4, "tf`|"), (4.8, "/()[]{}"), (5.2, "r"), (6.0, "_^"),
+        (6.4, '\u2013"'), (6.8, "?s"), (7.2, "LzxkaJcFvye\u00e9"), (7.6, "Eohnubdpq"),
+        (8.0, "g#P0123456789*+-<=>~S$RZ"), (8.4, "BT&"), (8.8, "KYD"), (9.2, "XUCAVHG"), (9.6, "NOQ"), (10.4, "w"),
+        (11.2, "m"), (11.6, "M"), (12.0, "\u2026"), (12.4, "@%"), (13.2, "W"),
+    )
+    for ch in chars
+}
+
+
+def text_width(text: str) -> int:
+    """How many pixels ``text`` takes in the pill, never less than it really does."""
+    return math.ceil(sum(_GLYPH_WIDTHS.get(ch, 13.2) for ch in str(text)))
+
+
+#: What people call the tools with a long product name.
+BRIEF_NAMES = {"Claude Code": "Claude", "OpenCode Go": "OpenCode", "Z.AI Coding Plan": "Z.AI"}
+BRIEF_CHARS = 12
 
 LIMIT_LABELS = {
     "5h": "5-hour",
@@ -172,7 +192,7 @@ def _pace_line(window: dict, level: str, now: datetime) -> dict | None:
         return None
     state = pace.get("state")
     if state in ("tight", "dry"):
-        text = f"At this pace: dry in {format_hours(pace.get('hoursToDry'))}"
+        text = f"Runs out in {format_hours(pace.get('hoursToDry'))}"
         before = pace.get("hoursDryBeforeReset")
         if isinstance(before, (int, float)) and before > 0:
             text += f", {_span(before)} before it resets"
@@ -267,17 +287,30 @@ def abbreviate_spend(amount: float) -> str:
     return f"${thousands:.1f}K"
 
 
+def _today_bars(report) -> list[int]:
+    """Today's spend through the day as bar heights in percent, at most 24 of them."""
+    series = report.get("series") if isinstance(report, dict) else None
+    if not isinstance(series, list) or len(series) < 2:
+        return []
+    values = [max(0.0, _pct(point.get("bucketUsd")) or 0.0) if isinstance(point, dict) else 0.0 for point in series]
+    step = math.ceil(len(values) / 24)
+    sums = [sum(values[at : at + step]) for at in range(0, len(values), step)]
+    top = max(sums)
+    return [max(5, round(value / top * 100)) for value in sums] if top > 0 else []
+
+
 def extract_spend(report, today_report=None) -> dict | None:
     """Today's spend, hourly burn rate, and cache hit % for the pill & hover card."""
     source = today_report if isinstance(today_report, dict) else (report if isinstance(report, dict) else None)
     total = None
+    day = None
     if isinstance(today_report, dict) and isinstance(today_report.get("total"), dict):
-        total = today_report["total"]
+        day, total = today_report, today_report["total"]
     elif isinstance(report, dict):
         if isinstance(report.get("todayTotal"), dict):
-            total = report["todayTotal"]
+            day, total = report.get("today"), report["todayTotal"]
         elif isinstance(report.get("total"), dict) and report.get("period") in (None, "today"):
-            total = report["total"]
+            day, total = report, report["total"]
     if not isinstance(total, dict) or not isinstance(total.get("valueUsd"), (int, float)):
         return None
     usd = max(0.0, float(total["valueUsd"]))
@@ -317,6 +350,7 @@ def extract_spend(report, today_report=None) -> dict | None:
         "rateText": rate_text,
         "cachePct": cache_pct,
         "meta": meta,
+        "bars": _today_bars(day),
         "aria": f"{exact_label} spent today" + (f", {meta}" if meta else ""),
     }
 
@@ -375,6 +409,83 @@ def _headline_forms(provider: dict, exact: str, level: str, name: str) -> tuple[
         amount = float(balance) if isinstance(balance, (int, float)) else 0.0
         return abbreviate_money(amount), abbreviate_money(amount, compact=True)
     return shorten(exact, HEADLINE_CHARS), shorten(exact, COMPACT_HEADLINE_CHARS)
+
+
+def format_left(hours: float) -> str:
+    """``45m``, ``1h 11m`` or ``2d 4h``: how Overview writes the time that is left."""
+    minutes = max(1, round(hours * 60))
+    if minutes < 60:
+        return f"{minutes}m"
+    if minutes < 1440:
+        return f"{minutes // 60}h" + (f" {minutes % 60:02d}m" if minutes % 60 else "")
+    return f"{minutes // 1440}d" + (f" {minutes % 1440 // 60}h" if minutes % 1440 >= 60 else "")
+
+
+def _track(out: float | None, back: float | None) -> dict:
+    """Where the pill's line stops and starts again, in percent of the shortest view that shows it.
+
+    ``out`` and ``back`` are hours from now. ``back`` stays ``None`` when the refill lies past the line's end.
+    """
+    ahead = back if out is None else out
+    span = next((hours for hours in TRACK_HOURS if ahead <= hours * 0.92), ahead / 0.6)
+    stop = 0 if out is None else max(8, round(out / span * 100))
+    again = None if back is None else max(stop + 16, round(back / span * 100))
+    return {"out": stop, "back": again if again is not None and again <= 94 else None}
+
+
+def pill_moment(window: dict | None, level: str, now: datetime) -> dict | None:
+    """When a limit runs out before its refill (``out``), or when an empty one is back (``back``)."""
+    if window is None or level == "idle":
+        return None
+    reset = parse_utc(window.get("resetsAt"))
+    ahead = reset is not None and reset > now
+    refill = iso_utc(reset) if ahead else None
+    back = (reset - now).total_seconds() / 3600 if ahead else None
+    if level == "out":
+        if not ahead:
+            return None
+        today = reset.astimezone().date() == now.astimezone().date()
+        return {"kind": "back", "at": refill, "backAt": refill, "today": today, "track": _track(None, back)}
+    pace = window.get("pace")
+    if not isinstance(pace, dict) or pace.get("state") not in DRYING_STATES:
+        return None
+    dry = parse_utc(pace.get("runsDryAt"))
+    hours = pace.get("hoursToDry")
+    if dry is None and isinstance(hours, (int, float)):
+        dry = now + timedelta(hours=hours)
+    if dry is None:
+        return None
+    dry = max(dry, now)
+    left = (dry - now).total_seconds() / 3600
+    return {"kind": "out", "at": iso_utc(dry), "backAt": refill, "left": format_left(left), "track": _track(left, back)}
+
+
+def pill_words(segment: dict, *, compact: bool = False) -> str:
+    """The words after the tool's name. A ``back`` moment is the page's to write, on this computer's clock."""
+    moment = segment.get("moment")
+    if moment and not compact:
+        return f"{moment['left']} left" if moment["kind"] == "out" else ""
+    big = segment.get("pillBig") or segment["big"]
+    if segment["level"] == "out":
+        return "out"
+    return f"{big} left" if big.endswith("%") and not compact else big
+
+
+def tool_label(provider: dict) -> str:
+    """``Claude Code``, or ``Claude Code Work`` for another account."""
+    name = str(provider.get("name") or provider.get("key") or "")
+    profile = re.sub(r"^Profile (?=\d+$)", "", str(provider.get("profile") or ""))
+    return name if profile in ("", "Primary", "Default") else f"{name} {profile}"
+
+
+def brief_name(provider: dict, names: Counter) -> str:
+    """``Claude``, or ``Claude Work`` for the second of two accounts."""
+    name = str(provider.get("name") or provider.get("key") or "")
+    brief = BRIEF_NAMES.get(name, name)
+    profile = str(provider.get("profile") or "")
+    if names[name] > 1 and profile not in ("", "Primary", "Default"):
+        brief = f"{brief} {profile}"
+    return shorten(brief, BRIEF_CHARS)
 
 
 def build_segment(provider: dict, now: datetime, *, limit_key: str | None = None) -> dict:
@@ -439,21 +550,26 @@ def build_segment(provider: dict, now: datetime, *, limit_key: str | None = None
     pill_big = big_compact if level in ("balance", "idle") else big_normal
     w_tag = window_tag(window, is_balance=is_balance)
     card_st = _card_status(level, exact_big, status, short_st)
+    reset = parse_utc(window.get("resetsAt")) if window is not None else None
     return {
         "key": provider.get("key"),
         "name": name,
         "profile": profile,
         "title": title,
+        "label": tool_label(provider),
         "plan": provider.get("plan") or "",
         "level": level,
         "limitKey": urgency.get("limitKey") or (limit_key if window is not None else ("balance" if is_balance else None)),
         "windowTag": w_tag,
+        "windowLabel": window_label(window) if window is not None else "",
+        "resetAt": iso_utc(reset) if reset is not None and reset > now else None,
         "big": big_normal,
         "bigCompact": big_compact,
         "pillBig": pill_big,
         "exact": exact_big,
         "unit": unit_label,
         "fuel": round(fuel, 1),
+        "moment": pill_moment(window, level, now),
         "status": status,
         "shortStatus": short_st,
         "cardStatus": card_st,
@@ -503,6 +619,7 @@ def build_pill_options(providers: list[dict], now: datetime) -> list[dict]:
                     "limitKey": lk,
                     "key": key,
                     "title": title,
+                    "label": tool_label(provider),
                     "windowLabel": w_lbl,
                     "windowTag": w_tag,
                     "level": lvl,
@@ -522,6 +639,7 @@ def build_pill_options(providers: list[dict], now: datetime) -> list[dict]:
                     "limitKey": "balance",
                     "key": key,
                     "title": title,
+                    "label": tool_label(provider),
                     "windowLabel": "Balance",
                     "windowTag": "Balance",
                     "level": lvl,
@@ -548,27 +666,39 @@ def tab_providers(providers, now: datetime | None = None) -> list[dict]:
 
 
 class _Step:
-    """One rung of the Option 4B pill fit ladder."""
+    """One rung of the pill fit ladder."""
 
-    def __init__(self, chip, *, show_spend: bool, show_status: bool, compact: bool, tight: bool):
+    def __init__(self, chip, *, show_spend: bool, show_line: bool, compact: bool, tight: bool, show_expand: bool = True):
         self.chip = chip
         self.show_spend = show_spend
-        self.show_status = show_status
+        self.show_line = show_line
         self.compact = compact
         self.tight = tight
+        self.show_expand = show_expand
 
 
-#: Tried in order until the corner pill fits the monitor budget:
-#: shorten error chip -> drop runway tag -> hide spend chip on pill (stays in card) -> tighten chrome.
+#: Tried in order until the corner pill fits the monitor budget: shorten the error chip -> drop the open mark ->
+#: drop the line -> drop today's usage (it stays in the card) -> percent instead of a time.
 FIT_LADDER = (
-    _Step("auto", show_spend=True, show_status=True, compact=False, tight=False),
-    _Step("short", show_spend=True, show_status=True, compact=False, tight=False),
-    _Step("icon", show_spend=True, show_status=True, compact=False, tight=False),
-    _Step("icon", show_spend=True, show_status=False, compact=True, tight=False),
-    _Step("icon", show_spend=False, show_status=False, compact=True, tight=False),
-    _Step("icon", show_spend=False, show_status=False, compact=True, tight=True),
+    _Step("auto", show_spend=True, show_line=True, compact=False, tight=False),
+    _Step("short", show_spend=True, show_line=True, compact=False, tight=False),
+    _Step("icon", show_spend=True, show_line=True, compact=False, tight=False),
+    _Step("icon", show_spend=True, show_line=True, compact=False, tight=False, show_expand=False),
+    _Step("icon", show_spend=True, show_line=False, compact=False, tight=False, show_expand=False),
+    _Step("icon", show_spend=False, show_line=False, compact=False, tight=False, show_expand=False),
+    _Step("icon", show_spend=False, show_line=False, compact=True, tight=True, show_expand=False),
 )
-_CHIP_WIDTHS = {"full": CHIP_WIDTH, "code": CHIP_CODE_WIDTH, "icon": CHIP_ICON_WIDTH}
+
+
+def _chip_width(mode: str, error: dict | None) -> int:
+    """The error mark's whole width. Beside a tool's name it keeps an 8px margin and 4px at each side."""
+    if mode == "none":
+        return 0
+    if mode == "icon":
+        return CHIP_ICON_WIDTH
+    if mode == "code":
+        return 16 + CHIP_MARK_WIDTH + text_width((error or {}).get("code") or "")
+    return min(CHIP_MAX_WIDTH, CHIP_MARK_WIDTH + text_width((error or {}).get("text") or ""))
 
 
 def _resolve_chip_mode(step_chip: str, *, state: str, has_error: bool, has_code: bool) -> str:
@@ -610,7 +740,7 @@ def _more_info(items: list[dict]) -> dict | None:
 
 
 def _build_overview(segments: list[dict]) -> dict:
-    """Structured rows for the Option 4B hover-to-peek overview card."""
+    """Structured rows for the hover card."""
     urgent_warn = [s for s in segments if s["level"] not in FOLDABLE_LEVELS]
     if urgent_warn:
         highlighted = urgent_warn
@@ -619,24 +749,9 @@ def _build_overview(segments: list[dict]) -> dict:
         highlighted = segments[:3]
         rest = segments[3:]
 
-    n_rest = len(rest)
-    n_ok = sum(1 for s in rest if s["level"] == "ok")
-    n_bal = sum(1 for s in rest if s["level"] == "balance")
-    n_idle = sum(1 for s in rest if s["level"] == "idle")
-    if n_rest == 0:
-        rest_summary, rest_status = "", ""
-    elif n_ok > 0 and n_bal > 0:
-        rest_summary = f"{n_rest} other {'provider' if n_rest == 1 else 'providers'} healthy / balances"
-        rest_status = "All fine"
-    elif n_bal == n_rest:
-        rest_summary = f"{n_rest} pay-as-you-go {'balance' if n_rest == 1 else 'balances'}"
-        rest_status = "All fine"
-    elif n_idle == n_rest:
-        rest_summary = f"{n_rest} other {'provider' if n_rest == 1 else 'providers'} awaiting reading"
-        rest_status = "Idle"
-    else:
-        rest_summary = f"{n_rest} other {'provider' if n_rest == 1 else 'providers'} healthy"
-        rest_status = "All fine"
+    unread = sum(1 for s in rest if s["level"] == "idle")
+    rest_summary = f"{len(rest)} other {'tool' if len(rest) == 1 else 'tools'}" if rest else ""
+    rest_status = "" if not rest else "No reading" if unread == len(rest) else f"{unread} without a reading" if unread else "All fine"
 
     return {
         "single": len(segments) == 1,
@@ -645,6 +760,7 @@ def _build_overview(segments: list[dict]) -> dict:
             {
                 "key": s["key"],
                 "title": s["title"],
+                "label": s["label"],
                 "windowTag": s.get("windowTag", ""),
                 "level": s["level"],
                 "text": s.get("cardStatus") or s.get("status") or "",
@@ -653,6 +769,7 @@ def _build_overview(segments: list[dict]) -> dict:
         ],
         "restSummary": rest_summary,
         "restStatus": rest_status,
+        "restMuted": bool(unread),
     }
 
 
@@ -661,80 +778,63 @@ def fit_pill_layout(
     *,
     state: str,
     spend: dict | None,
-    has_error: bool,
-    has_code: bool,
+    error: dict | None,
     budget: float | None,
 ) -> dict:
-    """Plan the Option 4B corner pill for ``budget`` logical pixels (``None``: no limit).
+    """Plan the corner pill for ``budget`` logical pixels (``None``: no limit).
 
-    The resting pill always stays ultra-compact: brand mark (+ urgent badge),
-    optional daily spend chip, #1 most-urgent limit, optional ``+N`` overflow
-    pill, optional error indicator, and quick refresh button.
+    The resting pill is one tool's logo and name with the time it has left on a
+    short line, today's usage and, when a refresh failed, an error mark. The
+    logo counts the other tools that are about to run out.
     """
     primary = segments[0] if segments else None
-    rest = segments[1:] if len(segments) > 1 else []
+    rest = segments[1:]
     spend_text = spend["compact"] if isinstance(spend, dict) else ""
-    spend_w = (SPEND_WIDE_WIDTH if len(spend_text) >= 5 else SPEND_WIDTH) if spend_text else 0
-    more_base_w = (MORE_PILL_WIDE_WIDTH if len(rest) >= 10 else MORE_PILL_WIDTH) if rest else 0
-    primary_normal_w = (
-        PRIMARY_WIDE_WIDTH
-        if primary is not None and (primary["level"] in ("balance", "idle") or len(primary.get("pillBig", "")) >= 5)
-        else PRIMARY_WIDTH
-    )
+    has_error, has_code = bool(error), bool(error and error.get("code"))
 
     chosen = None
     for step in FIT_LADDER:
         chip_mode = _resolve_chip_mode(step.chip, state=state, has_error=has_error, has_code=has_code)
-        home_w = TIGHT_HOME_WIDTH if step.tight else HOME_WIDTH
-        refresh_w = TIGHT_REFRESH_WIDTH if step.tight else REFRESH_WIDTH
         show_spend = bool(spend_text) and step.show_spend and state in ("ready", "empty")
-        show_divider = show_spend and (primary is not None or state == "empty")
-        cur_spend_w = spend_w if show_spend else 0
-        cur_div_w = DIVIDER_WIDTH if show_divider else 0
-        chip_w = _CHIP_WIDTHS.get(chip_mode, 0) if has_error else 0
-
+        show_expand = step.show_expand and state in ("ready", "empty")
+        show_line = False
+        body_w = 0
         if state == "loading":
-            body_w = LOADING_WIDTH
-            primary_w = 0
-            more_w = 0
+            body_w = text_width("Loading\u2026")
         elif state == "empty":
-            body_w = COMPACT_EMPTY_WIDTH if step.compact else EMPTY_WIDTH
-            primary_w = 0
-            more_w = 0
-        elif state == "error":
-            body_w = 0
-            primary_w = 0
-            more_w = 0
-        else:  # ready
-            body_w = 0
-            has_short = bool(primary and primary.get("shortStatus")) and step.show_status
-            primary_w = (
-                PRIMARY_COMPACT_WIDTH
-                if (step.compact or not has_short) and primary is not None and primary["level"] not in ("balance", "idle")
-                else (PRIMARY_COMPACT_WIDTH if step.compact else primary_normal_w)
-            )
-            more_w = (TIGHT_MORE_WIDTH if step.tight else more_base_w) if rest else 0
+            body_w = text_width("No limits yet")
+        elif primary is not None:
+            show_line = step.show_line and primary["level"] not in ("balance", "idle")
+            body_w = _primary_width(primary, compact=step.compact) + (LINE_WIDTH if show_line else 0)
 
-        width = PILL_PAD + home_w + cur_spend_w + cur_div_w + body_w + primary_w + more_w + chip_w + refresh_w
+        width = PILL_PAD + (TIGHT_HOME_WIDTH if step.tight else HOME_WIDTH) + body_w
+        width += SEPARATOR_WIDTH + text_width(spend_text) if show_spend else 0
+        width += EXPAND_WIDTH if show_expand else 0
+        chip_width = _chip_width(chip_mode, error)
+        width += chip_width
         chosen = {
             "shown": [primary] if primary is not None else [],
             "primary": primary,
             "rest": rest,
             "width": width,
-            "spendWidth": (cur_spend_w - 4) if show_spend else 0,
-            "primaryWidth": primary_w,
-            "moreWidth": (more_w - 2) if more_w else 0,
-            "mode": {
-                "chip": chip_mode if has_error else "none",
-                "showSpend": show_spend,
-                "showStatus": step.show_status,
-                "compact": step.compact,
-                "tight": step.tight,
-            },
+            "primaryWidth": body_w if primary is not None else 0,
+            "line": show_line,
+            "chipWidth": chip_width,
+            "mode": {"chip": chip_mode, "showSpend": show_spend, "showExpand": show_expand, "compact": step.compact, "tight": step.tight},
         }
         if budget is None or width <= budget:
             break
     return chosen
+
+
+def _primary_width(segment: dict, *, compact: bool) -> int:
+    words = pill_words(segment, compact=compact)
+    if segment["level"] == "idle":
+        return text_width(words)
+    name = (segment.get("brief") or segment["name"]) + " \u00b7 "
+    if words:
+        return text_width(name + words)
+    return max(text_width(f"{name}back {at}") for at in (WIDEST_TODAY if segment["moment"]["today"] else WIDEST_TIMES))
 
 
 class TabModel:
@@ -747,6 +847,7 @@ class TabModel:
         self._loaded = False
         self._error: dict | None = None
         self._pill_limit: str | None = normalize_pill_limit(pill_limit)
+        self._backups: dict[str, dict] = {}
         self._listeners: list = []
         self._updated = 0.0
 
@@ -766,6 +867,18 @@ class TabModel:
         if changed:
             self._notify()
         return normalized
+
+    def set_backups(self, value) -> None:
+        """Which tool Overview suggests when another runs out: ``{tool key: {"key", "name"}}``."""
+        backups = {}
+        for tool, cover in list(value.items())[:60] if isinstance(value, dict) else ():
+            if isinstance(cover, dict) and cover.get("key") and cover.get("name"):
+                backups[str(tool)] = {"key": str(cover["key"])[:80], "name": str(cover["name"])[:60]}
+        with self._lock:
+            changed = backups != self._backups
+            self._backups = backups
+        if changed:
+            self._notify()
 
     @property
     def loaded(self) -> bool:
@@ -830,8 +943,10 @@ class TabModel:
             loaded = self._loaded
             error = dict(self._error) if self._error else None
             pill_limit = self._pill_limit
+            backups = dict(self._backups)
         ordered = tab_providers(providers, now)
-        segments = [build_segment(p, now) for p in ordered]
+        names = Counter(str(p.get("name") or p.get("key") or "") for p in ordered)
+        segments = [{**build_segment(p, now), "brief": brief_name(p, names)} for p in ordered]
         pill_options = build_pill_options(ordered, now)
 
         pinned_pair = split_pill_limit(pill_limit)
@@ -841,14 +956,20 @@ class TabModel:
             matched_provider = next((p for p in ordered if str(p.get("key") or "") == p_key), None)
         if matched_provider is not None:
             pinned_seg = build_segment(matched_provider, now, limit_key=pinned_pair[1])
+            pinned_seg["brief"] = brief_name(matched_provider, names)
             pinned_seg["pinned"] = True
             pinned_seg["aria"] = f"Pinned · {pinned_seg['aria']}"
             pill_segments = [pinned_seg] + [s for s in segments if s["key"] != matched_provider.get("key")]
             tag = pinned_seg.get("windowTag") or ""
-            pill_label = f"{pinned_seg['title']} ({tag})" if tag else pinned_seg["title"]
+            pill_label = f"{pinned_seg['label']} ({tag})" if tag else pinned_seg["label"]
         else:
             pill_segments = segments
             pill_label = "Auto"
+
+        for segment in pill_segments[:1]:
+            segment["words"] = pill_words(segment)
+            segment["compactWords"] = pill_words(segment, compact=True)
+            segment["backup"] = backups.get(str(segment["key"])) if segment["moment"] else None
 
         if not loaded and error is None:
             state = "loading"
@@ -860,8 +981,7 @@ class TabModel:
             pill_segments,
             state=state,
             spend=spend,
-            has_error=bool(error),
-            has_code=bool(error and error.get("code")),
+            error=error,
             budget=budget,
         )
         urgent = sum(1 for s in segments if s["level"] in URGENT_LEVELS)
@@ -887,9 +1007,9 @@ class TabModel:
                 "width": plan["width"],
                 "budget": budget,
                 "mode": plan["mode"],
-                "spendWidth": plan["spendWidth"],
                 "primaryWidth": plan["primaryWidth"],
-                "moreWidth": plan["moreWidth"],
+                "line": plan["line"],
+                "chipWidth": plan["chipWidth"],
                 "cardWidth": card_width,
                 "cardGap": CARD_GAP,
             },
@@ -899,7 +1019,7 @@ class TabModel:
 # --- the page ---------------------------------------------------------------
 
 SPRITE_START = "<!-- Official Vector Provider Brand Symbols -->"
-BRAND_JS_START = "const MONO_DARK"
+BRAND_JS_START = "const MONO = "
 BRAND_JS_END_FUNCTION = "function logoHtml("
 
 
@@ -1139,7 +1259,7 @@ class TabHost:
         )
         if not persist:
             self.tracker.disable()
-        self._base = (PILL_PAD + HOME_WIDTH + LOADING_WIDTH + REFRESH_WIDTH, TAB_HEIGHT)  # logical (w, h)
+        self._base = (PILL_PAD + HOME_WIDTH + text_width("Loading\u2026"), TAB_HEIGHT)  # logical (w, h)
         self._expanded: tuple[float, float] | None = None
         self._card: tuple[float, float, float] | None = None
         self._strip_x = 0.0

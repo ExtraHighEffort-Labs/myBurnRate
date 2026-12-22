@@ -1,5 +1,6 @@
-button, input {
+button, input, select {
   font-family: inherit;
+  letter-spacing: inherit;
 }
 
 /* Invisible 5px perimeter resize handles for frameless Windows resizing */
@@ -22,177 +23,6 @@ button, input {
   position: relative;
   /* Only the report or the open sheet may scroll to a focused control. */
   overflow: clip;
-}
-
-/* Compact frameless navigation bar */
-.topbar {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) max-content;
-  grid-template-areas: "brand scope actions";
-  align-items: center;
-  flex-shrink: 0;
-}
-
-.brand-group {
-  grid-area: brand;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.brand-mark {
-  background: linear-gradient(145deg, var(--brand-1) 0%, var(--brand-2) 100%);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--brand-ink);
-  flex-shrink: 0;
-  transition: transform 0.22s var(--spring);
-}
-.brand-group:hover .brand-mark {
-  transform: scale(1.05);
-}
-
-.brand-title {
-  font-family: var(--display);
-  color: var(--ink);
-}
-
-.status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border-radius: 999px;
-  background: var(--mint-bg);
-  color: var(--mint);
-  white-space: nowrap;
-  transition: background 0.2s ease, color 0.2s ease;
-}
-
-/* Before the first report the status is unknown, not live */
-.status-pill.pending {
-  background: var(--surface-subtle);
-  color: var(--ink-secondary);
-}
-
-.status-pill.warn {
-  background: var(--warn-bg);
-  color: var(--warn);
-}
-
-.status-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-  animation: pulseDot 1.6s ease-in-out 2;
-}
-
-@keyframes pulseDot {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.55; transform: scale(0.88); }
-}
-
-.top-actions {
-  grid-area: actions;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-}
-
-.scope-trigger {
-  grid-area: scope;
-  justify-self: end;
-  display: inline-flex;
-  align-items: center;
-  gap: 4.5px;
-  margin-right: 2px;
-  color: var(--ink);
-  font-weight: 600;
-  line-height: 1;
-  cursor: pointer;
-  width: auto;
-  max-width: 100%;
-  min-width: 0;
-}
-
-.scope-trigger svg {
-  flex-shrink: 0;
-  color: var(--ink-secondary);
-  transition: color 0.18s ease, transform 0.18s var(--spring);
-}
-
-.scope-trigger span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.scope-trigger:hover,
-.scope-trigger[aria-expanded="true"] {
-  background: var(--surface-raised);
-  border-color: var(--border-input);
-  color: var(--ink);
-}
-.scope-trigger:hover svg,
-.scope-trigger[aria-expanded="true"] svg {
-  color: var(--ink);
-}
-.scope-trigger[aria-expanded="true"] .scope-caret {
-  transform: rotate(180deg);
-}
-.scope-trigger:active {
-  transform: scale(0.98);
-}
-
-@media (max-width: 379px) {
-  .topbar {
-    grid-template-columns: minmax(0, 1fr) max-content;
-    grid-template-areas: "brand actions" "scope scope";
-  }
-  .scope-trigger {
-    justify-self: start;
-    margin-right: 0;
-    max-width: 200px;
-  }
-}
-
-.icon-btn {
-  position: relative;
-  border: none;
-  background: transparent;
-  color: var(--ink-secondary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.icon-btn:hover {
-  background: var(--surface-subtle);
-  color: var(--ink);
-}
-.icon-btn:active {
-  transform: scale(0.92);
-}
-
-
-.icon-btn.close-btn:hover {
-  background: var(--danger-bg);
-  color: var(--danger);
-}
-
-#refreshBtn svg {
-  transition: transform 0.24s var(--spring);
-}
-#refreshBtn:hover:not(.spinning) svg {
-  transform: rotate(38deg);
-}
-
-.icon-btn.spinning svg {
-  animation: spin 0.75s linear infinite;
 }
 
 @keyframes spin {
@@ -221,210 +51,31 @@ button, input {
   border-radius: 999px;
 }
 
-/* Compact Wealthfront Hero Section */
-
-.balance-value {
-  color: var(--ink);
-  user-select: text;
-}
-
-.subtotal-pill {
-  font-family: inherit;
-  font-size: 10.5px;
-  font-weight: 600;
-  padding: 1.5px 7px;
-  border-radius: 999px;
-  border: 1px solid var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--accent);
-  transform: translateY(-2px);
-  cursor: pointer;
-  transition: background 0.16s ease, border-color 0.16s ease;
-}
-.subtotal-pill:hover {
-  background: var(--surface-raised);
-  border-color: var(--accent);
-}
-.subtotal-pill:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.hero-stats {
-  display: grid;
-  gap: 1px;
-}
-
-.stat-primary {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 1px 5px;
-  font-variant-numeric: tabular-nums lining-nums;
-  font-feature-settings: "tnum" 1, "lnum" 1;
-}
-
-.stat-primary .muted {
-  color: var(--ink-secondary);
-  font-weight: 450;
-}
-
-.stat-secondary {
-  font-size: 10.5px;
-  color: var(--ink-tertiary);
-  font-variant-numeric: tabular-nums lining-nums;
-  font-feature-settings: "tnum" 1, "lnum" 1;
-}
-
 /* Loading is not a measured zero: hold a skeleton until the first report arrives */
-.hero.is-loading .balance-value,
-.hero.is-loading .stat-primary,
-.hero.is-loading .stat-secondary,
-.hero.is-loading .hero-summary .summary-val {
-  color: transparent;
-  background: var(--track);
-  border-radius: 7px;
+.hero.is-loading :is(#heroValue, #heroTokens) {
   width: max-content;
+  min-width: 108px;
+  border-radius: 7px;
+  background: var(--track);
+  color: transparent;
   animation: skeletonPulse 1.2s ease-in-out infinite;
 }
-.hero.is-loading .balance-value { min-width: 108px; }
-.hero.is-loading .stat-primary { min-width: 138px; }
-.hero.is-loading .stat-secondary { min-width: 104px; }
-.hero.is-loading .hero-summary .summary-val { min-width: 44px; border-radius: 5px; }
-.hero.is-loading .stat-primary * { visibility: hidden; }
 
 /* A first start after an update upgrades the data before health can answer: show
    that plainly instead of a silent skeleton. */
-.hero.is-loading.is-first-start .stat-secondary {
-  color: var(--ink-tertiary);
-  background: none;
-  width: auto;
-  animation: none;
-}
+.hero.is-loading.is-first-start #heroTokens { visibility: hidden; }
 
 @keyframes skeletonPulse {
   50% { opacity: 0.5; }
-}
-
-/* Per-interval bars with the running total drawn over them */
-.hero-mini-chart {
-  display: grid;
-  min-width: 0;
-}
-
-.chart-wrap {
-  position: relative;
-  margin: 0;
-  cursor: crosshair;
-  border-radius: 6px;
-}
-.chart-wrap.no-series { cursor: default; }
-
-.chart-empty {
-  position: absolute;
-  inset: 0;
-  display: none;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 0 4px;
-  line-height: 1.2;
-  font-size: 10.5px;
-  color: var(--ink-tertiary);
-  pointer-events: none;
-}
-.chart-wrap.no-series .chart-empty { display: flex; }
-
-.chart-axis {
-  display: flex;
-  justify-content: space-between;
-  padding: 0 1px;
-  min-height: 14px;
-  font-size: 10.5px;
-  color: var(--ink-tertiary);
-}
-
-.chart-svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-  overflow: visible;
-}
-
-.chart-line-anim {
-  animation: chartFadeIn 0.36s var(--spring);
-}
-
-@keyframes chartFadeIn {
-  from { opacity: 0.35; transform: translateY(2px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-.halo-pulse {
-  transform-box: fill-box;
-  transform-origin: center;
-  opacity: 0.18;
-  animation: haloPulse 1.8s ease-in-out 2;
-}
-
-@keyframes haloPulse {
-  0%, 100% { transform: scale(1); opacity: 0.18; }
-  50% { transform: scale(1.38); opacity: 0.08; }
-}
-
-/* Compact Segmented Period Control with Sliding Active Thumb */
-.period-bar {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  align-items: center;
-  gap: 2px;
-}
-
-.period-indicator {
-  position: absolute;
-  width: calc((100% - 10px) / 4);
-  background: var(--seg-thumb);
-  border: 1px solid var(--seg-border);
-  box-shadow: var(--seg-shadow);
-  transition: transform 0.24s var(--spring);
-  pointer-events: none;
-  z-index: 0;
-}
-
-.period-pill {
-  position: relative;
-  z-index: 1;
-  border: none;
-  background: transparent;
-  color: var(--ink-secondary);
-  cursor: pointer;
-  transition: color 0.18s ease;
-}
-
-.period-pill:hover {
-  color: var(--ink);
-}
-
-.period-pill.active {
-  color: var(--ink);
-  font-weight: 660;
-}
-
-/* Content section on the canvas surface */
-.section-stack {
-  width: 100%;
-  min-width: 0;
-  margin: 0 auto;
 }
 
 .notice-banner {
   background: var(--warn-bg);
   border: 1px solid var(--warn-border);
   color: var(--warn);
-  padding: 6px 10px;
-  border-radius: 10px;
-  font-size: 11px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  font-size: 12px;
   line-height: 1.35;
   display: none;
 }
@@ -433,36 +84,24 @@ button, input {
   display: block;
 }
 
-/* Elevated White Wealthfront Card */
-.wf-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  overflow: hidden;
-}
+.wf-card { overflow: hidden; }
 
 .card-header {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  padding: 8px 12px 4px;
+  padding: 7px 12px 3px;
 }
-
-
 
 .card-title {
   font-family: var(--display);
-  font-size: 12.5px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
+  font-size: 1.07rem;
+  font-weight: 780;
+  letter-spacing: -0.03em;
   color: var(--ink);
 }
 
-
-
 .card-subtitle {
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--ink-tertiary);
+  font-size: 12px;
+  color: var(--ink-secondary);
 }

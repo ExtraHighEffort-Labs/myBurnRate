@@ -183,6 +183,7 @@ from spend_app.price_feed import load_pricing
 from spend_app.pricing import PricingEngine
 from spend_app.limits import snapshot_limits
 from spend_app.scheduler import HistoryDemand, create_scheduler
+from spend_app.spend_runs import MAX_EXPORT, MAX_RUNS, parse_bounds, runs_report
 
 
 SPEND_WINDOWS = set(WINDOW_SPECS) | {"7d", "30d", "MTD", "YTD", "All"}
@@ -777,6 +778,47 @@ def create_app(
             report = {**_empty_analytics_series(report), "providerLimits": [], "value": None}
         return {**report, **scope}
 
+    @app.get("/api/spend/runs")
+    async def spend_runs(
+        request: Request,
+        period: str = Query(default="today", pattern="^(today|week|month|all)$"),
+        start: str | None = Query(default=None, max_length=40),
+        end: str | None = Query(default=None, max_length=40),
+        machine: str = Query(default="all"),
+        tool: str | None = Query(default=None, max_length=200),
+        model: str | None = Query(default=None, max_length=200),
+        project: str | None = Query(default=None, max_length=1000),
+        limit: int = Query(default=MAX_RUNS, ge=1, le=MAX_EXPORT),
+    ) -> dict:
+        from spend_app.sync import fetch_from_configured_hub
+
+        try:
+            first, last = parse_bounds(start, end)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
+        request_history(request)
+        params = {"period": period, "machine": machine, "limit": limit}
+        for name, value in (("start", start), ("end", end), ("tool", tool), ("model", model), ("project", project)):
+            if value is not None:
+                params[name] = value
+        hub = await asyncio.to_thread(
+            fetch_from_configured_hub, settings, "/api/spend/runs", params,
+            ttl_seconds=10.0, max_fallback_seconds=HUD_HUB_STALE_SECONDS,
+            read_timeout=35.0 if period == "all" else 20.0,
+        )
+        if hub is not None and isinstance(hub.get("runs"), list):
+            return hub
+
+        def read() -> dict:
+            local_machine, scope, _own = _spoke_fallback_scope(machine)
+            report = runs_report(
+                settings, pricing, now=slot_now(), period=period, start=first, end=last,
+                machine=local_machine, tool=tool, model=model, project=project, limit=limit,
+            )
+            return {**report, "machine": machine, **scope}
+
+        return await _run_bounded_read(read)
+
     @app.get("/api/spend/health")
     def spend_health(request: Request) -> dict:
         request_history(request)
@@ -986,6 +1028,12 @@ def create_app(
             "syncResult": sync_res,
         }
 
+    @app.get("/api/spend/rates")
+    def spend_rates() -> dict:
+        from spend_app.comparison_rates import comparison_rates
+
+        return {"models": comparison_rates(pricing, current_now())}
+
     @app.post("/api/spend/pricing/refresh")
     def refresh_pricing(request: Request) -> JSONResponse:
         if request.headers.get("x-burnrate-request") != "1":
@@ -1083,6 +1131,7 @@ def create_app(
                 "/api/spend/summary",
                 "/api/spend/nav",
                 "/api/spend/entity",
+                "/api/spend/runs",
                 "/api/spend/health",
                 "/api/spend/limits",
             ],

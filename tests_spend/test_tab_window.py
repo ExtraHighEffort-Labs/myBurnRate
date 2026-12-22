@@ -71,13 +71,12 @@ def test_demo_tab_is_an_option_4b_corner_pill_with_daily_spend_and_overview():
     data = demo_payload()
     assert data["state"] == "ready"
     assert data["layout"]["height"] == 40
-    assert data["layout"]["width"] <= 280  # ultra-compact corner pill (~260px)
+    assert data["layout"]["width"] <= 320  # a name, a time, one short line and the day's spend
     # Live daily spend chip + hover card summary
     assert data["spend"]["compact"] == "$127"
     assert data["spend"]["exact"] == "$127.34"
-    assert "$12.73/h" in data["spend"]["meta"] and "56% cache" in data["spend"]["meta"]
-    # Resting pill shows #1 most-urgent limit + "+10" overflow pill
-    # (the demo gained its Antigravity quota card).
+    assert "$12.73/h" in data["spend"]["meta"] and "87% cache" in data["spend"]["meta"]
+    # The resting pill shows the most urgent limit; the other ten are in the hover card.
     primary = data["primary"]
     assert primary["key"] == "claude-code"
     assert (primary["big"], primary["shortStatus"], primary["level"]) == ("54%", "~1h", "soon")
@@ -92,7 +91,7 @@ def test_demo_tab_is_an_option_4b_corner_pill_with_daily_spend_and_overview():
     assert ov["highlighted"][1]["cardStatus"] == "62% · dry ~14h"
     assert ov["highlighted"][2]["cardStatus"] == "56% · dry ~32h"
     assert len(ov["rest"]) == 8
-    assert ov["restSummary"] == "8 other providers healthy / balances"
+    assert ov["restSummary"] == "8 other tools"
     assert ov["restStatus"] == "All fine"
 
 
@@ -144,7 +143,7 @@ def test_loading_state_has_no_fake_values():
     assert data["state"] == "loading"
     assert data["segments"] == [] and data["primary"] is None and data["spend"] is None
     assert data["layout"]["width"] == (
-        tab_window.PILL_PAD + tab_window.HOME_WIDTH + tab_window.LOADING_WIDTH + tab_window.REFRESH_WIDTH
+        tab_window.PILL_PAD + tab_window.HOME_WIDTH + tab_window.text_width("Loading…")
     )
 
 
@@ -173,7 +172,8 @@ def test_error_before_any_value_shows_only_the_chip():
     assert data["stale"] is False
     assert data["layout"]["mode"]["chip"] == "full"
     assert data["layout"]["width"] == (
-        tab_window.PILL_PAD + tab_window.HOME_WIDTH + tab_window.CHIP_WIDTH + tab_window.REFRESH_WIDTH
+        tab_window.PILL_PAD + tab_window.HOME_WIDTH + tab_window.CHIP_MARK_WIDTH
+        + tab_window.text_width("The background service isn't running · APP-901")
     )
 
 
@@ -248,6 +248,73 @@ def test_balance_segment():
     assert plain["status"] == "pay as you go" and plain["shortStatus"] == ""
 
 
+# ---- the pill's words and line -------------------------------------------
+
+def test_the_pill_counts_down_to_the_run_out_and_draws_it_on_the_shortest_view_that_shows_it():
+    data = payload(card("claude-code", 82.0, dry(1.0, 1.05, "tight"), resets=2.0))
+    first = data["primary"]
+    assert first["words"] == "1h left" and first["compactWords"] == "18%"
+    assert first["moment"]["track"] == {"out": 25, "back": 50}  # of the next four hours
+    assert data["layout"]["line"] is True
+    later = payload(card("codex", 40.0, dry(30.0, 60.0), resets=90.0))["primary"]
+    assert later["words"] == "1d 6h left"
+    assert later["moment"]["track"] == {"out": 83, "back": None}  # 36 hours: the refill lies past the line's end
+    weeks = payload(card("codex", 40.0, dry(400.0, 60.0), resets=460.0))["primary"]
+    assert weeks["words"] == "16d 16h left" and weeks["moment"]["track"] == {"out": 60, "back": 76}
+
+
+def test_an_empty_tool_says_when_it_is_back_and_never_shows_a_made_up_time():
+    back = payload(card("claude-code", 100.0, dry(0.0, 2.0), resets=2.0))["primary"]
+    assert back["moment"]["kind"] == "back" and back["moment"]["track"] == {"out": 0, "back": 50}
+    assert back["words"] == ""  # the page writes the clock time in this computer's format
+    unknown = payload(card("claude-code", 100.0))["primary"]
+    assert unknown["moment"] is None or unknown["moment"]["at"]
+    assert payload(card("grok", 12.0))["primary"]["words"] == "88% left"
+    assert payload(balance("openrouter", 23.4))["primary"]["words"] == "$23.40"
+
+
+@pytest.mark.parametrize("hours, words", [(0.001, "1m"), (0.75, "45m"), (1.0, "1h"), (1.18, "1h 11m"), (23.999, "1d"), (52.2, "2d 4h")])
+def test_time_left_reads_like_overview(hours, words):
+    assert tab_window.format_left(hours) == words
+
+
+def test_the_card_is_honest_about_tools_without_a_reading():
+    unread = {"providerKey": "x", "title": "X", "plan": "", "rows": [{"limitKey": "weekly", "label": "Weekly — Waiting", "unavailable": True}]}
+    data = payload(card("claude-code", 90.0, dry(1.0, 5.0)), card("grok", 10.0), unread)
+    assert data["overview"]["restSummary"] == "2 other tools"
+    assert data["overview"]["restStatus"] == "1 without a reading"
+    assert payload(card("claude-code", 90.0, dry(1.0, 5.0)), unread)["overview"]["restStatus"] == "No reading"
+
+
+def test_the_backup_overview_suggests_shows_only_for_a_tool_that_runs_out():
+    model = TabModel()
+    heard = []
+    model.subscribe(lambda: heard.append(1))
+    model.publish_report({"providers": providers(card("claude-code", 82.0, dry(1.0, 1.0, "tight"), resets=2.0), card("grok", 12.0))})
+    cover = {"claude-code": {"key": "grok", "name": "Grok"}, "grok": {"key": "claude-code", "name": "Claude"}, "bad": "x", "worse": {"key": 1}}
+    model.set_backups(cover)
+    model.set_backups(dict(cover))  # the same answer again is not news
+    assert len(heard) == 2
+    assert model.payload(dark=False, now=NOW)["primary"]["backup"] == {"key": "grok", "name": "Grok"}
+    model.set_pill_limit("grok")
+    assert model.payload(dark=False, now=NOW)["primary"]["backup"] is None  # nothing to cover
+    model.set_backups("nonsense")
+    model.set_pill_limit(None)
+    assert model.payload(dark=False, now=NOW)["primary"]["backup"] is None
+
+
+def test_todays_bars_follow_the_day_and_stay_empty_without_one():
+    series = [{"bucketUsd": value} for value in (0, 2.0, None, 8.0)]
+    today = {"period": "today", "total": {"valueUsd": 10.0}, "series": series}
+    assert extract_spend(None, today_report=today)["bars"] == [5, 25, 5, 100]
+    many_points = {**today, "series": [{"bucketUsd": 1.0}] * 96}
+    assert extract_spend(None, today_report=many_points)["bars"] == [100] * 24
+    # A report for another period lends its total for today, never its own curve.
+    week = {"period": "week", "total": {"valueUsd": 80.0}, "series": series, "todayTotal": {"valueUsd": 1.0}}
+    assert extract_spend(week)["bars"] == []
+    assert extract_spend({**week, "today": {"series": series}})["bars"] == [5, 25, 5, 100]
+
+
 # ---- overflow & overview ------------------------------------------------
 
 def many(n_ok, n_warn=0):
@@ -270,7 +337,7 @@ def test_multiple_providers_fold_into_more_pill_and_overview_groups_urgent_first
     assert data["more"]["severity"] == "warn"
     assert [s["level"] for s in data["overview"]["highlighted"]] == ["warn", "warn", "warn"]
     assert len(data["overview"]["rest"]) == 5
-    assert data["overview"]["restSummary"] == "5 other providers healthy"
+    assert data["overview"]["restSummary"] == "5 other tools"
 
 
 def test_all_calm_providers_highlight_top_three_in_hover_overview():
@@ -291,9 +358,9 @@ def test_hover_card_lists_every_window_with_pace_lines():
     assert [r["label"] for r in rows] == ["5-hour", "Weekly"]
     five, week = rows
     assert (five["leftPct"], five["usedPct"], five["resets"]) == (54, 46, "Resets in 2h")
-    assert five["pace"] == {"level": "soon", "text": "At this pace: dry in ~1h, 1h before it resets"}
+    assert five["pace"] == {"level": "soon", "text": "Runs out in ~1h, 1h before it resets"}
     assert week["leftPct"] == 39
-    assert week["pace"] == {"level": "warn", "text": "At this pace: dry in ~27h, 51h before it resets"}
+    assert week["pace"] == {"level": "warn", "text": "Runs out in ~27h, 51h before it resets"}
 
 
 def test_hover_card_marks_a_safe_pace_and_hides_an_unforecast_one():
@@ -332,7 +399,9 @@ def test_page_escapes_every_value():
     assert "function esc(" in source
     assert "innerHTML" in source
     # Every dynamic piece in the markup builders goes through esc() or Number().
-    for needle in ("p.shortStatus", "r.label", "r.note", "r.resets", "seg.title", "seg.plan", "it.title", "item.title", "chipText", "s.spend.exact"):
+    for needle in ("p.brief || p.name", "pillWords(p, mode.compact)", "note", "value", "p.label", "p.backup.name", "r.label",
+                   "r.pace.text", "it.label", "it.text", "item.label", "item.windowTag", "stat", "o.label", "o.stat",
+                   "chipText", "s.spend.exact"):
         assert f"esc({needle})" in source
 
 

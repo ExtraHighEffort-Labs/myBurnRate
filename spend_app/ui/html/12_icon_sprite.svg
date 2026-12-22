@@ -1,0 +1,33 @@
+<svg style="display:none" aria-hidden="true">
+  <symbol id="i-diagnostics" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></symbol>
+  <symbol id="i-usage" viewBox="0 0 24 24"><path d="M4 19v-5m5 5V5m6 14V9m5 10V3"/></symbol>
+  <symbol id="i-plans" viewBox="0 0 24 24"><path d="M4.5 5h15A2 2 0 0 1 21.5 7v10a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3 10h18m-14 5h3"/></symbol>
+  <symbol id="i-devices" viewBox="0 0 24 24"><path d="M4 4h16a1.5 1.5 0 0 1 1.5 1.5v10A1.5 1.5 0 0 1 20 17H4a1.5 1.5 0 0 1-1.5-1.5v-10A1.5 1.5 0 0 1 4 4zM12 17v3m-4.5 0h9"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0m-2 5 6 6"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3m-4.5 4.5L12 3l4.5 4.5M4 12v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M5.5 10a6.5 6.5 0 0 1 13 0c0 5 2.3 5 2.3 7.3H3.2c0-2.3 2.3-2.3 2.3-7.3zM10 20a2.8 2.8 0 0 0 4 0"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12 5 5 10-10"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 11v5m0-9v.3"/></symbol>
+  <symbol id="i-speed" viewBox="0 0 24 24"><path d="M3 18a10 10 0 1 1 18 0M12 14l5-6M6 13H4m16 0h-2M9 7 8 5"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><path d="M4 4h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V5q0-1 1-1zM10 4v16"/></symbol>
+  <symbol id="i-mini" viewBox="0 0 24 24"><path d="M4 4h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V5q0-1 1-1zM12 12h6v5h-6z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.2m6.8 0h.2m6.8 0h.2" stroke-width="3.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14.4A9 9 0 0 1 9.6 3.5a9 9 0 1 0 10.9 10.9z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><path d="M16.5 12a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20.5 5v6h-6M21 11a9 9 0 1 0-1.5 6"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 16 16 4q2-2 4 0t0 4L8 20l-5 1zM14 6l4 4"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10m-12-2v4M3 17h10m4 0h4m-6-2v4"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></symbol>
+  <symbol id="i-stack" viewBox="0 0 24 24"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
+  <symbol id="i-sources" viewBox="0 0 24 24"><path d="M10 14a4.6 4.6 0 0 0 6.5 0l4-4a4.6 4.6 0 0 0-6.5-6.5l-2 2M14 10a4.6 4.6 0 0 0-6.5 0l-4 4a4.6 4.6 0 0 0 6.5 6.5l2-2"/></symbol>
+  <symbol id="i-projects" viewBox="0 0 24 24"><path d="M2.7 6.2a2 2 0 0 1 2-2h5l2.5 3h7.1a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4.7a2 2 0 0 1-2-2z M3 10h18"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="m10 2-.7 2.4-2 .95-2.35-.7-2 3.5L4.7 10v3.7L3 15.5 5 19l2.45-.6 2 1 .55 2.1h4l.65-2.2 2.05-1 2.35.65 2-3.5-1.8-1.8v-3.6l1.8-1.9-2-3.5-2.35.7-2.1-1L14 2zM15.4 12a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 0 1 6.8 0"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 3h6l-1 5 3 3v2H7v-2l3-3zM12 13v8"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H4m6-6-6 6 6 6"/></symbol>
+</svg>

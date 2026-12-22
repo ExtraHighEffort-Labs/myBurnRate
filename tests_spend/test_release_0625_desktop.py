@@ -63,6 +63,7 @@ def test_historical_gap_does_not_relabel_exact_window(tmp_path):
         probe="""
 await until(()=>state.report);
 document.querySelector("[data-view=spend]").click();
+document.querySelector('#breakdownTabs [data-group="details"]').click();
 await until(()=>state.h9Summary);
 report({title:document.getElementById("h9CoverageTitle").innerText});
 """,
@@ -92,10 +93,10 @@ def test_qoder_mixed_window_exposes_both_units(tmp_path):
         report=data,
         motion="reduce",
         probe="""
-await until(()=>document.querySelector('[data-row-key="qoder"]'));
-document.querySelector('[data-row-key="qoder"]').click();
-await wait(90);
-const node=document.querySelector('[data-key="qoder"] .diag-note');
+await until(()=>document.querySelector('#providersCard [data-tool="qoder"]'));
+openToolCard('qoder');
+document.querySelector('#sheet .usage-line summary').click();
+const node=document.querySelector('#sheet .diag-note');
 report({text:node?.innerText,overflow:node ? node.scrollWidth-node.clientWidth : null});
 """,
     )

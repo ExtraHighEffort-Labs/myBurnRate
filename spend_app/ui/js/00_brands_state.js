@@ -1,36 +1,37 @@
-const PERIOD_INDEX = { today: 0, week: 1, month: 2, all: 3 };
-
-/* Per brand: symbol, light chip (bg, fg, ring), dark chip (bg, fg, ring).
-   Saturated brand fills stay put in dark; near-black and pale tints are re-toned so nothing vanishes or glares. */
-const MONO_DARK = ["#2c2e3b", "#e7e6f2", "1px solid #3f4254"];
+/* Per brand: its symbol and its colour, on a light and on a dark background. */
+const MONO = ["#22304a", "#e0e4ee"];
+const BLUE = ["#265fc4", "#83b8ff"];
+const VIOLET = ["#5a50aa", "#b8b1f6"];
+const GREEN = ["#067855", "#69d9b3"];
+const CLAY = ["#c54c13", "#ff9767"];
 const BRAND_STYLES = {
-  "claude":       { sym: "claude",      light: ["#d97757", "#ffffff", "none"], dark: ["#d97757", "#ffffff", "none"] },
-  "claude-code":  { sym: "claude",      light: ["#d97757", "#ffffff", "none"], dark: ["#d97757", "#ffffff", "none"] },
-  "claude_local": { sym: "claude",      light: ["#d97757", "#ffffff", "none"], dark: ["#d97757", "#ffffff", "none"] },
-  "anthropic":    { sym: "anthropic",   light: ["#f3efea", "#18172b", "1px solid #e4ded5"], dark: ["#2b2824", "#ece4da", "1px solid #403a33"] },
-  "codex":        { sym: "codex",       light: ["#18172b", "#ffffff", "none"], dark: MONO_DARK },
-  "codex_local":  { sym: "codex",       light: ["#18172b", "#ffffff", "none"], dark: MONO_DARK },
-  "openai":       { sym: "openai",      light: ["#10a37f", "#ffffff", "none"], dark: ["#10a37f", "#ffffff", "none"] },
-  "opencode-go":  { sym: "opencode",    light: ["#e7f6f0", "#13795b", "1px solid #cbece0"], dark: ["#17302a", "#5fd3a8", "1px solid #23463d"] },
-  "opencode":     { sym: "zai",         light: ["#eef4ff", "#2563eb", "1px solid #d7e6ff"], dark: ["#1a2640", "#7fa8ff", "1px solid #28365a"] },
-  "muse":         { sym: "meta",        light: ["#ebf3ff", "#0064e0", "1px solid #d6e7ff"], dark: ["#17283f", "#6fb0ff", "1px solid #24395a"] },
-  "grok":         { sym: "grok",        light: ["#18172b", "#ffffff", "none"], dark: MONO_DARK },
-  "xai":          { sym: "xai",         light: ["#18172b", "#ffffff", "none"], dark: MONO_DARK },
-  "zcode":        { sym: "zai",         light: ["#2563eb", "#ffffff", "none"], dark: ["#2563eb", "#ffffff", "none"] },
-  "zai":          { sym: "zai",         light: ["#2563eb", "#ffffff", "none"], dark: ["#2563eb", "#ffffff", "none"] },
-  "antigravity":  { sym: "antigravity", light: ["#eef4ff", "#2563eb", "1px solid #dce8ff"], dark: ["#1a2640", "#7fa8ff", "1px solid #28365a"] },
-  "cursor":       { sym: "cursor",      light: ["#222138", "#ffffff", "none"], dark: ["#323445", "#e7e6f2", "1px solid #444759"] },
-  "traycer":      { sym: "traycer",     light: ["#efeffb", "#4840bb", "1px solid #dfdef7"], dark: ["#25264a", "#a9a4ff", "1px solid #34366a"] },
-  "gemini":       { sym: "gemini",      light: ["#eef2ff", "#4f46e5", "1px solid #e0e7ff"], dark: ["#22244a", "#9aa0ff", "1px solid #33366a"] },
-  "openrouter":   { sym: "openrouter",  light: ["#f1f0fb", "#4840bb", "1px solid #e2e0f6"], dark: ["#262846", "#aaa6ff", "1px solid #363968"] },
-  "deepseek":     { sym: "deepseek",    light: ["#eef2ff", "#4d6bfe", "1px solid #dbe4ff"], dark: ["#1d2750", "#8ea4ff", "1px solid #2e3a70"] },
-  "copilot":      { sym: "copilot",     light: ["#eef2ff", "#1f2328", "1px solid #d4d8e8"], dark: ["#232736", "#e6edf3", "1px solid #383e54"] },
-  "copilot_local":{ sym: "copilot",     light: ["#eef2ff", "#1f2328", "1px solid #d4d8e8"], dark: ["#232736", "#e6edf3", "1px solid #383e54"] },
-  "qoder":        { sym: "qoder",       light: ["#ecfdf5", "#047857", "1px solid #c6f2e2"], dark: ["#132e27", "#6ee7b7", "1px solid #1f4c40"] },
-  "qoder_local":  { sym: "qoder",       light: ["#ecfdf5", "#047857", "1px solid #c6f2e2"], dark: ["#132e27", "#6ee7b7", "1px solid #1f4c40"] },
-  "minimax":      { sym: "minimax",     light: ["#fff1f2", "#be123c", "1px solid #fecdd3"], dark: ["#381724", "#fda4af", "1px solid #572437"] },
-  "minimax_local":{ sym: "minimax",     light: ["#fff1f2", "#be123c", "1px solid #fecdd3"], dark: ["#381724", "#fda4af", "1px solid #572437"] },
-  "custom":       { sym: "custom",      light: ["#f1f1f7", "#68677d", "1px solid #e4e4ee"], dark: ["#262833", "#9b9db2", "1px solid #363948"] }
+  "claude": ["claude", CLAY],
+  "claude-code": ["claude", CLAY],
+  "claude_local": ["claude", CLAY],
+  "anthropic": ["anthropic", ["#5b4a37", "#ece4da"]],
+  "codex": ["codex", ["#22304a", "#d0d4ff"]],
+  "codex_local": ["codex", ["#22304a", "#d0d4ff"]],
+  "openai": ["openai", ["#0a7a5f", "#4fd0ab"]],
+  "opencode-go": ["opencode", GREEN],
+  "opencode": ["zai", VIOLET],
+  "muse": ["meta", BLUE],
+  "grok": ["grok", MONO],
+  "xai": ["xai", MONO],
+  "zcode": ["zai", VIOLET],
+  "zai": ["zai", VIOLET],
+  "antigravity": ["antigravity", BLUE],
+  "cursor": ["cursor", MONO],
+  "traycer": ["traycer", ["#4840bb", "#a9a4ff"]],
+  "gemini": ["gemini", ["#4f46e5", "#9aa0ff"]],
+  "openrouter": ["openrouter", VIOLET],
+  "deepseek": ["deepseek", BLUE],
+  "copilot": ["copilot", MONO],
+  "copilot_local": ["copilot", MONO],
+  "qoder": ["qoder", VIOLET],
+  "qoder_local": ["qoder", VIOLET],
+  "minimax": ["minimax", ["#be123c", "#fda4af"]],
+  "minimax_local": ["minimax", ["#be123c", "#fda4af"]],
+  "custom": ["custom", ["#5d687c", "#a6b0c2"]]
 };
 
 function resolveBrand(rawKey) {
@@ -59,12 +60,9 @@ function resolveBrand(rawKey) {
 }
 
 function logoHtml(key, cls = "logo-badge", inUse = false) {
-  const b = resolveBrand(key);
-  const pip = inUse ? '<span class="live-pip"></span>' : '';
-  const [lbg, lfg, lring] = b.light;
-  const [dbg, dfg, dring] = b.dark;
-  const vars = `--bl-bg:${lbg};--bl-fg:${lfg};--bl-ring:${lring};--bd-bg:${dbg};--bd-fg:${dfg};--bd-ring:${dring}`;
-  return `<span class="${cls} brand-chip" style="${vars}" aria-hidden="true"><svg><use href="#${b.sym}"/></svg>${pip}</span>`;
+  const [symbol, [light, dark]] = resolveBrand(key);
+  const pip = inUse ? '<span class="live-pip"></span>' : "";
+  return `<span class="${cls} brand-chip" style="--bl:${light};--bd:${dark}" aria-hidden="true"><svg><use href="#${symbol}"/></svg>${pip}</span>`;
 }
 
 function fmtTokens(val) {
@@ -140,8 +138,10 @@ const state = {
   h9SortDir: -1,
   h9OnlyUnpriced: false,
   h9ModelsExpanded: false,
-  providerFilter: "all",
   chartUnit: "usd",
+  breakdown: "model",
+  planPeriod: "month",
+  primaryTool: "",
   h9MixOpen: true,
   h9HeatFocus: 0,
   h9HeatCell: null,
@@ -151,7 +151,6 @@ const state = {
   h9Request: 0,
   h9DetailRequest: 0,
   h9DetailReturnFocus: null,
-  h9SavedScrollTop: 0,
   h9RangeAnchorId: null,
   h9RangeIncludeMain: false,
   period: "today",
@@ -166,9 +165,7 @@ const state = {
   dismissedPlans: [],
   demo: false,
   report: null,
-  firstRender: true,
   displayedUsd: 0,
-  expandedTools: new Set(),
   suppressNextClick: false,
   settingsOpen: false,
   settingsTab: "sources",
@@ -185,7 +182,6 @@ const state = {
   /* H10 ops/hud */
   diagnosticsOpen: false,
   diagnosticsData: null,
-  savedOverviewScrollTop: 0,
   lastPlanCheckAt: 0,
   savingQuickPlan: false,
   updateInfo: null,
@@ -270,23 +266,23 @@ function syncUiBusy() {
   if (!apiAvailable() || !window.pywebview.api.set_ui_busy) return;
   const scopeOpen = document.getElementById("scopePopover")?.classList.contains("open");
   const rangeOpen = document.getElementById("h9RangePopover")?.classList.contains("open");
-  window.pywebview.api.set_ui_busy(!!(state.settingsOpen || scopeOpen || rangeOpen));
-}
-
-function updatePeriodIndicator() {
-  const idx = PERIOD_INDEX[state.period] ?? 0;
-  const ind = document.getElementById("periodIndicator");
-  if (ind) {
-    ind.style.transform = `translateX(calc(${idx * 100}% + ${idx * 2}px))`;
-  }
+  window.pywebview.api.set_ui_busy(!!(state.settingsOpen || scopeOpen || rangeOpen || document.querySelector(".pop-menu:popover-open, dialog[open]")));
 }
 
 function showToast(msg) {
   const el = document.getElementById("toast");
   el.textContent = msg;
+  // A popover joins the top layer last, so a message is never hidden behind an open card.
+  if (el.showPopover) {
+    if (el.matches(":popover-open")) el.hidePopover();
+    el.showPopover();
+  }
   el.classList.add("show");
   clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => el.classList.remove("show"), 2600);
+  showToast._t = setTimeout(() => {
+    el.classList.remove("show");
+    if (el.hidePopover) showToast._t = setTimeout(() => el.hidePopover(), 240);
+  }, 2600);
 }
 
 function announce(msg) {
