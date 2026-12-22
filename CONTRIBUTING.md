@@ -16,7 +16,7 @@ Found a vulnerability or a credential in the tree? Stop and follow [SECURITY.md]
 Reference environment: Windows 10/11, CPython 3.12, PowerShell. CI also runs Windows, macOS and Linux, so keep code portable (use `.venv/bin/python` there).
 
 ```powershell
-git clone https://github.com/kamol-nazarov/myBurnRate.git
+git clone https://github.com/ExtraHighEffort/myBurnRate.git
 cd myBurnRate
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
@@ -119,4 +119,4 @@ A user-visible change updates the relevant `docs/` page or README matrix in the 
 
 Use [Conventional Commits](https://www.conventionalcommits.org/) with a short scope (`feat(desktop):`, `fix(hub):`, `docs(readme):`). Imperative subject under about 72 characters; the body explains why. A pull request describes the problem and approach, states how it was verified, includes tests, passes CI, has no secrets or unrelated formatting, and links its issue. Do not push to `prod`.
 
-Questions go in [issues](https://github.com/kamol-nazarov/myBurnRate/issues), without secrets.
+Questions go in [issues](https://github.com/ExtraHighEffort/myBurnRate/issues), without secrets.

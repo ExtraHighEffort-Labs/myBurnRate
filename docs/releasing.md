@@ -27,11 +27,17 @@ maintainer's computer, so every download traces back to a tagged commit.
 2. Bump the version in these files:
    - `pyproject.toml` (PEP 440, for example `0.4.0b2`);
    - `spend_app/__init__.py`;
-   - the current-release line and release-notes link in the README.
+   - the release label, links, download buttons and example commands in
+     `README.md` and `docs/install.md`. Check the version in the tag and
+     filenames. The website resolves the latest stable release automatically.
 3. Write `docs/releases/RELEASE-<version>.md` (it becomes the release notes),
    remove superseded `docs/releases/RELEASE-*.md` files from prior releases
    (full history lives in `CHANGELOG.md` and GitHub Releases), and move the
    changelog's `[Unreleased]` entries under `## [<version>] - Unreleased`.
+   Start the notes with the change a user will notice. Include the supported
+   upgrade path for each package, any backup or migration requirements,
+   verification instructions and known limitations. Use absolute links for
+   GitHub Releases. Check tag-specific links before publishing.
 4. Commit on `release/<version>` and push it. CI runs on its pull request
    to `prod` in step 6; to see a result earlier, run the **CI** workflow by
    hand from the Actions tab on the release branch. Keep

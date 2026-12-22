@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from spend_app import native_alerts, native_geometry, native_onboarding
+from spend_app import native_alerts, native_geometry, native_onboarding, native_update
 from spend_app import wealthfront_window as host_module
 from spend_app.native_desktop import DemoClient, DesktopError
 from spend_app.native_geometry import Monitor, Rect, SavedGeometry
@@ -1018,11 +1018,11 @@ def test_open_external_accepts_only_the_pinned_repository(url, monkeypatch):
         "https://evil.example/ExtraHighEffort/myBurnRate/releases",
         "https://github.com.evil.example/ExtraHighEffort/myBurnRate/x",
         "https://github.com/someone-else/myBurnRate/releases",
-        "https://github.com/kamol-nazarov/otherRepo/releases",
+        "https://github.com/former-owner/otherRepo/releases",
         "https://github.com/ExtraHighEffort/myBurnRate",
         "https://github.com/ExtraHighEffort/myBurnRateX/releases",
         "https://github.com/ExtraHighEffort/myburnrate/releases",
-        "https://github.com/kamol-nazarov/myBurnRate/releases",
+        f"https://github.com/{native_update._LEGACY_REPO}/releases",
         "javascript:alert(1)",
         "file:///C:/Windows/System32/calc.exe",
         "https://user:pw@github.com/ExtraHighEffort/myBurnRate/x",

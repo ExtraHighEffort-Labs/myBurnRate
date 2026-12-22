@@ -1,124 +1,145 @@
-# myBurnRate
-
-**The local-first cost meter for AI coding agents.** See what Claude Code, Codex, OpenCode, Grok Build, Antigravity, Muse Code, and the rest are worth at published API rates, which plan window runs out first, and what each repository costs — in one compact desktop window or a `40 px` floating corner pill.
-
-myBurnRate reads the usage your tools already record on your computer, prices it against effective-dated official rate cards, and tracks what is left of every plan window or prepaid balance. It listens on `127.0.0.1` only — no proxy, no telemetry, and no prompts, code, or responses are ever stored.
-
-[![CI](https://github.com/ExtraHighEffort/myBurnRate/actions/workflows/ci.yml/badge.svg?branch=prod)](https://github.com/ExtraHighEffort/myBurnRate/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/ExtraHighEffort/myBurnRate?sort=semver&label=release)](https://github.com/ExtraHighEffort/myBurnRate/releases/latest)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
-[![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)](pyproject.toml)
-[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4c566a)](#install)
-
-> **Current release:** `v0.6.41` · [Release notes](docs/releases/RELEASE-0.6.41.md) · [Changelog](CHANGELOG.md)
-
-**Start here:** [connect a provider](docs/providers.md#connecting-sources) · [where a number came from](docs/pricing.md#methodology) · [stale or missing data](docs/troubleshooting.md)
-
 <p align="center">
-  <img src="docs/images/native-desktop.png" width="760" alt="The myBurnRate desktop: Overview says when Claude Code runs out and which tool covers the gap, beside Spend with its chart and model list, in light and dark themes.">
+  <img src="docs/images/mark.svg" width="72" height="72" alt="">
 </p>
 
-<p align="center"><sub>Screenshots use synthetic data from <code>burnrate demo</code> with the sample desktop quota forecasts.</sub></p>
-
-## Why myBurnRate
-
-- **One window, or a `40 px` corner pill, for every tool**, each isolated so one experimental outage never breaks the rest.
-- **Published API value, not just tokens:** effective-dated official list prices (cache reads, 5m/1h cache writes, long-context tiers, peak hours) beside your configured subscriptions.
-- **Plan headroom and run-dry alerts** for every 5-hour, weekly and monthly window.
-- **Defensible numbers:** exact, derived (`≈`), partial (`≥`) and unavailable (`—`) stay separate; missing data never renders as `$0.00`.
-- **Local-first:** loopback-only listener (`127.0.0.1:17331`), read-only harness readers, OS keychain for optional keys, offline fonts, zero telemetry.
+<h1 align="center">myBurnRate</h1>
 
 <p align="center">
-  <img src="docs/images/corner-pill.png" width="740" alt="The myBurnRate mini monitor in light and dark themes: a 40 px capsule with the next run-out and today's spend, unfurling a card with the run-out, its backup and other tools at risk">
+  <strong>Know when your AI plan runs out.</strong><br>
+  Track usage across coding agents, find a backup when a limit hits<br>
+  and see what each repository would cost at published API rates.
 </p>
 
-See the [native desktop guide](docs/native-app.md) for everyday HUD features, the floating corner pill, pace forecasts, and desktop notifications.
+<p align="center">
+  <a href="https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.41/myBurnRate_0.6.41_x64-setup.exe"><img alt="Download for Windows x64" src="https://img.shields.io/badge/Download_for_Windows_x64-194EDB?style=for-the-badge"></a>
+  <a href="docs/install.md#macos-and-linux"><img alt="Install on macOS or Linux" src="https://img.shields.io/badge/macOS_%26_Linux-172441?style=for-the-badge"></a>
+</p>
 
-## Install
+<p align="center">
+  <a href="https://extrahigheffort-labs.github.io/myburnrate/#forecast">Try a forecast</a> ·
+  <a href="docs/providers.md#connecting-sources">Connect your tools</a> ·
+  <a href="docs/install.md#verify-a-download">Verify a download</a> ·
+  <a href="#documentation">Documentation</a>
+</p>
 
-### Windows 10 or 11 — native desktop app (recommended)
+<p align="center">
+  <a href="https://github.com/ExtraHighEffort/myBurnRate/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/ExtraHighEffort/myBurnRate/actions/workflows/ci.yml/badge.svg?branch=prod"></a>
+  <a href="https://github.com/ExtraHighEffort/myBurnRate/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ExtraHighEffort/myBurnRate?sort=semver&amp;label=release"></a>
+  <a href="LICENSE"><img alt="Apache 2.0 license" src="https://img.shields.io/badge/license-Apache--2.0-355173"></a>
+</p>
 
-Run in PowerShell (installs per user into `%LOCALAPPDATA%\Programs\BURNRATE`, no admin prompt; data lives separately in `%LOCALAPPDATA%\BURNRATE`):
+<p align="center">
+  <img src="docs/images/native-desktop.png" width="820" alt="Overview predicts Claude Code will run out at 3:30 PM and suggests Codex until the reset. Spend breaks down the same day by model and API cost.">
+  <br><sub>Overview and Spend with sample data. Try the desktop with <code>burnrate desktop --demo</code> after installing the Python package.</sub>
+</p>
 
-```powershell
-irm https://github.com/ExtraHighEffort/myBurnRate/releases/latest/download/install-native.ps1 | iex
-```
+## What you can see
 
-**Updating an existing installation** — On 0.6.40, use **Settings → General → Check for updates** to install 0.6.41. If 0.6.39 or earlier reports an unexpected redirect, use the [release downloads](https://github.com/ExtraHighEffort/myBurnRate/releases/latest) once. Keep the same installation type. The [update guide](docs/native-app.md#install-and-update) explains the transition to ExtraHighEffort Labs.
+- **How long will this plan last?** See the estimated time left in each usage window, the next reset and which tool can cover a gap.
+- **Which project used the most?** Break down usage by repository, tool or model. Compare the same tokens at another model’s rates.
+- **Is the subscription worth keeping?** Compare a plan’s cost with the API value of the work it covered over the same period.
 
-The script verifies `native-latest.json`, release URL, byte size, SHA-256 digest, and Ed25519 minisign signature against the pinned key before installing silently. You can also download `myBurnRate_<version>_x64-setup.exe` directly from the [latest release](https://github.com/ExtraHighEffort/myBurnRate/releases/latest). Installed copies and managed Python installs support verified one-click **Install & restart** updates under **Settings → General → Check for updates**.
+Pin the **mini monitor** to a corner of your screen. Hover for the next reset, your backup tool and the other plans running low.
 
-### Every platform (Python 3.12 wheel)
-
-myBurnRate is not published on PyPI (do not run `pip install burnrate`). Install the release wheel directly, replacing `<version>` with the [latest release](https://github.com/ExtraHighEffort/myBurnRate/releases/latest):
-
-```bash
-python -m pip install "https://github.com/ExtraHighEffort/myBurnRate/releases/download/v<version>/burnrate-<version>-py3-none-any.whl"
-```
-
-**First launch on Windows:** while the SignPath Foundation code-signing application is pending, SmartScreen may warn on unsigned installers — choose **More info → Run anyway**, or verify the download first:
-
-```bash
-gh attestation verify myBurnRate_<version>_x64-setup.exe --repo ExtraHighEffort/myBurnRate
-gh attestation verify burnrate-<version>-py3-none-any.whl --repo ExtraHighEffort/myBurnRate
-sha256sum -c --ignore-missing SHA256SUMS
-```
+<p align="center">
+  <img src="docs/images/corner-pill.png" width="740" alt="Compact mini monitor and its expanded forecast in light and dark themes, using sample data.">
+</p>
 
 ## Supported tools
 
-| Tool | Usage & API-rate value | Plan or balance meter |
+| Tool | Usage and API value | Plan or balance |
 | --- | --- | --- |
-| Claude Code *(+ extra accounts)* | Yes (local transcripts) | 5-hour & weekly (cached plan usage / Desktop history / Traycer) |
-| Codex | Yes (local JSONL) | Weekly |
-| OpenCode (Z.AI Coding Plan) & ZCode | Yes | Shared Z.AI 5-hour & weekly credits |
-| OpenCode Go *(+ extra profiles)* | Yes | 5-hour, weekly & monthly |
-| Grok Build | Yes | Weekly |
-| Google Antigravity | Yes | Gemini & 3P 5-hour / weekly |
-| Muse Code | Yes | 5-hour & weekly |
-| Traycer *(experimental)* | Yes (OpenRouter / historical Grok) | — |
-| OpenRouter *(via Traycer)* | Yes | Prepaid USD balance (management key) |
-| DeepSeek | — | Prepaid USD balance (API key) |
-| OpenAI & Anthropic Organizations | Opt-in (admin API key) | — |
+| Claude Code, including extra accounts | Local transcripts | 5-hour and weekly |
+| Codex | Local sessions | Weekly |
+| OpenCode with Z.AI Coding Plan and ZCode | Local sessions | Shared 5-hour and weekly credits |
+| OpenCode Go (experimental), including extra profiles | Local sessions | 5-hour, weekly and monthly |
+| Grok Build (experimental) | Local sessions | Weekly |
+| Google Antigravity (experimental) | Local usage | Gemini and third-party windows |
+| Muse Code (experimental) | Local usage | 5-hour and weekly |
+| GitHub Copilot CLI (experimental) | Per-call usage and metered cost | — |
+| Qoder (experimental) | Tokens and credits | — |
+| MiniMax Agent (experimental) | Local token counts | — |
+| Traycer (experimental) | OpenRouter and historical Grok usage | — |
+| OpenRouter via Traycer | Traycer usage | Prepaid USD balance with a management key |
+| DeepSeek | — | Prepaid balance with an API key |
+| OpenAI and Anthropic organizations | Optional admin API | — |
 
-Full file paths, network hosts, multi-account setup, and double-count rules live in [docs/providers.md](docs/providers.md).
+[Source locations, account setup and duplicate handling](docs/providers.md)
+
+## Install
+
+**Current release** · [v0.6.41](https://github.com/ExtraHighEffort/myBurnRate/releases/tag/v0.6.41) · [Release notes](docs/releases/RELEASE-0.6.41.md) · [Changelog](CHANGELOG.md)
+
+**Windows 10 or 11, x64** — [Download the installer](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.41/myBurnRate_0.6.41_x64-setup.exe). It installs for your user account. Windows may show an unknown publisher. [Verify the download](docs/install.md#verify-a-download) before running it.
+
+**macOS and Linux** — Follow the [Python 3.12 setup guide](docs/install.md#macos-and-linux) to install the wheel in a virtual environment. The app is distributed on GitHub Releases and has no PyPI package.
+
+On first launch, open **Settings → Sources**, choose **Auto-detect**, review the suggested locations and select **Connect**. [Troubleshoot an empty dashboard](docs/troubleshooting.md#empty-hud-right-after-install).
+
+<details>
+<summary>Command-line installation and verification</summary>
+
+On Windows, the [PowerShell installer](https://github.com/ExtraHighEffort/myBurnRate/releases/latest/download/install-native.ps1) checks the installer’s size, checksum and update signature. [Review the script and verification steps](docs/install.md#windows-powershell) first.
+
+With a Python 3.12 virtual environment active, install the current wheel and try sample data.
+
+```bash
+python -m pip install "https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.41/burnrate-0.6.41-py3-none-any.whl"
+burnrate desktop --demo
+```
+
+To verify a downloaded wheel, run these commands in the directory containing the wheel and its matching `SHA256SUMS`. The first uses GitHub CLI. The second uses GNU coreutils.
+
+```bash
+gh attestation verify burnrate-0.6.41-py3-none-any.whl --repo ExtraHighEffort/myBurnRate --source-ref refs/tags/v0.6.41
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+</details>
+
+## Privacy and security
+
+The desktop app works without a myBurnRate account. It reads local usage records, keeps its database on your computer and listens on `127.0.0.1`. It does not store your prompts, code or responses. Price and update checks contact GitHub. Provider connections and multi-computer sync are optional.
+
+[What leaves your device](docs/privacy.md) · [Update signatures](docs/code-signing.md) · [Security policy](SECURITY.md)
 
 ## How the numbers work
 
-**Exact** (plain currency) needs an invoice-authoritative source *and* an exact rate card. **Derived** (`≈`) is published API-rate attribution of plan usage, not a bill; **partial** is `≥`; **unavailable** is `—`, never `$0`. Subscriptions are prorated separately in Plans & Value and never mixed into API-equivalent totals. Full methodology: [docs/pricing.md](docs/pricing.md).
+If you pay **$20** for a plan and the same usage would cost **$75** at API rates, your subscription still costs **$20**. myBurnRate shows the API estimate separately so you can compare plans.
 
-## Privacy, security & multi-computer sync
+| Display | Meaning |
+| --- | --- |
+| `$12.50` | Exact amount from an authoritative source and matching rates |
+| `≈ $12.50` | Estimate based on recorded usage and published prices |
+| `≥ $12.50` | Only part of the usage can be priced |
+| `—` | No reliable value available |
 
-- **Loopback and read-only:** binds `127.0.0.1:17331`, opens harness stores read-only, never stores prompts, responses, diffs, code or credentials in SQLite. See [docs/privacy.md](docs/privacy.md) and [SECURITY.md](SECURITY.md).
-- **Verified updates:** signed with a pinned Ed25519 minisign key; `BURNRATE_NO_UPDATE_CHECK=1` disables update checks.
-- **Multi-computer hubs:** sync computers to your own tailnet hub (`ghcr.io/extrahigheffort/myburnrate-hub` or systemd; [docs/self-hosting.md](docs/self-hosting.md)) or run multi-tenant Cloud mode ([docs/cloud-deployment.md](docs/cloud-deployment.md)). A spoke falls back to a labeled **Local copy** when its hub is offline.
-
-## Command line
-
-`burnrate desktop [--demo]` opens the window, `burnrate serve` runs the API and collector, `burnrate doctor` checks health, and `burnrate wipe --credentials --data --yes` erases local credentials, database and caches. Every command and environment variable is in [docs/configuration.md](docs/configuration.md).
+[Pricing methodology](docs/pricing.md#methodology) · [Architecture and data flow](docs/architecture.md)
 
 ## Upgrade, uninstall & build from source
 
-- **Upgrade:** Use **Settings → General → Check for updates → Install & restart** (backs up local data automatically), or upgrade the wheel with `python -m pip install --upgrade <wheel-url>`.
-- **Uninstall:** Remove **myBurnRate** from Windows Installed Apps (leaves `%LOCALAPPDATA%\BURNRATE` intact unless you explicitly opt in), or run `burnrate wipe --credentials --data --yes`.
-- **Build from source (CPython 3.12):**
+- **Update** an installed Windows app or managed desktop under **Settings → General → Check for updates → Install & restart**. See [other installation types and older clients](docs/install.md#update-an-existing-installation).
+- **Uninstall** through Windows Installed Apps or remove the wheel from its Python environment. [Keep or remove local data](docs/install.md#uninstall).
+- **Build** from source with the [development setup](CONTRIBUTING.md#development-setup).
 
-```powershell
-git clone https://github.com/ExtraHighEffort/myBurnRate.git
-cd myBurnRate
-python -m pip install -e ".[dev]"
-burnrate desktop --demo
-python -m pytest
-```
+<details>
+<summary>Optional · Permanently remove local data</summary>
 
-For Windows background service scripts, UI building (`python -m spend_app.ui.build`), and test gates, see [CONTRIBUTING.md](CONTRIBUTING.md). For PyInstaller/NSIS packaging, see [docs/native-app.md](docs/native-app.md#build-the-portable-app-and-installer).
+This is separate from uninstalling. [Back up your data](docs/troubleshooting.md#backup-and-restore) and read [what gets erased](docs/privacy.md#how-to-wipe) first. With the CLI still installed, `burnrate wipe --credentials --data --yes` deletes myBurnRate credentials, the database, logs and caches.
+
+</details>
 
 ## Documentation
 
-[Providers & sources](docs/providers.md) · [Pricing, plans & value](docs/pricing.md) · [Troubleshooting](docs/troubleshooting.md) · [Native desktop app](docs/native-app.md) · [Privacy](docs/privacy.md) · [Configuration & CLI](docs/configuration.md) · [Self-hosting](docs/self-hosting.md) · [Cloud deployment](docs/cloud-deployment.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Releasing](docs/releasing.md) · [Code signing](docs/code-signing.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
+| I want to… | Start here |
+| --- | --- |
+| Set up the desktop | [Installation](docs/install.md) · [Sources](docs/providers.md) · [Desktop guide](docs/native-app.md) |
+| Understand a number | [Pricing and plans](docs/pricing.md) · [Troubleshooting](docs/troubleshooting.md) |
+| Run my own setup | [CLI and settings](docs/configuration.md) · [Self-hosting](docs/self-hosting.md) · [Cloud deployment](docs/cloud-deployment.md) |
+| Contribute | [Roadmap](ROADMAP.md) · [Development](CONTRIBUTING.md) · [Releases](docs/releasing.md) |
 
-## Support, supply chain & license
+## Support and license
 
-- **Issues:** Open an [issue](https://github.com/ExtraHighEffort/myBurnRate/issues) with paths, hostnames, and secrets redacted.
-- **Security:** Report privately via [GitHub security advisories](https://github.com/ExtraHighEffort/myBurnRate/security/advisories/new) ([SECURITY.md](SECURITY.md)). Conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
-- **Code signing:** Free signing via [SignPath.io](https://about.signpath.io/) / [SignPath Foundation](https://signpath.org/) (pending approval; committers/approvers: [ExtraHighEffort](https://github.com/ExtraHighEffort); policy in [docs/code-signing.md](docs/code-signing.md)). Releases build on GitHub Actions from signed tags with `SHA256SUMS`, build provenance attestations, and pinned Ed25519 update signatures.
-- **License:** [Apache License 2.0](LICENSE) (third-party notices and bundled fonts in [NOTICE](NOTICE)). myBurnRate is not affiliated with, endorsed by, or sponsored by OpenAI, Anthropic, Cursor, xAI, Google, Z.AI, OpenRouter, DeepSeek, Requesty, Traycer, or Muse.
+[Report a bug](https://github.com/ExtraHighEffort/myBurnRate/issues/new?template=bug_report.md) · [Request a feature](https://github.com/ExtraHighEffort/myBurnRate/issues/new?template=feature_request.yml) · [Report a vulnerability privately](https://github.com/ExtraHighEffort/myBurnRate/security/advisories/new) · [Code of conduct](CODE_OF_CONDUCT.md)
+
+Released under the [Apache License 2.0](LICENSE). See [third-party notices](NOTICE). myBurnRate is an independent project and is unaffiliated with the providers it supports.

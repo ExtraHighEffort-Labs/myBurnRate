@@ -4,7 +4,7 @@ This project follows the [Contributor Covenant, version 2.1](https://www.contrib
 
 ## Reporting
 
-Open a [private security advisory](https://github.com/kamol-nazarov/myBurnRate/security/advisories/new) and start the title with `Conduct:`. Only the maintainers can see it, and it is not published. Do not file public issues containing personal information or secrets.
+Open a [private security advisory](https://github.com/ExtraHighEffort/myBurnRate/security/advisories/new) and start the title with `Conduct:`. Only the maintainers can see it, and it is not published. Do not file public issues containing personal information or secrets.
 
 If the report concerns the maintainer, or you would rather not use the repository, use GitHub's [Report abuse](https://github.com/contact/report-abuse).
 

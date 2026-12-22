@@ -1063,7 +1063,7 @@ def test_09_10_27_28_29_30_frontend_and_desktop_bugfixes(tmp_path: Path) -> None
     total_size = sum(len(c) for c in chunks)
     sha = hashlib.sha256(b"".join(chunks)).hexdigest()
     asset = nu.Asset(
-        url="https://github.com/kamol-nazarov/myBurnRate/releases/download/v9.9.9/myBurnRate_9.9.9_x64-setup.exe",
+        url="https://github.com/ExtraHighEffort/myBurnRate/releases/download/v9.9.9/myBurnRate_9.9.9_x64-setup.exe",
         size=total_size,
         sha256=sha,
         signature="sig",

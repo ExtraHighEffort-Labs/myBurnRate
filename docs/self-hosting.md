@@ -38,7 +38,7 @@ certificate (for example via Tailscale HTTPS / Caddy DNS-01) so ports are
 published **only** on your Tailscale IP (`BURNRATE_TAILNET_IP`):
 
 ```sh
-git clone https://github.com/kamol-nazarov/myBurnRate.git
+git clone https://github.com/ExtraHighEffort/myBurnRate.git
 cd myBurnRate/deploy/hub
 export BURNRATE_TAILNET_IP=100.x.y.z
 export BURNRATE_DOMAIN=burnrate.<tailnet>.ts.net
@@ -178,7 +178,7 @@ Other devices on your tailnet then reach the hub at `https://<hub-machine>.<tail
 On a Linux server with Python 3.12 and Tailscale:
 
 ```sh
-git clone https://github.com/kamol-nazarov/myBurnRate.git /opt/burnrate
+git clone https://github.com/ExtraHighEffort/myBurnRate.git /opt/burnrate
 cd /opt/burnrate
 python3.12 -m venv .venv
 .venv/bin/pip install --require-hashes -r requirements-build.txt

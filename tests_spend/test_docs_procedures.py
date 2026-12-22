@@ -207,7 +207,8 @@ def test_no_broken_relative_links() -> None:
     for source in _markdown_files():
         text = _outside_code(source.read_text(encoding="utf-8"))
         text = re.sub(r"`[^`\n]*`", "", text)
-        for target in link.findall(text):
+        targets = link.findall(text) + re.findall(r'<a\s+[^>]*href="([^"]+)"', text)
+        for target in targets:
             if re.match(r"[a-z][a-z0-9+.-]*:", target, flags=re.IGNORECASE):
                 continue
             path_part, _, fragment = target.partition("#")
@@ -237,3 +238,33 @@ def test_no_broken_image_references() -> None:
             if not (source.parent / target).resolve().exists():
                 missing.append(f"{source.relative_to(ROOT)} -> {target}")
     assert not missing, "\n".join(missing)
+
+
+def test_public_downloads_match_package_version() -> None:
+    """A release must update its download buttons and its copyable examples together."""
+    from spend_app import __version__
+
+    prefix = "https://github.com/ExtraHighEffort/myBurnRate/releases/download/"
+    version = __version__
+    installer = f"myBurnRate_{version}_x64-setup.exe"
+    wheel = f"burnrate-{version}-py3-none-any.whl"
+    for name in ("README.md", "docs/install.md", f"docs/releases/RELEASE-{version}.md"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        for file in (installer, wheel):
+            assert f"{prefix}v{version}/{file}" in text, f"Missing {file} in {name}"
+        for target in re.findall(re.escape(prefix) + r"([^/\s]+)/", text):
+            assert target == f"v{version}", f"Stale release link in {name}: {target}"
+
+
+def test_public_docs_omit_previous_identity() -> None:
+    """Keep pre-rename compatibility details out of public instructions."""
+    from spend_app.native_update import _LEGACY_REPO
+
+    former = _LEGACY_REPO.split("/", 1)[0].casefold()
+    documents = _markdown_files() + list(
+        (ROOT / ".github" / "ISSUE_TEMPLATE").glob("*.yml")
+    )
+    for file in documents:
+        text = file.read_text(encoding="utf-8").casefold()
+        if former in text or former.replace("-", " ") in text:
+            pytest.fail(f"Previous account reference in {file.relative_to(ROOT)}")

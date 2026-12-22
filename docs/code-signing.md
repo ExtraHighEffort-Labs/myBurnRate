@@ -1,20 +1,18 @@
 # Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-> **Status:** the SignPath Foundation application is pending. Until it is approved, Windows installers are not code-signed and SmartScreen warns before running them. Every release file is still built on GitHub Actions with a published build provenance record and listed in the release's `SHA256SUMS`.
-
 ## What is signed
 
-The Windows installer `myBurnRate_<version>_x64-setup.exe` is code-signed only when built by the [release workflow](../.github/workflows/release.yml) from a version tag; local and per-commit builds are never signed by the project. Until SignPath approves the project (or an Azure Trusted Signing account is set up), the installer carries no Authenticode signature. In the release job SignPath signs the installer only; `BURNRATE.exe` inside it is signed only in a build run with the `BURNRATE_SIGN_*` variables below.
+The Windows installer and the managed Python wheel each carry a **minisign update signature**. myBurnRate checks the signed filename, size, SHA-256 digest and signature with the public key bundled in the app. A failed check stops the update.
 
-Separately, the installer has an **update signature**: a minisign signature made with the release updater key. The app checks it, with the installer's size and SHA-256, before installing an update, and the release workflow verifies it against the key built into the app. Each SignPath request is approved by hand; the update signature is made after SignPath, over the final signed bytes.
+**Windows publisher status** — The 0.6.41 installer has no Authenticode signature. Windows may show an unknown publisher. Check [the download and its build provenance](install.md#verify-a-download) before running it.
+
+The [release workflow](../.github/workflows/release.yml) includes optional signing through [SignPath.io](https://about.signpath.io/) and [SignPath Foundation](https://signpath.org/). When configured, a human approves each request. The workflow verifies the returned installer and signs its final bytes with the updater key. The executable inside the installer has a separate signing configuration.
 
 ## Team roles
 
 | Role | Members |
 | --- | --- |
-| Committers, reviewers and approvers (approve each signing request) | [kamol-nazarov](https://github.com/kamol-nazarov) |
+| Committers, reviewers and approvers (approve each signing request) | [ExtraHighEffort](https://github.com/ExtraHighEffort) |
 
 Everyone else contributes by pull request, reviewed by a committer. Everyone with a role uses multi-factor authentication for GitHub and SignPath.
 
@@ -29,7 +27,7 @@ The full data flow is in the [privacy notes](privacy.md#update-checks-native-app
 
 ## Setting up signing (maintainers)
 
-1. Apply at <https://signpath.org/apply> for `kamol-nazarov/myBurnRate`.
+1. Apply at <https://signpath.org/apply> for `ExtraHighEffort/myBurnRate`.
 2. In SignPath, create project slug `myBurnRate`, link the predefined **GitHub.com** trusted build system, and install the SignPath GitHub App on the repository.
 3. Give the project this artifact configuration (the workflow uploads the installer zipped):
 
