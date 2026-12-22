@@ -59,7 +59,7 @@ def need_chrome():
         pytest.skip("Google Chrome is needed for the tab page checks")
 
 
-def test_a_refresh_keeps_keyboard_focus_on_the_pill_refresh_and_card_actions(tmp_path):
+def test_a_refresh_keeps_keyboard_focus_on_the_pill_and_card_actions(tmp_path):
     out = run_page(tmp_path, f"""
       var p = {demo_payload_json()};
       window.burnrateTab.update(p);
@@ -74,7 +74,7 @@ def test_a_refresh_keeps_keyboard_focus_on_the_pill_refresh_and_card_actions(tmp
       report.sameElementWhenUnchanged = document.activeElement === before;
 
       var changed = JSON.parse(JSON.stringify(p));                    // real refresh
-      changed.primary.pillBig = '51%';
+      changed.primary.words = '51% left';
       changed.spend.exact = '$129.10';
       window.burnrateTab.update(changed);
       await tick();
@@ -85,7 +85,7 @@ def test_a_refresh_keeps_keyboard_focus_on_the_pill_refresh_and_card_actions(tmp
       var openBtn = document.querySelector('#card [data-open]');
       openBtn.focus();
       var changedAgain = JSON.parse(JSON.stringify(changed));
-      changedAgain.overview.highlighted[0].cardStatus = '49% · dry ~50m';
+      changedAgain.primary.exact = '49%';
       window.burnrateTab.update(changedAgain);
       await tick();
       report.afterCardRefresh = describe(document.activeElement);
@@ -96,7 +96,7 @@ def test_a_refresh_keeps_keyboard_focus_on_the_pill_refresh_and_card_actions(tmp
       await tick();
       report.restExpandedCount = document.querySelectorAll('#card .rest-row').length;
 
-      var refBtn = document.getElementById('refresh');
+      var refBtn = document.querySelector('#card [data-refresh]');
       refBtn.focus();
       window.burnrateTab.update(changed);
       report.refreshButtonAfter = describe(document.activeElement);
@@ -110,7 +110,7 @@ def test_a_refresh_keeps_keyboard_focus_on_the_pill_refresh_and_card_actions(tmp
     assert out["afterCardRefresh"]["open"] is True and out["cardStillOpen"] is True
     # 8 rest rows: the demo gained its Antigravity quota card.
     assert out["restExpandedCount"] == 8
-    assert out["refreshButtonAfter"]["id"] == "refresh"
+    assert out["refreshButtonAfter"]["refresh"] is True
 
 
 def test_loading_state_closes_any_open_card(tmp_path):
@@ -132,18 +132,24 @@ def test_an_old_poll_cannot_overwrite_a_new_push_or_current_scope(tmp_path):
     out = run_page(tmp_path, f"""
       var old = {demo_payload_json()};
       old.revision = 1;
+      // Without a run-out ahead the pill says how much is left. The badge counts the tools behind it.
+      var say = function (p, left, urgent) {{
+        p.primary.words = p.primary.pillBig = p.primary.big = left;
+        p.more.urgentCount = urgent;
+      }};
+      var runOut = old.primary.moment;
+      old.primary.moment = null;
+      say(old, '54% left', 1);
       var depleted = JSON.parse(JSON.stringify(old));
       depleted.revision = 2;
-      depleted.primary.pillBig = depleted.primary.big = '0%';
+      say(depleted, 'out', 2);
       depleted.primary.level = 'out';
-      depleted.urgentCount = 2;
       var scope = JSON.parse(JSON.stringify(old));
       scope.revision = 3;
-      scope.primary.pillBig = scope.primary.big = '70%';
-      scope.urgentCount = 0;
+      say(scope, '70% left', 0);
       var fresh = JSON.parse(JSON.stringify(scope));
       fresh.revision = 4;
-      fresh.primary.pillBig = fresh.primary.big = '80%';
+      say(fresh, '80% left', 0);
 
       var replies = [];
       window.pywebview = {{ api: {{ get_state: function () {{
@@ -164,7 +170,7 @@ def test_an_old_poll_cannot_overwrite_a_new_push_or_current_scope(tmp_path):
       report.afterOldPoll = read();
 
       var duplicate = JSON.parse(JSON.stringify(depleted));
-      duplicate.primary.pillBig = duplicate.primary.big = '54%';
+      say(duplicate, '54% left', 1);
       window.burnrateTab.update(duplicate);
       report.afterDuplicate = read();
 
@@ -184,13 +190,51 @@ def test_an_old_poll_cannot_overwrite_a_new_push_or_current_scope(tmp_path):
       unchanged.revision = 5;
       window.burnrateTab.update(unchanged);
       report.unchangedHeadline = headline === document.querySelector('#primary .pbig');
+
+      var ending = JSON.parse(JSON.stringify(fresh));
+      ending.revision = 6;
+      ending.primary.moment = Object.assign({{}}, runOut, {{ kind: 'back' }});
+      window.burnrateTab.update(ending);
+      report.back = read()[0];
+      report.line = document.querySelectorAll('#primary .pline b, #primary .pline u').length;
       """)
     assert "error" not in out, out.get("error")
-    assert out["onLaunch"] == ["54%", "1"]
-    assert out["afterOldPoll"] == out["afterDuplicate"] == ["0%", "2"]
-    assert out["afterScopeChange"] == ["70%", None]
-    assert out["afterNewPoll"] == ["80%", None]
+    assert out["onLaunch"] == ["54% left", "1"]
+    assert out["afterOldPoll"] == out["afterDuplicate"] == ["out", "2"]
+    assert out["afterScopeChange"] == ["70% left", None]
+    assert out["afterNewPoll"] == ["80% left", None]
     assert out["unchangedHeadline"] is True
+    assert out["back"].startswith("back ") and "%" not in out["back"]
+    assert out["line"] == 2  # a dot where it runs out, a ring where it is back
+
+
+def test_the_peek_card_names_the_run_out_the_refill_and_the_backup(tmp_path):
+    report, items = demo_report_and_providers()
+    model = TabModel()
+    model.publish_report(dict(report, providers=items), today_report=report)
+    model.set_backups({"claude-code": {"key": "claude-code-work", "name": "<i>Work</i>"}})
+    out = run_page(tmp_path, f"""
+      window.burnrateTab.update({json.dumps(model.payload(dark=False, now=NOW))});
+      report.mark = document.querySelector('#mark use').getAttribute('href');
+      window.burnrateTab.show();
+      await tick();
+      report.rows = [...document.querySelectorAll('#card .row')].map(function (r) {{ return r.textContent; }});
+      report.backupIsText = document.querySelector('#card [data-open="backup"] .val').textContent === '<i>Work</i>';
+      report.bars = document.querySelectorAll('#card .mini-bars i').length;
+      document.querySelector('#card [data-open="today"]').focus();
+      var next = {json.dumps(model.payload(dark=False, now=NOW))};
+      next.spend.exact = '$130.00';
+      window.burnrateTab.update(next);
+      report.focusStays = document.activeElement.dataset.open + ' ' + document.activeElement.textContent;
+      """)
+    assert "error" not in out, out.get("error")
+    assert out["mark"] == "#claude"
+    first, run_out, back, backup = out["rows"][:4]
+    assert first.startswith("Claude Code") and first.endswith("54% left")
+    assert run_out.startswith("Estimated run-out") and back.startswith("Back") and ":" in back
+    assert backup.startswith("Backup") and out["backupIsText"] is True
+    assert out["bars"] > 1
+    assert out["focusStays"].startswith("today $130.00")
 
 
 CONTRAST = """

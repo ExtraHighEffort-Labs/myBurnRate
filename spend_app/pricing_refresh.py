@@ -319,16 +319,18 @@ def expiring_cards(cards: list[dict], *, now: datetime) -> list[dict]:
     return sorted(warnings, key=lambda item: item["expiresAt"])
 
 
-def load_card_expiries(pricing_directory: Path) -> list[dict]:
-    """Read approved cards' expiries from YAML for the audit warning."""
-    import yaml
-
-    cards: list[dict] = []
-    for path in sorted(Path(pricing_directory).glob("*.yaml")):
-        document = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        for row in document.get("prices") or []:
-            expiry = row.get("effective_to")
-            parsed = _parse_time(expiry) if expiry else None
-            if parsed is not None:
-                cards.append({"model_key": str(row.get("model_key")), "effective_to": parsed})
-    return cards
+def card_expiries(prices) -> list[dict]:
+    """Cards that end with no later card taking over at that moment."""
+    by_model: dict[str, list] = {}
+    for price in prices:
+        by_model.setdefault(price.model_key, []).append(price)
+    return [
+        {"model_key": price.model_key, "effective_to": price.effective_to}
+        for price in prices
+        if price.effective_to is not None
+        and not any(
+            other.effective_from <= price.effective_to
+            and (other.effective_to is None or price.effective_to < other.effective_to)
+            for other in by_model[price.model_key]
+        )
+    ]

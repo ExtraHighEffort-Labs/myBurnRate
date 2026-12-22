@@ -169,8 +169,15 @@ def test_without_the_lock_the_same_schedule_loses_the_committed_row(tmp_path):
     b = _spawn(path, "B", barrier, **env)
     assert _wait_for(barrier / "A.probed") and _wait_for(barrier / "B.probed")
     (barrier / "A.go").write_text("go")
+
+    def committed():
+        try:
+            return "row-A" in _rows(path)
+        except sqlite3.Error:
+            return False  # A's restore is still putting the tables back
+
     deadline = time.monotonic() + 60
-    while "row-A" not in _rows(path) and time.monotonic() < deadline:
+    while not committed() and time.monotonic() < deadline:
         time.sleep(0.05)
     (barrier / "B.go").write_text("go")
     _finish(a)

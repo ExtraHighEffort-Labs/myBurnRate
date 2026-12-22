@@ -1,8 +1,91 @@
+/* A menu in the browser's top layer: Escape and a click outside close it, and focus goes back to its button. */
+function bindPopMenu(buttonId, menuId, up) {
+  const button = document.getElementById(buttonId);
+  const menu = document.getElementById(menuId);
+  menu.addEventListener("beforetoggle", e => {
+    if (e.newState !== "open") return;
+    closeScopePopover(false);
+    closeH9RangePopover(false);
+    const box = button.getBoundingClientRect();
+    const width = Math.min(216, window.innerWidth - 16);
+    menu.style.left = Math.max(8, Math.min(box.right - width, window.innerWidth - width - 8)) + "px";
+    menu.style.top = up ? "auto" : box.bottom + 5 + "px";
+    menu.style.bottom = up ? window.innerHeight - box.top + 6 + "px" : "auto";
+    menu.style.maxHeight = (up ? box.top : window.innerHeight - box.bottom) - 14 + "px";
+  });
+  menu.addEventListener("toggle", e => {
+    const open = e.newState === "open";
+    button.setAttribute("aria-expanded", String(open));
+    syncUiBusy();
+    if (open) (menu.querySelector('[aria-checked="true"]') || menu.querySelector("button:not([hidden], :disabled)"))?.focus();
+  });
+  menu.addEventListener("keydown", e => {
+    const items = Array.from(menu.querySelectorAll('button:not([role="radio"], :disabled)')).filter(el => el.getClientRects().length);
+    const at = items.indexOf(document.activeElement);
+    const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[e.key];
+    if (at < 0 || next === undefined) return;
+    e.preventDefault();
+    items[(next + items.length) % items.length].focus();
+  });
+  window.addEventListener("resize", () => { if (menu.matches(":popover-open")) menu.hidePopover(); });
+  return menu;
+}
+
+/* Rows inside the closed "…" menu cannot take focus back, so the menu's own button does. */
+function focusShown(el) {
+  (el?.getClientRects().length ? el : document.getElementById("moreBtn")).focus({ preventScroll: true });
+}
+
+/* The menu's button carries whatever its hidden items want to say. */
+function paintMoreDot() {
+  const button = document.getElementById("moreBtn");
+  const sources = document.getElementById("diagBtn").matches(".has-warn, .has-alarm");
+  const update = document.getElementById("settingsBtn").classList.contains("has-update");
+  if (sources || update) button.dataset.dot = sources ? "warn" : "update";
+  else delete button.dataset.dot;
+  button.setAttribute("aria-label", "More" + (sources ? ", sources need attention" : update ? ", update available" : ""));
+}
+
 /* Wire UI Controls */
+const MENU_ACTIONS = {
+  menuSearch: openSearch,
+  menuRefresh: () => loadUsage(true),
+  menuScope: toggleScopePopover,
+  menuAlerts: openReminders,
+  menuPrices: () => openSettings("plans"),
+  menuTheme: toggleTheme,
+  menuFocus: toggleFocusView,
+  menuMini: openMini
+};
+document.getElementById("moreBtn").addEventListener("click", openMenu);
+const opsMenu = document.getElementById("opsMenu");
+// The menu closes first, so whatever opens next gets the focus.
+opsMenu.addEventListener("click", e => {
+  const item = e.target.closest(".ops-pill");
+  if (item && item.id !== "pinBtn") opsMenu.close();
+}, true);
+opsMenu.addEventListener("click", e => MENU_ACTIONS[e.target.closest(".ops-pill")?.id]?.());
+opsMenu.addEventListener("close", () => {
+  document.getElementById("moreBtn").setAttribute("aria-expanded", "false");
+  syncUiBusy();
+});
+document.getElementById("searchBtn").addEventListener("click", openSearch);
+document.getElementById("themeBtn").addEventListener("click", toggleTheme);
+document.getElementById("basisBtn").addEventListener("click", () => showCard(basisView()));
+document.getElementById("planBasisBtn").addEventListener("click", () => showCard(planBasisView()));
+document.getElementById("simulateBtn").addEventListener("click", () => openPauseTest());
+document.getElementById("savePlan").addEventListener("click", () => openPauseTest());
+bindPopMenu("toolFilterBtn", "toolFilterMenu", false).addEventListener("click", e => {
+  // Arrow keys move the choice and keep the menu; a real press or Enter also closes it.
+  if (e.isTrusted && e.target.closest('[role="radio"]')) document.getElementById("toolFilterMenu").hidePopover();
+});
 document.getElementById("scopeBtn").addEventListener("click", toggleScopePopover);
-document.getElementById("pinBtn").addEventListener("click", window.toggleTopmost);
+document.getElementById("pinBtn").addEventListener("click", async () => {
+  await window.toggleTopmost();
+  paintMenu();
+});
 document.getElementById("scopeBackdrop").addEventListener("click", () => closeScopePopover(true));
-document.getElementById("refreshBtn").addEventListener("click", () => loadUsage(true, true));
+document.getElementById("refreshBtn").addEventListener("click", () => loadUsage(true));
 document.getElementById("settingsBtn").addEventListener("click", () => openSettings("sources"));
 document.getElementById("managePlansBtn").addEventListener("click", (event) => openSettings("plans", event.currentTarget));
 document.getElementById("settingsDoneBtn").addEventListener("click", () => closeSettings(true));
@@ -54,7 +137,10 @@ document.getElementById("sheetBody").addEventListener("keydown", (e) => {
 
 /* Escape closes the topmost layer: scope menu, then an open editor or form, then the settings sheet. */
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || e.defaultPrevented) return;
+  // An open dialog closes itself.
+  if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
+  const menu = document.querySelector(".pop-menu:popover-open");
+  if (menu) { e.preventDefault(); menu.hidePopover(); return; }
   if (closeCpSelect(true)) { e.preventDefault(); return; }
   if (closeScopePopover(true)) { e.preventDefault(); return; }
   if (closeH9RangePopover(true)) { e.preventDefault(); return; }
@@ -161,16 +247,12 @@ document.querySelectorAll(".period-pill").forEach(btn => {
       b.classList.toggle("active", on);
       b.setAttribute("aria-pressed", String(on));
     });
-    updatePeriodIndicator();
     saveSelectedRange();
     renderH9Ranges();
-    loadUsage(false, true, { fromSwitch: true });
+    loadUsage(false, { fromSwitch: true });
   });
 });
-document.getElementById("tabBtn").addEventListener("click", () => {
-  if (apiHas("show_tab")) window.pywebview.api.show_tab();
-  else if (apiHas("minimize_window")) window.pywebview.api.minimize_window();
-});
+document.getElementById("tabBtn").addEventListener("click", openMini);
 document.getElementById("closeBtn").addEventListener("click", () => {
   if (apiAvailable()) window.pywebview.api.close_window();
 });
@@ -190,10 +272,7 @@ window.addEventListener("resize", () => {
   if (!_segResizeRaf) {
     _segResizeRaf = requestAnimationFrame(() => {
       _segResizeRaf = 0;
-      if (state.report) {
-        renderChart(false);
-        renderUsageLeaders();
-      }
+      refitPanes();
       const acctCard = document.getElementById("h5AccountCard");
       if (acctCard && state.settingsOpen && state.settingsTab === "computers") h5SyncSegThumbs(acctCard, false);
       const obPanel = document.querySelector("#providerList .h5-ob-account");
@@ -204,4 +283,5 @@ window.addEventListener("resize", () => {
 
 bindChartScrub();
 bindProviderInteractions();
+bindForecast();
 bindOnboarding();

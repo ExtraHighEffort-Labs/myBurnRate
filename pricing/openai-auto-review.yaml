@@ -21,10 +21,11 @@ prices:
     cached_input_per_mtok: 0.25
     cache_write_per_mtok: 3.125
     output_per_mtok: 15.00
-    effective_from: 2026-09-01T00:00:00Z
+    effective_from: 2026-06-04T00:00:00Z
     source_url: https://api.airforce/models/codex-auto-review/
     source_note: >-
-      Figures from the product owner's pricing screenshot on 2026-09-02
+      The owner approved applying this estimate from the first observed
+      Auto Review day (June 4). Figures from the pricing screenshot on 2026-09-02
       (input 2.50, output 15.00, cache read 0.25). The linked reseller page is
       the only public listing for this model id and shows different numbers;
       the owner's figures are authoritative here until an official page exists.

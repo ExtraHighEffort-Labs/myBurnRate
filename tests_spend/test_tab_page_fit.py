@@ -42,7 +42,7 @@ def datasets():
     }
 
 
-def test_the_rendered_pill_chip_card_and_more_pill_fit_every_budget(tmp_path):
+def test_the_rendered_pill_chip_and_card_fit_every_budget(tmp_path):
     cases = []
     for name, model in datasets().items():
         for budget in BUDGETS:
@@ -81,11 +81,10 @@ def test_the_rendered_pill_chip_card_and_more_pill_fit_every_budget(tmp_path):
       var chip = document.getElementById('chip');
       report.chip = {{ text: chip.textContent.trim(), title: chip.title, aria: chip.getAttribute('aria-label') }};
 
-      // +more pill turns urgent only when another out/soon provider is hidden
+      // The pill names one tool. Its label counts the rest, and the logo counts those about to run out.
       function readMore() {{
-        var el = document.getElementById('more');
-        var mc = el.querySelector('.more-chip');
-        return {{ text: mc.textContent, urgent: el.classList.contains('urgent'), bg: getComputedStyle(mc).backgroundColor }};
+        var badge = document.getElementById('badge');
+        return {{ aria: document.getElementById('pillMain').getAttribute('aria-label'), badge: badge.hidden ? '' : badge.textContent }};
       }}
       window.burnrateTab.update({json.dumps(calm_more)});
       report.calmMore = readMore();
@@ -113,6 +112,5 @@ def test_the_rendered_pill_chip_card_and_more_pill_fit_every_budget(tmp_path):
     assert "NET-001" in out["chip"]["aria"] and "Can't reach your hub" in out["chip"]["title"]
     assert out["card"]["left"] >= 0 and out["card"]["right"] <= max(card_payload["layout"]["width"], card_payload["layout"]["cardWidth"]) + 0.5
     assert card_payload["layout"]["cardWidth"] <= 260
-    assert out["calmMore"]["urgent"] is False and out["calmMore"]["text"] == "+10"
-    assert out["redMore"]["urgent"] is True and out["redMore"]["text"] == "+4"
-    assert out["calmMore"]["bg"] != out["redMore"]["bg"]
+    assert out["calmMore"]["aria"].endswith("+10 more tools") and out["calmMore"]["badge"] == ""
+    assert out["redMore"]["aria"].endswith("+4 more including 4 urgent") and out["redMore"]["badge"] == "4"

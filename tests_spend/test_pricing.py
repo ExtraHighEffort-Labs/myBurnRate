@@ -25,6 +25,7 @@ MILLION = Decimal("1000000")
 
 _OFFICIAL_SOURCE_HOSTS = (
     "https://www.inceptionlabs.ai/",
+    "https://docs.inceptionlabs.ai/",
     "https://developers.openai.com/",
     "https://platform.claude.com/",
     "https://cursor.com/",
@@ -127,6 +128,7 @@ PRICING_COMPUTE_CASES = [
     ("g4_carbon_intro", "antigravity:gemini-4-carbon", "2026-11-30T23:59:59Z", 100_000, 80_000, 0, 0, 1_000, Decimal("0.058"), None),
     ("g4_carbon_med_std", "antigravity:gemini-4-carbon-medium", "2026-12-01T00:00:00Z", 100_000, 80_000, 0, 0, 1_000, Decimal("0.116"), None),
     ("g4_neon_xhigh", "antigravity:gemini-4-neon-xhigh", "2026-11-18T00:00:00Z", 2_000_000, 1_000_000, 0, 0, 1_000_000, Decimal("18.15"), None),
+    ("helium", "antigravity:gemini-4-helium", "2026-12-18T00:00:00Z", 100_000, 80_000, 1_000, 0, 1_000, Decimal("0.0435"), None),
     # Meta / Muse: standard + Ember exclusive >200k (3x, counting cached input)
     ("muse_ember_base", "muse:muse-ember-1.0", "2026-11-09T12:00:00Z", 100_000, 1_000, 0, 0, 1_000, Decimal("0.010404"), None),
     ("muse_ember_200k_cap", "muse:muse-ember-1.0", "2026-11-09T12:00:00Z", 200_000, 200_000, 0, 0, 1_000, Decimal("0.0013"), None),
@@ -153,7 +155,9 @@ PRICING_COMPUTE_CASES = [
     ("glm54_openrouter", "openrouter:z-ai/glm-5.4", "2026-12-05T12:00:00Z", 1_000_000, 500_000, 0, 0, 1_000_000, Decimal("4.71"), None),
     ("mercury3_launch", "opencode:inception/mercury-3", "2026-10-19T00:00:00Z", 1_000_000, 900_000, 0, 0, 100_000, Decimal("0.054"), None),
     ("verified_gpt54m", "opencode:gpt-5.4-mini", "2026-11-09T00:00:00Z", 110_000, 100_000, 1_000, 0, 120_000, Decimal("0.555"), None),
-    ("verified_kimi", "opencode-go:kimi-k3.1-pro", "2026-11-09T00:00:00Z", 110_000, 100_000, 1_000, 0, 120_000, Decimal("1.242"), None),
+    ("verified_kimi", "opencode-go:kimi-k3.1-pro", "2026-10-24T00:00:00Z", 110_000, 100_000, 1_000, 0, 120_000, Decimal("1.242"), None),
+    ("kimi_k3_before_write", "opencode-go:kimi-k3", "2026-10-23T18:06:44Z", 0, 0, 1_000_000, 0, 0, Decimal("0"), None),
+    ("kimi_k3_write", "opencode-go:kimi-k3", "2026-10-23T18:06:45Z", 0, 0, 1_000_000, 0, 0, Decimal("3"), None),
     ("verified_grok420", "opencode:grok-4.20-0309-non-reasoning", "2026-11-09T00:00:00Z", 110_000, 100_000, 1_000, 0, 120_000, Decimal("0.3325"), None),
     ("verified_or_ds", "openrouter:deepseek/deepseek-v4.1-flash", "2026-11-09T00:00:00Z", 110_000, 100_000, 1_000, 0, 120_000, Decimal("0.07035"), None),
     ("ds_v41_flash_1214_offpeak", "opencode:deepseek/deepseek-v4.1-flash-1214", "2026-12-14T14:00:00Z", 1_000_000, 500_000, 0, 0, 1_000_000, Decimal("0.6765"), None),
@@ -215,9 +219,10 @@ def test_pricing_compute_table(
 
 # Tuple: (alias, at_iso, expected_canonical, expected_provider, expected_is_exact, pre_effective_iso_or_None)
 PRICING_ALIAS_AND_BOUNDARY_CASES = [
-    ("gpt-5.6-sol", "2026-08-30T12:00:00Z", "gpt-5.6-sol", "openai", True, "2026-08-29T23:59:00Z"),
+    ("gpt-5.5-2026-04-23", "2026-04-24T00:00:00Z", "gpt-5.5", "openai", True, "2026-04-23T23:59:59Z"),
+    ("gpt-5.6-sol", "2026-07-09T00:00:00Z", "gpt-5.6-sol", "openai", True, "2026-07-08T23:59:59Z"),
     ("gpt-5.6-luna", "2026-08-30T12:00:00Z", "gpt-5.6-luna", "openai", True, None),
-    ("gpt-6-astra", "2026-09-04T20:42:18.748Z", "gpt-6-astra", "openai", True, "2026-09-04T20:42:18.747999Z"),
+    ("gpt-6-astra", "2026-09-03T00:00:00Z", "gpt-6-astra", "openai", True, "2026-09-02T23:59:59Z"),
     ("gpt-6-luna", "2026-09-22T00:00:00Z", "gpt-6-luna", "openai", True, "2026-09-21T23:59:59.999999Z"),
     ("gpt-6.2-astra", "2026-11-17T00:00:00Z", "gpt-6.2-astra", "openai", True, "2026-11-16T23:59:00Z"),
     ("gpt-6.2-sol", "2026-11-17T00:00:00Z", "gpt-6.2-sol", "openai", True, "2026-11-16T23:59:00Z"),
@@ -240,6 +245,10 @@ PRICING_ALIAS_AND_BOUNDARY_CASES = [
     ("antigravity:gemini-4-hydrogen-tiered-high", "2026-11-18T00:00:00Z", "antigravity:gemini-4-hydrogen", "google", False, None),
     ("gemini-4-carbon", "2026-11-13T00:00:00Z", "antigravity:gemini-4-carbon", "google", False, None),
     ("gemini-4-hydrogen", "2026-11-16T00:00:00Z", "antigravity:gemini-4-hydrogen", "google", False, None),
+    ("gemini-helium", "2026-12-18T00:00:00Z", "antigravity:gemini-4-helium", "google", False, "2026-12-17T23:59:59.999999Z"),
+    ("gemini-4-helium", "2026-12-18T00:00:00Z", "antigravity:gemini-4-helium", "google", False, None),
+    ("antigravity:gemini-4-helium-minimal", "2026-12-18T00:00:00Z", "antigravity:gemini-4-helium", "google", False, None),
+    ("opencode:google/gemini-helium", "2026-12-18T00:00:00Z", "antigravity:gemini-4-helium", "google", False, None),
     ("antigravity:gemini-3.8-flash-tiered", "2026-11-11T00:00:00Z", "antigravity:gemini-3.8-flash", "google", False, None),
     ("muse:muse-ember-1.0", "2026-11-09T12:00:00Z", "muse:muse-ember-1.0", "meta", False, "2026-11-08T23:59:00Z"),
     # Pre-launch instants moved from the 2026-11-09 verification floor to the
@@ -284,10 +293,9 @@ PRICING_ALIAS_AND_BOUNDARY_CASES = [
     ("opencode:z-ai/glm-5.3-flash", "2026-11-09T00:00:00Z", "opencode:glm-5.3-flash", "zai", False, None),
     ("opencode:deepseek/deepseek-v4.1-flash-1017", "2026-11-09T00:00:00Z", "deepseek:deepseek-flash", "deepseek", False, None),
     ("opencode:deepseek-v4.1-flash", "2026-11-18T00:00:00Z", "deepseek:deepseek-flash", "deepseek", False, None),
-    # Verified Nov-9 launch boundaries (must not backdate)
-    ("opencode:gpt-5.4-mini", "2026-11-09T00:00:00Z", "gpt-5.4-mini", "openai", True, "2026-11-08T23:59:59.999999Z"),
-    ("opencode-go:kimi-k3.1-pro", "2026-11-09T00:00:00Z", "opencode-go:kimi-k3.1-pro", "opencode-go", False, "2026-11-08T23:59:59.999999Z"),
-    ("opencode:grok-4.20-0309-non-reasoning", "2026-11-09T00:00:00Z", "xai:grok-4.20-0309-non-reasoning", "xai", False, "2026-11-08T23:59:59.999999Z"),
+    ("opencode:gpt-5.4-mini", "2026-03-17T00:00:00Z", "gpt-5.4-mini", "openai", True, "2026-03-16T23:59:59Z"),
+    ("opencode-go:kimi-k3.1-pro", "2026-10-23T18:10:27Z", "opencode-go:kimi-k3.1-pro", "opencode-go", False, "2026-10-23T18:10:26.999999Z"),
+    ("opencode:grok-4.20-0309-non-reasoning", "2026-09-29T00:00:00Z", "xai:grok-4.20-0309-non-reasoning", "xai", False, "2026-09-28T23:59:59Z"),
     ("openrouter:deepseek/deepseek-v4.1-flash", "2026-11-09T00:00:00Z", "openrouter:deepseek/deepseek-v4.1-flash", "openrouter", False, "2026-11-08T23:59:59.999999Z"),
     ("openrouter:glm-5.3-flash", "2026-11-09T00:00:00Z", "openrouter:glm-5.3-flash", "openrouter", False, "2026-11-08T23:59:59.999999Z"),
 ]
@@ -332,16 +340,19 @@ def test_pricing_unpriced_models_and_expired_promos_fail_loudly(pricing_engine: 
     unpriced_cases = [
         ("unknown-model", "2026-08-30T12:00:00Z"),
         ("cursor:grok-bot-default", "2026-10-07T00:00:00Z"),
-        ("opencode:deepseek-flash", "2026-09-20T20:00:00Z"),
-        ("openrouter:deepseek/deepseek-v4.1-flash", "2026-09-20T20:00:00Z"),
+        ("opencode:deepseek-flash", "2026-09-10T03:59:59.999999Z"),
+        ("opencode:deepseek-v4.1-flash-1017", "2026-09-20T20:00:00Z"),
+        ("openrouter:deepseek/deepseek-v4.1-flash", "2026-10-01T00:00:00Z"),
+        ("supergrok:grok-4.6-build", "2026-09-22T00:00:00Z"),
+        ("codex-auto-review", "2026-06-03T23:59:59Z"),
+        ("gpt-daybreak-blue-latest", "2026-08-06T23:59:59Z"),
         ("openrouter:glm-5.3-flash", "2026-09-09T16:00:00Z"),
-        ("muse:muse-wonder-full-1.0", "2026-11-09T12:00:00Z"),
         ("muse:unknown", "2026-11-09T12:00:00Z"),
         ("muse:muse-spark-1.3-contributor", "2026-11-09T12:00:00Z"),
         ("unknown", "2026-11-09T00:00:00Z"),
         ("opencode:union-alpha", "2026-11-09T00:00:00Z"),
         ("opencode:stealth/union-alpha", "2026-11-09T00:00:00Z"),
-        ("opencode:glm-5.3-highspeed", "2026-11-09T00:00:00Z"),
+        ("opencode:glm-5.3-highspeed", "2026-09-10T13:01:10Z"),
     ]
     for model_key, at_iso in unpriced_cases:
         with pytest.raises(UnpricedModelError):
@@ -392,18 +403,65 @@ def test_muse_launch_period_pricing(pricing_engine: PricingEngine) -> None:
     assert launch_rows[("muse:muse-wonder-1.0", "2026-10-12T00:00:00+00:00")].source_url == (
         "https://dev.meta.ai/resources/blog/build-with-muse-wonder"
     )
-    # Before each evidenced launch date the models stay unpriced, and Muse
-    # Wonder Full (subscription-only, no API token price) stays unpriced at
-    # every date.
+    # The subscription estimate starts with the launch of regular Wonder.
     for model_key, at_iso in (
         ("muse:muse-spark-1.3", "2026-09-01T23:59:00Z"),
         ("muse:muse-wonder-1.0", "2026-10-01T12:00:00Z"),
         ("muse:muse-wonder-1.0", "2026-10-11T23:59:00Z"),
-        ("muse:muse-wonder-full-1.0", "2026-10-16T12:00:00Z"),
-        ("muse:muse-wonder-full-1.0", "2026-11-09T12:00:00Z"),
+        ("muse:muse-wonder-full-1.0", "2026-10-11T23:59:59Z"),
     ):
         with pytest.raises(UnpricedModelError):
             pricing_engine.resolve(model_key, _ts(at_iso))
+
+
+@pytest.mark.parametrize(("model", "stamp", "rates"), [
+    ("gpt-5.5", "2026-04-30T13:09:44Z", ("5", "0.5", "0", "30")),
+    ("gpt-5.6-terra", "2026-07-29T23:59:59Z", ("2.5", "0.25", "3.125", "15")),
+    ("gpt-5.6-terra", "2026-07-30T00:00:00Z", ("2", "0.2", "2.5", "12")),
+    ("gpt-5.6-luna", "2026-07-29T23:59:59Z", ("1", "0.1", "1.25", "6")),
+    ("gpt-5.6-luna", "2026-07-30T00:00:00Z", ("0.2", "0.02", "0.25", "1.2")),
+    ("gpt-5.6-sol", "2026-08-20T23:59:59Z", ("5", "0.5", "6.25", "30")),
+    ("gpt-5.6-sol", "2026-08-21T00:00:00Z", ("4", "0.4", "5", "20")),
+    ("gpt-5.6-sol", "2026-11-29T23:59:59Z", ("4", "0.4", "5", "20")),
+    ("gpt-5.6-sol", "2026-11-30T00:00:00Z", ("5", "0.5", "6.25", "30")),
+])
+def test_openai_historical_rates(pricing_engine, model, stamp, rates):
+    when = _ts(stamp)
+    card = pricing_engine.resolve(model, when)
+    assert (card.input_per_mtok, card.cached_input_per_mtok, card.cache_write_per_mtok,
+            card.output_per_mtok) == tuple(map(Decimal, rates))
+    assert card.long_context_threshold == 272000
+    assert (card.long_input_multiplier, card.long_output_multiplier) == (2, Decimal("1.5"))
+    if model == "gpt-5.6-sol":
+        assert pricing_engine.resolve("gpt-5.6", when) == card
+        proxy = pricing_engine.resolve("gpt-daybreak-blue-latest", when)
+        assert proxy.owner_asserted and not event_is_exact("codex_local", proxy)
+        assert (proxy.input_per_mtok, proxy.cached_input_per_mtok, proxy.cache_write_per_mtok,
+                proxy.output_per_mtok) == tuple(map(Decimal, rates))
+
+
+@pytest.mark.parametrize(("model", "stamp", "expected", "owner"), [
+    # 100k fresh input, 100k cached and 1k output. Build uses the base
+    # estimate even at 200k because a turn can span several requests.
+    ("codex-auto-review", "2026-06-04T00:00:00Z", "0.290", True),
+    ("muse:muse-wonder-full-1.0", "2026-10-19T00:00:00Z", "0.440", True),
+    ("supergrok:grok-4.6-build", "2026-08-27T00:00:00Z", "0.04352", True),
+    ("openrouter:deepseek/deepseek-v4.1-flash", "2026-09-13T18:16:56Z", "0.0159", True),
+    ("openrouter:deepseek/deepseek-v4.1-flash", "2026-09-14T01:00:00Z", "0.0318", True),
+    ("opencode:deepseek-flash", "2026-09-14T01:00:00Z", "0.0318", False),
+    ("opencode:glm-5.3-highspeed", "2026-09-21T00:00:00Z", "0.1704", False),
+    ("opencode:union-alpha", "2026-09-17T00:00:00Z", "0", False),
+    ("opencode:stealth/union-alpha", "2026-09-17T00:00:00Z", "0", False),
+])
+def test_historical_derived_values(pricing_engine, model, stamp, expected, owner):
+    when = _ts(stamp)
+    card = pricing_engine.resolve(model, when)
+    assert card.owner_asserted is owner
+    assert not card.is_exact
+    assert pricing_engine.compute(
+        model_key=model, occurred_at=when, input_tokens=200_000, cached_input_tokens=100_000,
+        cache_write_tokens=0, output_tokens=1_000,
+    ) == Decimal(expected)
 
 
 def test_rejects_cached_input_above_total_input(pricing_engine: PricingEngine) -> None:
@@ -445,6 +503,9 @@ def test_effort_aliases_preserve_stored_model_key_and_display_labels(pricing_eng
         ("gpt-6-astra", "GPT-6 Astra"),
         ("claude-mythos-5-2", "Claude Mythos 5.2"),
         ("gemini-4-hydrogen", "Gemini 4 Hydrogen"),
+        ("gemini-helium", "Gemini Helium"),
+        ("gemini-4-helium", "Gemini Helium"),
+        ("antigravity:gemini-4-helium", "Antigravity Gemini Helium"),
         ("gemini-4-neon", "Gemini 4 Neon"),
         ("muse:muse-wonder-full-1.0", "Muse Wonder Full 1.0"),
         ("opencode:glm-5.4", "OpenCode GLM 5.4"),

@@ -3919,6 +3919,13 @@ TOOL_KEY_OVERRIDES: ContextVar[dict | None] = ContextVar("tool_key_overrides", d
 PRESERVE_EXISTING_TOOL_KEYS: ContextVar[bool] = ContextVar("preserve_existing_tool_keys", default=False)
 
 
+def storable_text(value: str | None) -> str | None:
+    """Text SQLite can hold: a broken log line can carry half of a two-part character."""
+    if value is None or value.isascii():
+        return value
+    return value.encode("utf-8", "replace").decode("utf-8")
+
+
 def upsert_session(
     connection: sqlite3.Connection,
     *,
@@ -3944,7 +3951,7 @@ def upsert_session(
             ended_at=MAX(COALESCE(sessions.ended_at, excluded.ended_at), COALESCE(excluded.ended_at, sessions.ended_at)),
             model_key=excluded.model_key
         """,
-        (session_id, tool_key, project, started_at, ended_at, model_key),
+        (storable_text(session_id), tool_key, storable_text(project), started_at, ended_at, storable_text(model_key)),
     )
 
 

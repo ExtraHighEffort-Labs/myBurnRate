@@ -25,7 +25,8 @@ await settled();
     )
 
 
-@pytest.mark.parametrize("width", [304, 380, 480, 820])
+# One view at a time: from 686 px up, Spend stays beside Overview and keeps refreshing.
+@pytest.mark.parametrize("width", [304, 380, 480, 640])
 def test_background_skips_hidden_spend_and_a_visible_refresh_keeps_focus(
     tmp_path, width
 ):
@@ -34,48 +35,49 @@ const initial = [calls(), spend.querySelectorAll('button').length, document.quer
 let changed=0;
 const observe=new MutationObserver(rows=>{for(const r of rows)changed+=r.addedNodes.length+r.removedNodes.length});
 observe.observe(spend,{subtree:true,childList:true});
-await loadUsage(false,false,{background:true});
+await loadUsage(false,{background:true});
 await settled();
-const hidden = [calls(),changed,!!document.querySelector('.h9-model-card')];
+const hidden = [calls(),changed,!!document.querySelector('.h9-heat-cell')];
 select('spend');
-await until(()=>state.h9Summary && document.querySelector('.h9-model-card'));
+await settled();
+document.querySelector('#breakdownTabs [data-group="details"]').click();
+await until(()=>state.h9Summary && document.querySelector('.h9-heat-cell'));
 await settled();
 const mounted=calls();
-const root=document.getElementById('scrollBody');
+const root=scrollRoot('spend');
 const visible=selector=>[...document.querySelectorAll(selector)].find(n=>n.getBoundingClientRect().width>0);
-const model=visible('.h9-model-card,.h9-model-row');
-model.focus({preventScroll:true});
+const card=visible('.h9-legend-card');
+card.focus({preventScroll:true});
 root.scrollTop=230;
 const y=root.scrollTop;
 changed=0;
-await loadUsage(false,false,{background:true});
+await loadUsage(false,{background:true});
 await settled();
-const unchanged=[model.isConnected,document.activeElement===model,changed,root.scrollTop===y];
+const unchanged=[card.isConnected,document.activeElement===card,changed,y===230 && root.scrollTop===y];
 const origin=window.pywebview.api.fetch_analytics_summary;
 let round=0;
 window.pywebview.api.fetch_analytics_summary=async(...args)=>{
   const res=await origin(...args);
   const s=res.summary;
-  s.models[0].tokens+=++round;
-  s.models.reverse();
+  s.tools[0].tokens+=++round;
+  s.tools.reverse();
   s.heatmap[0].value+=round;
   return res;
 };
 const results=[];
-for (const selector of ['.h9-model-card,.h9-model-row','.h9-heat-cell[tabindex="0"]','[data-h9-sort]']) {
+for (const selector of ['.h9-legend-card','.h9-heat-cell[tabindex="0"]','[data-h9-hit][tabindex="0"]']) {
   const el=visible(selector);
-  if(!el)continue;
-  const key=n=>[n.dataset.h9EntityKey,n.dataset.h9EntityTool,n.dataset.h9HeatIdx,n.dataset.h9Sort].join(':');
+  const key=n=>[n.dataset.h9EntityKey,n.dataset.h9HeatIdx,n.dataset.h9Hit].join(':');
   el.focus({preventScroll:true});
   const top=root.scrollTop;
-  await loadUsage(false,false,{background:true});
+  await loadUsage(false,{background:true});
   await settled();
   results.push([key(document.activeElement)===key(el),top===root.scrollTop]);
 }
 select('limits');
 const oldCalls=calls();
 changed=0;
-await loadUsage(false,false,{background:true});
+await loadUsage(false,{background:true});
 await settled();
 const back=[calls()-oldCalls, changed];
 select('spend');
@@ -87,7 +89,7 @@ report({initial,hidden,mounted,unchanged,results,back,overflow:document.document
     r = probe(html, width, tmp_path, height=840)
     assert r["initial"][0] == 0 and r["hidden"] == [0, 0, False]
     assert r["mounted"] == 1 and r["unchanged"] == [True, True, 0, True]
-    assert len(r["results"]) >= 2 and all(v == [True, True] for v in r["results"])
+    assert r["results"] == [[True, True]] * 3
     assert r["back"] == [0, 0] and r["overflow"] <= 1
 
 
@@ -97,12 +99,12 @@ setH9Window('6h');
 await until(()=>state.h9Summary?.window?.key==='6h');
 await settled();
 const title=document.getElementById('heroTitle').textContent;
-await loadUsage(false,false,{background:true});
+await loadUsage(false,{background:true});
 await settled();
 const filtered=calls();
 setH9Window('1d');
 await settled();
-await loadUsage(false,false,{background:true});
+await loadUsage(false,{background:true});
 await settled();
 const standard=calls();
 select('spend');
@@ -111,7 +113,7 @@ setH9Tool('claude-code');
 await settled();
 select('limits');
 const before=calls();
-await loadUsage(false,false,{background:true});
+await loadUsage(false,{background:true});
 await settled();
 report({title,filtered,standard,extra:calls()-before,matched:state.h9SummaryScope===h9ScopeKey(), tool:state.tool});
 """)

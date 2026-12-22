@@ -9,6 +9,25 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+## [0.6.39] - 2026-12-21
+
+- **Overview** is redesigned around one question: when does your main tool run out, and what covers the gap? A sentence answers it, a pace dial tests working slower or faster, and one tap previews a backup. The next tools share a 4-hour, 36-hour or 7-day clock, and every other tool sits in a grid below with what it has left. The **At risk** and **In use** filters are gone.
+- **Spend** adds **What if one model did it all?**, which prices the same tokens at another model's list price, and lists of projects and single runs.
+- **Plans** compares each plan with its usage over a period of its own, and **Simulate** tries pausing plans: what you would save and which backups you would lose.
+- **Wider windows** show two or three views side by side.
+- **Mini monitor** names one tool with its time left or return time, and its backup on hover.
+- **Look and feel**: flat single-colour windows, tighter spacing, larger small text, the Inter and Manrope fonts and a calmer Glass mode. Tool cards, search (Ctrl+K) and the **…** menu open over the view you are in.
+- **Live prices** keep rate cards current between releases. The app checks for new models and price changes every 15 minutes, applies them to recorded usage and shows the time of the last check in Diagnostics. `BURNRATE_NO_PRICE_FEED=1` turns this off.
+- **Rate cards** cover Claude Opus 5.6 and Sonnet 5.6, 15 more OpenAI models, 13 OpenCode Go models, 10 Z.AI models and 196 more OpenRouter models. Long-context rates now apply to GPT-6 Cyber, GPT-6 Rosalind and GPT-6.2 Astra Law.
+- **Plans & Value** uses current rate cards for past usage, as the other screens do, and counts a record once when it is stored as both priced and unpriced.
+- **Plan advice** no longer calls a plan idle when only its 5-hour window is empty, or underused when the usage is in a second profile.
+- **Floating HUD and share card** leave out organization admin usage, matching the desktop totals.
+- **Log readers** keep going after a malformed record or file. Codex usage is no longer lost when its counter restarts or the computer's clock steps back.
+- **Hub sync** no longer stops on one record with a very long name or an impossible count, and dashboard reads no longer cancel the wait between failed uploads.
+- **Dismissed plan suggestions** stay dismissed.
+- **Overview** shows the real age of its figures when the tracker stops, and keeps the selected range's total while you drag a card or return from a detail page. Removing the computer you are viewing returns to All computers.
+- **Settings menus** stay open during a background refresh and close when you tab past them. The pill's limit list keeps its place while figures update.
+
 ## [0.6.38] - 2026-12-19
 
 - Fixed a spike in cached tokens and API-equivalent value when a forked Codex conversation inherited usage from its parent. The desktop corrects affected entries when it rereads the original session logs.

@@ -3,7 +3,6 @@ function updatePinButton() {
   const label = state.topmost ? "Unpin window" : "Pin window above other apps";
   button.classList.toggle("active", state.topmost);
   button.setAttribute("aria-pressed", String(state.topmost));
-  button.setAttribute("aria-label", label);
   button.title = label;
 }
 
@@ -109,7 +108,8 @@ function updateGearDot() {
   const btn = document.getElementById("settingsBtn");
   if (!btn) return;
   btn.classList.toggle("has-update", has);
-  btn.setAttribute("aria-label", has ? "Settings and sources, update available" : "Settings and sources");
+  btn.setAttribute("aria-label", has ? "Settings, update available" : "Settings");
+  paintMoreDot();
 }
 
 window.checkForUpdates = async function() {
@@ -227,7 +227,7 @@ function pillLimitOptionsData() {
   const providers = Array.isArray(state.report?.providers) ? state.report.providers : [];
   const opts = [{
     value: "",
-    label: "Auto (most urgent)",
+    label: "Most urgent",
     sub: "Tracks tightest active window",
     iconHtml: CP_AUTO_SVG,
     badge: "Auto",
@@ -298,7 +298,7 @@ function buildCpSelectHtml({ id = "", name = "", labelledBy = "", value = "", di
       <button class="cp-select-btn" type="button"${id ? ` id="${esc(id)}"` : ""}${labelledBy ? ` aria-labelledby="${esc(labelledBy)}"` : ""} role="combobox" aria-haspopup="listbox" aria-expanded="false" data-value="${esc(active.value)}" ${disabled ? "disabled" : ""}>
         <span class="cp-select-val">
           ${active.iconHtml || ""}
-          <span class="cp-select-label">${esc(active.label)}</span>
+          <span class="cp-select-label" title="${esc(active.label)}">${esc(active.label)}</span>
         </span>
         <span class="cp-select-right">${activeBadge}${CP_CHEVRON_SVG}</span>
       </button>
@@ -309,7 +309,7 @@ function buildCpSelectHtml({ id = "", name = "", labelledBy = "", value = "", di
             <button class="cp-select-opt${isSel ? " is-selected" : ""}" type="button" role="option" aria-selected="${isSel ? "true" : "false"}" data-cp-opt-value="${esc(opt.value)}" data-cp-opt-label="${esc(opt.label)}" data-cp-opt-badge="${esc(opt.badge || "")}" data-cp-opt-tone="${esc(opt.badgeTone || "")}">
               ${opt.iconHtml || ""}
               <span class="cp-select-opt-text">
-                <span class="cp-select-opt-main">${esc(opt.label)}</span>
+                <span class="cp-select-opt-main" title="${esc(opt.label)}">${esc(opt.label)}</span>
                 ${opt.sub ? `<span class="cp-select-opt-sub">${esc(opt.sub)}</span>` : ""}
               </span>
               ${opt.badge ? `<span class="cp-select-badge ${esc(opt.badgeTone || "")}">${esc(opt.badge)}</span>` : ""}
@@ -331,8 +331,22 @@ function closeCpSelect(restoreFocus = false) {
     btn.setAttribute("aria-expanded", "false");
     if (restoreFocus) btn.focus();
   }
+  if (settingsRepaintDue) {
+    // After the click or key that closed the menu has done its work.
+    setTimeout(() => {
+      if (!settingsRepaintDue || document.querySelector("#sheetBody .cp-select.open")) return;
+      settingsRepaintDue = false;
+      if (state.settingsOpen && state.settingsTab !== "plans" && !sourcesEditorHasActiveDraft()) renderSettingsBody();
+    }, 0);
+  }
   return true;
 }
+
+document.addEventListener("focusout", (e) => {
+  const wrap = e.target.closest && e.target.closest(".cp-select.open");
+  // No related target means the window lost focus, or a click that closes the menu itself.
+  if (wrap && e.relatedTarget && !wrap.contains(e.relatedTarget)) closeCpSelect(false);
+});
 
 document.addEventListener("click", (e) => {
   const opt = e.target.closest(".cp-select-opt");
@@ -352,7 +366,7 @@ document.addEventListener("click", (e) => {
       const ico = opt.querySelector(".cp-select-ico");
       const valWrap = btn.querySelector(".cp-select-val");
       if (valWrap) {
-        valWrap.innerHTML = `${ico ? ico.outerHTML : ""}<span class="cp-select-label">${esc(lbl)}</span>`;
+        valWrap.innerHTML = `${ico ? ico.outerHTML : ""}<span class="cp-select-label" title="${esc(lbl)}">${esc(lbl)}</span>`;
       }
       const rightWrap = btn.querySelector(".cp-select-right");
       if (rightWrap) {
@@ -610,6 +624,6 @@ window.resetProviderOrder = async function() {
   usageReportCache.clear();
   if (state.report) renderLimits(getNormalizedProviders(state.report));
   renderGeneralTabIfOpen();
-  loadUsage(false, false);
+  loadUsage(false);
   showToast("Provider order reset");
 };

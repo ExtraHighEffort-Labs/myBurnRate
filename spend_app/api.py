@@ -179,9 +179,11 @@ from spend_app.aggregate import (
 )
 from spend_app.config import Settings, demo_mode, load_settings
 from spend_app.db import initialize
+from spend_app.price_feed import load_pricing
 from spend_app.pricing import PricingEngine
 from spend_app.limits import snapshot_limits
 from spend_app.scheduler import HistoryDemand, create_scheduler
+from spend_app.spend_runs import MAX_EXPORT, MAX_RUNS, parse_bounds, runs_report
 
 
 SPEND_WINDOWS = set(WINDOW_SPECS) | {"7d", "30d", "MTD", "YTD", "All"}
@@ -259,7 +261,7 @@ def create_app(
 
     for warning in deprecated_account_env_warnings():
         logging.getLogger("burnrate.setup").warning(warning)
-    pricing = PricingEngine.load(settings.pricing_path)
+    pricing = load_pricing(settings)
     bounded_reads = BoundedReadExecutor(
         max_workers=1, max_queued=BOUNDED_READ_QUEUE, max_wait=BOUNDED_READ_WAIT_SECONDS
     )
@@ -776,6 +778,47 @@ def create_app(
             report = {**_empty_analytics_series(report), "providerLimits": [], "value": None}
         return {**report, **scope}
 
+    @app.get("/api/spend/runs")
+    async def spend_runs(
+        request: Request,
+        period: str = Query(default="today", pattern="^(today|week|month|all)$"),
+        start: str | None = Query(default=None, max_length=40),
+        end: str | None = Query(default=None, max_length=40),
+        machine: str = Query(default="all"),
+        tool: str | None = Query(default=None, max_length=200),
+        model: str | None = Query(default=None, max_length=200),
+        project: str | None = Query(default=None, max_length=1000),
+        limit: int = Query(default=MAX_RUNS, ge=1, le=MAX_EXPORT),
+    ) -> dict:
+        from spend_app.sync import fetch_from_configured_hub
+
+        try:
+            first, last = parse_bounds(start, end)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
+        request_history(request)
+        params = {"period": period, "machine": machine, "limit": limit}
+        for name, value in (("start", start), ("end", end), ("tool", tool), ("model", model), ("project", project)):
+            if value is not None:
+                params[name] = value
+        hub = await asyncio.to_thread(
+            fetch_from_configured_hub, settings, "/api/spend/runs", params,
+            ttl_seconds=10.0, max_fallback_seconds=HUD_HUB_STALE_SECONDS,
+            read_timeout=35.0 if period == "all" else 20.0,
+        )
+        if hub is not None and isinstance(hub.get("runs"), list):
+            return hub
+
+        def read() -> dict:
+            local_machine, scope, _own = _spoke_fallback_scope(machine)
+            report = runs_report(
+                settings, pricing, now=slot_now(), period=period, start=first, end=last,
+                machine=local_machine, tool=tool, model=model, project=project, limit=limit,
+            )
+            return {**report, "machine": machine, **scope}
+
+        return await _run_bounded_read(read)
+
     @app.get("/api/spend/health")
     def spend_health(request: Request) -> dict:
         request_history(request)
@@ -985,6 +1028,12 @@ def create_app(
             "syncResult": sync_res,
         }
 
+    @app.get("/api/spend/rates")
+    def spend_rates() -> dict:
+        from spend_app.comparison_rates import comparison_rates
+
+        return {"models": comparison_rates(pricing, current_now())}
+
     @app.post("/api/spend/pricing/refresh")
     def refresh_pricing(request: Request) -> JSONResponse:
         if request.headers.get("x-burnrate-request") != "1":
@@ -1007,8 +1056,12 @@ def create_app(
                 },
                 headers={"Cache-Control": "no-store"},
             )
+        from spend_app import price_feed, pricing_audit
+        from spend_app.pricing_refresh import card_expiries, expiring_cards
+
+        feed_result = price_feed.refresh(settings)
         try:
-            fresh_pricing = PricingEngine.load(settings.pricing_path)
+            fresh_pricing = price_feed.load_pricing(settings)
         except Exception:
             logging.getLogger("burnrate.api").warning(
                 "Could not reload pricing rate cards from %s",
@@ -1030,49 +1083,9 @@ def create_app(
                 status_code=500,
                 headers={"Cache-Control": "no-store"},
             )
-
-        from spend_app import aggregate as _agg
-        from spend_app import pricing_audit
-        from spend_app.adapters.common import (
-            promote_priced_unpriced_events,
-            resolve_pricing_gaps,
+        repriced_count = price_feed.apply_pricing(
+            settings, pricing, fresh_pricing, collector_worker=getattr(app.state, "collector_worker", None)
         )
-        from spend_app.db import sync_model_prices
-        from spend_app.plans_value_store import clear_plans_value_cache
-        from spend_app.pricing_refresh import expiring_cards
-        from spend_app.setup_wizard import maybe_run_configured_spoke_sync
-        from spend_app.sync import STREAM_BROKER, expire_hub_proxy_cache
-
-        with connect(settings.database_path) as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            sync_model_prices(connection, fresh_pricing)
-            repriced_count = promote_priced_unpriced_events(connection, fresh_pricing)
-            resolve_pricing_gaps(connection, fresh_pricing)
-
-        pricing.replace_with(fresh_pricing)
-        collector_worker = getattr(app.state, "collector_worker", None)
-        if collector_worker is not None and hasattr(collector_worker, "reload_pricing"):
-            try:
-                collector_worker.reload_pricing()
-            except Exception:
-                logging.getLogger("burnrate.api").warning(
-                    "Collector worker pricing reload failed",
-                    exc_info=True,
-                )
-
-        _agg.reset_memo()
-        if hasattr(_agg, "_enrich_one") and hasattr(_agg._enrich_one, "cache_clear"):
-            _agg._enrich_one.cache_clear()
-        clear_plans_value_cache()
-        if repriced_count > 0:
-            try:
-                maybe_run_configured_spoke_sync(settings, pricing)
-            except Exception:
-                logging.getLogger("burnrate.api").warning(
-                    "Post-pricing-refresh spoke sync failed",
-                    exc_info=True,
-                )
-        expire_hub_proxy_cache()
 
         audit_report = pricing_audit.audit(
             settings.database_path, fresh_pricing, now=now_val
@@ -1084,19 +1097,12 @@ def create_app(
                 if row.get("model") and int(row.get("missingRateRecords") or 0) > 0
             }
         )
-        expiring_soon = expiring_cards(
-            [
-                {"model_key": p.model_key, "effective_to": p.effective_to}
-                for p in fresh_pricing.prices
-                if p.effective_to is not None
-            ],
-            now=now_val,
-        )
-        STREAM_BROKER.publish({"type": "pricing_refresh", "at": stamp})
+        expiring_soon = expiring_cards(card_expiries(fresh_pricing.prices), now=now_val)
         return JSONResponse(
             {
                 "ok": True,
                 "refreshedAt": stamp,
+                "feed": feed_result,
                 "repriced": int(repriced_count),
                 "remainingUnpriced": len(remaining_unpriced),
                 "remainingUnpricedModels": remaining_unpriced,
@@ -1125,6 +1131,7 @@ def create_app(
                 "/api/spend/summary",
                 "/api/spend/nav",
                 "/api/spend/entity",
+                "/api/spend/runs",
                 "/api/spend/health",
                 "/api/spend/limits",
             ],

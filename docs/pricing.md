@@ -53,19 +53,40 @@ Each file under `pricing/` declares `provider`, `exactness` and effective-dated 
 | --- | --- | --- |
 | `openai.yaml` | exact | Codex Desktop, OpenAI Admin |
 | `anthropic.yaml` | exact | Claude Code, Anthropic Admin |
-| `openai-auto-review.yaml`, `openai-daybreak.yaml` | derived *(owner-asserted)* | Codex IDs without a published price page |
+| `openai-auto-review.yaml`, `openai-daybreak.yaml` | derived *(owner-asserted)* | Auto Review at the supplied rate and Daybreak Blue at the dated GPT-5.6 Sol rate |
 | `copilot.yaml` | derived | GitHub Copilot CLI metered rates (e.g. `copilot:mai-code-2-flash`); embedded `totalNanoAiu` takes precedence |
 | `deepseek.yaml` | derived | DeepSeek API (weekday UTC `peak_hours_utc` 2× on V4.1 Flash / V4 Pro) |
-| `google.yaml` | derived | Antigravity IDE & T3 ACP Gemini equivalents (`ai.google.dev`) |
+| `google.yaml` | derived | Antigravity IDE & T3 ACP Gemini equivalents, including [Gemini Helium](https://ai.google.dev/gemini-api/docs/pricing#gemini-helium) (`gemini-4-helium` in Antigravity) from December 18, 2026 |
 | `inception.yaml` | derived | Inception Mercury |
 | `meta.yaml` | derived | Muse Code (`dev.meta.ai`, Ember 1.0 > 200K tier & Ember 1.1 flat list rate) |
-| `opencode-go.yaml` | derived | OpenCode Go & Go Plus (incl. DeepSeek peak hours) |
+| `meta-wonder-full.yaml` | derived *(owner-asserted)* | Subscription-only Muse Wonder Full 1.0 estimated at regular Wonder 1.0 rates |
+| `opencode-go.yaml` | derived | OpenCode Go & Go Plus, including DeepSeek peak hours and the October 23, 2026 [Kimi K3 cache write](https://github.com/anomalyco/opencode/commit/0749dec67568a5a4dcc8ce42b2db5da8fe4ce6fa) and [Kimi K3.1 Pro launch rates](https://github.com/anomalyco/opencode/commit/755bbc743a497526262461852b52b0c7995e27d1) |
 | `openrouter.yaml` | derived | OpenRouter, MiniMax Agent, and Qoder model list rates (`qwen4-35b-a3b`, `minimax-m4`, etc.); promo rows close on `effective_to` |
+| `openrouter-deepseek-estimate.yaml` | derived *(owner-asserted)* | September 2026 DeepSeek V4.1 Flash requests without a routed charge, using DeepSeek's direct rates from launch |
 | `xai.yaml` | derived | SuperGrok / Grok Build at xAI API rates |
+| `xai-build.yaml` | derived *(owner-asserted)* | Grok 4.6 Build turns missing a charge from August 27 through September 21, 2026, at the observed base rate |
 | `zai.yaml` | derived | OpenCode / ZCode Z.AI Coding Plan (credits ≠ invoice USD) |
 | `cursor.yaml` | derived | Legacy backup compatibility only |
 
+The [OpenAI changelog](https://developers.openai.com/api/docs/changelog) dates GPT-5.6's launch to July 9, 2026, the Terra and Luna cuts to July 30, and the Sol promotion to August 21. Sol returned to standard pricing on November 30. When a source gives only a date, the catalog uses midnight UTC. A rate requires complete token data and a matching model ID. A session's last model alone cannot establish the model used by an earlier request.
+
 To add a price revision, follow [CONTRIBUTING.md](../CONTRIBUTING.md#adding-a-price-revision).
+
+## Live prices
+
+Packaged cards are the starting point. Every 15 minutes a GitHub Action ([prices.yml](../.github/workflows/prices.yml)) reads the official price pages of Anthropic, OpenAI, Google, xAI, Z.AI, DeepSeek, OpenCode Go and OpenRouter and publishes the current cards as one file on this repository's `price-feed` branch. The app asks for that file every 15 minutes and prices with it, including usage that was waiting for a rate. Models without a machine-readable price page (Meta, Inception, Isoquant, Copilot) are watched for changes and reported for review.
+
+| Change on an official page | What the feed does |
+| --- | --- |
+| New model | Priced from the moment the feed first reads it, never back-dated |
+| New price | Applied after two readings in a row agree, from the time of the first |
+| Price up or down more than 3×, free, or cached input above fresh input | Not applied; listed in a GitHub issue for review |
+| OpenRouter price | Applied when it moves at least 2% and the previous change is at least 7 days old |
+| Owner-asserted card, or a card with `automatic: false` | Never changed |
+
+The app checks the file by the same rules as a packaged card: official source hosts only, no overlapping dates, finite prices. It ignores a file built for an older release or missing more than 10% of the cards it shipped with. If a check fails or the computer is offline, the last good cards stay in force. Diagnostics shows when prices were last checked, and **Refresh pricing** checks at once.
+
+Set `BURNRATE_NO_PRICE_FEED=1` to use only the packaged cards. A custom `SPEND_PRICING_PATH` also turns the feed off, and `--demo` never uses it. Hosted Cloud prices with its packaged cards.
 
 ## Configured subscriptions
 

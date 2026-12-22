@@ -168,7 +168,7 @@ _WORKER_TRIM_WRITTEN_THRESHOLD = 500
 def _worker_main(connection, settings) -> None:
     import logging.handlers
 
-    from spend_app.pricing import PricingEngine
+    from spend_app.price_feed import load_pricing
 
     try:
         from spend_app.redact import RedactingFormatter, install_log_redaction
@@ -181,7 +181,7 @@ def _worker_main(connection, settings) -> None:
         install_log_redaction()
     except Exception:
         pass
-    pricing = PricingEngine.load(settings.pricing_path)
+    pricing = load_pricing(settings)
     passes = 0
     while True:
         try:
@@ -215,7 +215,7 @@ def _worker_main(connection, settings) -> None:
                 _trim_process_memory()
         elif op == "reload_pricing":
             try:
-                fresh = PricingEngine.load(settings.pricing_path)
+                fresh = load_pricing(settings)
                 if not fresh.prices:
                     reply = {"ok": False, "error": "Pricing rate cards could not be loaded."}
                 else:

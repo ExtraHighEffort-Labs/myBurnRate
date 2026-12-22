@@ -33,61 +33,30 @@
 :root {
   color-scheme: light;
   --font: "Inter", -apple-system, "Segoe UI Variable Text", system-ui, sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
   --spring: cubic-bezier(0.22, 1, 0.36, 1);
   --surface: #ffffff;
-  --card: #ffffff;
-  --card-grad: linear-gradient(180deg, #ffffff 0%, #f7faff 100%);
-  --ink: #0f172a;
-  --muted: #475569;
-  --line: rgba(15, 23, 42, 0.10);
-  --line-soft: rgba(15, 23, 42, 0.065);
-  --inner-hi: inset 0 1px 0 rgba(255, 255, 255, 0.92);
-  --hover: #f1f5fb;
-  --track: #e2e8f0;
-  --spend-bg: #eef2f9;
-  --more-bg: #ecfdf5;
-  --more-ink: #047857;
-  --soon: #be123c;
-  --warn: #b45309;
-  --ok: #2563eb;
-  --ok-soft: #eff6ff;
-  --ok-bd: #bfdbfe;
-  --bal: #047857;
-  --chip-bg: #fff1f2;
-  --chip-ink: #be123c;
+  --ink: #121926;
+  --muted: #52627a;
+  --line: #e4eaf2;
+  --edge: #cdd7e5;
+  --hover: #eef2f8;
+  --rail: #d9e2f0;
+  --fuel: #346ddd;
+  --ember: #b24607;
   --badge-ink: #ffffff;
-  --brand: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
-  --brand-glow: 0 2px 8px rgba(37, 99, 235, 0.30);
-  --card-shadow: 0 14px 32px rgba(15, 23, 42, 0.14), 0 3px 8px rgba(15, 23, 42, 0.06);
 }
 html[data-theme="dark"] {
   color-scheme: dark;
-  --surface: #131823;
-  --card: #161d2c;
-  --card-grad: linear-gradient(180deg, #192030 0%, #131823 100%);
-  --ink: #f1f5f9;
-  --muted: #a8b6cc;
-  --line: rgba(255, 255, 255, 0.105);
-  --line-soft: rgba(255, 255, 255, 0.07);
-  --inner-hi: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --hover: rgba(255, 255, 255, 0.075);
-  --track: #242d42;
-  --spend-bg: rgba(255, 255, 255, 0.085);
-  --more-bg: rgba(52, 211, 153, 0.15);
-  --more-ink: #34d399;
-  --soon: #fb7185;
-  --warn: #fbbf24;
-  --ok: #60a5fa;
-  --ok-soft: rgba(59, 130, 246, 0.16);
-  --ok-bd: rgba(96, 165, 250, 0.34);
-  --bal: #34d399;
-  --chip-bg: rgba(244, 63, 94, 0.16);
-  --chip-ink: #fda4af;
-  --badge-ink: #0b0e14;
-  --brand: linear-gradient(135deg, #3b82f6 0%, #6366f1 100%);
-  --brand-glow: 0 2px 10px rgba(59, 130, 246, 0.40);
-  --card-shadow: 0 18px 40px rgba(0, 0, 0, 0.52), 0 4px 12px rgba(0, 0, 0, 0.32);
+  --surface: #121720;
+  --ink: #f4f7fc;
+  --muted: #a0adbf;
+  --line: #2a3342;
+  --edge: #344258;
+  --hover: #1b2330;
+  --rail: #344258;
+  --fuel: #80b3ff;
+  --ember: #ff9560;
+  --badge-ink: #121720;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body {
@@ -95,735 +64,169 @@ html, body {
   overflow: hidden;
   background: transparent;
   color: var(--ink);
-  font-family: var(--font);
+  font: 450 12.5px/1.35 var(--font);
+  letter-spacing: -0.01em;
   -webkit-font-smoothing: antialiased;
   font-variant-numeric: tabular-nums;
   user-select: none;
   cursor: default;
 }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; text-align: left; }
-button:focus-visible { outline: 2px solid var(--ok); outline-offset: -2px; }
+button:focus-visible { outline: 2px solid var(--fuel); outline-offset: -2px; }
 [hidden] { display: none !important; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
 body { display: flex; flex-direction: column; align-items: flex-start; }
 body.up { flex-direction: column-reverse; }
 
-/* ---- Option 4B ultra-compact corner pill (40px capsule) --------------- */
+/* ---- The pill: what runs out next, when, and today's usage. Widths come from tab_window.py. ---- */
 .tab {
-  height: 40px;
-  flex: none;
   display: flex;
   align-items: center;
-  padding: 0 5px;
+  flex: none;
+  height: 40px;
+  padding: 0 12px 0 10px;
   border-radius: 20px;
   background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--edge);
   overflow: hidden;
+  transition: background-color 160ms ease;
 }
-.home {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-start;
-  width: 29px;
-  height: 32px;
-  margin-right: 2px;
-  padding-left: 1px;
-  flex: none;
-  cursor: grab;
-  border-radius: 999px;
-}
-.brand {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 999px;
-  color: #ffffff;
-  flex: none;
-  transition: transform 200ms var(--spring);
-}
-.brand svg { transition: transform 200ms var(--spring); }
-.home:hover .brand { transform: scale(1.07); }
-.home:hover .brand svg { transform: translate(0.5px, -0.5px) !important; }
-.home:active .brand { transform: scale(0.94); }
+.tab:hover { background: var(--hover); }
+.home { position: relative; display: flex; align-items: center; flex: none; width: 27px; height: 32px; cursor: grab; }
+.tab[data-tight] .home { width: 25px; }
+.brand { --sz: 20px; display: block; flex: none; width: 20px; height: 20px; }
+.brand > svg { display: block; width: 100%; height: 100%; }
 .badge {
   position: absolute;
-  top: 0;
-  right: 0;
-  min-width: 12px;
-  height: 12px;
-  padding: 0 2.5px;
-  border-radius: 999px;
-  background: var(--soon);
-  color: var(--badge-ink);
-  font-size: 8.5px;
-  font-weight: 800;
-  line-height: 1;
+  top: 1px;
+  left: 12px;
   display: grid;
   place-items: center;
-  border: 1.5px solid var(--surface);
-  box-sizing: content-box;
-  transition: transform 200ms var(--spring);
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--ember);
+  color: var(--badge-ink);
+  box-shadow: 0 0 0 1.5px var(--surface);
+  font-size: 9.5px;
+  font-weight: 680;
+  line-height: 1;
+  letter-spacing: 0;
 }
-
-.pill-main {
+.pill-main { display: flex; align-items: center; flex: none; min-width: 0; height: 32px; border-radius: 8px; }
+.primary { display: flex; align-items: center; gap: 10px; flex: none; min-width: 0; height: 28px; overflow: hidden; }
+.ptxt { display: flex; align-items: baseline; flex: 0 1 auto; min-width: 0; max-width: 100%; white-space: pre; }
+.pname, .pbig, .spend { font-size: 12.5px; font-weight: 620; letter-spacing: -0.02em; white-space: pre; }
+.pname { flex: none; }
+.pbig { min-width: 0; }
+.primary.l-idle .pbig { color: var(--muted); }
+/* The line takes whatever width the words leave: blue while there is room, a dot where it runs out, a ring where it is back. */
+.pline { position: relative; flex: 1 1 auto; min-width: 30px; height: 5px; border-radius: 3px; background: var(--rail); }
+.pline i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--fuel); }
+.pline :is(b, u) { position: absolute; top: 50%; width: 8px; height: 8px; border-radius: 50%; background: var(--ember); transform: translate(-50%, -50%); }
+.pline u { border: 2px solid var(--fuel); background: var(--surface); }
+.sep { flex: none; width: 1px; height: 18px; margin: 0 10px; background: var(--edge); }
+.spend { flex: none; overflow: hidden; color: var(--muted); font-weight: 580; }
+.expand { flex: none; width: 13px; height: 13px; margin-left: 10px; color: var(--muted); }
+.status-txt { flex: none; font-size: 12.5px; font-weight: 560; letter-spacing: -0.02em; color: var(--muted); white-space: nowrap; }
+.chip {
   display: flex;
   align-items: center;
-  flex: none;
-  height: 32px;
-  border-radius: 999px;
-  min-width: 0;
-  transition: background-color 160ms ease, transform 150ms var(--spring);
-}
-.pill-main:hover, .pill-main.on { background: var(--hover); }
-.pill-main:active { transform: scale(0.985); }
-
-.spend {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 26px;
-  margin-right: 4px;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--spend-bg);
-  color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  transition: background-color 160ms ease, color 160ms ease;
-}
-.sep {
-  flex: none;
-  width: 1px;
-  height: 16px;
-  margin-right: 5px;
-  background: var(--line);
-}
-
-.primary {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 4px;
-  border-radius: 999px;
-  min-width: 0;
-  overflow: hidden;
-}
-.logo {
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  position: relative;
-}
-.logo svg { width: 11px; height: 11px; display: block; }
-.brand-chip { background: var(--bl-bg); color: var(--bl-fg); border: var(--bl-ring); }
-html[data-theme="dark"] .brand-chip { background: var(--bd-bg); color: var(--bd-fg); border: var(--bd-ring); }
-
-.ptxt {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-  min-width: 0;
-  flex: 1;
-  white-space: nowrap;
-  overflow: hidden;
-}
-.pbig {
-  flex: none;
-  white-space: nowrap;
-  color: var(--ink);
-}
-.pst {
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.primary.l-out .pbig, .primary.l-soon .pbig,
-.primary.l-out .pst, .primary.l-soon .pst { color: var(--soon); }
-.primary.l-warn .pbig, .primary.l-warn .pst { color: var(--warn); }
-.primary.l-balance .pbig { color: var(--bal); }
-.primary.l-idle .logo { opacity: 0.55; }
-.primary.l-idle .pbig { font-size: 11.5px; font-weight: 700; color: var(--muted); }
-
-.more {
+  gap: 6px;
   flex: none;
   height: 28px;
-  margin-left: 2px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.more-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 22px;
-  min-width: 30px;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: var(--more-bg);
-  color: var(--more-ink);
-  white-space: nowrap;
-  transition: transform 180ms var(--spring), background-color 160ms ease;
-}
-.pill-main:hover .more-chip { transform: scale(1.04); }
-.more.urgent .more-chip {
-  background: var(--soon);
-  color: var(--badge-ink);
-}
-
-.status-txt {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
+  margin-left: 8px;
   padding: 0 8px;
-  height: 28px;
-  font-size: 11.5px;
-  font-weight: 700;
-  color: var(--muted);
+  border-radius: 8px;
+  color: var(--ember);
+  font-weight: 620;
+  letter-spacing: -0.02em;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.chip {
-  flex: none;
-  height: 28px;
-  padding: 0 9px;
-  border-radius: 999px;
-  overflow: hidden;
-  background: var(--chip-bg);
-  color: var(--chip-ink);
-  font-size: 10.5px;
-  font-weight: 700;
-  line-height: 1.2;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
 }
 .chip svg { flex: none; }
 .chip span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.tab[data-chip="full"] .chip { width: 196px; }
-.tab[data-chip="code"] .chip { width: 78px; padding: 0 6px; justify-content: center; }
-.tab[data-chip="icon"] .chip { width: 28px; padding: 0; justify-content: center; }
+.tab[data-chip="full"] .chip { margin-left: 0; padding: 0; }
+.tab[data-chip="code"] .chip { padding: 0 4px; }
+.tab[data-chip="icon"] .chip { width: 24px; padding: 0; justify-content: center; }
+/* Old values keep readable text; only the line fades. */
+.tab.stale .pline { opacity: 0.5; }
+.tab.stale :is(.pname, .pbig) { color: var(--muted); }
 
-.refresh {
-  flex: none;
-  width: 26px;
-  height: 26px;
-  margin-left: 2px;
-  border-radius: 999px;
-  display: grid;
-  place-items: center;
-  color: var(--muted);
-  transition: background-color 160ms ease, color 160ms ease, transform 160ms var(--spring);
-}
-.refresh svg { transition: transform 240ms var(--spring); }
-.refresh:hover { background: var(--hover); color: var(--ink); }
-.refresh:hover:not(.spinning) svg { transform: rotate(40deg); }
-.refresh:active { transform: scale(0.92); }
-.refresh.spinning svg, .foot-refresh.spinning svg { animation: spin 0.75s linear infinite; }
-@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.logo { position: relative; display: grid; place-items: center; flex: none; width: var(--sz, 18px); height: var(--sz, 18px); border-radius: 28%; }
+.logo svg { display: block; width: 77%; height: 77%; }
+.brand-chip { color: var(--bl); background: color-mix(in srgb, currentColor 13%, transparent); }
+html[data-theme="dark"] .brand-chip { color: var(--bd); }
 
-/* Dimmed (stale) preserves >= 4.5:1 contrast on every text label. */
-.tab.stale .logo { opacity: 0.5; }
-.tab.stale .primary .pbig,
-.tab.stale .primary .pst,
-.tab.stale .spend { color: var(--muted); }
-
-/* Compact & tight fallbacks for narrow monitor budgets (matches tab_window.py). */
-.tab[data-no-status] .pst { display: none; }
-.tab[data-tight] .home { width: 27px; margin-right: 1px; }
-.tab[data-tight] .refresh { width: 24px; height: 24px; margin-left: 1px; }
-.tab[data-tight] .more-chip { min-width: 26px; padding: 0 5px; font-size: 10px; }
-
-/* ---- Hover-to-peek overview card -------------------------------------- */
+/* ---- Hover card: flat rows, one line each ---- */
 .card-wrap { flex: none; padding: 6px 0 0; }
 body.up .card-wrap { padding: 0 0 6px; }
 .card {
-  width: 356px;
-  background: var(--card);
   display: flex;
   flex-direction: column;
-  transform-origin: top center;
+  width: 316px;
+  padding: 5px 13px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--surface);
   transition: transform 140ms var(--spring);
 }
-body.up .card { transform-origin: bottom center; }
-.card.is-entering { animation: cardEnterDown 210ms var(--spring) both; }
-body.up .card.is-entering { animation: cardEnterUp 210ms var(--spring) both; }
-.card.is-closing {
-  transform: translateY(-7px);
-  transition: transform 110ms cubic-bezier(0.4, 0, 1, 1);
-  pointer-events: none;
-}
+.card.is-entering { animation: cardEnterDown 180ms var(--spring) both; }
+body.up .card.is-entering { animation: cardEnterUp 180ms var(--spring) both; }
+.card.is-closing { transform: translateY(-7px); transition: transform 110ms cubic-bezier(0.4, 0, 1, 1); pointer-events: none; }
 body.up .card.is-closing { transform: translateY(7px); }
 @keyframes cardEnterDown { from { transform: translateY(-9px); } to { transform: translateY(0); } }
 @keyframes cardEnterUp { from { transform: translateY(9px); } to { transform: translateY(0); } }
-@keyframes rowGlideDown { from { transform: translateY(-5px); } to { transform: translateY(0); } }
-@keyframes rowGlideUp { from { transform: translateY(5px); } to { transform: translateY(0); } }
-@keyframes barSweep { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes spin { to { transform: rotate(360deg); } }
 
-.card-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-.ch-left { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
-.ch-val { color: var(--ink); white-space: nowrap; }
-.ch-lbl { font-size: 11.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
-.ch-meta { font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row { display: flex; align-items: center; gap: 8px; flex: none; width: 100%; min-height: 29px; padding: 4px 0; }
+/* The rule stops short of a button's hover area, so every rule in the card has the same length. */
+.row + .row, .pc + .row, .more-list + .row, .card-err + .row, .card-foot { --in: 0px; background: linear-gradient(var(--line) 0 0) var(--in) 0 / calc(100% - 2 * var(--in)) 1px no-repeat; }
+.row > :nth-child(1 of :not(.logo, .pick-ico)) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row b { font-weight: 600; }
+.row small { margin-left: 4px; color: var(--muted); font-size: 11.5px; }
+.stat { flex: none; font-weight: 600; white-space: nowrap; }
+.stat.is-muted { color: var(--muted); font-weight: 480; }
+.stat:is(.l-out, .l-soon) { color: var(--ember); }
+.card > button.row, .card > .card-foot { --in: 7px; width: calc(100% + 14px); margin: 0 -7px; }
+button.row { padding-inline: 7px; }
+button.row:hover { background: var(--hover); border-radius: 6px; }
+.chev { flex: none; color: var(--muted); }
+.chev.turns { transition: transform 220ms var(--spring); }
+[aria-expanded="true"] .turns { transform: rotate(180deg); }
+.val { display: flex; align-items: center; gap: 4px; flex: none; max-width: 68%; font-weight: 600; white-space: nowrap; }
+.val > span { overflow: hidden; text-overflow: ellipsis; }
+.val .logo { --sz: 16px; }
+.val.is-muted { color: var(--muted); font-weight: 480; }
+.more-list { display: flex; flex-direction: column; flex: none; max-height: 200px; margin: 0 -7px 4px; overflow: hidden auto; }
+.more-list::-webkit-scrollbar { width: 5px; }
+.more-list::-webkit-scrollbar-thumb { background: var(--edge); border-radius: 3px; }
+.more-list > .row { min-height: 25px; padding: 3px 7px; border-radius: 6px; background: none; }
+.more-list > .row:is(.is-active, button:hover) { background: var(--hover); }
+.pick-ico, .pick-check { display: grid; place-items: center; flex: none; width: 18px; height: 18px; color: var(--fuel); }
+.pick-check { width: 12px; }
+.pc { flex: none; padding: 0 0 6px; color: var(--ember); font-size: 11.5px; }
+.card-err { display: flex; align-items: flex-start; gap: 7px; padding: 6px 0; color: var(--ember); font-weight: 600; }
+.card-err svg { flex: none; margin-top: 2px; }
+.card-empty { padding: 7px 0; color: var(--muted); }
 
-.card-err {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  padding: 7px 9px;
-  border-radius: 9px;
-  background: var(--chip-bg);
-  color: var(--chip-ink);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.35;
-}
-.card-err svg { flex: none; margin-top: 1px; }
-
-.ov-list {
-  display: flex;
-  flex-direction: column;
-  border-top: 1px solid var(--line);
-}
-.ov-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.ov-row:hover { background: var(--hover); }
-.card.is-entering .ov-row { animation: rowGlideDown 220ms var(--spring) both; }
-body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) both; }
-.card.is-entering .ov-row:nth-child(2) { animation-delay: 24ms; }
-.card.is-entering .ov-row:nth-child(3) { animation-delay: 48ms; }
-.card.is-entering .ov-row:nth-child(4) { animation-delay: 72ms; }
-.ov-line { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.ov-line .logo { width: 18px; height: 18px; border-radius: 5px; transition: transform 180ms var(--spring); }
-.ov-row:hover .logo { transform: scale(1.06); }
-.ov-line .logo svg { width: 10px; height: 10px; }
-.ov-name {
-  flex: 1;
-  min-width: 0;
-  font-size: 11.5px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--ink);
-}
-.ov-name b { font-weight: 700; }
-.ov-tag { color: var(--muted); font-weight: 600; }
-.ov-stat { font-size: 11.5px; font-weight: 800; white-space: nowrap; flex: none; color: var(--ink); }
-.ov-stat.l-out, .ov-stat.l-soon { color: var(--soon); }
-.ov-stat.l-warn { color: var(--warn); }
-.ov-stat.l-ok { color: var(--ok); }
-.ov-stat.l-balance { color: var(--bal); }
-.ov-stat.l-idle { color: var(--muted); font-weight: 600; }
-
-.ov-bar { border-radius: 9px; background: var(--track); overflow: hidden; display: block; margin-left: 25px; }
-.ov-bar i {
-  display: block;
-  height: 100%;
-  border-radius: 9px;
-  background: var(--ok);
-  transform-origin: left center;
-  transition: width 360ms var(--spring);
-}
-.card.is-entering .ov-bar i, .card.is-entering .pb i { animation: barSweep 360ms var(--spring) 35ms both; }
-.ov-row.l-out .ov-bar i, .ov-row.l-soon .ov-bar i { background: var(--soon); }
-.ov-row.l-warn .ov-bar i { background: var(--warn); }
-
-.ov-rest-btn {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: calc(100% + 12px);
-  padding: 5px 6px;
-  margin: 1px -6px 0;
-  border-radius: 8px;
-  font-size: 11.5px;
-  transition: background-color 150ms ease, transform 140ms var(--spring);
-}
-.ov-rest-btn:hover { background: var(--hover); }
-.ov-rest-btn:active { transform: scale(0.985); }
-.ov-rest-lbl { color: var(--muted); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ov-rest-st {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-weight: 800;
-  color: var(--bal);
-  white-space: nowrap;
-  flex: none;
-}
-.ov-rest-st.is-muted { color: var(--muted); }
-.rest-chev {
-  flex: none;
-  transition: transform 220ms var(--spring);
-}
-.ov-rest-btn[aria-expanded="true"] .rest-chev { transform: rotate(180deg); }
-
-.ov-rest-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px 4px 2px 0;
-  border-top: 1px dashed var(--line);
-  max-height: 192px;
-  overflow-y: auto;
-  overflow-x: hidden;
-}
-.ov-rest-list::-webkit-scrollbar,
-.pill-picker-list::-webkit-scrollbar {
-  width: 5px;
-  height: 0;
-}
-.ov-rest-list::-webkit-scrollbar-track,
-.pill-picker-list::-webkit-scrollbar-track {
-  background: transparent;
-}
-.ov-rest-list::-webkit-scrollbar-thumb,
-.pill-picker-list::-webkit-scrollbar-thumb {
-  background: var(--track);
-  border-radius: 999px;
-}
-.ov-rest-list::-webkit-scrollbar-thumb:hover,
-.pill-picker-list::-webkit-scrollbar-thumb:hover {
-  background: var(--muted);
-}
-.ov-rest-list::-webkit-scrollbar-button,
-.pill-picker-list::-webkit-scrollbar-button {
-  display: none;
-  width: 0;
-  height: 0;
-}
-.rest-row {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  min-width: 0;
-  font-size: 11.5px;
-  line-height: 1.3;
-  padding: 4px 6px;
-  margin: 0;
-  border-radius: 7px;
-  overflow: hidden;
-  transition: background-color 140ms ease;
-  animation: rowGlideDown 200ms var(--spring) both;
-}
-.rest-row:hover { background: var(--hover); }
-.rest-row:nth-child(2) { animation-delay: 16ms; }
-.rest-row:nth-child(3) { animation-delay: 32ms; }
-.rest-row:nth-child(4) { animation-delay: 48ms; }
-.rest-row:nth-child(5) { animation-delay: 64ms; }
-.rest-row:nth-child(6) { animation-delay: 80ms; }
-.rest-row:nth-child(7) { animation-delay: 96ms; }
-.rest-row .logo { width: 16px; height: 16px; border-radius: 4px; flex: none; }
-.rest-row .logo svg { width: 9px; height: 9px; }
-.rest-row b { flex: 1; min-width: 0; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rest-row span { font-size: 11px; font-weight: 700; color: var(--muted); white-space: nowrap; flex: none; }
-.rest-row span.l-balance { color: var(--bal); }
-
-/* In-card Pill Display Customizer */
-.pill-cfg {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  border-top: 1px solid var(--line);
-}
-.pill-cfg-btn {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: calc(100% + 12px);
-  font-size: 11px;
-  transition: background-color 150ms ease, transform 140ms var(--spring);
-}
-.pill-cfg-btn:hover { background: var(--hover); }
-.pill-cfg-btn:active { transform: scale(0.985); }
-.pill-cfg-lbl {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--muted);
-  font-weight: 600;
-  white-space: nowrap;
-  flex: none;
-}
-.pill-cfg-lbl svg { flex: none; }
-.pill-cfg-val {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  font-weight: 700;
-  color: var(--ink);
-}
-.pill-cfg-val.is-pinned { color: var(--ok); }
-.pill-cfg-val > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pill-cfg-btn[aria-expanded="true"] .rest-chev { transform: rotate(180deg); }
-.pill-picker-list {
-  display: flex;
-  flex-direction: column;
-  max-height: 196px;
-  overflow-y: auto;
-  overflow-x: hidden;
-}
-.pick-row {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  min-width: 0;
-  font-size: 11px;
-  line-height: 1.3;
-  color: var(--ink);
-  overflow: hidden;
-}
-.pick-row:hover { background: var(--hover); }
-.pick-row .logo { width: 16px; height: 16px; border-radius: 4px; flex: none; }
-.pick-row .logo svg { width: 9px; height: 9px; }
-.pick-auto-ico {
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--ok);
-}
-.pick-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ink);
-}
-.pick-name b { font-weight: 650; }
-.pick-stat {
-  font-size: 10.5px;
-  font-weight: 700;
-  color: var(--muted);
-  white-space: nowrap;
-  flex: none;
-}
-.pick-stat.l-out, .pick-stat.l-soon { color: var(--soon); }
-.pick-stat.l-warn { color: var(--warn); }
-.pick-stat.l-ok { color: var(--ok); }
-.pick-stat.l-balance { color: var(--bal); }
-.pick-check {
-  width: 12px;
-  height: 12px;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--ok);
-}
-
-/* Single-provider detailed window view (when user has only 1 connected provider) */
-.ph { display: flex; align-items: center; gap: 8px; padding-top: 9px; border-top: 1px solid var(--line); }
-.ph b { display: block; font-size: 12.5px; }
-.ph small { display: block; font-size: 11px; color: var(--muted); }
-.pw { display: flex; flex-direction: column; gap: 4px; padding-top: 7px; border-top: 1px solid var(--line); }
-.pl, .pr { display: flex; justify-content: space-between; gap: 8px; }
-.pl { font-size: 11.5px; }
-.pl span { font-weight: 600; }
-.pr { font-size: 10.5px; color: var(--muted); }
-.pb { height: 4px; border-radius: 9px; background: var(--track); overflow: hidden; display: block; }
-.pb i {
-  display: block;
-  height: 100%;
-  background: var(--ok);
-  border-radius: 9px;
-  transform-origin: left center;
-  transition: width 360ms var(--spring);
-}
-.pw.l-out .pb i, .pw.l-soon .pb i { background: var(--soon); }
-.pw.l-warn .pb i { background: var(--warn); }
-.pw.muted .pl span, .pw.muted .pl b { color: var(--muted); }
-.pc { display: flex; gap: 6px; align-items: flex-start; font-size: 11px; font-weight: 700; line-height: 1.35; }
-.pc svg { flex: none; margin-top: 1px; }
-.pc.soon { color: var(--soon); }
-.pc.warn { color: var(--warn); }
-.pc.ok { color: var(--bal); font-weight: 600; }
-.bal { font-size: 16px; font-weight: 800; color: var(--bal); }
-.card-empty { padding-top: 8px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); line-height: 1.4; }
-
-.card-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  border-top: 1px solid var(--line);
-}
-.foot-open {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11.5px;
-  font-weight: 800;
-  color: var(--ok);
-  padding: 4px 7px;
-  margin-left: -7px;
-  border-radius: 7px;
-  transition: background-color 150ms ease, color 150ms ease, transform 140ms var(--spring);
-}
-.foot-open:hover { background: var(--hover); }
-.foot-open:active { transform: scale(0.96); }
-.open-arrow { display: inline-block; transition: transform 180ms var(--spring); }
-.foot-open:hover .open-arrow { transform: translate(2px, -2px); }
-.foot-refresh {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  font-weight: 700;
-  color: var(--muted);
-  padding: 4px 7px;
-  margin-right: -7px;
-  border-radius: 7px;
-  transition: background-color 150ms ease, color 150ms ease, transform 140ms var(--spring);
-}
-.foot-refresh svg { transition: transform 240ms var(--spring); }
-.foot-refresh:hover { background: var(--hover); color: var(--ink); }
-.foot-refresh:hover:not(.spinning) svg { transform: rotate(40deg); }
-.foot-refresh:active { transform: scale(0.96); }
-
-/* ---- Copilot Pulse Visual & Typography Refinements --------------------- */
-.tab {
-  box-shadow: inset 0 0 0 1px var(--line), var(--inner-hi);
-  transition: background-color 180ms ease, box-shadow 180ms ease;
-}
-.brand {
-  background: var(--brand);
-  box-shadow: var(--brand-glow);
-}
-.spend, .pbig, .pst, .more-chip, .badge,
-.ch-val, .ov-stat, .pick-stat, .bal, .pl b, .pr, .rest-row span {
-  font-family: var(--mono);
-  font-variant-numeric: tabular-nums lining-nums;
-  font-feature-settings: "tnum" 1, "lnum" 1;
-}
-.spend {
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  box-shadow: inset 0 0 0 1px var(--line-soft);
-}
-.pbig {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-.pst {
-  font-size: 10px;
-  font-weight: 600;
-}
-.more-chip {
-  font-size: 10px;
-  font-weight: 700;
-}
-.card {
-  background-color: var(--card);
-  background-image: var(--card-grad);
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  padding: 14px 15px 12px;
-  gap: 10px;
-  box-shadow: var(--card-shadow), var(--inner-hi);
-}
-.ch-val {
-  font-size: 17.5px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-}
-.ov-list {
-  gap: 6px;
-  padding-top: 9px;
-  border-top-color: var(--line-soft);
-}
-.ov-row {
-  padding: 4px 7px;
-  margin: 0 -7px;
-  border-radius: 9px;
-  transition: background-color 150ms ease, transform 160ms var(--spring);
-}
-.ov-row:hover {
-  transform: translateX(1px);
-}
-.ov-bar {
-  height: 3.5px;
-}
-.pill-cfg {
-  padding-top: 7px;
-  border-top-color: var(--line-soft);
-}
-.pill-cfg-btn {
-  padding: 5px 7px;
-  margin: 0 -7px;
-  border-radius: 9px;
-}
-.pill-picker-list {
-  gap: 3px;
-  padding: 6px 4px 3px 0;
-}
-.pick-row {
-  padding: 6px 8px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  transition: background-color 140ms ease, border-color 140ms ease, transform 150ms var(--spring);
-}
-.pick-row:active {
-  transform: scale(0.985);
-}
-.pick-row.is-active {
-  background: var(--ok-soft);
-  border-color: var(--ok-bd);
-}
-.pick-auto-ico {
-  background: var(--ok-soft);
-  border: 1px solid var(--ok-bd);
-}
-.card-foot {
-  padding-top: 9px;
-  border-top-color: var(--line-soft);
-}
+.card-foot { display: flex; align-items: stretch; flex: none; padding-top: 1px; }
+.foot-open { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; min-height: 36px; padding: 0 7px; border-radius: 6px; }
+.foot-refresh { display: grid; place-items: center; flex: none; width: 30px; border-radius: 6px; color: var(--muted); }
+:is(.foot-open, .foot-refresh):hover { background: var(--hover); }
+.ch-val { font-size: 16px; font-weight: 660; letter-spacing: -0.025em; white-space: nowrap; }
+.ch-lbl { color: var(--muted); white-space: nowrap; }
+.mini-bars { display: flex; align-items: flex-end; justify-content: flex-end; gap: 2px; flex: 1; min-width: 0; height: 18px; margin-left: 6px; overflow: hidden; }
+.mini-bars i { flex: none; width: 3px; border-radius: 1px; background: var(--fuel); }
+.foot-refresh.spinning svg { animation: spin 0.75s linear infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation: none !important;
-    transition: none !important;
-  }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+@media (forced-colors: active) {
+  .pline { outline: 1px solid GrayText; }
+  .pline :is(i, b, u), .mini-bars i { forced-color-adjust: none; }
 }
 </style>
 </head>
@@ -831,18 +234,17 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
 <!--__BRAND_SPRITE__-->
 <div class="tab" id="tab" role="region" aria-label="BURNRATE corner pill">
   <div class="home" id="home" title="Drag to move · Click to open BURNRATE">
-    <span class="brand" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="transform:translate(-1px,1px)"><path d="M7 17 17 7M8 7h9v9"/></svg></span>
+    <span class="brand" id="mark" aria-hidden="true"></span>
     <span class="badge" id="badge" hidden></span>
   </div>
   <button class="pill-main" id="pillMain" type="button" hidden>
-    <span class="spend" id="spend" hidden></span>
-    <span class="sep" id="sep" hidden aria-hidden="true"></span>
     <span class="primary" id="primary" hidden></span>
-    <span class="more" id="more" hidden></span>
     <span class="status-txt" id="statusTxt" hidden></span>
+    <span class="sep" id="sep" hidden aria-hidden="true"></span>
+    <span class="spend" id="spend" hidden></span>
+    <svg class="expand" id="expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></svg>
   </button>
   <button class="chip" id="chip" type="button" hidden></button>
-  <button class="refresh" id="refresh" type="button" aria-label="Refresh usage now" title="Refresh usage now"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button>
 </div>
 <div class="card-wrap" id="cardWrap" hidden><div class="card" id="card" role="dialog" aria-label="BURNRATE overview"></div></div>
 <script>
@@ -857,8 +259,11 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
   var lastRevision = 0;
   var DRAG_PX = 4, press = null, dragging = false, swallowClick = false, lastRing = false;
   var $ = function (id) { return document.getElementById(id); };
-  var CHEV_SVG = '<svg class="rest-chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
-  var PIN_SVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
+  var MARK_SVG = '<svg viewBox="0 0 30 30"><rect width="30" height="30" rx="8" fill="#2863f3"/><path d="M5.5 20.5 12.4 13l4.3 4.3L24 9M17.5 9H24v6.5" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+  var chevron = function (path, cls) {
+    return '<svg class="chev' + (cls || "") + '" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + path + '"/></svg>';
+  };
+  var CHEV_SVG = chevron("m6 9 6 6 6-6", " turns"), NEXT_SVG = chevron("m9 6 6 6-6 6");
   var AUTO_SVG = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>';
 
   function esc(value) {
@@ -879,17 +284,16 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
   }
   var WARN = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>';
   var CHECK = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>';
-  var REFRESH_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>';
+  var REFRESH_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>';
 
   function setRefreshing(on) {
     refreshing = !!on;
     clearTimeout(spinTimer);
-    $("refresh").classList.toggle("spinning", refreshing);
     var fr = document.querySelector("#card [data-refresh]");
     if (fr) {
       fr.classList.toggle("spinning", refreshing);
-      var lbl = fr.querySelector("span");
-      if (lbl) lbl.textContent = refreshing ? "Refreshing\u2026" : "Refresh now";
+      fr.title = refreshing ? "Refreshing\u2026" : "Refresh now";
+      fr.setAttribute("aria-label", fr.title);
     }
     if (refreshing) {
       spinTimer = setTimeout(function () { setRefreshing(false); }, 8000);
@@ -904,20 +308,26 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
   function focusToken() {
     var el = document.activeElement;
     if (!el || el === document.body) return null;
-    if (el.id === "pillMain" || el.id === "chip" || el.id === "refresh") return { k: el.id };
-    if (el.hasAttribute && el.hasAttribute("data-open")) return { k: "card-open" };
+    if (el.id === "pillMain" || el.id === "chip") return { k: el.id };
+    if (el.hasAttribute && el.hasAttribute("data-open")) return { k: "card-open", id: el.getAttribute("data-open") };
     if (el.hasAttribute && el.hasAttribute("data-refresh")) return { k: "card-refresh" };
     if (el.hasAttribute && el.hasAttribute("data-toggle-rest")) return { k: "card-rest" };
     if (el.hasAttribute && el.hasAttribute("data-toggle-picker")) return { k: "card-picker" };
+    if (el.hasAttribute && el.hasAttribute("data-pick-limit")) return { k: "card-pick", id: el.getAttribute("data-pick-limit") };
     return null;
   }
   function restoreFocus(token) {
     if (!token) return;
     var target = null;
-    if (token.k === "card-open") target = document.querySelector("#card [data-open]");
+    if (token.k === "card-open") target = document.querySelector('#card [data-open="' + CSS.escape(token.id) + '"]') || document.querySelector("#card [data-open]");
     else if (token.k === "card-refresh") target = document.querySelector("#card [data-refresh]");
     else if (token.k === "card-rest") target = document.querySelector("#card [data-toggle-rest]");
     else if (token.k === "card-picker") target = document.querySelector("#card [data-toggle-picker]");
+    else if (token.k === "card-pick") {
+      // The list closes after a choice: focus returns to the button that opened it.
+      target = document.querySelector('#card [data-pick-limit="' + CSS.escape(token.id) + '"]') ||
+        document.querySelector("#card [data-toggle-picker]");
+    }
     else target = $(token.k);
     if (!target || target.hidden) return;
     restoring = true;
@@ -947,8 +357,40 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
     if (!primary.hidden) {
       var big = primary.querySelector(".pbig");
       var ptxt = primary.querySelector(".ptxt");
-      if (big && ptxt) fitSlot(big, ptxt, 9.5);
+      // The name keeps its place; the words after it shrink, then shorten.
+      if (big && ptxt && ptxt.scrollWidth > ptxt.clientWidth) {
+        big.style.overflow = "hidden";
+        fitSlot(big, big, 10);
+      }
     }
+  }
+
+  /* "5:32 PM" today, "Tue 4 AM" this week, "Jan 9" later: the same words as Overview. */
+  function when(ms) {
+    var at = new Date(ms), now = new Date();
+    var days = Math.round((new Date(at.getFullYear(), at.getMonth(), at.getDate(), 12) -
+      new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12)) / 86400000);
+    var clock = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    if (days <= 0) return clock;
+    if (days >= 7) return at.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    var twelve = new Intl.DateTimeFormat([], { hour: "numeric" }).resolvedOptions().hour12 !== false;
+    return at.toLocaleDateString("en-US", { weekday: "short" }) + " " +
+      (twelve ? at.toLocaleTimeString("en-US", { hour: "numeric" }) : clock);
+  }
+  function pillWords(p, compact) {
+    var m = p.moment;
+    if (m && m.kind === "back" && !compact) return "back " + when(Date.parse(m.at));
+    return (compact ? p.compactWords : p.words) || p.pillBig || p.big;
+  }
+  /* Blue while the tool has room and grey while it does not. Without a run-out: how much is left. */
+  function pillLine(p) {
+    var t = p.moment && p.moment.track;
+    if (!t) return '<i style="left:0;width:' + Math.max(0, Math.min(100, Number(p.fuel || 0))) + '%"></i>';
+    var out = Number(t.out || 0), back = Number(t.back || 0);
+    return (out ? '<i style="left:0;width:' + out + '%"></i>' : "") +
+      (back ? '<i style="left:' + back + '%;right:0"></i>' : "") +
+      (out ? '<b style="left:' + out + '%"></b>' : "") +
+      (back ? '<u style="left:' + back + '%"></u>' : "");
   }
 
   function pillAria(next) {
@@ -956,7 +398,7 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
     if (next.spend && next.spend.aria) parts.push(next.spend.aria);
     if (next.primary && next.primary.aria) parts.push(next.primary.aria);
     if (next.more && next.more.count) {
-      parts.push("+" + next.more.count + (next.more.urgentCount ? " more including " + next.more.urgentCount + " urgent" : " more providers"));
+      parts.push("+" + next.more.count + (next.more.urgentCount ? " more including " + next.more.urgentCount + " urgent" : next.more.count === 1 ? " more tool" : " more tools"));
     }
     if (next.state === "loading") parts.push("Loading usage");
     else if (next.state === "empty") parts.push("No limits yet, click to open BURNRATE");
@@ -983,16 +425,19 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
     if (mode.showStatus === false) tab.dataset.noStatus = "1"; else delete tab.dataset.noStatus;
     if (mode.tight) tab.dataset.tight = "1"; else delete tab.dataset.tight;
 
+    var lead = next.state === "ready" ? next.primary : null;
+    $("mark").innerHTML = lead ? logo(lead.key) : MARK_SVG;
+    // The pill already says how its own tool is doing. The count is about the others.
+    var others = next.more ? Number(next.more.urgentCount || 0) : 0;
     var badge = $("badge");
-    badge.hidden = !(next.urgentCount > 0);
-    badge.textContent = next.urgentCount || "";
-    badge.setAttribute("aria-label", next.urgentCount + " about to run out");
+    badge.hidden = !others;
+    badge.textContent = others || "";
+    badge.setAttribute("aria-label", others + " more about to run out");
 
     var pillMain = $("pillMain");
     var spendEl = $("spend");
     var sepEl = $("sep");
     var primaryEl = $("primary");
-    var moreEl = $("more");
     var statusTxt = $("statusTxt");
 
     var showPillMain = next.state !== "error";
@@ -1005,42 +450,32 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
       var showSpend = !!(mode.showSpend && next.spend && next.spend.compact);
       if (showSpend) {
         spendEl.hidden = false;
-        spendEl.style.width = Number(layout.spendWidth || 46) + "px";
         spendEl.textContent = next.spend.compact;
       } else {
         spendEl.hidden = true;
         spendEl.textContent = "";
       }
 
-      var showPrimary = next.state === "ready" && !!next.primary;
+      var showPrimary = !!lead;
+      $("expand").toggleAttribute("hidden", !mode.showExpand);
       var showStatusText = next.state === "loading" || next.state === "empty";
       sepEl.hidden = !(showSpend && (showPrimary || next.state === "empty"));
 
       if (showPrimary) {
-        var p = next.primary;
+        var p = lead;
         primaryEl.hidden = false;
         primaryEl.className = "primary l-" + esc(p.level);
         primaryEl.style.width = Number(layout.primaryWidth || 100) + "px";
-        var stHtml = (mode.showStatus !== false && p.shortStatus) ? '<span class="pst">' + esc(p.shortStatus) + "</span>" : "";
-        primaryEl.innerHTML = logo(p.key) + '<span class="ptxt"><b class="pbig">' + esc(p.pillBig || p.big) + "</b>" + stHtml + "</span>";
+        var name = p.level === "idle" ? "" : '<span class="pname">' + esc(p.brief || p.name) + " \u00b7 </span>";
+        primaryEl.innerHTML = '<span class="ptxt">' + name + '<b class="pbig">' + esc(pillWords(p, mode.compact)) + "</b></span>" +
+          (layout.line ? '<span class="pline" aria-hidden="true">' + pillLine(p) + "</span>" : "");
       } else {
         primaryEl.hidden = true;
         primaryEl.innerHTML = "";
       }
 
-      if (showPrimary && next.more && next.more.count > 0) {
-        moreEl.hidden = false;
-        moreEl.style.width = Number(layout.moreWidth || 34) + "px";
-        moreEl.classList.toggle("urgent", next.more.severity === "soon");
-        moreEl.innerHTML = '<span class="more-chip">+' + esc(next.more.count) + "</span>";
-      } else {
-        moreEl.hidden = true;
-        moreEl.innerHTML = "";
-      }
-
       if (showStatusText) {
         statusTxt.hidden = false;
-        statusTxt.style.width = next.state === "loading" ? "92px" : (mode.compact ? "84px" : "116px");
         statusTxt.textContent = next.state === "loading" ? "Loading\u2026" : (mode.compact ? "No limits" : "No limits yet");
       } else {
         statusTxt.hidden = true;
@@ -1054,6 +489,7 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
       chip.title = next.error.message ? next.error.text + " \u2014 " + next.error.message : next.error.text;
       chip.setAttribute("aria-label", next.error.text);
       var chipText = mode.chip === "icon" ? "" : mode.chip === "code" ? (next.error.code || "") : next.error.text;
+      chip.style.width = Number(layout.chipWidth || 32) - (mode.chip === "full" ? 0 : 8) + "px";
       chip.innerHTML = WARN + (chipText ? "<span>" + esc(chipText) + "</span>" : "");
     } else {
       chip.hidden = true;
@@ -1073,40 +509,36 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
   function canShowCard(s) {
     return !!(s && s.state !== "loading");
   }
+  function line(label, value, note, cls) {
+    return '<div class="row"><span>' + label + (note ? " <small>" + esc(note) + "</small>" : "") + '</span><span class="stat ' + (cls || "") + '">' + esc(value) + "</span></div>";
+  }
+  /* What the pill's own tool is doing: how much is left, when it runs out, when it is back and what covers the gap. */
+  function leadHtml(p, single) {
+    var m = p.moment, value = p.exact;
+    if (p.level === "idle") value = p.status || "Awaiting reading";
+    else if (/%$/.test(value)) value = p.level === "out" ? "Out" : value + " left";
+    var out = line("<b>" + esc(p.label) + "</b>", value, single && p.plan ? p.plan : p.windowTag === "Balance" ? "" : p.windowTag, p.level === "idle" ? "is-muted" : "l-" + esc(p.level));
+    if (m && m.kind === "out") out += line("Estimated run-out", when(Date.parse(m.at)));
+    if (m) out += line("Back", m.backAt ? when(Date.parse(m.backAt)) : "No refill time", "", m.backAt ? "" : "is-muted");
+    else if (p.level !== "idle" && p.resetAt) out += line("Refills", when(Date.parse(p.resetAt)));
+    else if (p.level === "balance" && p.shortStatus) out += line("Lasts at this pace", p.shortStatus.replace("~", "about "));
+    if (p.backup) {
+      out += '<button class="row" type="button" data-open="backup"><b>Backup</b><span class="val">' + logo(p.backup.key) + "<span>" + esc(p.backup.name) + "</span>" + NEXT_SVG + "</span></button>";
+    }
+    return out;
+  }
   function windowHtml(r) {
-    if (r.muted) {
-      return '<div class="pw muted"><div class="pl"><span>' + esc(r.label) + '</span><b>\u2014</b></div><div class="pr"><span>' + esc(r.note) + "</span></div></div>";
-    }
-    var pace = "";
-    if (r.pace) {
-      pace = '<p class="pc ' + esc(r.pace.level) + '">' + (r.pace.level === "ok" ? CHECK : WARN) + "<span>" + esc(r.pace.text) + "</span></p>";
-    }
-    return '<div class="pw l-' + esc(r.level) + '"><div class="pl"><span>' + esc(r.label) + "</span><b>" + esc(r.leftPct) + '% left</b></div>' +
-      '<span class="pb"><i style="width:' + Number(r.leftPct) + '%"></i></span>' +
-      '<div class="pr"><span>' + esc(r.resets) + "</span><span>" + esc(r.usedPct) + "% used</span></div>" + pace + "</div>";
+    if (r.muted) return line(esc(r.label), r.note, "", "is-muted");
+    var late = r.pace && r.pace.level !== "ok";
+    return line(esc(r.label), r.leftPct + "% left", r.resets, "l-" + esc(r.level)) + (late ? '<p class="pc">' + esc(r.pace.text) + "</p>" : "");
   }
   function overviewRowHtml(item) {
-    var tag = item.windowTag ? ' <span class="ov-tag">(' + esc(item.windowTag) + ")</span>" : "";
-    var bar = (!item.muted && item.level !== "balance")
-      ? '<span class="ov-bar"><i style="width:' + Number(item.fuel || 0) + '%"></i></span>'
-      : "";
-    return '<div class="ov-row l-' + esc(item.level) + '">' +
-      '<div class="ov-line">' + logo(item.key) +
-      '<span class="ov-name"><b>' + esc(item.title) + "</b>" + tag + "</span>" +
-      '<span class="ov-stat l-' + esc(item.level) + '">' + esc(item.cardStatus || item.status) + "</span></div>" +
-      bar + "</div>";
+    var m = item.moment;
+    var stat = m ? m.kind + " " + when(Date.parse(m.at)) : /%$/.test(item.exact) ? item.exact + " left" : item.level === "idle" ? item.status : item.exact;
+    return '<div class="row ov-row">' + logo(item.key) + "<span><b>" + esc(item.label) + "</b>" + (item.windowTag && item.windowTag !== "Balance" ? " <small>" + esc(item.windowTag) + "</small>" : "") + "</span>" +
+      '<span class="stat ' + (item.level === "idle" ? "is-muted" : "l-" + esc(item.level)) + '">' + esc(stat) + "</span></div>";
   }
   function cardHtml(s) {
-    var head = "";
-    if (s.spend && s.spend.exact) {
-      head = '<div class="card-head"><div class="ch-left"><span class="ch-val">' + esc(s.spend.exact) +
-        '</span><span class="ch-lbl">today</span></div>' +
-        (s.spend.meta ? '<span class="ch-meta">' + esc(s.spend.meta) + "</span>" : "") + "</div>";
-    } else {
-      head = '<div class="card-head"><div class="ch-left"><span class="ch-val">BURNRATE</span></div>' +
-        '<span class="ch-meta">Usage limits</span></div>';
-    }
-
     var errBanner = "";
     if (s.error) {
       var detail = s.error.message && s.error.message !== s.error.text ? s.error.message : s.error.text;
@@ -1115,33 +547,23 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
 
     var body = "";
     var ov = s.overview || {};
-    var hi = ov.highlighted || [];
-    var rest = ov.rest || [];
-    if (ov.single && hi.length === 1) {
-      var seg = hi[0];
-      var c = seg.card || {};
-      var rows = (c.rows || []).map(windowHtml).join("");
-      if (c.balance) {
-        rows += '<div class="pw"><div class="pl"><span>Balance</span><span class="bal">$' + esc(Number(c.balance.amount || 0).toFixed(2)) +
-          '</span></div><div class="pr"><span>' + esc(c.balance.summary) + "</span></div></div>";
+    var p = s.state === "ready" ? s.primary : null;
+    if (p) {
+      body = leadHtml(p, ov.single);
+      if (ov.single) {
+        body += ((p.card || {}).rows || []).filter(function (r) { return r.label !== p.windowLabel; }).map(windowHtml).join("");
       }
-      if (!rows) rows = '<div class="pw"><div class="pr"><span>' + esc(seg.status || c.summary || "Awaiting reading") + "</span></div></div>";
-      body = '<div class="ph">' + logo(seg.key) + "<div><b>" + esc(seg.title) + "</b><small>" + esc(seg.plan) + "</small></div></div>" + rows;
-    } else if (hi.length > 0) {
-      var listHtml = hi.map(overviewRowHtml).join("");
-      var restHtml = "";
+      body += (ov.highlighted || []).filter(function (it) { return it.key !== p.key; }).map(overviewRowHtml).join("");
+      var rest = (ov.rest || []).filter(function (it) { return it.key !== p.key; });
       if (rest.length > 0) {
-        var mutedCls = ov.restStatus === "Idle" ? " is-muted" : "";
-        restHtml = '<button class="ov-rest-btn" type="button" data-toggle-rest aria-expanded="' + (restExpanded ? "true" : "false") + '">' +
-          '<span class="ov-rest-lbl">' + esc(ov.restSummary) + '</span>' +
-          '<span class="ov-rest-st' + mutedCls + '">' + esc(ov.restStatus) + CHEV_SVG + "</span></button>";
+        body += '<button class="row" type="button" data-toggle-rest aria-expanded="' + (restExpanded ? "true" : "false") + '">' +
+          "<span>" + esc(rest.length === (ov.rest || []).length ? ov.restSummary : rest.length + (rest.length === 1 ? " other tool" : " other tools")) + '</span><span class="val' + (ov.restMuted ? " is-muted" : "") + '"><span>' + esc(ov.restStatus) + "</span>" + CHEV_SVG + "</span></button>";
         if (restExpanded) {
-          restHtml += '<div class="ov-rest-list">' + rest.map(function (it) {
-            return '<div class="rest-row">' + logo(it.key) + "<b>" + esc(it.title) + '</b><span class="l-' + esc(it.level) + '">' + esc(it.text) + "</span></div>";
+          body += '<div class="more-list ov-rest-list">' + rest.map(function (it) {
+            return '<div class="row rest-row">' + logo(it.key) + "<b>" + esc(it.label) + '</b><span class="stat is-muted">' + esc(it.text) + "</span></div>";
           }).join("") + "</div>";
         }
       }
-      body = '<div class="ov-list">' + listHtml + restHtml + "</div>";
     } else if (s.state === "empty") {
       body = '<div class="card-empty">No provider limits connected yet. Open BURNRATE to add a source.</div>';
     }
@@ -1150,40 +572,34 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
     var opts = s.pillOptions || [];
     if (opts.length > 0 && s.state === "ready") {
       var activeId = s.pillLimit || "";
-      var pillLbl = s.pillLabel || "Auto";
-      var pinCls = s.pillPinned ? " is-pinned" : "";
-      pickerHtml = '<div class="pill-cfg">' +
-        '<button class="pill-cfg-btn" type="button" data-toggle-picker aria-expanded="' + (pickerExpanded ? "true" : "false") + '">' +
-          '<span class="pill-cfg-lbl">' + PIN_SVG + "<span>Pill limit</span></span>" +
-          '<span class="pill-cfg-val' + pinCls + '"><span>' + esc(pillLbl) + "</span>" + CHEV_SVG + "</span>" +
-        "</button>";
+      pickerHtml = '<button class="row" type="button" data-toggle-picker aria-expanded="' + (pickerExpanded ? "true" : "false") + '">' +
+        '<span>Pill limit</span><span class="val"><span>' + esc(s.pillLabel || "Auto") + "</span>" + CHEV_SVG + "</span></button>";
       if (pickError) pickerHtml += '<div class="card-err" role="alert">Could not save the pill limit. Try again.</div>';
       if (pickerExpanded) {
         var autoActive = !activeId;
-        var itemsHtml = '<button class="pick-row' + (autoActive ? " is-active" : "") + '" type="button" data-pick-limit="">' +
-          '<span class="pick-auto-ico" aria-hidden="true">' + AUTO_SVG + "</span>" +
-          '<span class="pick-name"><b>Auto</b> <span class="ov-tag">(most urgent)</span></span>' +
+        var itemsHtml = '<button class="row pick-row' + (autoActive ? " is-active" : "") + '" type="button" data-pick-limit="">' +
+          '<span class="pick-ico" aria-hidden="true">' + AUTO_SVG + "</span>" +
+          "<span><b>Auto</b> <small>most urgent</small></span>" +
           '<span class="pick-check">' + (autoActive ? CHECK : "") + "</span></button>";
         itemsHtml += opts.map(function (o) {
           var isAct = activeId === o.id;
-          return '<button class="pick-row' + (isAct ? " is-active" : "") + '" type="button" data-pick-limit="' + esc(o.id) + '">' +
+          return '<button class="row pick-row' + (isAct ? " is-active" : "") + '" type="button" data-pick-limit="' + esc(o.id) + '">' +
             logo(o.key) +
-            '<span class="pick-name"><b>' + esc(o.title) + '</b> <span class="ov-tag">(' + esc(o.windowLabel) + ")</span></span>" +
-            '<span class="pick-stat l-' + esc(o.level) + '">' + esc(o.stat) + "</span>" +
+            "<span><b>" + esc(o.label) + "</b> <small>" + esc(o.windowTag || o.windowLabel) + "</small></span>" +
+            '<span class="stat is-muted">' + esc(o.stat) + "</span>" +
             '<span class="pick-check">' + (isAct ? CHECK : "") + "</span></button>";
         }).join("");
-        pickerHtml += '<div class="pill-picker-list">' + itemsHtml + "</div>";
+        pickerHtml += '<div class="more-list pill-picker-list">' + itemsHtml + "</div>";
       }
-      pickerHtml += "</div>";
     }
 
-    var spinCls = refreshing ? " spinning" : "";
+    var spend = s.spend && s.spend.exact ? s.spend : null;
     var refLabel = refreshing ? "Refreshing\u2026" : "Refresh now";
-    var foot = '<div class="card-foot">' +
-      '<button class="foot-open" type="button" data-open>Open full BURNRATE <span class="open-arrow" aria-hidden="true">\u2197</span></button>' +
-      '<button class="foot-refresh' + spinCls + '" type="button" data-refresh>' + REFRESH_SVG + "<span>" + esc(refLabel) + "</span></button>" +
-      "</div>";
-    return head + errBanner + body + pickerHtml + foot;
+    var foot = '<div class="card-foot"><button class="foot-open" type="button" data-open="today" title="' + esc(spend && spend.meta ? spend.meta : "Open BURNRATE") + '">' +
+      (spend ? '<b class="ch-val">' + esc(s.spend.exact) + '</b><span class="ch-lbl">today</span>' : "<b>Open BURNRATE</b>") +
+      '<span class="mini-bars" aria-hidden="true">' + ((spend && spend.bars) || []).map(function (h) { return '<i style="height:' + Number(h) + '%"></i>'; }).join("") + "</span>" + NEXT_SVG + "</button>" +
+      '<button class="foot-refresh' + (refreshing ? " spinning" : "") + '" type="button" data-refresh title="' + refLabel + '" aria-label="' + refLabel + '">' + REFRESH_SVG + "</button></div>";
+    return errBanner + body + pickerHtml + foot;
   }
 
   var fillSeq = 0;
@@ -1195,9 +611,12 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
     var html = cardHtml(state);
     if (card.dataset.html !== html) {
       var token = focusToken();
+      var list = card.querySelector(".pill-picker-list");
+      var listTop = list ? list.scrollTop : 0;
       rebuilding = true;
       card.innerHTML = html;
       card.dataset.html = html;
+      if (listTop && (list = card.querySelector(".pill-picker-list"))) list.scrollTop = listTop;
       restoreFocus(token);
       rebuilding = false;
     }
@@ -1206,7 +625,7 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
     card.classList.remove("is-closing");
     $("cardWrap").hidden = false;
     var layout = state.layout || {};
-    var cardW = layout.cardWidth || 356;
+    var cardW = layout.cardWidth || 316;
     card.style.width = cardW + "px";
     var pillW = layout.width || cardW;
     var cardLeft = pillW > cardW ? Math.max(0, Math.round((pillW - cardW) / 2)) : 0;
@@ -1320,17 +739,6 @@ body.up .card.is-entering .ov-row { animation: rowGlideUp 220ms var(--spring) bo
     showCard();
   });
   $("chip").addEventListener("click", function () { call("open_full"); });
-  $("refresh").addEventListener("mouseenter", function () {
-    if (cardOpen || $("card").classList.contains("is-closing")) {
-      clearTimeout(hideTimer);
-      if ($("card").classList.contains("is-closing")) showCard();
-    }
-  });
-  $("refresh").addEventListener("click", function (e) {
-    e.stopPropagation();
-    triggerRefresh();
-  });
-
   $("cardWrap").addEventListener("mouseenter", function () {
     clearTimeout(hideTimer);
     if ($("card").classList.contains("is-closing")) showCard();

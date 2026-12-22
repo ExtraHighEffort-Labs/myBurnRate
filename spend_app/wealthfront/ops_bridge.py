@@ -874,6 +874,44 @@ class _OpsBridgeMixin:
             LOGGER.debug("Support bundle export failed", exc_info=True)
             return self._bundle_result(error="Could not create support bundle.")
 
+    def save_runs(self, query: dict | None = None) -> dict:
+        """Write the runs of one Spend figure to a CSV file the person picks."""
+        from spend_app.spend_runs import MAX_EXPORT, runs_csv
+
+        if self._window is None:
+            return {"ok": False, "error": "Window is not ready to save a file."}
+        fetched = self.fetch_runs({**(query if isinstance(query, dict) else {}), "limit": MAX_EXPORT})
+        if not fetched["ok"]:
+            return fetched
+        report = fetched["report"]
+        runs = report["runs"]
+        if not runs:
+            return {"ok": False, "error": "There are no runs to save."}
+        prev_busy = self._ui_busy
+        self._ui_busy = True
+        try:
+            import webview
+
+            selected = self._window.create_file_dialog(
+                webview.FileDialog.SAVE,
+                save_filename=f"burnrate-runs-{datetime.now(UTC).strftime('%Y%m%d')}.csv",
+                file_types=("CSV files (*.csv)",),
+            )
+        except (ImportError, OSError, AttributeError, RuntimeError) as exc:
+            LOGGER.debug("Run history save dialog skipped: %s", exc)
+            return {"ok": False, "error": "Could not open save dialog."}
+        finally:
+            self._ui_busy = prev_busy
+        chosen = selected if isinstance(selected, str) else (selected or [""])[0]
+        if not str(chosen or "").strip():
+            return {"ok": False, "cancelled": True}
+        try:
+            # The byte order mark makes Excel read the names as UTF-8.
+            Path(str(chosen).strip()).write_text(runs_csv(runs), encoding="utf-8-sig", newline="")
+        except OSError:
+            return {"ok": False, "error": "Could not save the file there."}
+        return {"ok": True, "saved": len(runs), "total": report.get("runCount") or len(runs)}
+
     def connect_all_detected(self) -> dict:
         if self._demo:
             return {
@@ -1098,6 +1136,16 @@ class _OpsBridgeMixin:
             ),
         }
 
+    def get_comparison_rates(self) -> dict:
+        """List prices of a few current models, for Spend's what-if amounts."""
+        try:
+            result = self._safe_request("/api/spend/rates", client=self._ensure_ready())
+            if isinstance(result, dict) and isinstance(result.get("models"), list):
+                return {"ok": True, "models": result["models"]}
+        except (DesktopError, OSError, RuntimeError, ValueError, KeyError, TypeError):
+            pass
+        return {"ok": False, "error": "Could not load model prices."}
+
     def refresh_pricing(self) -> dict:
         if self._demo:
             return {
@@ -1136,6 +1184,7 @@ class _OpsBridgeMixin:
                 "remainingUnpriced": int(res.get("remainingUnpriced") or 0),
                 "expiringSoon": list(res.get("expiringSoon") or []),
                 "updateAvailable": bool(res.get("updateAvailable") or cached_update),
+                "feed": str(res.get("feed") or ""),
                 "error": None,
             }
         except DesktopError as exc:

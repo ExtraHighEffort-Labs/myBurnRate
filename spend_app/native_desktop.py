@@ -1805,117 +1805,139 @@ class NativeClient:
             return {"ok": True, "port": self.port}
 
 
+# One sample day of usage. The tokens are what each value buys at that model's list price.
+# Tool, model, name, exact price, value, fresh input, cache writes, cached input, output, runs.
+_DEMO_MODELS = (
+    ("claude-code", "claude-opus-5-6", "Claude Opus 5.6", True, 34.40, 1_513_000, 757_000, 21_941_000, 1_009_000, 12),
+    ("claude-code", "claude-sonnet-5-6", "Claude Sonnet 5.6", True, 17.70, 1_680_000, 840_000, 17_427_000, 1_050_000, 10),
+    ("codex", "gpt-6.3-astra", "GPT-6.3 Astra", True, 41.82, 1_631_000, 0, 12_605_000, 593_000, 19),
+    ("opencode", "zcode:glm-5.4", "GLM-5.4", False, 18.60, 4_895_000, 0, 24_474_000, 1_224_000, 11),
+    ("muse", "muse:muse-wonder-1.0", "Muse Wonder 1.0", False, 9.72, 893_000, 0, 5_230_000, 255_000, 7),
+    ("grok", "xai:grok-4.7", "Grok 4.7", False, 5.10, 765_000, 0, 4_080_000, 255_000, 4),
+)
+# Not used today, but used in the last 7 days: the Today view shows a measured zero today plus these rows as the
+# 7-day fallback. Qoder records credits only (tokens stay 0; value is the pack list value of its credits at
+# $20 / 1,500 credits).
+_DEMO_WEEK_MODELS = (
+    ("antigravity", "antigravity:gemini-3.8-flash-high", "Gemini 3.8 Flash High", False, 79.10, 48_000_000, 0, 8_000_000, 5_200_000, 160),
+    ("antigravity", "antigravity:claude-sonnet-4-6", "Claude Sonnet 4.6", False, 39.30, 24_000_000, 0, 4_000_000, 3_200_000, 80),
+    ("openrouter", "openrouter:qwen/qwen4-35b-a3b", "OpenRouter Qwen4 35B A3B", False, 3.35, 14_000_000, 0, 2_600_000, 2_000_000, 42),
+    ("qoder", "qoder:qwen4-max", "Qoder Qwen4 Max", False, 9.80, 0, 0, 0, 0, 48),
+    ("qoder", "qoder:minimax-m4", "Qoder MiniMax M4", False, 7.11, 0, 0, 0, 0, 36),
+    ("qoder", "qoder:mimo-v2.6-pro", "Qoder MiMo V2.6 Pro", False, 1.92, 0, 0, 0, 0, 12),
+)
+_DEMO_TOOLS = {
+    "claude-code": ("Claude Code", "Claude Max"),
+    "codex": ("Codex", "ChatGPT Pro"),
+    "opencode": ("OpenCode", "Z.AI Coding Plan"),
+    "muse": ("Muse Code", "Power Usage"),
+    "grok": ("Grok Build", "SuperGrok"),
+    "antigravity": ("Antigravity", "Google AI"),
+    "openrouter": ("OpenRouter", "Pay as you go"),
+    "qoder": ("Qoder", "Credits"),
+}
+# Tool, plan, dollars a month. The two Claude plans draw on the same recorded usage, like two real accounts do.
+_DEMO_PLANS = (
+    ("claude-code", "Claude Max 20x", 200),
+    ("claude-code", "Claude Max 5x", 100),
+    ("codex", "ChatGPT Pro", 200),
+    ("opencode", "Z.AI Coding Plan", 80),
+    ("grok", "SuperGrok", 30),
+    ("muse", "Muse Code Power Usage", 20),
+    ("antigravity", "Google AI Pro", 20),
+    ("copilot", "Copilot Pro", 10),
+)
+_DEMO_PLANS_MONTHLY = sum(amount for _tool, _name, amount in _DEMO_PLANS)
+
+
+def _demo_usage(scale: float, *, week: bool) -> list[tuple]:
+    """The sample day's models at another span. Whole weeks also hold what today did not use."""
+    rows = [(row, scale) for row in _DEMO_MODELS] + ([(row, scale / 4.2) for row in _DEMO_WEEK_MODELS] if week else [])
+    return [
+        (*row[:4], round(row[4] * by, 2), *(round(n * by) for n in row[5:9]), max(1, round(row[9] * max(by, 0.25))))
+        for row, by in rows
+    ]
+
+
+def _demo_plans(tools: list[dict], span_hours: float) -> tuple[dict, list[dict]]:
+    values = {row["key"]: row for row in tools}
+    subscriptions, by_tool = [], {}
+    for tool, name, amount in _DEMO_PLANS:
+        used = values.get(tool)
+        accrued = round(amount / 30 * span_hours / 24, 2)
+        by_tool[tool] = round(by_tool.get(tool, 0) + accrued, 2)
+        subscriptions.append(
+            {
+                "name": name,
+                "toolKey": tool,
+                "amountUsd": amount,
+                "cadence": "monthly",
+                "note": "",
+                "monthlyEquivalent": amount,
+                "planState": None,
+                "comparison": {
+                    "valueUsd": used["valueUsd"] if used else None,
+                    "events": used["events"] if used else 0,
+                    "complete": True,
+                    "accruedUsd": accrued,
+                },
+            }
+        )
+    accrued = round(sum(by_tool.values()), 2)
+    covered = [values[tool] for tool in by_tool if tool in values]
+    value = round(sum(row["valueUsd"] for row in covered), 2)
+    return {
+        "accruedUsd": accrued,
+        "accruedByTool": by_tool,
+        "multiple": round(value / accrued, 2),
+        "basis": "ratio",
+        "reference": {"valueUsd": value, "events": sum(row["events"] for row in covered), "complete": True},
+        "method": "Sample plan cost accrued over the same span.",
+    }, subscriptions
+
+
 def demo_report(period="today", machine="all") -> dict:
-    rows = []
-    for key, name, count, value in (
-        ("claude-code", "Claude Code", 2_900_000, 52.10),
-        ("codex", "Codex", 3_100_000, 41.82),
-        ("opencode", "OpenCode", 1_400_000, 18.60),
-        ("muse", "Muse Code", 700_000, 9.72),
-        ("grok", "Grok Build", 100_000, 5.10),
-    ):
-        row = {
+    scale = {"today": 1.0, "week": 4.2, "month": 9.6, "all": 42.0}[period]
+    tools: dict[str, dict] = {}
+    for tool, key, name, _exact, value, fresh, writes, cached, output, runs in _demo_usage(scale, week=period != "today"):
+        model = {
             "key": key,
             "name": name,
-            "tokens": count,
+            "tokens": fresh + writes + cached + output,
             "valueUsd": value,
             "complete": True,
-            "events": 10,
+            "events": runs * 6,
             "unpricedEvents": 0,
-            "organization": False,
-            "input": int(count * 0.4),
-            "cached": int(count * 0.5),
-            "writes": 0,
-            "output": int(count * 0.1),
+            "input": fresh,
+            "cached": cached,
+            "writes": writes,
+            "output": output,
             "unclassified": 0,
             "reasoning": None,
             "reasoningComplete": False,
         }
-        row["models"] = [{**row, "key": key + ":sample", "name": "Example model"}]
-        rows.append(row)
-    if period != "today":
-        # Not used today, but used in the last 7 days: the Today view shows
-        # a measured zero today plus these rows as the 7-day fallback.
-        # Qoder records credits only (tokens stay 0; value is the pack list
-        # value of its credits at $20 / 1,500 credits).
-        for extra in (
-            {
-                "key": "antigravity",
-                "name": "Antigravity",
-                "tokens": 92_400_000,
-                "valueUsd": 118.40,
-                "complete": True,
-                "events": 240,
-                "unpricedEvents": 0,
-                "organization": False,
-                "input": 72_000_000,
-                "cached": 12_000_000,
-                "writes": 0,
-                "output": 8_400_000,
-                "unclassified": 0,
-                "reasoning": None,
-                "reasoningComplete": False,
-                "models": [
-                    {"key": "antigravity:gemini-3.8-flash-high", "name": "Gemini 3.8 Flash High", "tokens": 61_200_000, "valueUsd": 79.10, "input": 48_000_000, "cached": 8_000_000, "writes": 0, "output": 5_200_000, "events": 160, "unpricedEvents": 0, "complete": True, "reasoning": None},
-                    {"key": "antigravity:claude-sonnet-4-6", "name": "Claude Sonnet 4.6", "tokens": 31_200_000, "valueUsd": 39.30, "input": 24_000_000, "cached": 4_000_000, "writes": 0, "output": 3_200_000, "events": 80, "unpricedEvents": 0, "complete": True, "reasoning": None},
-                ],
-            },
-            {
-                "key": "openrouter",
-                "name": "OpenRouter",
-                "tokens": 18_600_000,
-                "valueUsd": 3.35,
-                "complete": True,
-                "events": 42,
-                "unpricedEvents": 0,
-                "organization": False,
-                "input": 14_000_000,
-                "cached": 2_600_000,
-                "writes": 0,
-                "output": 2_000_000,
-                "unclassified": 0,
-                "reasoning": None,
-                "reasoningComplete": False,
-                "models": [
-                    {"key": "openrouter:qwen/qwen4-35b-a3b", "name": "OpenRouter Qwen4 35B A3B", "tokens": 18_600_000, "valueUsd": 3.35, "input": 14_000_000, "cached": 2_600_000, "writes": 0, "output": 2_000_000, "events": 42, "unpricedEvents": 0, "complete": True, "reasoning": None},
-                ],
-            },
-            {
-                "key": "qoder",
-                "name": "Qoder",
-                "tokens": 0,
-                "valueUsd": 18.8267,
-                "complete": True,
-                "events": 96,
-                "unpricedEvents": 0,
-                "organization": False,
-                "input": 0,
-                "cached": 0,
-                "writes": 0,
-                "output": 0,
-                "unclassified": 0,
-                "reasoning": None,
-                "reasoningComplete": False,
-                "models": [
-                    {"key": "qoder:qwen4-max", "name": "Qoder Qwen4 Max", "tokens": 0, "valueUsd": 9.80, "input": 0, "cached": 0, "writes": 0, "output": 0, "events": 48, "unpricedEvents": 0, "complete": True, "reasoning": None},
-                    {"key": "qoder:minimax-m4", "name": "Qoder MiniMax M4", "tokens": 0, "valueUsd": 7.11, "input": 0, "cached": 0, "writes": 0, "output": 0, "events": 36, "unpricedEvents": 0, "complete": True, "reasoning": None},
-                    {"key": "qoder:mimo-v2.6-pro", "name": "Qoder MiMo V2.6 Pro", "tokens": 0, "valueUsd": 1.9167, "input": 0, "cached": 0, "writes": 0, "output": 0, "events": 12, "unpricedEvents": 0, "complete": True, "reasoning": None},
-                ],
-            },
-        ):
-            rows.append(extra)
-    # Sample spans and a $200/month plan set give a plausible same-span ratio.
-    span_hours = {"today": 10.0, "week": 168.0, "month": 312.0, "all": 1440.0}[period]
-    accrued = round(200 / 30 * span_hours / 24, 2)
+        row = tools.get(tool)
+        if row is None:
+            tools[tool] = {**model, "key": tool, "name": _DEMO_TOOLS[tool][0], "organization": False, "models": [model]}
+            continue
+        row["models"].append(model)
+        for field in ("tokens", "events", "input", "cached", "writes", "output"):
+            row[field] += model[field]
+        row["valueUsd"] = round(row["valueUsd"] + value, 2)
+    rows = list(tools.values())
+    total_usd = round(sum(row["valueUsd"] for row in rows), 2)
+    total_tokens = sum(row["tokens"] for row in rows)
+    span_hours = _DEMO_SPAN_HOURS[period]
+    plans, subscriptions = _demo_plans(rows, span_hours)
     now = datetime.now(UTC)
     return {
         "period": period,
         "periodLabel": PERIOD_LABELS[period],
         "scope": "all-computers",
         "total": {
-            "valueUsd": 127.34,
-            "tokens": 8_200_000,
-            "events": 50,
+            "valueUsd": total_usd,
+            "tokens": total_tokens,
+            "events": sum(row["events"] for row in rows),
             "complete": True,
             "unpricedEvents": 0,
         },
@@ -1924,37 +1946,108 @@ def demo_report(period="today", machine="all") -> dict:
         "generatedAt": now.isoformat(),
         "activeFrom": (now - timedelta(hours=span_hours)).isoformat(),
         "rate": {
-            "perHourUsd": round(127.34 / span_hours, 4),
-            "perDayUsd": round(127.34 / span_hours * 24, 2),
+            "perHourUsd": round(total_usd / span_hours, 4),
+            "perDayUsd": round(total_usd / span_hours * 24, 2),
             "spanHours": span_hours,
             "complete": True,
         },
-        "plans": {
-            "accruedUsd": accrued,
-            "multiple": round(127.34 / accrued, 2),
-            "basis": "ratio",
-            "method": "Sample plan cost accrued over the same span.",
-        },
+        "plans": plans,
+        "subscriptions": subscriptions,
         "machines": [
             {"id": "local", "name": "Desktop", "online": True},
             {"id": "example-laptop", "name": "Laptop", "online": True},
         ],
-        "series": _demo_series(now, span_hours, period),
+        "series": _demo_series(now, span_hours, period, total_usd, total_tokens),
     }
 
 
-def _demo_series(now: datetime, span_hours: float, period: str) -> list[dict]:
+# Project, share of the runs. The last one stands for work outside any project.
+_DEMO_PROJECTS = (("checkout-service", 5), ("mobile-app", 4), ("data-pipeline", 3), ("docs-site", 2), (None, 1))
+_DEMO_SERIES_WEIGHTS = (2, 5, 9, 14, 6, 3, 11, 16, 12, 8, 4, 10)
+_DEMO_SPAN_HOURS = {"today": 10.0, "week": 168.0, "month": 480.0, "all": 1440.0}
+
+
+def _demo_moment(share: float) -> float:
+    """How far into the period the sample chart reached this share of the total."""
+    total, seen = sum(_DEMO_SERIES_WEIGHTS), 0
+    for index, weight in enumerate(_DEMO_SERIES_WEIGHTS):
+        if share * total <= seen + weight:
+            return (index + (share * total - seen) / weight) / len(_DEMO_SERIES_WEIGHTS)
+        seen += weight
+    return 1.0
+
+
+def demo_runs(period="today", start=None, end=None, **filters) -> dict:
+    """The sample period's usage as single runs. They add up to the report and follow its chart."""
+    from decimal import Decimal
+
+    from spend_app.spend_runs import Tally, parse_bounds, summarize
+
+    scale = {"today": 1.0, "week": 4.2, "month": 9.6, "all": 42.0}[period]
+    folders = [name for name, share in _DEMO_PROJECTS for _ in range(share)]
+    parts = []
+    for index, row in enumerate(_demo_usage(scale, week=period != "today")):
+        tool, model, _name, _exact, value, fresh, writes, cached, output, runs = row
+        weights = [1 + (step * 7 + index * 3) % 5 for step in range(runs)]
+        done = 0
+        before = [0, 0, 0, 0, 0]
+        for step, weight in enumerate(weights):
+            done += weight
+            reached = [round(n * done / sum(weights)) for n in (fresh, cached, writes, output, value * 100)]
+            split = [a - b for a, b in zip(reached, before)]
+            before = reached
+            # Every tool's runs are spread over the whole period.
+            parts.append(((step + 0.5) / runs + index * 1e-4, tool, model, folders[(step * 4 + index) % len(folders)], split))
+    parts.sort(key=lambda part: part[0])
+    now = datetime.now(UTC)
+    span = timedelta(hours=_DEMO_SPAN_HOURS[period])
+    first, last = parse_bounds(start, end)
+    total = sum(part[4][4] for part in parts)
+    rows, spent = {}, 0
+    for number, (_order, tool, model, folder, split) in enumerate(parts):
+        ended = now - span * (1 - _demo_moment((spent + split[4] / 2) / total))
+        spent += split[4]
+        if (first and ended < first) or (last and ended >= last):
+            continue
+        tally = Tally()
+        tally.tokens = [*split[:4], 0]
+        tally.value, tally.events = Decimal(split[4]) / 100, 1
+        tally.first, tally.last = ended - timedelta(minutes=4 + number * 13 % 41), ended
+        computer = "m:example-laptop:" if number % 4 == 3 else ""
+        rows[(f"{computer}sample-{number + 1}", tool, folder, model)] = tally
+    report = summarize(rows, {"local": "Desktop", "example-laptop": "Laptop"}, **filters)
+    names = {row[1]: row[2] for row in (*_DEMO_MODELS, *_DEMO_WEEK_MODELS)}
+    for run in report["runs"]:
+        run["modelName"] = names[run["model"]]
+    for row in (*report["models"], *(row for project in report["projects"] for row in project["models"])):
+        row["name"] = names[row["key"]]
+    return {
+        "period": period,
+        "periodLabel": PERIOD_LABELS[period],
+        "from": (first or now - span).isoformat(),
+        "to": (last or now).isoformat(),
+        "timezone": "UTC",
+        "generatedAt": now.isoformat(),
+        "machine": "all",
+        "scope": "all-computers",
+        **report,
+    }
+
+
+def _demo_series(
+    now: datetime, span_hours: float, period: str, total_usd: float, total_tokens: int
+) -> list[dict]:
     # Uneven sample buckets that still sum exactly to the demo total.
-    weights = (2, 5, 9, 14, 6, 3, 11, 16, 12, 8, 4, 10)
+    weights = _DEMO_SERIES_WEIGHTS
     scale = sum(weights)
     step = span_hours / len(weights)
     points, running_usd, running_tok = [], 0.0, 0
     for idx, weight in enumerate(weights):
-        bucket_usd = round(127.34 * weight / scale, 2)
-        bucket_tok = int(8_200_000 * weight / scale)
+        bucket_usd = round(total_usd * weight / scale, 2)
+        bucket_tok = int(total_tokens * weight / scale)
         if idx == len(weights) - 1:
-            bucket_usd = round(127.34 - running_usd, 2)
-            bucket_tok = 8_200_000 - running_tok
+            bucket_usd = round(total_usd - running_usd, 2)
+            bucket_tok = total_tokens - running_tok
         running_usd = round(running_usd + bucket_usd, 2)
         running_tok += bucket_tok
         end = now - timedelta(hours=step * (len(weights) - idx - 1))
@@ -2264,12 +2357,12 @@ def demo_hud_usage() -> dict:
         "generatedAt": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "windowTokens": {
             "claude-code": {
-                "5h": {"tokens": 640_000},
-                "weekly": {"tokens": 9_400_000, "today": {"tokens": 2_900_000}},
+                "5h": {"tokens": 9_400_000},
+                "weekly": {"tokens": 152_300_000, "today": {"tokens": 38_400_000}},
             },
             "claude-code-work": {
-                "5h": {"tokens": 120_000},
-                "weekly": {"tokens": 1_850_000, "today": {"tokens": 410_000}},
+                "5h": {"tokens": 1_800_000},
+                "weekly": {"tokens": 41_700_000, "today": {"tokens": 7_800_000}},
             },
             "opencode-go": {
                 "5h": {"tokens": 210_000},
@@ -2282,16 +2375,16 @@ def demo_hud_usage() -> dict:
                 "monthly": {"tokens": 1_100_000},
             },
             "opencode": {
-                "weekly": {"tokens": 4_600_000, "today": {"tokens": 1_400_000}},
+                "weekly": {"tokens": 128_500_000, "today": {"tokens": 30_600_000}},
             },
             "grok": {
-                "weekly": {"tokens": 390_000, "today": {"tokens": 100_000}},
+                "weekly": {"tokens": 21_400_000, "today": {"tokens": 5_100_000}},
             },
             "codex": {
-                "weekly": {"tokens": 11_200_000, "today": {"tokens": 3_100_000}},
+                "weekly": {"tokens": 62_200_000, "today": {"tokens": 14_800_000}},
             },
             "muse": {
-                "weekly": {"tokens": 1_900_000, "today": {"tokens": 700_000}},
+                "weekly": {"tokens": 26_900_000, "today": {"tokens": 6_400_000}},
             },
         },
     }
@@ -2313,24 +2406,6 @@ _DEMO_WINDOW_SCALE = {
     "all": (42.0, "All", 16),
 }
 
-_DEMO_TOOL_DEFS = (
-    ("claude-code", "Claude Code", "Claude Max", True, 2_900_000, 52.10, 62.0, 22),
-    ("codex", "Codex", "ChatGPT Pro", True, 3_100_000, 41.82, 54.0, 19),
-    ("opencode", "OpenCode", "Z.AI Coding Plan", False, 1_400_000, 18.60, 46.0, 11),
-    ("muse", "Muse Code", "Power Usage", False, 700_000, 9.72, 39.0, 7),
-    ("grok", "Grok Build", "SuperGrok", False, 100_000, 5.10, 28.0, 4),
-)
-
-_DEMO_MODEL_DEFS = (
-    ("claude-opus-4-6", "Claude Opus 4.6", "claude-code", True, 34.40, 1_650_000, 64.0, 12),
-    ("claude-sonnet-4-6", "Claude Sonnet 4.6", "claude-code", True, 17.70, 1_250_000, 59.0, 10),
-    ("gpt-5.3-codex", "GPT-5.3 Codex", "codex", True, 41.82, 3_100_000, 54.0, 19),
-    ("glm-4.7", "GLM-4.7", "opencode", False, 18.60, 1_400_000, 46.0, 11),
-    ("llama-4-maverick", "Llama 4 Maverick", "muse", False, 9.72, 700_000, 39.0, 7),
-    ("grok-4-fast", "Grok 4 Fast", "grok", False, 5.10, 100_000, 28.0, 4),
-)
-
-
 def demo_summary(window_key: str = "1d", tool: str = "all", machine: str = "all") -> dict:
     from spend_app.aggregate import TOOL_COLORS
 
@@ -2339,55 +2414,52 @@ def demo_summary(window_key: str = "1d", tool: str = "all", machine: str = "all"
     use_tool = (tool or "all").strip() or "all"
     now = datetime.now(UTC)
 
+    whole_weeks = win in {"1w", "1mo", "mtd", "ytd", "all"}
+    usage = [row for row in _demo_usage(scale, week=whole_weeks) if use_tool in {"all", row[0]}]
+
+    def cache_pct(rows: list[tuple]) -> float | None:
+        prompt = sum(fresh + writes + cached for *_, fresh, writes, cached, _output, _runs in rows)
+        return round(sum(row[7] for row in rows) / prompt * 100, 1) if prompt else None
+
     tool_rows = []
-    for key, name, plan, exact, tok, val, cache_pct, runs in _DEMO_TOOL_DEFS:
-        if use_tool != "all" and key != use_tool:
-            continue
-        t_tok = max(1, int(round(tok * scale)))
-        t_val = round(val * scale, 2)
+    for key in dict.fromkeys(row[0] for row in usage):
+        name, plan = _DEMO_TOOLS[key]
+        rows = [row for row in usage if row[0] == key]
+        exact = all(row[3] for row in rows)
         tool_rows.append(
             {
                 "key": key,
                 "name": name,
                 "plan": plan,
                 "color": TOOL_COLORS.get(key, "#4840bb"),
-                "tokens": t_tok,
-                "value": t_val,
+                "tokens": sum(sum(row[5:9]) for row in rows),
+                "value": round(sum(row[4] for row in rows), 2),
                 "isExact": exact,
                 "valueMarker": "" if exact else "≈",
-                "cachePct": cache_pct,
-                "runs": max(1, int(round(runs * max(scale, 0.25)))),
+                "cachePct": cache_pct(rows),
+                "runs": sum(row[9] for row in rows),
             }
         )
-
-    model_rows = []
-    for key, name, t_key, exact, val, tok, cache_pct, runs in _DEMO_MODEL_DEFS:
-        if use_tool != "all" and t_key != use_tool:
-            continue
-        m_tok = max(1, int(round(tok * scale)))
-        m_val = round(val * scale, 2)
-        model_rows.append(
-            {
-                "key": key,
-                "name": name,
-                "toolKey": t_key,
-                "value": m_val,
-                "isExact": exact,
-                "valueMarker": "" if exact else "≈",
-                "tokens": m_tok,
-                "cachePct": cache_pct,
-                "runs": max(1, int(round(runs * max(scale, 0.25)))),
-            }
-        )
+    model_rows = [
+        {
+            "key": row[1],
+            "name": row[2],
+            "toolKey": row[0],
+            "value": row[4],
+            "isExact": row[3],
+            "valueMarker": "" if row[3] else "≈",
+            "tokens": sum(row[5:9]),
+            "cachePct": cache_pct([row]),
+            "runs": row[9],
+        }
+        for row in usage
+    ]
 
     total_tokens = sum(r["tokens"] for r in tool_rows)
     priced_val = round(sum(r["value"] for r in tool_rows if r["isExact"]), 2)
     pub_val = round(sum(r["value"] for r in tool_rows if not r["isExact"]), 2)
     tracked_val = round(priced_val + pub_val, 2)
-    cached_tok = int(round(total_tokens * 0.50))
-    fresh_tok = int(round(total_tokens * 0.36))
-    output_tok = max(0, total_tokens - cached_tok - fresh_tok)
-    write_tok = int(round(total_tokens * 0.04))
+    fresh_tok, write_tok, cached_tok, output_tok = (sum(row[i] for row in usage) for i in range(5, 9))
     mix_denom = max(1, cached_tok + fresh_tok + output_tok + write_tok)
     prompt_denom = max(1, cached_tok + fresh_tok + write_tok)
     cache_reuse_pct = round(cached_tok / prompt_denom * 100.0, 1) if total_tokens else None
@@ -2470,8 +2542,8 @@ def demo_summary(window_key: str = "1d", tool: str = "all", machine: str = "all"
 
     exact_names = [r["name"] for r in tool_rows if r["isExact"]]
     derived_names = [r["name"] for r in tool_rows if not r["isExact"]]
-    plan_cost = round(200.0 * 0.43, 2)
-    mtd_val = round(tracked_val * (1.0 if win == "mtd" else 2.1), 2)
+    plans = demo_report("month")["plans"]
+    plan_cost, mtd_val = plans["accruedUsd"], plans["reference"]["valueUsd"]
     return {
         "window": {"key": win, "label": win_label, "from": (now - timedelta(days=7)).isoformat(), "to": now.isoformat()},
         "generatedAt": now.isoformat().replace("+00:00", "Z"),
@@ -2491,7 +2563,7 @@ def demo_summary(window_key: str = "1d", tool: str = "all", machine: str = "all"
             "trackedValueMarker": "≈" if derived_names else "",
             "priced": priced_val,
             "publishedRate": pub_val,
-            "subscriptionUsd": 200.0,
+            "subscriptionUsd": float(_DEMO_PLANS_MONTHLY),
             "knownValue": tracked_val,
             "unpricedModels": [],
             "effectiveCostPerMillionTokens": eff_rate,
@@ -2513,7 +2585,7 @@ def demo_summary(window_key: str = "1d", tool: str = "all", machine: str = "all"
         "projected": {
             "value": mtd_val,
             "planCost": plan_cost,
-            "fullMonthPlanCost": 200.0,
+            "fullMonthPlanCost": float(_DEMO_PLANS_MONTHLY),
             "multiple": round(mtd_val / plan_cost, 2) if plan_cost > 0 else None,
             "multipleBasis": "ratio",
             "method": "Month-to-date reference usage versus configured accrual over the same elapsed days. A comparison at published rates, not a bill.",
@@ -2642,6 +2714,20 @@ def demo_entity(
     }
 
 
+# Sample list prices per million tokens for the what-if card.
+_DEMO_RATES = [
+    {"key": key, "name": name, "input": fresh, "cached": cached, "write": write, "output": output}
+    for key, name, fresh, cached, write, output in (
+        ("claude-sonnet-5-6", "Sonnet 5.6", 2.0, 0.10, 2.50, 10.0),
+        ("gpt-6.2-sol", "GPT-6.2 Sol", 2.0, 0.10, 2.50, 10.0),
+        ("zcode:glm-5.4", "GLM-5.4", 1.4, 0.26, 1.40, 4.4),
+        ("claude-haiku-5-5", "Haiku 5.5", 0.1, 0.01, 0.125, 0.5),
+        ("claude-opus-5-6", "Opus 5.6", 4.0, 0.20, 5.0, 20.0),
+        ("xai:grok-4.7", "Grok 4.7", 2.0, 0.50, 2.0, 6.0),
+    )
+]
+
+
 class DemoClient:
     def ensure_service(self):
         pass
@@ -2679,6 +2765,19 @@ class DemoClient:
                     (qs.get("tool") or [""])[0],
                 )
             )
+        if path.startswith("/api/spend/runs"):
+            from urllib.parse import parse_qs, urlsplit
+
+            query = {
+                key: values[0]
+                for key, values in parse_qs(urlsplit(path).query, keep_blank_values=True).items()
+                if key in ("period", "start", "end", "tool", "model", "project", "limit")
+            }
+            if "limit" in query:
+                query["limit"] = int(query["limit"])
+            return demo_runs(**query)
+        if path.startswith("/api/spend/rates"):
+            return {"models": copy.deepcopy(_DEMO_RATES)}
         if path.startswith("/api/spend/health"):
             return {"status": "ok", "pricingGaps": []}
         if path.startswith("/api/spend/hud/usage"):
@@ -3830,7 +3929,7 @@ def main(
         if smoke_test and os.getenv("GITHUB_ACTIONS") == "true":
             # GitHub Actions Windows runners execute in headless Session 0 where
             # Edge WebView2 has no interactive desktop compositor; verify bundled
-            # Wealthfront HTML, embedded Inter + JetBrains Mono WOFF2, and bridge APIs,
+            # Wealthfront HTML, embedded Inter, Manrope + JetBrains Mono WOFF2, and bridge APIs,
             # then run the native Tk window smoke path.
             from spend_app.tab_window import load_tab_html
             from spend_app.wealthfront_window import DesktopBridge, load_ui_html
@@ -3848,8 +3947,9 @@ def main(
             )
             probe = bridge.fetch_usage("today", "all")
             if (
-                "Inter" not in bundled_html
-                or "JetBrains Mono" not in bundled_html
+                'font-family:"Inter"' not in bundled_html
+                or 'font-family:"Manrope"' not in bundled_html
+                or 'font-family:"JetBrains Mono"' not in bundled_html
                 or "data:font/woff2;base64," not in bundled_html
                 or not probe.get("ok")
             ):

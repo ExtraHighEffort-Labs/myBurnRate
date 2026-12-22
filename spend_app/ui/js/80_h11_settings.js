@@ -507,7 +507,7 @@ window.h11CompleteOnboarding = async function() {
     ss.progressText = "Setup complete.";
     showToast("Setup complete");
     announce("Setup complete");
-    await loadUsage(true, false);
+    await loadUsage(true);
   } else {
     ss.error = (res && res.error) || "Could not finish setup.";
   }
@@ -644,6 +644,8 @@ function h11PaintNotifications() {
   if (state.settingsOpen && state.settingsTab === "general" && !h11PatchNotificationsCard()) {
     if (!patchGeneralSettingsInPlace()) renderSettingsBody();
   }
+  refreshCard();
+  if (document.getElementById("opsMenu").open) paintMenu();
 }
 
 function queueNotification(task) {
@@ -923,7 +925,7 @@ window.h11TriggerSync = async function() {
     st.isError = false;
     st.status = res.triggeredAt ? `Synced at ${h11FormatTime(res.triggeredAt)}.` : "Synced with hub.";
     h11RefreshSyncSurface(true);
-    loadUsage(false, false);
+    loadUsage(false);
   } else {
     st.code = (res && res.code) || "SYNC-201";
     st.isError = true;

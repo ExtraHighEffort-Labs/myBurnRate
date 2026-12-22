@@ -17,6 +17,7 @@ _MACHINE_READ_PATHS = {
     "/api/spend/usage",
     "/api/spend/summary",
     "/api/spend/entity",
+    "/api/spend/runs",
 }
 
 _PUBLIC_ACCOUNT_PATHS = {

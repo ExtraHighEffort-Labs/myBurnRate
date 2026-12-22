@@ -1045,6 +1045,7 @@ def test_bridge_connect_all_detected_and_refresh_pricing(
         "remainingUnpriced": 1,
         "expiringSoon": [{"modelKey": "gemini-2.5", "expiresAt": "2027-01-01T00:00:00Z"}],
         "updateAvailable": True,
+        "feed": "",
         "error": None,
     }
 

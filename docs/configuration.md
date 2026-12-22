@@ -36,7 +36,8 @@ All optional keys are empty by default (copy `.env.example` to `.env` if needed;
 | Variable | Role |
 | --- | --- |
 | `SPEND_DATABASE_PATH` | SQLite path (default `%LOCALAPPDATA%\BURNRATE\spend.db`) |
-| `SPEND_PRICING_PATH` | YAML rate-card directory (packaged default) |
+| `SPEND_PRICING_PATH` | YAML rate-card directory (packaged default); a custom directory turns [live prices](pricing.md#live-prices) off |
+| `BURNRATE_NO_PRICE_FEED` | Set `1` to price with the packaged cards only |
 | `SPEND_TIMEZONE` | IANA timezone for local midnight and calendar windows (default: host zone / `UTC`) |
 | `BURNRATE_PORT` | Default local API port (`17331`) |
 | `OPENAI_ADMIN_KEY` | OpenAI organization usage & cost reporting |

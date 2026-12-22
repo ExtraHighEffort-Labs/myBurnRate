@@ -33,45 +33,61 @@ await document.fonts.ready;
     )
 
 
-@pytest.mark.parametrize("width", [304, 380, 440, 719, 720, 760, 1024])
-def test_overview_filter_chart_and_keyboard_restore_without_fetch(tmp_path, width):
+@pytest.mark.parametrize("width", [304, 380, 440, 685, 686, 1024, 1110])
+def test_overview_look_ahead_and_spend_chart_restore_without_fetch(tmp_path, width):
     html = page("""
-const before=reads(), rows=all('#providerList > .provider-item');
-const held = rows[0];
-const urgent=rows.filter(e=>['out','soon','warn'].includes(e.dataset.level));
-const count=Number($('#attentionCount').textContent);
-$('[data-provider-filter=attention]').click();
-const risk=rows.filter(shown);
-const noDrag=risk.every(e=>!e.querySelector('.provider-row').hasAttribute('aria-keyshortcuts'));
-$('[data-provider-filter=active]').click();
-const inUse=rows.filter(shown);
-$('[data-provider-filter=all]').click();
-const same=rows.every(shown) && held===$('#providerList > .provider-item');
+const aim=$('#ovAim'), map=$('#ovMap');
+const now=()=>[$('#providersTitle').textContent,$('#peekTime').textContent,...all('#providersCard .reading').map(e=>e.textContent)].join('|');
+await wait(30);   // the panes beside Overview fetch on their own
+await settled();
+const before=reads(), resting=now(), cells=all('#providerList > .provider-item'), says=$('#ovSay').textContent;
+aim.focus();
+aim.value='900';aim.dispatchEvent(new Event('input',{bubbles:true}));
+const ahead=now()!==resting && aim.getAttribute('aria-valuetext').startsWith($('#providersTitle').textContent) && map.classList.contains('explore');
+const at=parseFloat(getComputedStyle(map).getPropertyValue('--position'));
+key(aim,'Escape');
+const calm=now()===resting && !map.classList.contains('explore') && aim.value==='0' && document.activeElement===aim;
+const same=cells.length>0 && cells.every(e=>e.isConnected && shown(e)) && $('#ovSay').textContent===says;
+$('[data-hours="168"]').click();
+const zoomed=$('[data-hours="168"]').getAttribute('aria-pressed')==='true' && aim.max===String(168*60);
+const zoomFits=scrollRoot('limits').scrollWidth<=scrollRoot('limits').clientWidth+1;
+$('[data-hours="36"]').click();
+const back=now()===resting && aim.max===String(36*60);
+const beside=shown($('#paneSpend')), third=shown($('#panePlans'));
+const quiet=reads()-before;
+select('spend');await settled();
+const spendReads=reads();
 const amount=$('#heroValue').textContent;
 $('[data-chart-unit=tokens]').click();
-const wrap=$('#chartWrap');
+const volume=$('#heroValue').textContent;
+const wrap=$('#chartWrap'), tip=$('#chartTip');
 wrap.focus();
 key(wrap,'Home');
-const tokens=$('#heroTokensContext').textContent;
+const tokens=tip.textContent, inside=tip.getBoundingClientRect().left>=0 && tip.getBoundingClientRect().right<=innerWidth;
 key(wrap,'Escape');
-const restored=document.activeElement===wrap && $('#heroValue').textContent===amount;
+const restored=document.activeElement===wrap && tip.hidden && $('#heroValue').textContent===volume;
 $('[data-chart-unit=usd]').click();
-const visible=shown($('#usageLeaders'));
-const top=$('#dragHeader').getBoundingClientRect().top;
-const last=$('#dockWrap').getBoundingClientRect().bottom;
-report({same,noDrag, risk:risk.length, count,
-  urgent:urgent.length,filtered:risk.every(e=>urgent.includes(e)),
-  active:inUse.length,allActive:inUse.every(e=>e.dataset.active==='true'),
-  tokens,restored,visible,unit:wrap._unit,reads:reads()-before,
-  overflow:$('#scrollBody').scrollWidth-innerWidth,top,last});
+key(wrap,'Home');
+const usd=tip.textContent;
+key(wrap,'Escape');
+report({ahead,at,calm,same,zoomed,zoomFits,back,beside,third,quiet,amount,volume,tokens,inside,restored,usd,
+  unit:wrap._unit,again:$('#heroValue').textContent,spendReads:reads()-spendReads,
+  spendOverflow:scrollRoot('spend').scrollWidth-scrollRoot('spend').clientWidth,
+  top:$('#dragHeader').getBoundingClientRect().top,
+  last:shown($('#dockWrap')) ? $('#dockWrap').getBoundingClientRect().bottom : null});
 """)
     r = probe(html, width, tmp_path, height=640)
-    assert r["same"] and r["noDrag"] and r["filtered"]
-    assert r["risk"] == r["count"] == r["urgent"] > 0
-    assert r["active"] > 0 and r["allActive"]
-    assert "tokens)" in r["tokens"] and r["restored"] and r["unit"] == "usd"
-    assert r["reads"] == 0 and r["visible"] is (width >= 720)
-    assert r["overflow"] <= 1 and r["top"] == 0 and r["last"] == 640
+    assert r["ahead"] and r["at"] == pytest.approx(900 / (36 * 60) * 100, abs=0.01)
+    assert r["calm"] and r["same"]
+    assert r["zoomed"] and r["zoomFits"] and r["back"]
+    assert (r["beside"], r["third"]) == (width >= 686, width >= 1110)
+    assert r["quiet"] == r["spendReads"] == 0
+    # The figure follows the unit. Pointing at an interval names only that interval.
+    assert r["amount"].startswith("$") and "$" not in r["volume"]
+    assert r["tokens"].endswith(" tokens") and " · $" in r["usd"] and r["inside"]
+    assert r["restored"] and r["unit"] == "usd" and r["again"] == r["amount"]
+    assert r["spendOverflow"] <= 1 and r["top"] == 0
+    assert r["last"] == (None if width >= 1110 else 640)
 
 
 def test_subtotal_coverage_keeps_windows_separate_and_returns_focus(tmp_path):
@@ -89,6 +105,7 @@ def test_subtotal_coverage_keeps_windows_separate_and_returns_focus(tmp_path):
     ]
     html = page(
         """
+select('spend');await settled();
 const pill=$('#subtotalPill');
 pill.focus(); pill.click();
 const panel=$('#pricingExplanation');
@@ -186,8 +203,15 @@ def test_spend_model_search_sort_missing_last_and_one_control_per_result(
     models.append(
         dict(models[0], key="mystery-model", name="Mystery Model", value=None)
     )
+    data = demo_report()
+    data["tools"] = [
+        dict(data["tools"][0], key=key, name=key, models=[dict(m, valueUsd=m["value"], complete=m["value"] is not None) for m in rows])
+        for key in dict.fromkeys(m["toolKey"] for m in models)
+        if (rows := [m for m in models if m["toolKey"] == key])
+    ]
     html = page(
         """
+const named=e=>e.dataset.do.split(':').slice(3).join(':');
 select('spend');await settled();
 const before=reads(), rows=()=>all('.h9-model-row');
 const initial=[rows().length,shown($('#showMoreModels'))];
@@ -196,39 +220,44 @@ const expanded=[rows().length,document.activeElement===rows()[8]];
 key(document,'f',{ctrlKey:true});
 const query=$('#modelQuery'), focus=document.activeElement===query;
 type(query,'CLAUDE local-7');
-const found=rows().map(e=>e.dataset.h9EntityKey);
+const found=rows().map(named);
 type(query,'no match for this');
 const empty=rows().length===0 && shown($('#resetModels'));
 key(query,'Escape');
 $('#showMoreModels').click();
 $('#modelDirection').click();
-const asc=[rows()[0].dataset.h9EntityKey, rows().at(-1).dataset.h9EntityKey];
+const asc=[named(rows()[0]), named(rows().at(-1))];
 $('#modelDirection').click();
-const desc=[rows()[0].dataset.h9EntityKey, rows().at(-1).dataset.h9EntityKey];
+const desc=[named(rows()[0]), named(rows().at(-1))];
+$('#breakdownTabs [data-group="details"]').click();
+await until(()=>shown($('#findUnpriced')));
 $('#findUnpriced').click();
 await wait(20);
-const gaps=rows().map(e=>e.dataset.h9EntityKey);
+const gaps=rows().map(named);
 const inside=shown(rows()[0]) && $('#unpricedOnly').getAttribute('aria-pressed')==='true';
-const chart=$('#h9ChartCard');
-chart.scrollIntoView({block:'start'});
+rows()[0].scrollIntoView({block:'start'});
 const pinned=$('#dragHeader').getBoundingClientRect().top===0 && $('#dockWrap').getBoundingClientRect().bottom===innerHeight;
 report({initial,expanded,focus,found,empty,asc,desc,gaps,inside,pinned,
-   overflow:$('#scrollBody').scrollWidth-innerWidth,extra:reads()-before});
+   overflow:scrollRoot('spend').scrollWidth-scrollRoot('spend').clientWidth,extra:reads()-before});
 """,
         fixture=fixture,
+        data=data,
     )
     r = probe(html, width, tmp_path)
     assert r["initial"] == [8, True] and r["expanded"] == [len(models), True]
     assert r["focus"] and r["found"] == ["local-7"] and r["empty"]
     assert r["asc"] == ["local-0", "mystery-model"]
-    assert r["desc"] == ["gpt-5.3-codex", "mystery-model"]
+    assert r["desc"] == ["gpt-6.3-astra", "mystery-model"]
     assert r["gaps"] == ["mystery-model"] and r["inside"]
-    assert r["extra"] == 0 and r["pinned"] and r["overflow"] <= 1
+    # Only the longer analysis may read anything more, and only once.
+    assert r["extra"] <= 1 and r["pinned"] and r["overflow"] <= 1
 
 
 def test_timeline_modes_read_the_right_total_and_take_one_tab_stop(tmp_path):
     html = page("""
-select('spend');await settled();
+select('spend');
+$('#breakdownTabs [data-group="details"]').click();
+await until(()=>$('#h9ChartHits button'));await settled();
 const bars=$('#h9StackedPlot'), line=$('#h9CumulativePlot');
 const initial=shown(bars) && !shown(line);
 const switcher=$('[data-mode=stacked]');
@@ -300,53 +329,51 @@ report({hasBadge,focused,empty,match,held,restored,cleared,fit,closed:!state.set
     assert r["restored"] and r["cleared"] and r["closed"] and r["fit"] <= 1
 
 
-def test_closed_cards_are_deferred_and_pick_up_new_telemetry_without_remounting(
-    tmp_path,
-):
+def test_an_open_card_and_the_grid_pick_up_new_telemetry_without_remounting(tmp_path):
     html = page("""
-const rows=all('#providerList .provider-item'), first=rows[0], second=rows[1];
+const cells=all('#providerList .provider-item'), first=cells[0], second=cells[1];
 const data=structuredClone(state.report);
 const prov=data.providers.find(p=>p.key===first.dataset.key);
 const changed=data.providers.find(p=>p.key===second.dataset.key);
-const before=all('.drawer-box').length;
+const before=all('.model-row').length;
 prov.models=[{name:'New reading',tokens:12000,valueUsd:1.23,complete:false}];
-prov.unclassified=1234;
+prov.tokens=12000;prov.unclassified=1234;
 changed.inUse=!changed.inUse;
 const button=first.querySelector('.provider-row');
 button.focus({preventScroll:true});
+button.click();
+const sheet=$('#sheet'), old=sheet.textContent.includes('New reading');
+sheet.querySelector('.usage-line summary').click();
 renderReport(data);
-const stable=first.isConnected && document.activeElement===button && !second.isConnected;
-button.click();
-await wait(35);
-const drawer=document.getElementById(button.getAttribute('aria-controls'));
-const after=all('.drawer-box').length;
-const digits=drawer.querySelector('.model-row').textContent;
-const exposed=drawer.innerText.includes('Unclassified');
-const bounds=first.getBoundingClientRect(), viewport=$('#scrollBody').getBoundingClientRect();
-const visible=bounds.top>=viewport.top-1 && drawer.getBoundingClientRect().top<viewport.bottom;
-button.click();
-report({before,stable,digits,exposed,after,visible,closed:all('.drawer-box').length});
+const stable=first.isConnected && !second.isConnected && sheet.open && sheet.contains(document.activeElement);
+const open=sheet.querySelector('.usage-line').open;
+const digits=sheet.querySelector('.model-row').textContent, exposed=sheet.textContent.includes('Unclassified');
+sheet.querySelector('[data-close-dialog]').click();
+await wait(20);
+report({before,old,stable,open,digits,exposed,closed:all('.model-row').length,focus:document.activeElement===button || document.activeElement.outerHTML.slice(0,200)});
 """)
     r = probe(html, 380, tmp_path, height=520)
-    assert r["stable"] and r["visible"] and r["exposed"]
-    assert r["before"] == r["closed"] == 0 and r["after"] == 1
+    assert r["stable"] and r["open"] and r["exposed"] and not r["old"]
+    assert r["before"] == r["closed"] == 0 and r["focus"] is True, r
     assert "New reading" in r["digits"] and "$1.23+" in r["digits"]
 
 
 def test_spoke_never_relabels_account_analytics_as_local_or_unavailable(tmp_path):
     html = page("""
-select('spend');await settled();
+select('spend');
+$('#breakdownTabs [data-group="details"]').click();
+await until(()=>state.h9Summary);await settled();
 const api=window.pywebview.api;
 const original=api.fetch_usage, analytics=api.fetch_analytics_summary;
 const first=state.h9SummaryScope;
-const loaded=()=>!$('#h9AnalyticsSection').hidden && shown($('#h9ModelsCard')) && shown($('.h9-model-row'));
+const loaded=()=>!$('#h9AnalyticsSection').hidden && shown($('#h9ChartCard')) && shown($('.h9-legend-card'));
 let mode='local-fallback';
 api.fetch_usage=async(...args)=>{
   const reply=await original(...args);
   return {...reply,report:{...reply.report,scope:mode,warning:'Check the connection'}};
 };
-await loadUsage(false,false,{background:true});await settled();
-const mismatched=[shown($('#h9ModelsCard')),shown($('#retryAnalysis')),$('#scopeLabel').textContent];
+await loadUsage(false,{background:true});await settled();
+const mismatched=[shown($('#h9ChartCard')),shown($('#retryAnalysis')),$('#scopeLabel').textContent];
 api.fetch_analytics_summary=async(...args)=>{
   const response=await analytics(...args);
   response.summary.scope=mode;
@@ -355,8 +382,8 @@ api.fetch_analytics_summary=async(...args)=>{
 $('#retryAnalysis').click();await settled();
 const local=state.h9SummaryScope!==first && loaded() && !shown($('#analysisNotice'));
 mode='unavailable';
-await loadUsage(false,false,{background:true});await settled();
-const blocked=shown($('#retryReport')) && !shown($('#heroValue')) && !shown($('#h9ModelsCard')) &&
+await loadUsage(false,{background:true});await settled();
+const blocked=shown($('#retryReport')) && !shown($('#heroValue')) && !shown($('#h9ChartCard')) &&
   !shown($('#providerList')) && !shown($('#glanceUrgentBadge')) && !document.querySelector('#providerList .ob');
 mode='all-computers';$('#retryReport').click();await settled();
 report({mismatched,local,blocked,online:loaded() &&
@@ -367,32 +394,38 @@ report({mismatched,local,blocked,online:loaded() &&
     assert r["local"] and r["blocked"] and r["online"]
 
 
-def test_plan_ranges_and_wide_shortcut_use_the_selected_profile(tmp_path):
-    html = page("""
-const chip=$('[data-leader="claude-code"]');
-const api=window.pywebview.api;
-const original=api.fetch_usage;
-api.fetch_usage=async(period,...args)=>{
-  const reply=await original(period,...args);
-  return {...reply,report:{...reply.report,period,periodLabel:period==='week'?'Last 7 days':'Today'}};
-};
-chip.click();await settled();
-const filter=[h9ActiveTab(),state.tool,shown($('#heroToolReset'))];
+def test_a_tools_card_filters_spend_and_plans_keep_a_period_of_their_own(tmp_path):
+    html = page(
+        """
+openToolCard('claude-code');
+$('#sheet [data-do^="usage:"]').click();await settled();
+const filter=[h9ActiveTab(),state.tool,shown($('#heroToolReset')),$('#sheet').open];
 select('limits');
-const visible=all('#providerList .provider-item').filter(shown).map(el=>el.dataset.key);
-$('#heroToolReset').click();
-const cleared=all('#providerList .provider-item').every(shown);
+const everyTool=all('#providersCard [data-tool]').length===state.report.providers.length;
+select('spend');
+$('#heroToolReset').click();await settled();
+const cleared=[state.tool,shown($('#heroToolReset'))];
+const title=$('#heroTitle').textContent;
 select('plans');await settled();
+const asked=()=>window.__calls.filter(c=>c[0]==='fetch_plans').map(c=>c[1]);
+await until(()=>asked().length===1);
 const period=$('[data-plan-period=week]');
-period.click();await settled();
-report({filter,visible,cleared,range:$('#planRange').textContent, selected:period.getAttribute('aria-pressed'),
-    scope:state.period,title:$('#heroTitle').textContent});
-""")
-    r = probe(html, 860, tmp_path, height=740)
-    assert r["filter"] == ["spend", "claude-code", True]
-    assert r["visible"] == ["claude-code"] and r["cleared"]
-    assert r["selected"] == "true" and r["scope"] == "week"
-    assert r["title"] == "Last 7 days" and "Last 7 days" in r["range"]
+period.click();await until(()=>asked().length===2);
+report({filter,everyTool,cleared,asked:asked(),selected:period.getAttribute('aria-pressed'),
+    spend:state.period,title:$('#heroTitle').textContent===title});
+""",
+        api="""
+api.fetch_plans=async period=>{
+  window.__calls.push(['fetch_plans',period]);
+  return {ok:true,report:{...REPORT,period}};
+};
+""",
+    )
+    r = probe(html, 440, tmp_path, height=740)
+    assert r["filter"] == ["spend", "claude-code", True, False]
+    assert r["everyTool"] and r["cleared"] == ["all", False]
+    assert r["asked"] == ["month", "week"] and r["selected"] == "true"
+    assert r["spend"] == "today" and r["title"]
 
 
 def test_an_unpriced_timeline_offers_tokens_and_preserves_credit_precision(tmp_path):
@@ -410,19 +443,20 @@ def test_an_unpriced_timeline_offers_tokens_and_preserves_credit_precision(tmp_p
         point.update(cumulativeUsd=None, bucketUsd=None)
     html = page(
         """
+select('spend');await settled();
 const unit=$('#chartUnit'), chart=$('#chartWrap');
 const disabled=$('[data-chart-unit=usd]').disabled;
 key(chart,'Home');
-const ctx=$('#heroTokensContext').textContent;
+const ctx=$('#chartTip').textContent;
 key(chart,'Escape');
 report({unit:chart._unit,shown:shown(unit),disabled,ctx,value:$('#heroValue').textContent,
-    button:$('#subtotalPill').innerText,credits:$('#heroCredits').innerText});
+    button:$('#subtotalPill').innerText.trim(),credits:$('#heroCredits').innerText});
 """,
         data=data,
     )
     r = probe(html, 304, tmp_path)
     assert r["value"] == "Unpriced" and r["button"] == "Why unpriced?"
     assert (
-        r["unit"] == "tokens" and r["disabled"] and r["shown"] and "tokens)" in r["ctx"]
+        r["unit"] == "tokens" and r["disabled"] and r["shown"] and r["ctx"].endswith(" tokens")
     )
     assert r["credits"] == "1.25 list credits · Billed amount unknown"

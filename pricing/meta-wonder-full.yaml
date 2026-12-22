@@ -1,0 +1,14 @@
+provider: meta
+exactness: derived
+source_policy: owner-asserted
+prices:
+  - model_key: muse:muse-wonder-full-1.0
+    input_per_mtok: 4.00
+    cached_input_per_mtok: 0.20
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 20.00
+    effective_from: 2026-10-12T00:00:00Z
+    source_url: https://dev.meta.ai/models/muse-wonder
+    source_note: >-
+      Wonder Full is subscription-only. The owner selected regular Muse Wonder
+      1.0 API rates as an estimate for this model.

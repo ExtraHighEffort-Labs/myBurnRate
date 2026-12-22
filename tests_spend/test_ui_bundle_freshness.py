@@ -54,11 +54,13 @@ def test_assembled_ui_matches_checked_in_bundle_byte_for_byte():
 def test_manifest_accounts_for_all_partials_with_clean_lf_hygiene():
     validate_manifest()
     assert set(MANIFEST) == {"css", "html", "js"}
-    assert len(CSS_PARTS) == 10
+    assert len(CSS_PARTS) == 12
     assert "75_report_controls.css" in CSS_PARTS
-    assert len(HTML_PARTS) == 6
-    assert len(JS_PARTS) == 13
+    assert {"76_compact.css", "77_dialogs.css"} <= set(CSS_PARTS)
+    assert len(HTML_PARTS) == 7
+    assert len(JS_PARTS) == 19
     assert "25_report_controls.js" in JS_PARTS
+    assert {"22_forecast.js", "23_dialogs.js", "24_plans.js", "27_what_if.js", "28_breakdown.js", "29_panes.js"} <= set(JS_PARTS)
 
     for subdir, expected in MANIFEST.items():
         folder = UI_DIR / subdir

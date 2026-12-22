@@ -23,11 +23,11 @@ THEME_ATTRIBUTE = 'data-theme-pref="system"'
 HOST_PAGE_METHODS = frozenset(
     {"refresh", "openSettings", "notify", "setUpdate", "setGlass"}
 )
-LIGHT_BACKGROUND = "#F2F5FA"
-DARK_BACKGROUND = "#0B0E14"
+LIGHT_BACKGROUND = "#FFFFFF"
+DARK_BACKGROUND = "#121720"
 # DWMWA_BORDER_COLOR takes a COLORREF, 0x00BBGGRR.
-LIGHT_BORDER = 0x00EAE2DC  # #DCE2EA
-DARK_BORDER = 0x0036261E  # #1E2636
+LIGHT_BORDER = 0x00EDE3DC  # #DCE3ED
+DARK_BORDER = 0x0042332A  # #2A3342
 PERSONALIZE_KEY = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
 
 
@@ -69,10 +69,11 @@ def apply_theme_pref(html: str, theme_pref: str) -> str:
 
 
 def embedded_font_css() -> str:
-    """Offline Inter and JetBrains Mono variable fonts as ``@font-face`` rules."""
+    """Offline Inter, Manrope and JetBrains Mono variable fonts as ``@font-face`` rules."""
     fonts_dir = Path(__file__).resolve().parents[1] / "fonts"
     specs = (
         ("Inter", "inter-latin.woff2", "400 800"),
+        ("Manrope", "manrope-latin.woff2", "200 800"),
         ("JetBrains Mono", "jetbrains-mono-latin.woff2", "400 700"),
     )
     rules: list[str] = []
@@ -106,7 +107,7 @@ def glass_for_first_paint(bridge) -> bool:
 
 
 def load_ui_html(theme_pref: str = "system", glass: bool = False) -> str:
-    """Load wealthfront_ui.html with offline Inter and JetBrains Mono variable fonts embedded.
+    """Load wealthfront_ui.html with the offline variable fonts embedded.
 
     ``theme_pref`` replaces the page's ``data-theme-pref="system"`` attribute so
     the saved choice is applied before first paint. A page without it is served

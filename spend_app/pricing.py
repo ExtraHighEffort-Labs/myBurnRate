@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -10,11 +11,14 @@ import yaml
 
 
 MILLION = Decimal("1000000")
+# The C parser reads the same safe subset several times faster; every start loads the cards.
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 _EXACTNESS_VALUES = ("exact", "derived")
 _SOURCE_POLICY_VALUES = ("official", "owner-asserted")
 _OFFICIAL_SOURCE_PREFIXES = (
     "https://www.inceptionlabs.ai/",
+    "https://docs.inceptionlabs.ai/",
     "https://developers.openai.com/",
     "https://platform.claude.com/",
     "https://cursor.com/",
@@ -257,9 +261,19 @@ class PricingEngine:
 
     @classmethod
     def load(cls, directory: Path) -> "PricingEngine":
+        return cls.from_documents(
+            (path, yaml.load(path.read_text(encoding="utf-8"), Loader=_YAML_LOADER) or {})
+            for path in sorted(Path(directory).glob("*.yaml"))
+        )
+
+    @classmethod
+    def from_documents(cls, documents: Iterable[tuple[Path, dict]]) -> "PricingEngine":
+        """Rate-card documents under the packaged cards' rules, wherever they came from.
+
+        ``Path`` only names the document in error messages.
+        """
         prices: list[Price] = []
-        for path in sorted(Path(directory).glob("*.yaml")):
-            document = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        for path, document in documents:
             provider = str(document.get("provider") or "").strip()
             if not provider:
                 raise ValueError(f"{path}: missing required top-level 'provider'")

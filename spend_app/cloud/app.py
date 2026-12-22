@@ -78,6 +78,7 @@ from spend_app.plans_value_store import evict_plans_value_cache, fetch_plans_val
 from spend_app.pricing import PricingEngine
 from spend_app.redact import install_log_redaction
 from spend_app.setup_wizard import _apply_subscription_presets_and_custom, _materialize_transferred_plans
+from spend_app.spend_runs import MAX_EXPORT, MAX_RUNS, parse_bounds, runs_report
 from spend_app.subscription_transfer import export_history, import_history
 from spend_app.sync import _read_state, apply_sync_push
 from spend_app.sync_validation import reject_json_constant
@@ -671,6 +672,31 @@ def create_cloud_app(
             )
 
         return await _read_with_settings(request, _read)
+
+    @app.get("/api/spend/runs")
+    async def spend_runs(
+        request: Request,
+        period: str = Query(default="today", pattern="^(today|week|month|all)$"),
+        start: str | None = Query(default=None, max_length=40),
+        end: str | None = Query(default=None, max_length=40),
+        machine: str = Query(default="all"),
+        tool: str | None = Query(default=None, max_length=200),
+        model: str | None = Query(default=None, max_length=200),
+        project: str | None = Query(default=None, max_length=1000),
+        limit: int = Query(default=MAX_RUNS, ge=1, le=MAX_EXPORT),
+    ) -> dict:
+        try:
+            first, last = parse_bounds(start, end)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
+
+        def _read(us: Settings):
+            return runs_report(
+                us, pricing, now=slot_now(), period=period, start=first, end=last,
+                machine=machine, tool=tool, model=model, project=project, limit=limit,
+            )
+
+        return await _read_with_settings(request, _read, bounded=True)
 
     @app.get("/api/spend/hud")
     async def spend_hud(request: Request, machine: str = Query(default="all")) -> dict:

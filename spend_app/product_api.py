@@ -100,9 +100,9 @@ def product_router(settings, pricing=None):
             return JSONResponse(hub_data, headers={"Cache-Control": "no-store"})
         resolved_pricing = pricing
         if resolved_pricing is None:
-            from spend_app.pricing import PricingEngine
+            from spend_app.price_feed import load_pricing
 
-            resolved_pricing = PricingEngine.load(settings.pricing_path)
+            resolved_pricing = load_pricing(settings)
         from spend_app.plans_value_store import fetch_plans_value_report
 
         with connect(settings.database_path) as connection:

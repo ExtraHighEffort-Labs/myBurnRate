@@ -21,10 +21,14 @@ from urllib.parse import quote
 from spend_app.timeutil import parse_utc
 
 
+# No request uses more tokens than this; a hub refuses larger counts.
+MAX_TOKENS = 10**12
+
+
 def count(value: object) -> int | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    if not math.isfinite(value) or value < 0 or int(value) != value:
+    if not 0 <= value <= MAX_TOKENS or int(value) != value:
         return None
     return int(value)
 

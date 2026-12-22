@@ -256,9 +256,9 @@ def source_reports(connection, now, detected=None, settings=None, *, pricing=Non
 
         bindings = Store(settings.database_path).read()["bindings"]
         if pricing is None:
-            from spend_app.pricing import PricingEngine
+            from spend_app.price_feed import load_pricing
 
-            pricing = PricingEngine.load(settings.pricing_path)
+            pricing = load_pricing(settings)
     coverage = {}
     stored_sources = set()
     totals = {}

@@ -45,9 +45,8 @@ prices:
     source_url: https://developers.openai.com/api/docs/models/gpt-6.2-sol
   - model_key: gpt-6-astra
     aliases: [opencode:gpt-6-astra, opencode:openai/gpt-6-astra]
-    # Standard API rates verified 2026-09-04; this is an assertion floor,
-    # not a claim about the model's launch date. Processing-tier premiums
-    # and discounts are not inferred from missing telemetry.
+    # September 3 launch per https://developers.openai.com/api/docs/changelog
+    # Standard processing unless the event documents another tier.
     input_per_mtok: 10.00
     cached_input_per_mtok: 1.00
     cache_write_per_mtok: 12.50
@@ -55,7 +54,7 @@ prices:
     long_context_threshold: 272000
     long_input_multiplier: 2
     long_output_multiplier: 1.5
-    effective_from: 2026-09-04T20:42:18.748000Z
+    effective_from: 2026-09-03T00:00:00Z
     source_url: https://developers.openai.com/api/docs/models/gpt-6-astra
   - model_key: gpt-6.1-sol
     aliases: [opencode:gpt-6.1-sol, opencode:openai/gpt-6.1-sol]
@@ -117,14 +116,41 @@ prices:
     source_url: https://developers.openai.com/api/docs/models/gpt-6-luna
   - model_key: gpt-5.4-mini
     aliases: [opencode:gpt-5.4-mini, gpt-5.4-mini-2026-03-17]
-    # Verified 2026-11-09. The current page does not establish historical
-    # prices, so older usage stays unpriced. No separate cache-write SKU.
+    # Launch rates: https://openai.com/index/introducing-gpt-5-4-mini-and-nano/
     input_per_mtok: 0.75
     cached_input_per_mtok: 0.075
     cache_write_per_mtok: 0.00
     output_per_mtok: 4.50
-    effective_from: 2026-11-09T00:00:00Z
+    effective_from: 2026-03-17T00:00:00Z
     source_url: https://developers.openai.com/api/docs/models/gpt-5.4-mini
+  - model_key: gpt-5.5
+    aliases: [gpt-5.5-2026-04-23, opencode:gpt-5.5, opencode:openai/gpt-5.5]
+    # API availability on April 24: https://openai.com/index/introducing-gpt-5-5/
+    input_per_mtok: 5.00
+    cached_input_per_mtok: 0.50
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 30.00
+    long_context_threshold: 272000
+    long_input_multiplier: 2
+    long_output_multiplier: 1.5
+    effective_from: 2026-04-24T00:00:00Z
+    source_url: https://developers.openai.com/api/docs/models/gpt-5.5
+  # July 9 launch, July 30 Terra/Luna cuts and August 21 Sol promotion:
+  # https://developers.openai.com/api/docs/changelog
+  # https://developers.openai.com/api/docs/pricing?context-length=short
+  # Day-level changes use midnight UTC. Sol returned to list on November 30.
+  - model_key: gpt-5.6-sol
+    aliases: [gpt-5.6, opencode:gpt-5.6-sol]
+    input_per_mtok: 5.00
+    cached_input_per_mtok: 0.50
+    cache_write_per_mtok: 6.25
+    output_per_mtok: 30.00
+    long_context_threshold: 272000
+    long_input_multiplier: 2
+    long_output_multiplier: 1.5
+    effective_from: 2026-07-09T00:00:00Z
+    effective_to: 2026-08-21T00:00:00Z
+    source_url: https://developers.openai.com/api/docs/models/gpt-5.6-sol
   - model_key: gpt-5.6-sol
     aliases: [gpt-5.6, opencode:gpt-5.6-sol]
     input_per_mtok: 4.00
@@ -134,8 +160,31 @@ prices:
     long_context_threshold: 272000
     long_input_multiplier: 2
     long_output_multiplier: 1.5
-    effective_from: 2026-08-30T00:00:00Z
+    effective_from: 2026-08-21T00:00:00Z
+    effective_to: 2026-11-30T00:00:00Z
+    source_url: https://developers.openai.com/api/docs/changelog
+  - model_key: gpt-5.6-sol
+    aliases: [gpt-5.6, opencode:gpt-5.6-sol]
+    input_per_mtok: 5.00
+    cached_input_per_mtok: 0.50
+    cache_write_per_mtok: 6.25
+    output_per_mtok: 30.00
+    long_context_threshold: 272000
+    long_input_multiplier: 2
+    long_output_multiplier: 1.5
+    effective_from: 2026-11-30T00:00:00Z
     source_url: https://developers.openai.com/api/docs/models/gpt-5.6-sol
+  - model_key: gpt-5.6-terra
+    input_per_mtok: 2.50
+    cached_input_per_mtok: 0.25
+    cache_write_per_mtok: 3.125
+    output_per_mtok: 15.00
+    long_context_threshold: 272000
+    long_input_multiplier: 2
+    long_output_multiplier: 1.5
+    effective_from: 2026-07-09T00:00:00Z
+    effective_to: 2026-07-30T00:00:00Z
+    source_url: https://developers.openai.com/api/docs/changelog
   - model_key: gpt-5.6-terra
     input_per_mtok: 2.00
     cached_input_per_mtok: 0.20
@@ -144,8 +193,20 @@ prices:
     long_context_threshold: 272000
     long_input_multiplier: 2
     long_output_multiplier: 1.5
-    effective_from: 2026-08-30T00:00:00Z
+    effective_from: 2026-07-30T00:00:00Z
     source_url: https://developers.openai.com/api/docs/models/gpt-5.6-terra
+  - model_key: gpt-5.6-luna
+    aliases: [opencode:openai/gpt-5.6-luna]
+    input_per_mtok: 1.00
+    cached_input_per_mtok: 0.10
+    cache_write_per_mtok: 1.25
+    output_per_mtok: 6.00
+    long_context_threshold: 272000
+    long_input_multiplier: 2
+    long_output_multiplier: 1.5
+    effective_from: 2026-07-09T00:00:00Z
+    effective_to: 2026-07-30T00:00:00Z
+    source_url: https://developers.openai.com/api/docs/changelog
   - model_key: gpt-5.6-luna
     aliases: [opencode:openai/gpt-5.6-luna]
     input_per_mtok: 0.20
@@ -155,7 +216,7 @@ prices:
     long_context_threshold: 272000
     long_input_multiplier: 2
     long_output_multiplier: 1.5
-    effective_from: 2026-08-30T00:00:00Z
+    effective_from: 2026-07-30T00:00:00Z
     source_url: https://developers.openai.com/api/docs/models/gpt-5.6-luna
   # Additional OpenAI models verified 2026-11-19 on https://developers.openai.com/api/docs/pricing
   # and their official per-model pages (Standard tier).
@@ -165,6 +226,9 @@ prices:
     cached_input_per_mtok: 2.00
     cache_write_per_mtok: 25.00
     output_per_mtok: 100.00
+    long_context_threshold: 272000
+    long_input_multiplier: 2
+    long_output_multiplier: 1.5
     effective_from: 2026-11-19T00:00:00Z
     source_url: https://developers.openai.com/api/docs/pricing
   - model_key: gpt-6-rosalind
@@ -173,6 +237,9 @@ prices:
     cached_input_per_mtok: 1.00
     cache_write_per_mtok: 12.50
     output_per_mtok: 50.00
+    long_context_threshold: 272000
+    long_input_multiplier: 2
+    long_output_multiplier: 1.5
     effective_from: 2026-11-19T00:00:00Z
     source_url: https://developers.openai.com/api/docs/pricing
   - model_key: gpt-6.2-astra-law
@@ -181,6 +248,9 @@ prices:
     cached_input_per_mtok: 0.40
     cache_write_per_mtok: 10.00
     output_per_mtok: 40.00
+    long_context_threshold: 272000
+    long_input_multiplier: 2
+    long_output_multiplier: 1.5
     effective_from: 2026-11-19T00:00:00Z
     source_url: https://developers.openai.com/api/docs/pricing
   - model_key: gpt-5.4
@@ -365,3 +435,158 @@ prices:
     output_per_mtok: 0.60
     effective_from: 2026-11-19T00:00:00Z
     source_url: https://developers.openai.com/api/docs/models/gpt-4o-mini
+  # Read from the official pricing page by scripts/build_price_feed.py, 2026-12-21. Healthcare
+  # configurations start on their changelog dates (November 24 and December 11).
+  - model_key: gpt-5.5-cyber-preview
+    aliases: [opencode:gpt-5.5-cyber-preview, opencode:openai/gpt-5.5-cyber-preview]
+    input_per_mtok: 12.50
+    cached_input_per_mtok: 1.25
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 75.00
+    effective_from: 2026-12-21T00:00:00Z
+    source_url: https://developers.openai.com/api/docs/pricing
+  - model_key: gpt-5.5-pro
+    aliases: [opencode:gpt-5.5-pro, opencode:openai/gpt-5.5-pro]
+    input_per_mtok: 30.00
+    cached_input_per_mtok: 30.00
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 180.00
+    long_context_threshold: 272000
+    long_input_multiplier: 2
+    long_output_multiplier: 1.5
+    effective_from: 2026-12-21T00:00:00Z
+    source_url: https://developers.openai.com/api/docs/pricing
+  - model_key: gpt-5.6-cyber
+    aliases: [opencode:gpt-5.6-cyber, opencode:openai/gpt-5.6-cyber]
+    input_per_mtok: 12.50
+    cached_input_per_mtok: 1.25
+    cache_write_per_mtok: 15.625
+    output_per_mtok: 75.00
+    effective_from: 2026-12-21T00:00:00Z
+    source_url: https://developers.openai.com/api/docs/pricing
+  - model_key: gpt-6-astra-healthcare
+    aliases: [opencode:gpt-6-astra-healthcare, opencode:openai/gpt-6-astra-healthcare]
+    input_per_mtok: 10.00
+    cached_input_per_mtok: 1.00
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 50.00
+    long_context_threshold: 272000
+    long_input_multiplier: 2
+    long_output_multiplier: 1.5
+    effective_from: 2026-11-24T00:00:00Z
+    source_url: https://developers.openai.com/api/docs/pricing
+  - model_key: gpt-6-astra-law
+    aliases: [opencode:gpt-6-astra-law, opencode:openai/gpt-6-astra-law]
+    input_per_mtok: 10.00
+    cached_input_per_mtok: 1.00
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 50.00
+    long_context_threshold: 272000
+    long_input_multiplier: 2
+    long_output_multiplier: 1.5
+    effective_from: 2026-12-21T00:00:00Z
+    source_url: https://developers.openai.com/api/docs/pricing
+  - model_key: gpt-6-luna-healthcare
+    aliases: [opencode:gpt-6-luna-healthcare, opencode:openai/gpt-6-luna-healthcare]
+    input_per_mtok: 0.10
+    cached_input_per_mtok: 0.01
+    cache_write_per_mtok: 0.125
+    output_per_mtok: 0.50
+    long_context_threshold: 272000
+    long_input_multiplier: 2
+    long_output_multiplier: 1.5
+    effective_from: 2026-12-11T00:00:00Z
+    source_url: https://developers.openai.com/api/docs/pricing
+  - model_key: gpt-6.1-sol-healthcare
+    aliases: [opencode:gpt-6.1-sol-healthcare, opencode:openai/gpt-6.1-sol-healthcare]
+    input_per_mtok: 2.00
+    cached_input_per_mtok: 0.10
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 10.00
+    long_context_threshold: 272000
+    long_input_multiplier: 2
+    long_output_multiplier: 1.5
+    effective_from: 2026-11-24T00:00:00Z
+    source_url: https://developers.openai.com/api/docs/pricing
+  - model_key: gpt-6.1-terra-healthcare
+    aliases: [opencode:gpt-6.1-terra-healthcare, opencode:openai/gpt-6.1-terra-healthcare]
+    input_per_mtok: 1.00
+    cached_input_per_mtok: 0.05
+    cache_write_per_mtok: 1.25
+    output_per_mtok: 5.00
+    long_context_threshold: 272000
+    long_input_multiplier: 2
+    long_output_multiplier: 1.5
+    effective_from: 2026-12-11T00:00:00Z
+    source_url: https://developers.openai.com/api/docs/pricing
+  - model_key: gpt-6.2-astra-healthcare
+    aliases: [opencode:gpt-6.2-astra-healthcare, opencode:openai/gpt-6.2-astra-healthcare]
+    input_per_mtok: 8.00
+    cached_input_per_mtok: 0.40
+    cache_write_per_mtok: 10.00
+    output_per_mtok: 40.00
+    long_context_threshold: 272000
+    long_input_multiplier: 2
+    long_output_multiplier: 1.5
+    effective_from: 2026-11-24T00:00:00Z
+    source_url: https://developers.openai.com/api/docs/pricing
+  - model_key: gpt-6.2-cyber
+    aliases: [opencode:gpt-6.2-cyber, opencode:openai/gpt-6.2-cyber]
+    input_per_mtok: 40.00
+    cached_input_per_mtok: 2.00
+    cache_write_per_mtok: 50.00
+    output_per_mtok: 200.00
+    long_context_threshold: 272000
+    long_input_multiplier: 2
+    long_output_multiplier: 1.5
+    effective_from: 2026-12-21T00:00:00Z
+    source_url: https://developers.openai.com/api/docs/pricing
+  - model_key: gpt-6.2-sol-healthcare
+    aliases: [opencode:gpt-6.2-sol-healthcare, opencode:openai/gpt-6.2-sol-healthcare]
+    input_per_mtok: 2.00
+    cached_input_per_mtok: 0.10
+    cache_write_per_mtok: 2.50
+    output_per_mtok: 10.00
+    long_context_threshold: 272000
+    long_input_multiplier: 2
+    long_output_multiplier: 1.5
+    effective_from: 2026-11-24T00:00:00Z
+    source_url: https://developers.openai.com/api/docs/pricing
+  - model_key: gpt-6.3-astra-healthcare
+    aliases: [opencode:gpt-6.3-astra-healthcare, opencode:openai/gpt-6.3-astra-healthcare]
+    input_per_mtok: 8.00
+    cached_input_per_mtok: 0.40
+    cache_write_per_mtok: 10.00
+    output_per_mtok: 40.00
+    long_context_threshold: 272000
+    long_input_multiplier: 2
+    long_output_multiplier: 1.5
+    effective_from: 2026-12-11T00:00:00Z
+    source_url: https://developers.openai.com/api/docs/pricing
+  - model_key: gpt-6.3-astra-law
+    aliases: [opencode:gpt-6.3-astra-law, opencode:openai/gpt-6.3-astra-law]
+    input_per_mtok: 8.00
+    cached_input_per_mtok: 0.40
+    cache_write_per_mtok: 10.00
+    output_per_mtok: 40.00
+    long_context_threshold: 272000
+    long_input_multiplier: 2
+    long_output_multiplier: 1.5
+    effective_from: 2026-12-21T00:00:00Z
+    source_url: https://developers.openai.com/api/docs/pricing
+  - model_key: gpt-rosalind-discovery
+    aliases: [opencode:gpt-rosalind-discovery, opencode:openai/gpt-rosalind-discovery]
+    input_per_mtok: 5.00
+    cached_input_per_mtok: 0.50
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 25.00
+    effective_from: 2026-12-21T00:00:00Z
+    source_url: https://developers.openai.com/api/docs/pricing
+  - model_key: gpt-rosalind-research
+    aliases: [opencode:gpt-rosalind-research, opencode:openai/gpt-rosalind-research]
+    input_per_mtok: 5.00
+    cached_input_per_mtok: 0.50
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 25.00
+    effective_from: 2026-12-21T00:00:00Z
+    source_url: https://developers.openai.com/api/docs/pricing

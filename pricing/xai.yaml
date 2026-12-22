@@ -104,7 +104,8 @@ prices:
     source_url: https://docs.x.ai/developers/pricing
   - model_key: xai:grok-4.20-0309-non-reasoning
     aliases: [opencode:grok-4.20-0309-non-reasoning]
-    # Verified 2026-11-09; no historical rate assertion before this date.
+    # All seven nonzero OpenCode observations on September 29 independently
+    # reproduce the published rates for this exact model.
     input_per_mtok: 1.25
     cached_input_per_mtok: 0.20
     cache_write_per_mtok: 0.00
@@ -113,8 +114,8 @@ prices:
     long_context_inclusive: true
     long_input_multiplier: 2
     long_output_multiplier: 2
-    effective_from: 2026-11-09T00:00:00Z
-    source_url: https://docs.x.ai/developers/pricing
+    effective_from: 2026-09-29T00:00:00Z
+    source_url: https://docs.x.ai/developers/models/grok-4.20-0309-non-reasoning
   - model_key: xai:grok-4.7-fast
     # Grok 4.7 Fast is offered only in Cursor and Grok Build, with no public
     # API model id; Grok Build reports it as grok-4.7-build-fast, and its turn

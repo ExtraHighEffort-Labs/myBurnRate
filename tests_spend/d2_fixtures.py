@@ -11,6 +11,40 @@ from datetime import UTC, datetime, timedelta
 
 from tests_spend.test_wealthfront_ui import demo_report
 
+# What Overview shows, read back by the browser tests: each tool where it stands, and its card.
+OVERVIEW = """
+await until(() => /^(ready|list)$/.test(document.getElementById('providersCard').dataset.state));
+const tidy = el => el ? el.textContent.replace(/\\s+/g, ' ').trim() : null;
+const toolEls = () => [...document.querySelectorAll('#ovLanes [data-tool], #providerList [data-tool]')];
+const toolEl = key => toolEls().find(el => el.dataset.tool === key);
+const shownTools = () => toolEls().map(el => ({
+  key: el.dataset.tool,
+  place: el.closest('#ovLanes') ? 'lane' : 'grid',
+  name: tidy(el.querySelector('.lane-name b, .provider-name')),
+  left: tidy(el.querySelector('.reading')),
+  caption: tidy(el.querySelector('.gap-caption')),
+  logo: el.querySelector('use')?.getAttribute('href') || null,
+  active: !!el.querySelector('.sr-only'),
+}));
+const toolCard = key => {
+  openToolCard(key);
+  const sheet = document.getElementById('sheet');
+  const all = (sel, read) => [...sheet.querySelectorAll(sel)].map(read);
+  return {
+    title: tidy(sheet.querySelector('h1')),
+    sub: tidy(sheet.querySelector('.dialog-head small')),
+    outlook: all('.outlook > *', tidy),
+    quotas: all('.quota', q => ({
+      limit: q.dataset.limit, name: tidy(q.querySelector('b')), left: tidy(q.querySelector('strong')),
+      reset: tidy(q.querySelector('.meter-row span')), fill: q.querySelector('.bar i')?.style.width || null,
+      note: tidy(q.querySelector('.quota-note')), out: q.classList.contains('is-out'),
+    })),
+    data: Object.fromEntries(all('.account > .datum', d => [tidy(d.firstElementChild), tidy(d.lastElementChild)])),
+    notes: all('.account > p', tidy),
+  };
+};
+"""
+
 
 def _iso(hours: float) -> str:
     return (datetime.now(UTC) + timedelta(hours=hours)).isoformat().replace("+00:00", "Z")
@@ -201,6 +235,7 @@ def lane_states_provider() -> dict:
 def d2_report(variant: str = "default") -> dict:
     """``default`` is the canvas state; the other variants exercise one state each."""
     report = demo_report()
+    del report["subscriptions"]  # an older hub: plan prices come from the Spend summary
     report["providers"] = contract_providers()
     report["activity"] = live_activity()
     _rank(report, ["claude-code", "codex", "opencode-go", "grok", "openrouter"])

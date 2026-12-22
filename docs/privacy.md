@@ -66,9 +66,16 @@ Z.AI, OpenCode Go and Muse quota meters are on by default, each with its own swi
 | Antigravity running (experimental) | `127.0.0.1` over HTTPS on its local language-server port | ephemeral localhost CSRF |
 | Traycer installed and `BURNRATE_ENABLE_TRAYCER_CLI` not `0` | Local Traycer CLI process | Traycer manages its own sign-in |
 | Hub paired or sign-in requested | The HTTPS origin of your configured hub | Machine bearer for sync; owner credentials for account actions |
+| Live prices, every 15 minutes ([details](#live-prices)) | `raw.githubusercontent.com` | None |
 | Native update checks and release asset downloads | `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | Release requests and app version identifier |
 
 Empty admin keys skip with a named reason, exit 0 and are never logged. Credential-bearing clients set `trust_env=False` so `HTTP_PROXY` cannot redirect secrets. BURNRATE never posts prompts or chat completions to a model endpoint.
+
+## Live prices
+
+- **What is sent.** An HTTPS `GET` of `https://raw.githubusercontent.com/kamol-nazarov/myBurnRate/price-feed/price-feed.json` every 15 minutes while the app runs, with the header `User-Agent: BURNRATE/<app version>` and the version tag of the copy it already has. No usage, model names, account or computer details. GitHub sees your IP as for any web request.
+- **What is stored.** The last good price list, as `price-feed.json` beside the database.
+- **Turn it off.** `BURNRATE_NO_PRICE_FEED=1` stops the request; the cards packaged with the app apply.
 
 ## Update checks (native app)
 

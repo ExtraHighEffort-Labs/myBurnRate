@@ -1,29 +1,10 @@
-  <!-- Navigation and desktop controls -->
+  <!-- Navigation -->
   <div class="dock-wrap" id="dockWrap">
-    <div class="dock-capsule">
-      <nav class="view-tabs" id="viewNavBar" aria-label="Primary navigation">
-        <button class="view-tab active" data-view="limits" type="button" aria-current="true"><svg class="nav-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Overview<span class="view-tab-badge" id="glanceUrgentBadge" hidden></span></button>
-        <button class="view-tab" data-view="spend" type="button"><svg class="nav-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20v-7m8 7V4m8 16V9"/></svg>Spend</button>
-        <button class="view-tab" data-view="plans" type="button"><svg class="nav-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h4"/></svg>Plans<span class="view-tab-meta" id="glancePlansMeta"></span></button>
-      </nav>
-      <span class="dock-sep" aria-hidden="true"></span>
-      <div class="foot" id="opsBar" role="toolbar" aria-label="Window actions">
-        <button class="ops-pill" id="diagBtn" type="button" aria-label="Open diagnostics" title="Diagnostics &amp; data health">
-          <span class="ops-dot" aria-hidden="true"></span>
-          <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
-        </button>
-        <button class="ops-pill" id="shareWeekBtn" type="button" aria-label="Copy weekly share card" title="Copy weekly share card">
-          <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
-        </button>
-        <button class="ops-pill pin-btn" id="pinBtn" type="button" aria-label="Pin window above other apps" aria-pressed="false" title="Keep on top">
-          <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l-1 5 3 3v2H7v-2l3-3-1-5ZM12 13v8"/></svg>
-        </button>
-        <button class="ops-pill" id="settingsBtn" type="button" title="Settings &amp; Sources" aria-label="Settings and sources" aria-haspopup="dialog">
-          <span class="update-dot" id="updateDot" aria-hidden="true"></span>
-          <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        </button>
-      </div>
-    </div>
+    <nav class="view-tabs" id="viewNavBar" aria-label="Views" data-idx="0">
+      <button class="view-tab active" data-view="limits" type="button" aria-current="page"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-diagnostics"/></svg>Overview<span class="view-tab-badge" id="glanceUrgentBadge" hidden></span></button>
+      <button class="view-tab" data-view="spend" type="button"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-usage"/></svg>Spend</button>
+      <button class="view-tab" data-view="plans" type="button"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-plans"/></svg>Plans</button>
+    </nav>
   </div>
 
   <!-- H10 ops/hud -->
@@ -49,7 +30,6 @@
     <article class="diag-card" id="diagHealthRepairCard">
       <div class="diag-card-head">
         <div>
-          <span class="diag-eyebrow">Self-check &amp; support</span>
           <h2 class="diag-heading">Health check &amp; repair</h2>
         </div>
       </div>
@@ -61,20 +41,17 @@
     </article>
 
     <article class="diag-card">
-      <span class="diag-eyebrow">Computers &amp; collection</span>
       <h2 class="diag-heading">Freshness</h2>
       <p class="diag-note" id="diagFreshnessNote">—</p>
       <div class="diag-list" id="diagFreshnessList"></div>
     </article>
 
     <article class="diag-card">
-      <span class="diag-eyebrow">Ingest</span>
       <h2 class="diag-heading">Ingest passes</h2>
       <div class="diag-ingest-grid" id="diagIngestGrid"></div>
     </article>
 
     <article class="diag-card">
-      <span class="diag-eyebrow">Quotas</span>
       <h2 class="diag-heading">Quota pollers</h2>
       <div class="diag-list" id="diagQuotasList"></div>
     </article>
@@ -82,7 +59,6 @@
     <article class="diag-card" id="diagPricingCard">
       <div class="diag-card-head">
         <div>
-          <span class="diag-eyebrow">Pricing</span>
           <h2 class="diag-heading">Unpriced models</h2>
         </div>
         <button class="btn-secondary recovery-btn" id="diagRefreshPricingBtn" type="button" data-recovery-action="refresh_pricing">Refresh pricing</button>
@@ -91,7 +67,6 @@
     </article>
 
     <article class="diag-card">
-      <span class="diag-eyebrow">Variance</span>
       <h2 class="diag-heading">Provider vs computed</h2>
       <p class="diag-note" id="diagVarianceNote">—</p>
     </article>
@@ -105,6 +80,31 @@
 <!-- H9 Analytics Range Popover -->
 <div class="popover-backdrop" id="h9RangeBackdrop"></div>
 <div class="scope-popover h9-range-popover" id="h9RangePopover" role="menu" aria-label="More time ranges" inert></div>
+
+<!-- Everything that is not a view -->
+<dialog class="sheet" id="opsMenu" aria-labelledby="opsTitle" closedby="any">
+  <div class="dialog-head">
+    <h1 id="opsTitle" tabindex="-1" autofocus>BURNRATE</h1>
+    <button class="icon-btn" type="button" data-close-dialog aria-label="Close"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <div class="dialog-body" id="opsBar">
+    <button class="item ops-pill" id="menuSearch" type="button"><svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-search"/></svg><span>Find a tool or project</span><b id="menuSearchKey"></b><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg></button>
+    <button class="item ops-pill" id="menuRefresh" type="button"><svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-refresh"/></svg><span>Refresh now</span><b id="menuUpdated"></b><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg></button>
+    <button class="item ops-pill" id="menuScope" type="button"><svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-devices"/></svg><span>Computers</span><b id="menuScopeName"></b><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg></button>
+    <button class="item ops-pill" id="diagBtn" type="button" title="Diagnostics &amp; data health"><svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-sources"/></svg><span>Sources &amp; diagnostics</span><b id="menuSources"></b><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg></button>
+    <button class="item ops-pill" id="menuAlerts" type="button"><svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-bell"/></svg><span>Run-out reminders</span><b id="menuAlertState"></b><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg></button>
+    <button class="item ops-pill" id="menuPrices" type="button"><svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-plans"/></svg><span>Plan prices</span><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg></button>
+    <button class="item ops-pill" id="shareWeekBtn" type="button" title="Copy weekly share card"><svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-share"/></svg><span>Copy weekly card</span><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg></button>
+    <button class="item ops-pill" id="menuTheme" type="button"><svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-sun"/></svg><span>Light mode</span><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg></button>
+    <button class="item ops-pill" id="menuFocus" type="button"><svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-panel"/></svg><span>Focus one view</span><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg></button>
+    <button class="item ops-pill" id="menuMini" type="button"><svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-mini"/></svg><span>Mini monitor</span><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg></button>
+    <button class="item ops-pill pin-btn" id="pinBtn" type="button" aria-pressed="false"><svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-pin"/></svg><span>Keep on top</span><b id="pinState"></b><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg></button>
+    <button class="item ops-pill" id="settingsBtn" type="button" title="Settings &amp; Sources"><svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-settings"/></svg><span>Settings</span><b id="settingsNote"></b><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg></button>
+  </div>
+</dialog>
+
+<!-- One card at a time: a tool, the next switch, runs, a price replay, a pause test -->
+<dialog class="sheet" id="sheet" aria-labelledby="cardTitle" closedby="any"></dialog>
 
 <!-- Slide-over Settings Sheet -->
 <aside class="settings-sheet" id="settingsSheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" inert>
@@ -129,5 +129,5 @@
   <div class="sheet-body" id="sheetBody"></div>
 </aside>
 
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="toast" id="toast" role="status" aria-live="polite" popover="manual"></div>
 <div class="sr-only" id="liveRegion" role="status" aria-live="polite"></div>

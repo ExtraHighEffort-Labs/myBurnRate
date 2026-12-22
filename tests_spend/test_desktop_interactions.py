@@ -19,59 +19,62 @@ pytestmark = [browser, needs_chrome]
 GESTURE = """
 await until(() => document.querySelector('.provider-row'));
 const list = document.getElementById('providerList');
-const scroller = document.getElementById('scrollBody');
+const scroller = scrollRoot('limits');
 const cards = () => [...list.querySelectorAll('.provider-item')];
 const keys = () => cards().map(c => c.dataset.key);
 const saves = () => window.__calls.filter(c => c[0] === 'save_provider_order').map(c => c[1]);
+const sameGrid = order => order.filter(key => keys().includes(key));
+list.style.paddingBottom = '600px';   // room to scroll under the pointer
 scroller.scrollTo({top: list.getBoundingClientRect().top + scroller.scrollTop - 120, behavior: 'instant'});
 function gesture(item, id = 7) {
-  const grip = item.querySelector('.drag-grip');
-  const rect = grip.getBoundingClientRect();
-  const dispatch = (type, dy, options = {}) => grip.dispatchEvent(new PointerEvent(type, {
+  const row = item.querySelector('.provider-row');
+  const rect = row.getBoundingClientRect();
+  const dispatch = (type, dx = 0, dy = 0, options = {}) => row.dispatchEvent(new PointerEvent(type, {
     pointerId: id, pointerType: 'mouse', isPrimary: true, bubbles: true, button: 0,
-    buttons: type === 'pointerup' ? 0 : 1, clientX: rect.x + rect.width / 2,
+    buttons: type === 'pointerup' ? 0 : 1, clientX: rect.x + rect.width / 2 + dx,
     clientY: rect.y + rect.height / 2 + dy, ...options
   }));
-  dispatch('pointerdown', 0);
+  dispatch('pointerdown');
   return dispatch;
 }
 """
 
 
 @pytest.mark.parametrize("width", [304, 380, 440, 480])
-def test_steady_grip_drag_follows_pointer_and_moves_once_on_release(tmp_path, width):
+def test_a_held_tool_follows_the_pointer_and_moves_once_on_release(tmp_path, width):
     html = build_page(
         probe=GESTURE
         + """
 const item = cards()[0], before = keys();
-const y0 = item.getBoundingClientRect().top;
+const at = () => { const r = item.getBoundingClientRect(); return [r.left, r.top]; };
+const [x0, y0] = at();
 const send = gesture(item);
-send('pointermove', 45);
-const travel = item.getBoundingClientRect().top - y0;
-const dy = cards()[1].offsetTop - item.offsetTop + 10;
+send('pointermove', 30, 20);
+const travel = at().map((v, i) => v - [x0, y0][i]);
+const held = at()[1];
+scroller.scrollBy({top: 20, behavior: 'instant'});
+scroller.dispatchEvent(new Event('scroll'));
+const drift = at()[1] - held;
+scroller.scrollBy({top: -20, behavior: 'instant'});
+const dx = cards()[1].offsetLeft - item.offsetLeft + 10;
 const positions = [], targets = [];
 for (let i = 0; i < 15; ++i) {
-  send('pointermove', dy, { clientX: 20 + (i % 2) });
+  send('pointermove', dx + (i % 2), 0);
   positions.push(cards().indexOf(item));
   targets.push(dragState.before?.dataset.key);
 }
 const indicator = list.hasAttribute('data-drop');
-const held = item.getBoundingClientRect().top;
-scroller.scrollBy({top: 90, behavior: 'instant'});
-scroller.dispatchEvent(new Event('scroll'));
-const drift = item.getBoundingClientRect().top - held;
-scroller.scrollBy({top: -90, behavior: 'instant'});
-send('pointerup', dy);
+send('pointerup', dx, 0);
 await orderWrite;
 const after = keys();
-renderReport(structuredClone(state.report), false);
-report({before, travel, positions, targets, indicator, drift, after, saved: saves(), refreshed: keys()});
+renderReport(structuredClone(state.report));
+report({before, travel, positions, targets, indicator, drift, after, saved: saves().map(sameGrid), refreshed: keys()});
 """
     )
     result = probe(html, width, tmp_path, height=820)
     original = result["before"]
     expected = [original[1], original[0], *original[2:]]
-    assert result["travel"] == pytest.approx(45, abs=1)
+    assert result["travel"] == pytest.approx([30, 20], abs=1)
     assert result["drift"] == pytest.approx(0, abs=1)
     assert result["indicator"] and result["positions"] == [0] * 15
     assert result["targets"] == [original[2]] * 15
@@ -79,37 +82,58 @@ report({before, travel, positions, targets, indicator, drift, after, saved: save
     assert result["saved"] == [expected]
 
 
-def test_drag_during_neighbor_transition_and_below_threshold_cancel(tmp_path):
+def test_a_tool_can_be_dropped_in_another_row_or_at_the_end(tmp_path):
     html = build_page(
         probe=GESTURE
         + """
-const original = keys(), drift = [];
-for (let i = 0; i < 2; ++i) {
-  toggleProviderByKey(original[0]);
-  const item = cards()[1], send = gesture(item);
-  send('pointermove', 8);
-  const top = item.getBoundingClientRect().top;
-  await wait(370);
-  drift.push(item.getBoundingClientRect().top - top);
-  send('pointerup', 8);
-  await wait(340);
-}
-for (const kind of ['escape', 'horizontal', 'scroll']) {
+const original = keys(), drop = async (item, target, past) => {
+  const send = gesture(item);
+  const dx = target.offsetLeft - item.offsetLeft + past, dy = target.offsetTop - item.offsetTop;
+  send('pointermove', dx, dy);
+  send('pointerup', dx, dy);
+  await orderWrite;
+  await wait(200);
+};
+await drop(cards()[0], cards()[4], -10);
+const down = keys();
+await drop(cards()[1], cards().at(-1), 10);
+report({original, down, end: keys()});
+"""
+    )
+    result = probe(html, 440, tmp_path, height=820)
+    first, *rest = result["original"]
+    assert result["down"] == [*rest[:3], first, *rest[3:]]
+    moved = result["down"][1]
+    assert result["end"] == [k for k in result["down"] if k != moved] + [moved]
+
+
+def test_a_press_that_barely_moves_or_scrolls_opens_nothing_and_saves_nothing(tmp_path):
+    html = build_page(
+        probe=GESTURE
+        + """
+const original = keys(), opened = [];
+for (const kind of ['escape', 'scroll', 'plain']) {
   const send = gesture(cards()[1]);
-  send('pointermove', 2, kind === 'horizontal' ? {clientX: 0} : {});
+  send('pointermove', 2, 2);
   if (kind === 'escape') window.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape'}));
-  if (kind === 'scroll') scroller.scrollBy({top:100,behavior:'instant'});
-  send('pointerup', 2);
+  if (kind === 'scroll') scroller.scrollBy({top:scroller.scrollTop >= 100 ? -100 : 100, behavior:'instant'});
+  if (kind === 'scroll') await wait(60);
+  send('pointerup', 2, 2);
   cards()[1].querySelector('.provider-row').dispatchEvent(new MouseEvent('click', {bubbles:true, detail:1}));
-  if (state.expandedTools.has(original[1])) throw Error(kind);
+  opened.push(cardOpen());
+  closeCard();
 }
+cards()[0].querySelector('.provider-row').dispatchEvent(new PointerEvent('pointerdown',
+  {pointerId: 11, pointerType: 'touch', isPrimary: true, bubbles: true, button: 0, buttons: 1}));
+const touchHeld = dragState.pointerId;
 await orderWrite;
-report({original, after:keys(), drift, writes:saves()});
+report({original, after:keys(), opened, touchHeld, writes:saves()});
 """
     )
     result = probe(html, 380, tmp_path, height=640)
     assert result["original"] == result["after"]
-    assert result["drift"] == pytest.approx([0, 0], abs=1)
+    assert result["opened"] == [False, False, True]
+    assert result["touchHeld"] is None  # a finger scrolls the page
     assert not result["writes"]
 
 
@@ -118,23 +142,25 @@ def test_first_reorder_in_short_report_preserves_unavailable_provider_slots(tmp_
         probe=GESTURE
         + """
 const original = keys();
-const full = structuredClone(state.report);
-const visible = [original[0], original[2], original[3]];
-renderReport({...full, providers:full.providers.filter(p=>visible.includes(p.key))}, false);
+const full = structuredClone(state.report), all = full.providers.map(p => p.key);
+const missing = original[1];
+renderReport({...full, providers:full.providers.filter(p => p.key !== missing)});
 const shortened = keys();
 cards()[0].querySelector('button').dispatchEvent(
   new KeyboardEvent('keydown', {key:'ArrowDown', altKey:true, bubbles:true}));
 await orderWrite;
-renderReport(full, false);
-report({original, shortened, after: keys(), saved: saves()});
+renderReport(full);
+report({original, shortened, after: keys(), saved: saves(), total: all.length});
 """
     )
     result = probe(html, 440, tmp_path)
     expected = result["original"][:]
-    assert result["shortened"] == [expected[0], expected[2], expected[3]]
+    assert result["shortened"] == [k for k in expected if k != expected[1]]
+    # the tool that was away keeps its place between the two that swapped
     expected[0], expected[2] = expected[2], expected[0]
     assert result["after"] == expected
-    assert result["saved"] == [expected]
+    (saved,) = result["saved"]
+    assert len(saved) == result["total"] and [k for k in saved if k in expected] == expected
 
 
 def test_abort_and_no_op_never_save_and_pending_refresh_is_delivered(tmp_path):
@@ -144,16 +170,16 @@ def test_abort_and_no_op_never_save_and_pending_refresh_is_delivered(tmp_path):
 const original = keys(), clean = [], held = [];
 for (const end of ['noop', 'escape', 'blur', 'pointercancel', 'lostpointercapture', 'no-buttons']) {
   const send = gesture(cards()[0]);
-  const distance = end === 'noop' ? 8 : 115;
-  send('pointermove', distance);
-  gesture(cards()[1], 35)('pointerup', 115);
+  const far = end === 'noop' ? [8, 0] : [150, 30];
+  send('pointermove', ...far);
+  gesture(cards()[1], 35)('pointerup', 150, 30);
   held.push(dragState.active && dragState.pointerId === 7);
-  renderReport(structuredClone(state.report), false);
+  renderReport(structuredClone(state.report));
   if (end === 'escape') window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}));
   if (end === 'blur') window.dispatchEvent(new Event('blur'));
-  if (end === 'no-buttons') send('pointermove', distance, {buttons: 0});
-  if (end === 'pointercancel' || end === 'lostpointercapture') send(end, distance);
-  send('pointerup', distance);
+  if (end === 'no-buttons') send('pointermove', ...far, {buttons: 0});
+  if (end === 'pointercancel' || end === 'lostpointercapture') send(end, ...far);
+  send('pointerup', ...far);
   await wait(15);
   clean.push(dragState.pointerId === null && !dragState.pendingRender &&
     !document.body.classList.contains('dragging-active') && !list.hasAttribute('data-drop'));
@@ -174,7 +200,7 @@ def test_fast_release_regrab_then_failed_save_restores_last_success(tmp_path):
 const original = keys(), item = cards()[0];
 const first = gesture(item);
 first('pointermove', 8);
-first('pointerup', cards()[2].offsetTop);
+first('pointerup', cards()[2].offsetLeft - item.offsetLeft + 10);
 await orderWrite;
 const moved = keys();
 await wait(40);
@@ -184,9 +210,9 @@ const translate = item.style.translate;
 await wait(260);
 const intact = dragState.active && item.classList.contains('dragging') && item.style.translate === translate;
 window.pywebview.api.save_provider_order = async () => ({ok:false});
-second('pointerup', -180);
+second('pointerup', -400);
 const ok = await orderWrite;
-report({original, moved, intact, ok, restored: keys(), custom: state.providerOrder});
+report({original, moved, intact, ok, restored: keys(), custom: sameGrid(state.providerOrder)});
 """
     )
     result = probe(html, 440, tmp_path, height=900)
@@ -233,20 +259,17 @@ def test_chart_distinguishes_unpriced_measured_zero_and_subtotal(tmp_path):
         report=data,
         probe="""
 await until(() => state.report);
+switchReportView('spend');
 const points = state.report.series.map((_, index) => {
   scrubTo(index);
-  return [heroValue.textContent, heroTokensContext.textContent];
+  return chartTip.textContent.split(' · ').at(-1);
 });
 report({points, cache:metricCache.textContent});
 """,
     )
     result = probe(html, 440, tmp_path)
     assert result["cache"] == "—"
-    assert result["points"] == [
-        ["Unpriced", "through 1 AM (unpriced)"],
-        ["≥$0.00", "through 2 AM (+$0.00)"],
-        ["≥$5.00", "through 3 AM (+$5.00)"],
-    ]
+    assert result["points"] == ["Unpriced", "$0.00", "$5.00"]
 
 
 def test_expired_readings_and_hidden_profiles_do_not_rewrite_plan_history(tmp_path):
@@ -259,24 +282,31 @@ const expired = cardSummary(provider, provider.windows);
 const current = limitInfo({...quota, resetsAt:new Date(Date.now()+3600000).toISOString()});
 const plan = {name:'Work', amountUsd:30, toolKey:'codex', cadence:'monthly',
     comparison:{accruedUsd:0.54, valueUsd:0.24, events:1, complete:true}};
-const data = {...state.report, subscriptions:[plan], plans:{reference:plan.comparison, accruedUsd:0.54,
+const base = {...state.report, subscriptions:[plan], plans:{reference:plan.comparison, accruedUsd:0.54,
   multiple:0.24/0.54}, tools:[{key:'codex-work', valueUsd:2.75}]};
-renderPlans(data, []);
-const paid = [plansList.textContent, planValue.textContent];
-renderPlans({...data, subscriptions:[{...plan, amountUsd:null, comparison:{accruedUsd:0, events:0}}]}, []);
-const free = plansList.textContent;
-renderPlans({...data, plans:{pending:true}, subscriptions:[{...plan,comparison:null}]}, []);
-report({expired, current:current.rem, drawer:renderWindowItem(quota), paid, free,
-    pending:[plansList.textContent, planValue.textContent, planCost.textContent, planContext.textContent]});
+const shown = data => {
+  state.report = {...base, ...data};
+  renderPlans();
+  return [plansList, planSay, planLine].map(el => el.offsetParent || el.id !== 'planLine' ? el.textContent.replace(/\\s+/g, ' ').trim() : '');
+};
+switchReportView('plans');
+report({expired, current:current.rem, drawer:renderWindowItem(quota), paid:shown({}),
+    free:shown({subscriptions:[{...plan, amountUsd:null, comparison:{accruedUsd:0, events:0}}]}),
+    pending:shown({plans:{pending:true}, subscriptions:[{...plan,comparison:null}]})});
 """
     )
     result = probe(html, 380, tmp_path)
     assert result["expired"]["sub"] == "Awaiting reading" and result["current"] == 0
     assert "0% left" not in result["drawer"]
-    assert "$0.24" in result["paid"][0] and result["paid"][1] == "$0.24"
-    assert "0.4×" in result["paid"][0] and "×" not in result["free"]
-    assert result["pending"][:3] == ["Work$30/mo", "—", "—"]
-    assert "Refresh usage" in result["pending"][3]
+    # The plan is compared with its own usage, never with the $2.75 another account used.
+    assert result["paid"][0] == "Work$0.24 / $0.54" and result["paid"][1] == "0.4× plan cost"
+    assert result["paid"][2] == "$0.24 at API rates · $0.54 in fees"
+    assert result["free"][0] == "Workno paid plan"
+    assert result["pending"] == [
+        "Work$30/mo",
+        "Your plans changed",
+        "Refresh usage to compare the updated plans.",
+    ]
 
 
 def test_small_window_menus_fit_and_all_options_can_receive_focus(tmp_path):
@@ -345,8 +375,11 @@ switchReportView('spend');
 setH9Window('1mo');
 await until(() => state.h9Summary?.window.key === '1mo');
 chartWrap.dispatchEvent(new KeyboardEvent('keydown', {key:'End', bubbles:true}));
-const endValue = heroValue.textContent;
+const lastDay = chartTip.textContent;
 endScrub();
+const endValue = heroValue.textContent;
+document.querySelector('#breakdownTabs [data-group="details"]').click();
+await until(() => h9ChartHits.children.length);
 h9ChartHits.children[0].click();
 const labels = [h9HoverLabel.textContent,h9ChartHits.children[0].ariaLabel,
                 h9ChartTableBody.rows[0].cells[0].textContent,h9ChartTooltip.innerText];
@@ -358,11 +391,11 @@ h9DetailHits.children[0].click();
 labels.push(h9DetailHoverLabel.textContent, h9DetailHits.children[0].ariaLabel);
 detailData.series[1].bucketStart = '2026-10-11T12:00:00Z';
 await loadH9Detail(false);
-report({labels, endValue, pinned, detail:state.h9DetailPinned, fees:h9DetailSub.textContent});
+report({labels, lastDay, endValue, pinned, detail:state.h9DetailPinned, fees:h9DetailSub.textContent});
 """,
     )
     result = probe(html, 440, tmp_path)
-    assert result["endValue"] == "$0.24"
+    assert "5.0K tokens" in result["lastDay"] and result["endValue"] == "$0.24"
     assert all("Oct 10" in text and "Oct 11" in text for text in result["labels"])
     assert result["pinned"] is result["detail"] is None
     assert "Subscription fees are separate" in result["fees"]

@@ -80,8 +80,8 @@ from spend_app.sync_continuity import (
 )
 from spend_app.sync_privacy import synced_activity_name
 from spend_app.sync_validation import (
-    MAX_COST, clean_quota_numbers, clean_usage_cost, finite_amount, read_timestamp,
-    reject_json_constant, validate_push,
+    MAX_COST, accepted_row, clean_quota_numbers, clean_usage_cost, finite_amount, read_timestamp,
+    reject_json_constant, validate_push, validate_run, validate_session, validate_usage,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -1250,8 +1250,11 @@ def _row_timestamps_valid(
         return False
 
 
-def _usage_row_timestamps_valid(row: dict, now: datetime) -> bool:
-    return _row_timestamps_valid(row, now, required=("occurred_at",), optional=("ingested_at",))
+def _pushed_usage(row: dict, now: datetime) -> dict | None:
+    """A stored event as every hub accepts it, or None when no hub would."""
+    row.pop("id", None)
+    row.pop("occurred_epoch_us", None)
+    return accepted_row(clean_usage_cost(row), now, validate_usage)
 
 
 def _pushed_observation(row: dict, now: datetime) -> dict:
@@ -1334,13 +1337,12 @@ def export_sync_batch(
                                       ("unpriced_usage_events", "unpriced", unpriced_rows)):
                 row = connection.execute(f"SELECT * FROM {table} WHERE raw_id=?", (raw_id,)).fetchone()
                 if row is not None:
-                    event = clean_usage_cost(dict(row))
-                    if not _usage_row_timestamps_valid(event, moment):
+                    event = _pushed_usage(dict(row), moment)
+                    if event is None:
+                        # The one reason every hub version accepts, whatever is wrong with the row.
                         change.update(kind="skip", reason="invalid_timestamp")
                         break
                     rows.append(event.copy())  # Upserts also work with legacy hubs.
-                    event.pop("id", None)
-                    event.pop("occurred_epoch_us", None)
                     change.update(kind=kind, event=event)
                     break
             changes.append(change)
@@ -1361,12 +1363,10 @@ def export_sync_batch(
         }
         if cursor.get("usage_rebase"):
             usage_proof["rebase"] = cursor["usage_rebase"]
-        usage_rows = list({row["raw_id"]: row for row in usage_rows
-                           if _usage_row_timestamps_valid(row, moment)}.values())
-        unpriced_rows = list({row["raw_id"]: row for row in unpriced_rows
-                              if _usage_row_timestamps_valid(row, moment)}.values())
-        for row in (*usage_rows, *unpriced_rows):
-            clean_usage_cost(row)
+        usage_rows, unpriced_rows = (
+            list({row["raw_id"]: row for row in rows if _pushed_usage(row, moment) is not None}.values())
+            for rows in (usage_rows, unpriced_rows)
+        )
         uncertain_admin_ids: set[str] = set()
         if pricing is not None:
             for row in usage_rows:
@@ -1394,28 +1394,21 @@ def export_sync_batch(
         if session_ids:
             placeholders = ",".join("?" for _ in session_ids)
             sessions = [
-                row_dict
+                session
                 for row in connection.execute(
                     f"SELECT * FROM sessions WHERE session_id IN ({placeholders})",
                     tuple(session_ids),
                 )
-                if _row_timestamps_valid(
-                    (row_dict := dict(row)),
-                    moment,
-                    required=("started_at",),
-                    optional=("ended_at",),
-                )
+                if (session := accepted_row(dict(row), moment, validate_session)) is not None
             ]
         agent_runs = [
             run_row
             for row in connection.execute(
                 "SELECT id,model_key,state,started_at,last_seen_at FROM agent_runs WHERE id NOT GLOB 'm:*'"
             )
-            if _row_timestamps_valid(
-                (run_row := {**dict(row), "name": synced_activity_name(row["id"])}),
-                moment,
-                optional=("started_at", "last_seen_at", "startedAt", "lastSeenAt"),
-            )
+            if (run_row := accepted_row(
+                {**dict(row), "name": synced_activity_name(row["id"])}, moment, validate_run
+            )) is not None
         ]
         raw_quotas = [
             dict(row)
@@ -1472,10 +1465,6 @@ def export_sync_batch(
     cost_resume_at = cost_batch.pop("resumeAt")
     if cost_resume_at:
         next_cursor[COST_SEQ] = cost_resume_at
-    for row in (*usage_rows, *unpriced_rows):
-        row.pop("id", None)
-        row.pop("occurred_epoch_us", None)
-
     payload = {
         "machine": {"name": hub_name, "os": sys.platform, "deviceId": device_id},
         "usageEvents": usage_rows,

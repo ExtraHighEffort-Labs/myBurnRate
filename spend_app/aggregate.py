@@ -74,7 +74,7 @@ _MEMO_ENTRY_LIMITS = {
     "cloud_snapshot": 24, "cloud_live_hour": 32,
     "enriched_hour": 50, "usage_slice": 2048, "detail_slice": 2048,
     "native_slice": 2048, "native_edge": 12, "inventory_slice": 2048,
-    "hud_slice": 96, "hud_lane_slice": 512, "pace_slice": 256,
+    "hud_slice": 96, "hud_lane_slice": 512, "pace_slice": 256, "runs_slice": 1024,
 }
 # Cap both entries and retained contents. Dense hours and high-cardinality
 # histories must not be able to turn the small-window cache into an event log.
@@ -90,6 +90,7 @@ _MEMO_BUDGETS = {
     "hud_slice": 24000,
     "hud_lane_slice": 48000,
     "pace_slice": 256,
+    "runs_slice": 60000,
 }
 _MEMO_WEIGHTS: dict[str, dict[tuple, int]] = {}
 _MEMO_TOTAL: dict[str, int] = {}
@@ -543,6 +544,8 @@ MODEL_NAMES = {
     "claude-mythos-5-2": "Claude Mythos 5.2",
     "claude-mythos-5-1": "Claude Mythos 5.1",
     "claude-mythos-5": "Claude Mythos 5",
+    "claude-opus-5-6": "Claude Opus 5.6",
+    "claude-sonnet-5-6": "Claude Sonnet 5.6",
     "claude-opus-5-5": "Claude Opus 5.5",
     "claude-sonnet-5-5": "Claude Sonnet 5.5",
     "claude-haiku-5-5": "Claude Haiku 5.5",
@@ -551,6 +554,9 @@ MODEL_NAMES = {
     "claude-opus-4-8": "Claude Opus 4.8",
     "claude-haiku-4-5": "Claude Haiku 4.5",
     "claude-haiku-4-5-20251001": "Claude Haiku 4.5",
+    "gemini-helium": "Gemini Helium",
+    "gemini-4-helium": "Gemini Helium",
+    "antigravity:gemini-4-helium": "Antigravity Gemini Helium",
     "gemini-4-neon": "Gemini 4 Neon",
     "gemini-4-hydrogen": "Gemini 4 Hydrogen",
     "gemini-4-carbon": "Gemini 4 Carbon",
@@ -2743,8 +2749,11 @@ def _load_quota_rows(connection, *, now=None) -> list[dict]:
 
     if not isinstance(connection, sqlite3.Connection):
         return read_rows(connection, now=now)
+    # The sum notices a synced reading confirmed in place while another row stays the newest.
     stamp = tuple(
-        connection.execute("SELECT COUNT(*), MAX(id), MAX(polled_at) FROM quotas").fetchone()
+        connection.execute(
+            "SELECT COUNT(*), MAX(id), MAX(polled_at), TOTAL(julianday(polled_at)) FROM quotas"
+        ).fetchone()
     )
     key = (_connection_identity(connection), stamp)
     raw = _memo("latest_quota_raw_rows", key, lambda: tuple(latest_raw_rows(connection)))
@@ -2809,12 +2818,14 @@ def _ingest_status(connection, now: datetime, cadence_seconds: int) -> tuple[str
 
 
 def _seven_day_pace(
-    connection, pricing: PricingEngine, now: datetime, timezone: str, machine: str = "all"
+    connection, pricing: PricingEngine, now: datetime, timezone: str, machine: str = "all",
+    *, organizations: bool = True,
 ) -> tuple[Decimal | None, float | None]:
     """Average reference value per day and average measured tokens per day.
 
     Both averages share the same denominator: complete local days with at
-    least one record in the last seven (today is excluded).
+    least one record in the last seven (today is excluded). ``organizations=False``
+    leaves out usage reported by an organization's admin API.
     """
     pricing = _snapshot_pricing(pricing)
     zone = ZoneInfo(timezone)
@@ -2824,19 +2835,20 @@ def _seven_day_pace(
     with _report_snapshot(connection):
         identity = _connection_identity(connection)
         if not identity or _REPORT_DB.get() is not connection:
-            return _seven_day_pace_uncached(connection, pricing, today_start, timezone, machine)
+            return _seven_day_pace_uncached(connection, pricing, today_start, timezone, machine, organizations)
         key = (
             identity,
             pricing_digest(pricing),
             timezone,
             local_now.date().isoformat(),
             machine,
+            organizations,
             _range_fingerprint(connection, range_start, today_start.astimezone(UTC), "all"),
         )
         return _memo(
             "seven_day_pace",
             key,
-            lambda: _seven_day_pace_uncached(connection, pricing, today_start, timezone, machine),
+            lambda: _seven_day_pace_uncached(connection, pricing, today_start, timezone, machine, organizations),
         )
 
 
@@ -2880,7 +2892,8 @@ def _pace_counts(connection, pricing, a, b, machine, key):
 
 
 def _seven_day_pace_uncached(
-    connection, pricing: PricingEngine, today_start: datetime, timezone: str, machine: str = "all"
+    connection, pricing: PricingEngine, today_start: datetime, timezone: str, machine: str = "all",
+    organizations: bool = True,
 ) -> tuple[Decimal | None, float | None]:
     zone = ZoneInfo(timezone)
     range_start = (today_start - timedelta(days=7)).astimezone(UTC)
@@ -2908,7 +2921,8 @@ def _seven_day_pace_uncached(
     enriched_unpriced = _enrich(unpriced, pricing)
     by_day: dict[date, list[dict]] = defaultdict(list)
     for event in (*enriched, *enriched_unpriced):
-        by_day[event["when"].astimezone(zone).date()].append(event)
+        if organizations or event.get("source") not in ORGANIZATION_SOURCES:
+            by_day[event["when"].astimezone(zone).date()].append(event)
     values: list[Decimal | None] = []
     token_counts: list[int] = []
     for offset in range(7, 0, -1):
@@ -3430,16 +3444,17 @@ def _waste_bundle(
                 "perDay": float(_round_cents(daily_gap)),
             }
         )
-    idle_keys = {
-        card["providerKey"]
+    # A fresh 5-hour window says nothing about the week: idle means every window is.
+    busiest = {
+        card["providerKey"]: max(
+            (Decimal(str(row["pct"])) for row in card.get("rows") or [card] if row.get("pct") is not None),
+            default=None if card["peakPct"] is None else Decimal(str(card["peakPct"])),
+        )
         for card in capacity
-        if not card["isPayg"] and card["peakPct"] is not None and Decimal(str(card["peakPct"])) <= IDLE_PEAK_PCT
+        if not card["isPayg"]
     }
-    unread_keys = {
-        card["providerKey"]
-        for card in capacity
-        if not card["isPayg"] and card["peakPct"] is None
-    }
+    idle_keys = {key for key, peak in busiest.items() if peak is not None and peak <= IDLE_PEAK_PCT}
+    unread_keys = {key for key, peak in busiest.items() if peak is None}
     underuse_candidate = None
     idle_candidate = None
     for tool_key, (name, monthly) in monthly_plans.items():
@@ -3945,15 +3960,24 @@ def aggregate_summary(
             _subscription_cost(connection, month_start, now, timezone, cap_date=local_now.date())
             if account_view else (Decimal(0), {})
         )
+        # A plan is used through every profile lane of its tool, not only the default one.
+        plan_usage: dict[str, Decimal] = {}
+        plan_usage_complete: dict[str, bool] = {}
+        for usage_tool, value in month_usage.items():
+            family = profile_family_tool_key(usage_tool)
+            plan_usage[family] = plan_usage.get(family, Decimal(0)) + value
+        for usage_tool, complete in month_usage_complete.items():
+            family = profile_family_tool_key(usage_tool)
+            plan_usage_complete[family] = plan_usage_complete.get(family, True) and complete
         waste = _waste_bundle(
             cache_opportunities=cache_opportunities,
             cache_threshold=cache_threshold,
-            month_usage=month_usage,
+            month_usage=plan_usage,
             monthly_plans=monthly_plans,
             capacity=capacity,
             window_days=window_days,
             month_accrual=month_accrual,
-            month_usage_complete=month_usage_complete,
+            month_usage_complete=plan_usage_complete,
         )
         next_month = _next_month_start_utc(now, zone)
         all_plan_cost, plan_costs = (

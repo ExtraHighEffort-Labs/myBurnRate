@@ -82,6 +82,35 @@ def validate_usage(item: object, now: datetime) -> None:
             raise ValueError("Invalid sync usage cost.")
 
 
+def validate_session(item: object, now: datetime) -> None:
+    row = _row(item, required=("session_id", "tool_key", "model_key", "started_at"))
+    _optional_times(row, now, ("started_at", "ended_at"))
+
+
+def validate_run(item: object, now: datetime) -> None:
+    row = _row(item, required=("id", "name"))
+    _optional_times(row, now, ("started_at", "last_seen_at", "startedAt", "lastSeenAt"))
+
+
+def accepted_row(row: dict, now: datetime, validate) -> dict | None:
+    """``row`` as a hub accepts it, or None. A hub refuses a whole push for one bad row.
+
+    Descriptive text is cut to the hub's limit and a missing model is named, so
+    the usage still arrives. The identity is never changed.
+    """
+    for key, limit in TEXT_LIMITS.items():
+        value = row.get(key)
+        if isinstance(value, str) and len(value) > limit and key not in ("raw_id", "id"):
+            row[key] = value[:limit]
+    if "model_key" in row and not str(row["model_key"] or "").strip():
+        row["model_key"] = "unknown"
+    try:
+        validate(row, now)
+    except ValueError:
+        return None
+    return row
+
+
 def _quota_range(unit: str, field: str) -> tuple[float, float]:
     if field == "pct":
         # Providers can report overage. Keep that information but bound it.
@@ -157,11 +186,9 @@ def validate_push(body: object, now: datetime) -> None:
             elif name == "quotas":
                 validate_quota(row, now)
             elif name == "sessions":
-                item = _row(row, required=("session_id", "tool_key", "model_key", "started_at"))
-                _optional_times(item, now, ("started_at", "ended_at"))
+                validate_session(row, now)
             else:
-                item = _row(row, required=("id", "name"))
-                _optional_times(item, now, ("started_at", "last_seen_at", "startedAt", "lastSeenAt"))
+                validate_run(row, now)
 
     for name in ("usageChanges", "usageContinuity", "providerCosts"):
         if name not in body:

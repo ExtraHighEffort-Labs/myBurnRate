@@ -1209,7 +1209,7 @@ window.cloudSubmitDeleteAccount = async function() {
     showToast("Cloud account deleted. Local history kept.");
     h5RenderAccountSurfaces({ full: true });
     try { await refreshSettingsData(); } catch (err) {}
-    loadUsage(false, false);
+    loadUsage(false);
     return;
   }
   state.cloudDeleteError = threw
@@ -1256,7 +1256,7 @@ window.submitHubAccount = async function(context = "settings") {
       showToast(res.warning || "Computer paired with myBurnRate Cloud");
       h5RenderAccountSurfaces({ full: true });
       try { await refreshSettingsData(); } catch (err) {}
-      loadUsage(false, false);
+      loadUsage(false);
       if (res.syncStarted) {
         setTimeout(() => {
           if (!state.demo && apiHas("get_settings_data")) refreshSettingsData();
@@ -1294,7 +1294,7 @@ window.submitHubAccount = async function(context = "settings") {
       showToast(res.warning || "Cloud account activated");
       h5RenderAccountSurfaces({ full: true });
       try { await refreshSettingsData(); } catch (err) {}
-      loadUsage(false, false);
+      loadUsage(false);
       if (res.syncStarted) {
         setTimeout(() => {
           if (!state.demo && apiHas("get_settings_data")) refreshSettingsData();
@@ -1382,7 +1382,7 @@ window.submitHubAccount = async function(context = "settings") {
     showToast(res.warning || (state.accountAuthMode === "register" ? "Account created" : "Signed in"));
     h5RenderAccountSurfaces({ full: true });
     try { await refreshSettingsData(); } catch (err) {}
-    loadUsage(false, false);
+    loadUsage(false);
     if (res.syncStarted) {
       setTimeout(() => {
         if (!state.demo && apiHas("get_settings_data")) refreshSettingsData();
@@ -1467,7 +1467,7 @@ window.h5SignOut = async function() {
     if (res.ok) showToast("Signed out");
     h5RenderAccountSurfaces({ full: true });
     try { await refreshSettingsData(); } catch (err) {}
-    loadUsage(false, false);
+    loadUsage(false);
   } else {
     state.accountError = threw
       ? { code: "HUB-501", message: "Could not sign out." }
@@ -1570,6 +1570,7 @@ window.h5ConfirmRemoveComputer = async function(id) {
         }
       }
       showToast("Computer removed");
+      if (state.machine === mid) selectScope("all");
       if (!h5PatchSignedIn("machines")) h5RenderComputersTabIfOpen();
     } else {
       state.accountError = h5NormalizeErr(res, "Could not remove computer.");

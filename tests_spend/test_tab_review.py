@@ -294,16 +294,23 @@ def test_nothing_is_ever_cut_off_at_any_budget_of_240_or_more():
             assert data["layout"]["cardWidth"] <= budget, (name, budget)
 
 
-def test_the_fit_ladder_shrinks_chip_then_status_then_spend_on_narrow_budgets():
+def test_the_fit_ladder_shrinks_chip_then_line_then_spend_on_narrow_budgets():
     report, items = demo_report_and_providers()
     model = error_model(items, spend_report=report)
     roomy = model.payload(dark=False, budget=2000)
     assert roomy["layout"]["mode"] == {
-        "chip": "code", "showSpend": True, "showStatus": True, "compact": False, "tight": False
+        "chip": "code", "showSpend": True, "showExpand": True, "compact": False, "tight": False
     }
-    # Narrower than code chip allows -> chip becomes icon first while spend & status remain
+    assert roomy["layout"]["line"] is True
+    # Narrower than code chip allows -> chip becomes icon first while spend & line remain
     mid = model.payload(dark=False, budget=roomy["layout"]["width"] - 20)
     assert mid["layout"]["mode"]["chip"] == "icon" and mid["layout"]["mode"]["showSpend"] is True
+    assert mid["layout"]["line"] is True
+    # The open mark goes next, then the line, and the day's spend stays.
+    plain = model.payload(dark=False, budget=mid["layout"]["width"] - 1)
+    assert plain["layout"]["mode"]["showExpand"] is False and plain["layout"]["line"] is True
+    lineless = model.payload(dark=False, budget=plain["layout"]["width"] - 1)
+    assert lineless["layout"]["line"] is False and lineless["layout"]["mode"]["showSpend"] is True
     # Tight 240px budget drops spend chip from the resting pill (stays in hover card!)
     narrow = model.payload(dark=False, budget=240)
     assert narrow["layout"]["width"] <= 240
@@ -334,7 +341,7 @@ def demo_providers_list():
     return items
 
 
-def test_out_and_soon_hidden_in_more_pill_still_count_on_the_badge_and_turn_pill_red():
+def test_out_and_soon_tools_behind_the_pill_are_still_counted():
     cards = [card(f"claude-code-{i}", 100.0, dry(0.0, 40.0), title=f"Provider {i}", label=f"P{i}", resets=24.0)
              for i in range(8)]
     model = TabModel()

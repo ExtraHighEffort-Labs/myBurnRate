@@ -4,11 +4,15 @@ function reportEffectiveTheme() {
     try { window.pywebview.api.publish_effective_theme(document.documentElement.dataset.theme === "dark"); } catch (err) {}
   }
 }
-window.burnrateTheme.onChange(reportEffectiveTheme);
+window.burnrateTheme.onChange(() => {
+  reportEffectiveTheme();
+  paintThemeButton();
+});
+paintThemeButton();
 
 /* Entry points for the native host */
 window.burnrateHost = {
-  refresh() { return loadUsage(true, false); },
+  refresh() { return loadUsage(true); },
   openSettings(tab) { return window.openSettings(["sources", "computers", "general"].includes(tab) ? tab : "sources"); },
   notify(message) { if (message) showToast(String(message)); },
   setGlass(glass) { if (glass && typeof glass === "object") applyGlassState(glass); },
@@ -38,6 +42,8 @@ async function boot() {
     state.idleOpacity = Number.isFinite(Number(init.idleOpacity)) ? Number(init.idleOpacity) : 0.38;
     state.pillLimit = init.pillLimit ? String(init.pillLimit) : null;
     state.providerOrder = Array.isArray(init.providerOrder) ? init.providerOrder : [];
+    state.primaryTool = init.primaryTool ? String(init.primaryTool) : "";
+    state.dismissedPlans = Array.isArray(init.dismissedPlans) ? init.dismissedPlans.map(String) : [];
     state.demo = !!init.demo;
     if (init.glass && typeof init.glass === "object") applyGlassState(init.glass);
     if (init.theme === "system" || init.theme === "light" || init.theme === "dark") {
@@ -59,7 +65,6 @@ async function boot() {
       b.classList.toggle("active", on);
       b.setAttribute("aria-pressed", String(on));
     });
-    updatePeriodIndicator();
     renderH9Ranges();
   }
   reportEffectiveTheme();
@@ -67,7 +72,7 @@ async function boot() {
   // scroll position, but release other reports while this page sleeps.
   let usageTimer = 0;
   const refreshVisibleUsage = () => {
-    if (!document.hidden && !upgradeStateLatched()) loadUsage(false, false, { background: true });
+    if (!document.hidden && !upgradeStateLatched()) loadUsage(false, { background: true });
   };
   const scheduleVisibleUsage = () => {
     if (usageTimer) clearInterval(usageTimer);
@@ -84,7 +89,7 @@ async function boot() {
     refreshVisibleUsage();
   });
   scheduleVisibleUsage();
-  if (!(document.hidden && init?.surface === "tab")) await loadUsage(false, true);
+  if (!(document.hidden && init?.surface === "tab")) await loadUsage(false);
 }
 
 /* H10 ops/hud */
@@ -111,7 +116,7 @@ function renderRunningNow(data) {
 
   if (!rows.length) {
     card.hidden = true;
-    list.innerHTML = "";
+    putHtml(list, "");
     return;
   }
 
@@ -122,9 +127,10 @@ function renderRunningNow(data) {
   const longest = Math.max(1, ...minsAll.filter(v => v != null));
 
   card.hidden = false;
-  if (countEl) countEl.textContent = `${rows.length} live`;
+  const live = `${rows.length} live`;
+  if (countEl && countEl.textContent !== live) countEl.textContent = live;
 
-  list.innerHTML = rows.map((row, idx) => {
+  putHtml(list, rows.map((row, idx) => {
     const rawName = String(row.name || "Active session").replace(/\s+/g, " ").replace(/^[\x23*>-]+\s*/, "").trim() || "Active session";
     const shortName = rawName.length > 56 ? rawName.slice(0, 55).trimEnd() + "…" : rawName;
     const model = String(row.modelKey || "live");
@@ -144,7 +150,7 @@ function renderRunningNow(data) {
         <span class="running-age">${esc(age || "Live")}</span>
       </div>
     `;
-  }).join("");
+  }).join(""));
 }
 
 function renderHudOps(data) {
@@ -440,6 +446,7 @@ function renderDiagnosticsView() {
   if (diagBtn && fresh) {
     diagBtn.classList.toggle("has-alarm", fresh.status === "alarm");
     diagBtn.classList.toggle("has-warn", fresh.status === "warn");
+    paintMoreDot();
   }
 
   const noteEl = document.getElementById("diagFreshnessNote");
@@ -451,7 +458,14 @@ function renderDiagnosticsView() {
       parts.push(`Last collection pass ${beat.lastPassSeconds}s, ${diagAgoText(beat.lastPassAgeSeconds)} ago`);
     }
     if (fresh?.sync) {
-      parts.push(fresh.sync.failing ? "Hub sync failing" : `Hub sync ${diagAgoText(fresh.sync.ageSeconds)} ago`);
+      parts.push(fresh.sync.failing ? "Hub sync failing"
+        : fresh.sync.ageSeconds === null || fresh.sync.ageSeconds === undefined ? "Hub has not synced yet"
+        : `Hub sync ${diagAgoText(fresh.sync.ageSeconds)} ago`);
+    }
+    if (fresh?.prices) {
+      const checked = Date.parse(fresh.prices.confirmedAt || "");
+      parts.push(Number.isFinite(checked) ? `Prices checked ${diagAgoText(Math.max(0, (Date.now() - checked) / 1000))} ago`
+        : fresh.prices.enabled ? "Prices from this version" : "Live prices off");
     }
     if (fresh?.hub?.version) {
       parts.push(`Hub ${fresh.hub.version}${fresh.hub.matches === false && fresh.version ? `, this computer ${fresh.version}` : ""}`);
@@ -614,6 +628,7 @@ const coveragePanel = document.getElementById("diagCoverage");
 let coverageSeq = 0;
 let diagnosticsSeq = 0;
 let diagnosticsReturnId = "diagBtn";
+let beforeDiagnostics = null;
 const coverageReview = document.getElementById("diagOnlyIssues");
 function filterCoverage(onlyIssues) {
   const entries = document.querySelectorAll("#diagCoverageList .diag-item");
@@ -723,23 +738,20 @@ async function loadDiagnostics(background = false) {
 window.openDiagnostics = async function({ coverage = false } = {}) {
   const scrollBody = document.getElementById("scrollBody");
   if (scrollBody && !state.diagnosticsOpen) {
-    state.savedOverviewScrollTop = scrollBody.scrollTop;
+    beforeDiagnostics = keepScroll();
     diagnosticsReturnId = coverage ? "reviewCoverage" : "diagBtn";
   }
   closeScopePopover(false);
   closeH9RangePopover(false);
   state.diagnosticsOpen = true;
   document.documentElement.classList.add("is-diagnostics");
-  document.getElementById("opsBar").hidden = true;
   if (scrollBody) scrollBody.hidden = true;
   const view = document.getElementById("diagnosticsView");
   view.hidden = false;
   view.scrollTop = 0;
   renderDiagnosticsView();
   const back = document.getElementById("diagnosticsBackBtn");
-  const viewName = state.h9View === "detail" ? "Details" :
-    ({ spend: "Spend", plans: "Plans" })[h9ActiveTab()] || "Overview";
-  back.textContent = "← " + viewName;
+  back.innerHTML = icon("back", 14) + (state.h9View === "detail" ? "Details" : VIEW_NAMES[h9ActiveTab()]);
   const pending = loadDiagnostics(false);
   if (coverage && coveragePanel && !coveragePanel.hidden) {
     coveragePanel.open = true; // The toggle event does the one local read.
@@ -759,27 +771,24 @@ window.closeDiagnostics = function(returnFocus = true) {
   state.diagnosticsOpen = false;
   document.getElementById("diagnosticsView").hidden = true;
   document.documentElement.classList.remove("is-diagnostics");
-  document.getElementById("opsBar").hidden = false;
   const scrollBody = document.getElementById("scrollBody");
   if (scrollBody) {
     scrollBody.hidden = false;
-    const targetTop = Number(state.savedOverviewScrollTop) || 0;
+    const restore = beforeDiagnostics;
+    beforeDiagnostics = null;
     const expectedView = state.h9View;
     // Restore against the final chart geometry. Otherwise browser scroll
     // anchoring can apply the chart's change in height a second time.
     scrollBody.style.overflowAnchor = "none";
-    if (state.report) renderChart(false);
-    h9JumpScroll(scrollBody, targetTop);
+    if (state.report) renderChart();
+    restore?.();
     requestAnimationFrame(() => {
-      if (!state.diagnosticsOpen && state.h9View === expectedView && !state.settingsOpen) {
-        h9JumpScroll(scrollBody, targetTop);
-      }
+      if (!state.diagnosticsOpen && state.h9View === expectedView && !state.settingsOpen) restore?.();
       requestAnimationFrame(() => { scrollBody.style.overflowAnchor = ""; });
     });
   }
   if (returnFocus) {
-    const origin = document.getElementById(diagnosticsReturnId);
-    (origin?.getClientRects().length ? origin : document.getElementById("diagBtn"))?.focus({ preventScroll: true });
+    focusShown(document.getElementById(diagnosticsReturnId));
   }
   if (state.h9Deferred && state.h9View !== "detail" && h9NeedsSummary()) h9EnterView();
 };
@@ -934,8 +943,8 @@ async function shareWeek() {
     showToast("Weekly share unavailable");
     return;
   }
-  const btn = document.getElementById("shareWeekBtn");
-  if (btn) btn.disabled = true;
+  const buttons = document.querySelectorAll("#shareWeekBtn, #shareBtn");
+  buttons.forEach(b => { b.disabled = true; });
   try {
     const machine = state.machine || "all";
     const res = await window.pywebview.api.get_week_share_data(machine);
@@ -968,17 +977,18 @@ async function shareWeek() {
   } catch (err) {
     showToast("This week's card could not be made");
   } finally {
-    if (btn) btn.disabled = false;
+    buttons.forEach(b => { b.disabled = false; });
   }
 }
 
-function getDismissedPlans() {
-  try {
-    const raw = JSON.parse(localStorage.getItem("burnrate:hud-dismissed-plans") || "[]");
-    return Array.isArray(raw) ? raw.map(String) : [];
-  } catch (err) {
-    return [];
-  }
+// The page has no storage of its own here, so the host keeps dismissed suggestions.
+function rememberDismissedPlan(laneKey) {
+  state.dismissedPlans = [...new Set([...state.dismissedPlans, String(laneKey)])];
+  if (!apiHas("save_dismissed_plans")) return;
+  window.pywebview.api.save_dismissed_plans(state.dismissedPlans).then(
+    res => { if (!res?.ok) showToast("This suggestion may come back: it could not be saved"); },
+    () => showToast("This suggestion may come back: it could not be saved")
+  );
 }
 
 // An older setup read can return after a save, a dismissal or a newer read.
@@ -1008,7 +1018,7 @@ async function checkSuggestedPlan(force = false) {
     if (!res?.ok || !res.check) return;
     state.lastPlanCheckAt = Date.now();
     const suggestions = res.check.plans?.suggestions || [];
-    const dismissed = new Set(getDismissedPlans());
+    const dismissed = new Set(state.dismissedPlans);
     const sug = suggestions.find(item => !dismissed.has(String(item.lane || item.tool_key || "")));
     if (!sug) {
       banner.hidden = true;
@@ -1098,7 +1108,7 @@ async function checkSuggestedPlan(force = false) {
           delete banner.dataset.planKey;
           showToast(`Added ${sug.name}`);
           markPlanReportPending();
-          await loadUsage(true, false);
+          await loadUsage(true);
           setTimeout(() => checkSuggestedPlan(true), 250);
         } else {
           const msg = (saveRes && saveRes.error) || "Could not save plan";
@@ -1128,8 +1138,7 @@ async function checkSuggestedPlan(force = false) {
     document.getElementById("quickPlanDismissBtn").addEventListener("click", () => {
       if (state.savingQuickPlan) return;
       ++suggestionRevision;
-      const next = [...new Set([...getDismissedPlans(), laneKey])];
-      try { localStorage.setItem("burnrate:hud-dismissed-plans", JSON.stringify(next)); } catch (err) {}
+      rememberDismissedPlan(laneKey);
       banner.hidden = true;
       banner.innerHTML = "";
       delete banner.dataset.planKey;
@@ -1166,7 +1175,7 @@ window.openRecoverySignIn = async function() {
 
 window.retryHubSyncNow = async function(triggerBtn = null) {
   if (!apiHas("trigger_sync")) {
-    await loadUsage(true, false);
+    await loadUsage(true);
     return;
   }
   const st = state.syncTrigger;
@@ -1196,7 +1205,7 @@ window.retryHubSyncNow = async function(triggerBtn = null) {
       announce("Synced with hub");
       if (state.settingsOpen && state.settingsTab === "computers") renderSettingsBody();
       if (state.diagnosticsOpen) await loadDiagnostics(false);
-      await loadUsage(false, false);
+      await loadUsage(false);
     } else {
       st.code = (res && res.code) || "SYNC-201";
       st.isError = true;
@@ -1242,7 +1251,7 @@ window.restartLocalService = async function(triggerBtn = null) {
       state.accountError = null;
       showToast("Local service restarted");
       announce("Local service restarted");
-      await loadUsage(true, false);
+      await loadUsage(true);
       if (state.settingsOpen) {
         try { await refreshSettingsData(); } catch (err) {}
       }
@@ -1306,10 +1315,11 @@ window.triggerRefreshPricing = async function(triggerBtn = null) {
       } else {
         msg = "Pricing is up to date";
       }
+      if (res.feed === "unreachable") msg += " · latest prices could not be downloaded";
       showToast(msg);
       announce(msg);
       clearClientViewCaches();
-      await loadUsage(false, false, { refreshDiagnostics: true });
+      await loadUsage(false, { refreshDiagnostics: true });
       // loadUsage already schedules the visible summary or detail. A
       // second request here can overwrite a newer selection on return.
       if (state.diagnosticsOpen) await loadDiagnostics(false);
@@ -1367,7 +1377,7 @@ window.runHealthCheckAndRepair = async function(triggerBtn = null, repairOnly = 
         dh.error = "";
         const appliedCount = dh.lastActions.filter(a => (typeof a === "string" ? !!a : !!(a && a.ok))).length;
         showToast(appliedCount ? "Health check & safe repairs complete" : "Health check complete");
-        await loadUsage(false, false);
+        await loadUsage(false);
         if (state.diagnosticsOpen) await loadDiagnostics(false);
       } else {
         dh.error = (repairRes && repairRes.error) || "Safe repair failed.";
@@ -1437,7 +1447,7 @@ document.getElementById("viewNavBar")?.addEventListener("click", (e) => {
 });
 document.getElementById("diagnosticsBackBtn")?.addEventListener("click", () => closeDiagnostics(true));
 document.getElementById("diagRefreshBtn")?.addEventListener("click", () => loadDiagnostics(false));
-document.getElementById("shareWeekBtn")?.addEventListener("click", () => shareWeek());
+for (const id of ["shareWeekBtn", "shareBtn"]) document.getElementById(id).addEventListener("click", () => shareWeek());
 document.getElementById("scopePopover")?.addEventListener("click", (e) => {
   const opt = e.target.closest("[data-scope-id]");
   if (opt && typeof window.selectScope === "function") window.selectScope(opt.dataset.scopeId);

@@ -1603,16 +1603,18 @@ def test_other_providers_local_readings_overlay_their_hubs_as_before(
 # ---- what the page prints ----
 
 PAGE_CARDS = r"""
-return fixture.providers.map((prov, index) => {
-  const html = renderLimitGroup(prov, index, false);
-  const text = (pattern) => { const found = html.match(pattern); return found ? found[1] : null; };
+state.report = { scope: "all-computers", period: "today", total: {}, tools: [], providers: fixture.providers };
+renderForecast(fixture.providers.map(prov => readTool(prov, cardSummary(prov, prov.windows), Date.now())));
+const plain = html => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const alerts = document.getElementById("ovAlerts").innerHTML.split('<div class="ov-alert" ').slice(1);
+return forecast.tools.map(tool => {
+  const alert = alerts.find(html => html.startsWith(`data-key="${tool.key}"`)) || "";
+  const limits = toolView(tool.key).body.split('<div class="quota').slice(1);
   return {
-    key: prov.key,
-    quiet: text(/<span class="provider-sub">([^<]*)<\/span>/),
-    warning: text(/<div class="pc-age"[^>]*>([^<]*)<\/div>/),
-    warningTitle: text(/<div class="pc-age" title="([^"]*)"/),
-    spokenWarning: html.includes('<span class="sr-only">Old reading</span>'),
-    bars: Object.fromEntries([...html.matchAll(/data-limit="([^"]*)" role="img" aria-label="([^"]*)"/g)].map(found => [found[1], found[2]])),
+    key: tool.key,
+    warning: alert ? plain(alert.slice(alert.indexOf(">") + 1)) : null,
+    warningTitle: alert ? alert.match(/title="([^"]*)"/)[1] : null,
+    limits: Object.fromEntries(limits.map(html => [html.match(/data-limit="([^"]*)"/)[1], (html.match(/quota-note">([^<]*)</) || [])[1] || ""])),
   };
 });
 """
@@ -1710,50 +1712,27 @@ def test_the_card_shows_the_age_always_and_warns_only_about_an_old_reading_in_us
         for card in run_page(tmp_path, PAGE_CARDS, fixture={"providers": providers})
     }
 
-    def quiet(key):
-        return page[key]["quiet"].split(" · ")[-1]
-
-    # Under a day old (in use or not), and old while the tool is idle: the age, quietly, at the end
-    # of the line under the name.
-    assert quiet("claude-code-now") == "last reading just now"
-    assert quiet("claude-code-work") == "last reading 3m ago"
-    assert quiet("claude-code-home") == "last reading 20h ago"
-    assert quiet("claude-code-idle") == "last reading 3d ago"
-    assert quiet("claude-code-two") == "last reading 2h ago"
+    # Every limit says how old its own reading is, in use or not.
+    assert page["claude-code-now"]["limits"] == {"weekly": "last reading just now"}
+    assert page["claude-code-work"]["limits"] == {"weekly": "last reading 3m ago"}
+    assert page["claude-code-home"]["limits"] == {"weekly": "last reading 20h ago"}
+    assert page["claude-code-idle"]["limits"] == {"weekly": "last reading 3d ago"}
+    assert page["claude-code-two"]["limits"] == {"5h": "last reading 3m ago", "weekly": "last reading 2h ago"}
     # Unknown: said in words, never as a time.
-    assert quiet("claude-code-lab") == "reading age unknown"
-    assert quiet("claude-code-mixed") == "reading age unknown"
-    for key in (
-        "claude-code-now",
-        "claude-code-work",
-        "claude-code-home",
-        "claude-code-idle",
-        "claude-code-two",
-        "claude-code-lab",
-        "claude-code-mixed",
-    ):
-        assert page[key]["warning"] is None and page[key]["spokenWarning"] is False
+    assert page["claude-code-lab"]["limits"] == {"weekly": "reading age unknown"}
+    assert page["claude-code-mixed"]["limits"] == {"5h": "reading age unknown", "weekly": "last reading 3m ago"}
 
-    # Over a day old while the tool is in use: a warning line of its own, in words, also for a
-    # screen reader.
+    # Over a day old while the tool is in use: Overview says so in words. Nothing else does.
     flagged = page["claude-code"]
-    assert flagged["warning"] == "Old reading · taken 5d ago"
-    assert flagged["spokenWarning"] is True and "reading" not in flagged["quiet"]
+    assert flagged["warning"] == "Claude Code is on an old reading, taken 5d ago"
     assert flagged["warningTitle"] == (
-        "Claude Code is in use, but the reading shown here was taken 5d ago. "
-        "It is replaced as soon as a newer reading arrives."
+        "In use, but this reading was taken 5d ago. A newer one replaces it as soon as it arrives."
     )
-
-    # Every bar says how old its own reading is.
-    assert flagged["bars"]["weekly"].startswith("Weekly: 15% left. ")
-    assert flagged["bars"]["weekly"].endswith(" · last reading 5d ago")
-    assert page["claude-code-two"]["bars"]["5h"].endswith(" · last reading 3m ago")
-    assert page["claude-code-mixed"]["bars"]["5h"].endswith(" · reading age unknown")
+    assert flagged["limits"] == {"5h": "Awaiting reading", "weekly": "last reading 5d ago"}
+    assert [key for key, card in page.items() if card["warning"]] == ["claude-code"]
 
     # Another provider's card is what it was.
-    grok = page["grok"]
-    assert grok["warning"] is None and "reading" not in (grok["quiet"] or "")
-    assert "reading" not in grok["bars"]["weekly"]
+    assert page["grok"]["limits"] == {"weekly": ""}
 
 
 def test_reading_age_is_a_pure_function_of_the_stored_values():

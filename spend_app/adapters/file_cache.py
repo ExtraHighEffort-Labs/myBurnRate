@@ -16,12 +16,14 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 import json
+import logging
 import threading
 from pathlib import Path
 
 from spend_app.db import connect
 from spend_app.ingest_runner import usage_writes
 
+LOGGER = logging.getLogger("burnrate.ingest")
 TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS ingest_file_cache (
     source TEXT NOT NULL,
@@ -39,6 +41,7 @@ BATCH_EVENTS = 5000
 _LOADED: set[tuple[str, str]] = set()
 _DATABASES: dict[str, set[str]] = {}
 _LOCK = threading.Lock()
+_MALFORMED: dict[tuple, tuple] = {}  # for this run of the app only: an update may read them
 
 
 def _text(value) -> str:
@@ -186,6 +189,9 @@ def ingest_jsonl(
                 resolved_parents[parent] = resolved_parent
             cache_key = cache_identity(database_path, resolved_parent / path.name, parser_version, resolved=True)
         cached = signatures.get(cache_key)
+        if known_malformed(cache_key, stat):
+            issues.append(f"{issue_prefix}_file_malformed")
+            continue
         try:
             signature = cached if unchanged(cached, stat) else file_signature(path, stat)
         except OSError:
@@ -205,6 +211,10 @@ def ingest_jsonl(
             from spend_app.adapters.codex_archives import ArchiveError
 
             issues.append(str(exc) if isinstance(exc, ArchiveError) else f"{issue_prefix}_file_unavailable")
+            continue
+        except Exception as exc:  # noqa: BLE001 -- one malformed file must not stop the others
+            note_malformed(cache_key, signature, source, exc)
+            issues.append(f"{issue_prefix}_file_malformed")
             continue
         raw_usage_lines = health.parsed
         issues.extend(health.issues)
@@ -259,6 +269,18 @@ def ingest_jsonl(
     if extra_result is not None:
         result.update(extra_result())
     return result
+
+
+def note_malformed(cache_key, signature, source: str, exc: Exception) -> None:
+    """Remember a file no reader could parse, so it is read again only once it changes."""
+    if len(_MALFORMED) >= 4096:
+        _MALFORMED.clear()
+    _MALFORMED[cache_key] = signature
+    LOGGER.warning("A %s file could not be read (%s); the other files were", source, type(exc).__name__)
+
+
+def known_malformed(cache_key, stat) -> bool:
+    return unchanged(_MALFORMED.get(cache_key), stat)
 
 
 def unchanged(cached, stat) -> bool:

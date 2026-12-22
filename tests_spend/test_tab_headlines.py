@@ -110,9 +110,9 @@ def test_headlines_and_pill_never_overflow_at_any_width_even_with_huge_text(tmp_
       }}
       document.body.style.width = {healthy_240["layout"]["width"]} + 'px';
       window.burnrateTab.update({json.dumps(healthy_240)});
-      var primary2 = document.getElementById('primary'), more2 = document.getElementById('more');
+      var primary2 = document.getElementById('primary');
       report.healthy240 = {{
-        gapToMore: more2.getBoundingClientRect().left - primary2.querySelector('.pbig').getBoundingClientRect().right,
+        gapToEdge: document.getElementById('tab').getBoundingClientRect().right - primary2.querySelector('.pbig').getBoundingClientRect().right,
         text: primary2.querySelector('.pbig').textContent,
         aria: document.getElementById('pillMain').getAttribute('aria-label'),
       }};
@@ -123,6 +123,6 @@ def test_headlines_and_pill_never_overflow_at_any_width_even_with_huge_text(tmp_
     bad = [r for r in rows if r["slotOver"] > 0 or r["headOver"] > 0 or r["pastTxt"] > 0.5 or r["pastSlot"] > 0.5]
     assert not bad, bad[:6]
     assert any(r["text"].endswith("…") for r in rows if "stress" in r["name"])
-    assert out["healthy240"]["gapToMore"] >= 0
+    assert out["healthy240"]["gapToEdge"] >= 6
     assert out["healthy240"]["text"] in ("$2.0K", "$3.0K")
     assert "$2,000.00" in out["healthy240"]["aria"] or "$3,000.00" in out["healthy240"]["aria"]

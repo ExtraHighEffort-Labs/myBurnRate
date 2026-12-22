@@ -17,7 +17,7 @@ import threading
 import time
 from datetime import UTC, datetime
 
-from spend_app import __version__
+from spend_app import __version__, price_feed
 from spend_app.config import LOCAL_INGEST_INTERVAL_SECONDS
 from spend_app.timeutil import iso_utc as _iso, parse_utc as _parse
 
@@ -618,4 +618,5 @@ def report(settings, now: datetime | None = None, *, background: bool = True,
         "machines": machines,
         "pendingRevokeCount": pending_revoke_count(settings.database_path),
         "pendingRevokeRetentionWarning": retention_warning,
+        "prices": price_feed.status(settings),
     }

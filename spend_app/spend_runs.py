@@ -1,0 +1,291 @@
+"""Recorded runs and projects for Spend: who did the work, on which computer, at API list prices.
+
+A run is one recorded session. Usage without a session id still counts in the project totals.
+Organization billing imports carry neither a session nor a project, so they are left out.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+from collections import defaultdict
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+from spend_app import aggregate
+from spend_app.db import connect_readonly
+from spend_app.native_usage import PERIODS, period_start
+from spend_app.organization import ORGANIZATION_SOURCES
+from spend_app.pricing import pricing_digest, snapshot_pricing
+from spend_app.sync import list_machines, row_machine_id, strip_machine_prefix
+from spend_app.timeutil import iso_utc, parse_utc
+
+MAX_RUNS = 200
+MAX_EXPORT = 5000
+MAX_PROJECTS = 40
+_TOKENS = ("input", "cached", "writes", "output", "unclassified")
+
+
+class Tally:
+    """Token split and value of any set of events."""
+
+    __slots__ = ("events", "first", "last", "missing", "tokens", "value")
+
+    def __init__(self):
+        self.tokens = [0] * len(_TOKENS)
+        self.value = Decimal(0)
+        self.events = self.missing = 0
+        self.first = self.last = None
+
+    def add(self, event) -> None:
+        split = self.tokens
+        split[0] += aggregate._fresh(event)
+        split[1] += int(event.get("cached_input_tokens") or 0)
+        split[2] += int(event.get("cache_write_tokens") or 0)
+        split[3] += int(event.get("output_tokens") or 0)
+        split[4] += int(event.get("unclassified_tokens") or 0)
+        self.events += 1
+        if event["spend"] is None:
+            self.missing += 1
+        else:
+            self.value += event["spend"]
+        self._span(event["when"], event["when"])
+
+    def _span(self, first, last) -> None:
+        self.first = first if self.first is None else min(self.first, first)
+        self.last = last if self.last is None else max(self.last, last)
+
+    def merge(self, other: Tally) -> None:
+        self.tokens = [a + b for a, b in zip(self.tokens, other.tokens)]
+        self.value += other.value
+        self.events += other.events
+        self.missing += other.missing
+        self._span(other.first, other.last)
+
+    def total(self) -> int:
+        return sum(self.tokens)
+
+    def public(self) -> dict:
+        return {
+            **dict(zip(_TOKENS, self.tokens)),
+            "tokens": self.total(),
+            # Nothing priced stays unknown instead of becoming a measured zero.
+            "valueUsd": float(self.value) if self.missing < self.events else None,
+            "complete": self.missing == 0,
+        }
+
+
+def _tally(events, into) -> None:
+    for event in events:
+        if event.get("source") in ORGANIZATION_SOURCES:
+            continue
+        key = (
+            event.get("session_id") or None,
+            event["tool_key"],
+            event.get("project") or None,
+            aggregate.reporting_model_key(event["model_key"]),
+        )
+        into[key].add(event)
+
+
+def _slice(connection, pricing, start, end, machine):
+    tables = []
+    try:
+        for staged in (False, True):
+            rows = defaultdict(Tally)
+            for batch in aggregate._plain_batches(
+                connection, pricing, start, end, machine, staged=staged, projection="detail"
+            ):
+                _tally(batch, rows)
+            tables.append(dict(rows) or None)
+    except aggregate._SharedIdentity:
+        return None
+    return tables
+
+
+def _measure(connection, pricing, start, end, machine) -> dict[tuple, Tally]:
+    rows: dict[tuple, Tally] = defaultdict(Tally)
+    slices = aggregate._cached_slices(
+        connection, start, end, name="runs_slice", scope=(pricing_digest(pricing), machine),
+        weight=lambda tables: 1 if tables is None else 1 + sum(2 * len(table) for table in tables if table),
+        compute=lambda a, b, key: _slice(connection, pricing, a, b, machine),
+    )
+    if slices is None:
+        # Cursor and organization copies are reconciled over the whole range at once.
+        _tally(aggregate.usage_projection(connection, pricing, start, end, machine=machine), rows)
+        return rows
+    for _begin, table in slices:
+        for key, tally in table.items():
+            rows[key].merge(tally)
+    return rows
+
+
+def _by_value(entry):
+    tally = entry[1]
+    return -tally.value, -tally.total()
+
+
+def _model_rows(tallies: dict[tuple, Tally], runs: dict | None = None) -> list[dict]:
+    return [
+        {
+            "tool": tool,
+            "key": model,
+            "name": aggregate.display_model(model),
+            **tally.public(),
+            **({"runs": len(runs[(tool, model)])} if runs is not None else {}),
+        }
+        for (tool, model), tally in sorted(tallies.items(), key=_by_value)
+    ]
+
+
+def _run_rows(sessions: dict[str, dict[tuple, Tally]], names: dict[str, str], limit: int) -> list[dict]:
+    totals = {}
+    for session, parts in sessions.items():
+        total = Tally()
+        for part in parts.values():
+            total.merge(part)
+        totals[session] = total
+    out = []
+    for session, total in sorted(totals.items(), key=lambda item: item[1].last, reverse=True)[:limit]:
+        # One session can switch model or folder. Its row names the ones that did most of the work.
+        weight: tuple[dict, dict, dict] = (defaultdict(int), defaultdict(int), defaultdict(int))
+        for (tool, project, model), part in sessions[session].items():
+            for counter, name in zip(weight, (tool, project, model)):
+                counter[name] += part.total() + 1
+        tool, project, model = (max(counter, key=counter.get) for counter in weight)
+        computer = row_machine_id(session)
+        out.append(
+            {
+                "id": strip_machine_prefix(session),
+                "tool": tool,
+                "toolName": aggregate.tool_name(tool),
+                "model": model,
+                "modelName": aggregate.display_model(model),
+                "otherModels": len(weight[2]) - 1,
+                "project": project,
+                "computer": names.get(computer),
+                "startedAt": iso_utc(total.first),
+                "endedAt": iso_utc(total.last),
+                **total.public(),
+            }
+        )
+    return out
+
+
+def runs_report(
+    settings, pricing, *, now: datetime, period: str = "today", start: datetime | None = None,
+    end: datetime | None = None, machine: str = "all", tool: str | None = None, model: str | None = None,
+    project: str | None = None, limit: int = MAX_RUNS,
+) -> dict:
+    """Runs and projects of a period, or of ``start``..``end`` inside it.
+
+    ``project`` is a recorded project name; an empty string asks for usage without one.
+    """
+    pricing = snapshot_pricing(pricing)
+    now = now.astimezone(UTC)
+    since = period_start(period, now, settings.timezone)
+    if start is not None:
+        since = max(since, start.astimezone(UTC))
+    until = min(now, end.astimezone(UTC)) if end is not None else now
+    with connect_readonly(settings.database_path) as connection, aggregate._report_snapshot(connection):
+        rows = _measure(connection, pricing, since, until, machine) if until > since else {}
+        names = {row["id"]: row["name"] for row in list_machines(connection, now=now)}
+    return {
+        "period": period,
+        "periodLabel": PERIODS[period],
+        "from": iso_utc(since),
+        "to": iso_utc(until),
+        "timezone": settings.timezone,
+        "generatedAt": iso_utc(now),
+        "machine": machine,
+        "scope": "all-computers" if machine == "all" else "computer",
+        **summarize(rows, names, tool=tool, model=model, project=project, limit=limit),
+    }
+
+
+def summarize(
+    rows: dict[tuple, Tally], names: dict[str, str], *, tool: str | None = None, model: str | None = None,
+    project: str | None = None, limit: int = MAX_RUNS,
+) -> dict:
+    """Totals, projects, models and the latest runs of ``(session, tool, project, model)`` tallies."""
+    projects: dict[str | None, dict[tuple, Tally]] = defaultdict(lambda: defaultdict(Tally))
+    models: dict[tuple, Tally] = defaultdict(Tally)
+    sessions: dict[str, dict[tuple, Tally]] = defaultdict(lambda: defaultdict(Tally))
+    project_runs, model_runs, tool_runs = defaultdict(set), defaultdict(set), defaultdict(set)
+    total = Tally()
+    for (session, tool_key, name, model_key), tally in rows.items():
+        if (tool and tool_key != tool) or (model and model_key != model):
+            continue
+        if project is not None and (name or "") != project:
+            continue
+        total.merge(tally)
+        models[(tool_key, model_key)].merge(tally)
+        projects[name][(tool_key, model_key)].merge(tally)
+        if session:
+            sessions[session][(tool_key, name, model_key)].merge(tally)
+            project_runs[name].add(session)
+            model_runs[(tool_key, model_key)].add(session)
+            tool_runs[tool_key].add(session)
+    folders = {}
+    for name, parts in projects.items():
+        folders[name] = Tally()
+        for part in parts.values():
+            folders[name].merge(part)
+    ranked = sorted(folders.items(), key=_by_value)
+    rest = Tally()
+    for _name, tally in ranked[MAX_PROJECTS:]:
+        rest.merge(tally)
+    return {
+        "total": total.public(),
+        "runCount": len(sessions),
+        "runs": _run_rows(sessions, names, max(1, min(limit, MAX_EXPORT))),
+        "models": _model_rows(models, model_runs),
+        "tools": [{"key": key, "runs": len(ids)} for key, ids in sorted(tool_runs.items())],
+        "projects": [
+            {
+                "project": name,
+                "runs": len(project_runs[name]),
+                **tally.public(),
+                "models": _model_rows(projects[name]),
+            }
+            for name, tally in ranked[:MAX_PROJECTS]
+        ],
+        "otherProjects": {"count": len(ranked) - MAX_PROJECTS, **rest.public()} if len(ranked) > MAX_PROJECTS else None,
+    }
+
+
+def parse_bounds(start: str | None, end: str | None) -> tuple[datetime | None, datetime | None]:
+    """ISO times from a request. Raises ``ValueError`` when they are not a usable range."""
+    first, last = (parse_utc(value) if value else None for value in (start, end))
+    if (start and first is None) or (end and last is None):
+        raise ValueError("The range needs ISO dates.")
+    if first and last and last - first < timedelta(seconds=1):
+        raise ValueError("The range must end after it starts.")
+    return first, last
+
+
+_CSV_COLUMNS = (
+    ("Started", "startedAt"), ("Ended", "endedAt"), ("Tool", "toolName"), ("Model", "modelName"),
+    ("Project", "project"), ("Computer", "computer"), ("Input tokens", "input"), ("Cached tokens", "cached"),
+    ("Cache write tokens", "writes"), ("Output tokens", "output"), ("Total tokens", "tokens"),
+    ("Value at API list prices (USD)", "valueUsd"), ("All usage priced", "complete"),
+)
+
+
+def runs_csv(runs: list[dict]) -> str:
+    """Spreadsheet text. Names that would run as a formula are kept as plain text."""
+
+    def cell(value):
+        if value is None:
+            return ""
+        if isinstance(value, bool):
+            return "yes" if value else "no"
+        if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+            return "'" + value
+        return value
+
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\r\n")
+    writer.writerow([label for label, _key in _CSV_COLUMNS])
+    writer.writerows([cell(run.get(key)) for _label, key in _CSV_COLUMNS] for run in runs)
+    return out.getvalue()

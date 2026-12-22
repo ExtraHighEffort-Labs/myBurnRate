@@ -89,9 +89,8 @@ document.getElementById("scopePopover").addEventListener("keydown", (e) => {
 window.selectScope = function(machineId) {
   if (machineId !== state.machine && state.h9View === "detail") resetH9DetailData();
   state.machine = machineId;
-  state.providerFilter = "all";
   closeScopePopover(true);
-  loadUsage(false, true, { fromSwitch: true });
+  loadUsage(false, { fromSwitch: true });
 };
 
 /* Settings Sheet */
@@ -141,7 +140,7 @@ window.closeSettings = function(returnFocus = true) {
   shellEl.inert = false;
   shellEl.classList.remove("sheet-open");
   syncUiBusy();
-  if (returnFocus) (state.settingsTrigger || document.getElementById("settingsBtn")).focus();
+  if (returnFocus) focusShown(state.settingsTrigger || document.getElementById("settingsBtn"));
   state.settingsTrigger = null;
 };
 
@@ -205,6 +204,7 @@ function sourcesEditorHasActiveDraft() {
 }
 
 let settingsRequest = 0;
+let settingsRepaintDue = false;
 async function refreshSettingsData() {
   if (!apiAvailable()) return;
   const request = ++settingsRequest;
@@ -218,7 +218,11 @@ async function refreshSettingsData() {
   if (request !== settingsRequest) return;
   if (res && res.ok) {
     state.settingsData = res;
-    if (state.settingsOpen && state.settingsTab !== "plans" && !sourcesEditorHasActiveDraft()) renderSettingsBody();
+    if (state.settingsOpen && state.settingsTab !== "plans" && !sourcesEditorHasActiveDraft()) {
+      // A repaint would close a menu under the pointer. closeCpSelect does it instead.
+      if (document.querySelector("#sheetBody .cp-select.open")) settingsRepaintDue = true;
+      else renderSettingsBody();
+    }
   } else if (res && res.error) {
     showToast(res.error);
   }
@@ -470,13 +474,13 @@ function planSettingsBadges(data) {
   const subs = Array.isArray(report.subscriptions) ? report.subscriptions.filter(s => s?.name)
     : terms.map(t => ({ name: t.name, toolKey: t.tool_key, amountUsd: Number(t.amount_usd), cadence: t.cadence }));
   const providers = getNormalizedProviders(report).filter(p => !p.organization);
-  const { roi } = planComparisons(report, subs, providers);
+  const sources = planSources(report, subs, providers);
   for (const term of terms) {
     // The settings and usage reads can straddle a price change. Never show
     // the old term's value against the new price while waiting for usage.
     const sub = subs.find(s => s.toolKey === term.tool_key && s.name === term.name &&
       Number(s.amountUsd) === Number(term.amount_usd) && s.cadence === term.cadence);
-    if (sub) badges.set(String(term.id), roi(sub, true));
+    if (sub) badges.set(String(term.id), planBadge(sources.find(s => s.plans.includes(sub)), sub));
   }
   return badges;
 }
@@ -500,7 +504,7 @@ function planSettingsHtml() {
   if (state.demo || !apiHas("get_plan_settings")) return '<div class="setting-note">Plan editing is unavailable here.</div>';
   const status = error ? `<div class="setting-note err" role="alert">${esc(error)}</div>` : "";
   if (loading) return '<div class="setting-note" role="status">Loading plans…</div>';
-  if (!data) return `${status}<div><button class="btn-secondary" id="reloadPlansBtn" type="button">Reload plans</button></div>`;
+  if (!data) return `${status}<div class="settings-foot"><button class="btn-secondary" id="reloadPlansBtn" type="button">Reload plans</button></div>`;
   const rows = [];
   const endedRows = [];
   const badges = planSettingsBadges(data);
@@ -527,7 +531,7 @@ function planSettingsHtml() {
       <button class="btn-secondary" id="addPlanBtn" type="button" data-plan-action="add">Add plan</button>
     </div>${rows.join("") || '<div class="plan-settings-row source-meta">No active or scheduled plans.</div>'}</div>
     ${endedRows.length ? `<details class="wf-card plan-settings-row" id="endedPlans"><summary>Ended plans</summary>${endedRows.join("")}</details>` : ""}
-    <div><button class="btn-secondary" id="reloadPlansBtn" type="button">Reload plans</button></div>`}`;
+    <div class="settings-foot"><button class="btn-secondary" id="reloadPlansBtn" type="button">Reload plans</button></div>`}`;
 }
 
 function editPlan(operation, planId, termId) {
@@ -576,7 +580,8 @@ function markPlanReportPending(subscriptions = []) {
   state.report = { ...state.report, subscriptions, plans: { pending: true } };
   document.getElementById("metricPlans").textContent = "—";
   document.getElementById("metricPlansNote").textContent = "refresh needed";
-  renderPlans(state.report, getNormalizedProviders(state.report).filter(p => !p.organization));
+  if (planBook.report) Object.assign(planBook, { at: 0, report: { ...planBook.report, subscriptions, plans: { pending: true } } });
+  renderPlans();
 }
 
 async function submitPlanEdit(form) {
@@ -623,7 +628,7 @@ async function submitPlanEdit(form) {
     markPlanReportPending();
     invalidatePlanSuggestion(tool_key);
     checkSuggestedPlan(true);
-    loadUsage(false, false);
+    loadUsage(false);
     await loadPlanSettings();
     if (settings.data && state.report?.plans?.pending) {
       const subscriptions = settings.data.plans.flatMap(plan => plan.terms
@@ -683,7 +688,7 @@ function paintSettingsBody() {
             <span class="card-title">Computers</span>
             <span class="card-subtitle">${(state.settingsData.machines || []).length} in view</span>
           </div>
-          <div style="padding:0 12px 10px">${h5MachinesListHtml(state.settingsData.machines || [], "", false)}</div>
+          <div style="padding:0 12px 6px">${h5MachinesListHtml(state.settingsData.machines || [], "", false)}</div>
         </div>
       `}
       ${!state.demo && acctInfo && acctInfo.signedIn && apiHas("trigger_sync") ? `<div id="h11SyncSlot">${h11SyncCardHtml()}</div>` : ""}
@@ -785,7 +790,7 @@ function paintSettingsBody() {
         </div>
       ` : ""}
     </div>
-    <div class="wf-card" id="generalTrayNote" style="padding:10px 12px;font-size:11px;color:var(--ink-secondary);line-height:1.45">
+    <div class="wf-card" id="generalTrayNote" style="padding:7px 12px;font-size:12px;color:var(--ink-secondary);line-height:1.4">
       ${state.trayAvailable && state.closeToTray
         ? (state.closeToTab
           ? "Closing this window removes the taskbar icon, keeps BURNRATE in the tray, and leaves the floating pill on your desktop. Use Quit to exit."
@@ -1283,7 +1288,7 @@ window.saveSource = async function(source, kind, revision, profile = "default", 
     state.editingProfile = null;
     showToast("Source connected");
     await refreshSettingsData();
-    loadUsage(true, false);
+    loadUsage(true);
   } else {
     showToast((res && res.error) || "Connection failed");
   }
@@ -1303,7 +1308,7 @@ window.disconnectSource = async function(source, revision, profile = "default") 
     state.editingProfile = null;
     showToast("Source disconnected");
     await refreshSettingsData();
-    loadUsage(false, false);
+    loadUsage(false);
   } else {
     showToast((res && res.error) || "Could not disconnect");
   }
@@ -1399,7 +1404,7 @@ window.submitAddProfile = async function(source) {
     state.addDraft = null;
     showToast("Profile added");
     await refreshSettingsData();
-    loadUsage(true, false);
+    loadUsage(true);
   } else {
     if (state.addDraft) state.addDraft.busy = false;
     if (state.settingsOpen && state.settingsTab === "sources") renderSettingsBody();
@@ -1422,7 +1427,7 @@ window.renameProfile = async function(source, profile, revision, editorKey = nul
     state.editingProfile = null;
     showToast("Profile renamed");
     await refreshSettingsData();
-    loadUsage(false, false);
+    loadUsage(false);
   } else {
     showToast((res && res.error) || "Could not rename profile");
   }
@@ -1442,7 +1447,7 @@ window.removeProfile = async function(source, profile, revision) {
     state.editingProfile = null;
     showToast(res.disabled ? "Stopped tracking profile" : "Profile removed");
     await refreshSettingsData();
-    loadUsage(false, false);
+    loadUsage(false);
   } else {
     showToast((res && res.error) || "Could not remove profile");
   }

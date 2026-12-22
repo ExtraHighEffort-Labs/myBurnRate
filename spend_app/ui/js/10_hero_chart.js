@@ -2,68 +2,34 @@ function setHeroValue(value) {
   const el = document.getElementById("heroValue");
   const long = String(value.length > 9);
   if (el.dataset.long !== long) el.dataset.long = long;
-  el.textContent = value;
+  if (el.textContent !== value) el.textContent = value;
+}
+
+/* Whole dollars once cents stop mattering. No known price is never a zero. */
+function heroMoney(value) {
+  return value === null || value === undefined ? "Unpriced" : h9Usd(value);
 }
 
 /* Smooth animated hero number counter */
 let heroAnimId = 0;
-function animateHeroNumber(targetVal, hasEvents, unavailable) {
+function animateHeroMoney(end) {
   cancelAnimationFrame(heroAnimId);
-  if (unavailable) {
-    setHeroValue("Unavailable");
-    return;
-  }
-  /* Usage with no priced value is unknown, not a measured $0.00: print what the
-     non-animated branch of paintHeroText prints, and do not count toward zero. */
-  if (hasEvents && (targetVal === null || targetVal === undefined)) {
-    state.displayedUsd = 0;
-    setHeroValue(fmtMoney(targetVal));
-    return;
-  }
-  const end = hasEvents && Number.isFinite(Number(targetVal)) ? Math.max(0, Number(targetVal)) : 0;
+  heroAnimId = 0;
   const start = Number.isFinite(state.displayedUsd) ? state.displayedUsd : end;
   if (prefersReducedMotion() || Math.abs(end - start) < 0.01) {
     state.displayedUsd = end;
-    setHeroValue(fmtMoney(end));
+    setHeroValue(heroMoney(end));
     return;
   }
   const t0 = performance.now();
   const dur = 320;
   function step(now) {
     const p = Math.min(1, Math.max(0, (now - t0) / dur));
-    const eased = 1 - Math.pow(1 - p, 3);
-    const cur = start + (end - start) * eased;
-    state.displayedUsd = cur;
-    setHeroValue(fmtMoney(cur));
-    if (p < 1) {
-      heroAnimId = requestAnimationFrame(step);
-    } else {
-      state.displayedUsd = end;
-      setHeroValue(fmtMoney(end));
-    }
+    state.displayedUsd = p < 1 ? start + (end - start) * (1 - Math.pow(1 - p, 3)) : end;
+    setHeroValue(heroMoney(state.displayedUsd));
+    heroAnimId = p < 1 ? requestAnimationFrame(step) : 0;
   }
   heroAnimId = requestAnimationFrame(step);
-}
-
-/* Limit Bézier control points to their interval. A flat running total must stay flat. */
-function smoothPath(pts) {
-  if (!pts.length) return "";
-  if (pts.length === 1) return `M ${pts[0][0]} ${pts[0][1]}`;
-  let d = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[Math.max(0, i - 1)];
-    const p1 = pts[i];
-    const p2 = pts[i + 1];
-    const p3 = pts[Math.min(pts.length - 1, i + 2)];
-    const cp1x = p1[0] + (p2[0] - p0[0]) / 6;
-    const slope = (p2[1] - p1[1]) / 2;
-    const clamp = delta => Math.max(Math.min(0, slope), Math.min(Math.max(0, slope), delta));
-    const cp1y = p1[1] + clamp((p2[1] - p0[1]) / 6);
-    const cp2x = p2[0] - (p3[0] - p1[0]) / 6;
-    const cp2y = p2[1] - clamp((p3[1] - p1[1]) / 6);
-    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`;
-  }
-  return d;
 }
 
 /* Only a timeline the tracker measured is drawn. An older hub that sends no
@@ -155,17 +121,89 @@ function reportIsEmpty(data) {
   return Number(total.events || 0) === 0 && Number(total.tokens || 0) === 0 && Number(total.valueUsd || 0) === 0;
 }
 
-function renderChart(animate = false) {
+/* What the amount stands for: the report, or the analysis behind one tool or a More range. Null while that loads. */
+function heroFacts() {
+  const report = state.report;
+  if (!report) return null;
+  if (state.tool === "all" && !isMoreWindowActive()) {
+    const total = report.total || {};
+    const tokens = Number(total.tokens || 0);
+    const events = Number(total.events || 0) > 0;
+    return { value: events ? h9Finite(total.valueUsd) : 0, tokens, used: events || tokens > 0, complete: !events || total.complete !== false,
+      total, unavailable: report.scope === "unavailable" };
+  }
+  const totals = filteredHeroSummary()?.totals;
+  if (!totals) return null;
+  const used = Number(totals.records || 0) > 0;
+  return { value: used ? h9Finite(totals.trackedValue) ?? h9Finite(totals.knownValue) : 0, tokens: Number(totals.tokens || 0), used,
+    complete: !used || totals.trackedValue != null, total: totals, unavailable: false };
+}
+
+/* The amount and the lists show dollars unless tokens are asked for. */
+function spendUnit() {
+  const facts = heroFacts();
+  return state.chartUnit === "tokens" && (!facts || facts.tokens > 0) ? "tokens" : "usd";
+}
+
+/* The headline: the amount, what it was measured in, and what a replay changes. */
+function paintHeroFigures(animate = false) {
+  const facts = heroFacts();
+  const view = whatIfView();
+  const usd = spendUnit() === "usd";
+  const put = (id, text) => { const el = document.getElementById(id); if (el.textContent !== text) el.textContent = text; };
+  const diff = document.getElementById("heroDiff");
+  diff.hidden = !view || !usd;
+  if (view && usd) {
+    diff.textContent = whatIfChange(view.used, view.value);
+    diff.classList.toggle("is-higher", view.value - view.used >= 0.005);
+  }
+  let lead = "", line = "";
+  if (!facts || facts.unavailable) {
+    cancelAnimationFrame(heroAnimId);
+    setHeroValue(facts ? "Unavailable" : "—");
+    line = "—";
+  } else {
+    const shown = view ? view.value : facts.value;
+    if (!usd || shown === null) {
+      cancelAnimationFrame(heroAnimId);
+      state.displayedUsd = shown ?? 0;
+      setHeroValue(usd ? heroMoney(null) : fmtTokens(facts.tokens));
+    } else if (animate) {
+      animateHeroMoney(shown);
+    } else {
+      cancelAnimationFrame(heroAnimId);
+      state.displayedUsd = shown;
+      setHeroValue(heroMoney(shown));
+    }
+    if (!facts.used) {
+      line = state.tool !== "all" ? `No ${reportToolName()} usage in this period` : "No usage recorded " + (state.report.period === "all" || !getNormalizedProviders(state.report).length ? "yet" : "this period");
+    } else if (view && usd) {
+      lead = "On " + view.rate.name;
+      line = `<s>${esc(heroMoney(view.used))}</s> original`;
+    } else if (usd) {
+      lead = "At API rates";
+      line = facts.total.creditEvents && !facts.tokens ? "Credit usage" : esc(`${fmtTokens(facts.tokens)} tokens`);
+    } else {
+      lead = "Total tokens";
+      line = facts.value === null ? "Unpriced" : esc(heroMoney(facts.value)) + " API value";
+    }
+  }
+  put("heroEyebrow", lead);
+  document.getElementById("heroDot").hidden = !lead;
+  putHtml(document.getElementById("heroTokens"), facts && !facts.used ? esc(line) : line);
+}
+
+/* One bar per interval: what each stretch used. The amount above carries the total. */
+function renderChart() {
   const svg = document.getElementById("chartSvg");
   const wrap = document.getElementById("chartWrap");
   const w = Math.max(104, wrap.clientWidth || 134);
   const h = Math.max(38, wrap.clientHeight || 44);
-  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
 
   const scope = JSON.stringify([state.period, h9ScopeKey()]);
   if (wrap._chartScope !== scope) {
     wrap._chartScope = scope;
-    wrap._scrubIdx = null;
+    endScrub();
   }
   const filtered = state.tool !== "all" || isMoreWindowActive();
   const summary = filteredHeroSummary();
@@ -182,105 +220,67 @@ function renderChart(animate = false) {
   const noSeries = !flat && !pending && !!state.report && state.report.scope !== "unavailable" &&
     (measured.length < 2 || (!hasTokens && !hasValue));
   wrap.classList.toggle("no-series", noSeries);
+  wrap.classList.toggle("is-flat", flat);
   const hasUsd = hasValue && (state.chartUnit !== "tokens" || !hasTokens);
   wrap._hasValue = hasValue;
   wrap._unit = hasUsd ? "usd" : "tokens";
   const usable = !pending && !flat && !noSeries && measured.length >= 2 && (hasValue || hasTokens);
+  // In a replay each bar moves by the whole period's change, inside an outline of what was really used.
+  const repriced = hasUsd && usable ? whatIfRatio() : null;
   wrap.tabIndex = usable ? 0 : -1;
+  wrap._canOpen = usable && apiHas("fetch_runs");
   wrap.setAttribute("aria-label", usable ?
-    (hasUsd ? "API-equivalent value." : "Measured tokens.") +
-    " Bars show each interval. Line shows the total so far. Scales are independent. Use left and right arrows to inspect." :
+    (hasUsd ? "API-equivalent value" : "Measured tokens") +
+    " in each interval. Use left and right arrows to inspect." + (wrap._canOpen ? " Press Enter for the runs." : "") :
     flat ? "No usage in this period" : "No timeline available");
-  document.getElementById("chartUnit").hidden = !usable;
-  document.getElementById("chartKey").hidden = !usable;
-  document.getElementById("chartUnit").querySelectorAll("button").forEach(button => {
+  const facts = heroFacts();
+  const unit = document.getElementById("chartUnit");
+  unit.hidden = !facts?.used;
+  unit.querySelectorAll("button").forEach(button => {
     const dollar = button.dataset.chartUnit === "usd";
-    button.disabled = dollar ? !hasValue : !hasTokens;
-    button.setAttribute("aria-pressed", String(button.dataset.chartUnit === wrap._unit));
+    button.disabled = dollar ? !hasValue && facts?.value === null : !(facts?.tokens > 0);
+    button.setAttribute("aria-pressed", String(button.dataset.chartUnit === spendUnit()));
   });
   paintChartAxis(usable ? measured : [], summary);
-  const chartData = JSON.stringify([scope, w, h, flat, hasUsd, hasValue, measured]);
-  if (!animate && wrap._renderedData === chartData && svg.childElementCount) {
-    if (wrap._scrubIdx != null) scrubTo(wrap._scrubIdx);
-    return;
+  const chartData = JSON.stringify([scope, w, h, usable, hasUsd, repriced, measured]);
+  if (wrap._renderedData !== chartData) {
+    wrap._renderedData = chartData;
+    svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    wrap.classList.toggle("is-repriced", repriced !== null);
+    wrap._repriced = repriced;
+    wrap._coords = usable ? drawBars(svg, measured, hasUsd, w, h, repriced) : [];
+    if (!usable) {
+      svg.innerHTML = "";
+      endScrub();
+    }
   }
-  wrap._renderedData = chartData;
-  if (!flat && !usable) {
-    svg.innerHTML = `
-      <line x1="5" y1="${h - 3}" x2="${w - 5}" y2="${h - 3}" class="ch-grid" stroke-width="1" stroke-dasharray="2.5 2.5"/>
-      <line id="scrubLine" x1="0" y1="0" x2="0" y2="0" style="display:none"/>
-      <circle id="scrubDot" cx="0" cy="0" r="0" style="display:none"/>
-    `;
-    wrap._coords = [];
-    wrap._scrubIdx = null;
-    return;
-  }
-  const series = flat ? [{ cumulativeUsd: 0 }, { cumulativeUsd: 0 }] : measured;
-  const padX = 5;
-  const padTop = 5;
-  const padBot = 5;
-  const plotW = w - padX * 2;
-  const plotH = h - padTop - padBot;
+  if (wrap._scrubIdx != null) scrubTo(wrap._scrubIdx);
+}
 
-  const vals = series.map(p => Number((hasUsd ? p.cumulativeUsd : p.cumulativeTokens) || 0));
-  const maxV = Math.max(...vals, 0.01);
-  const minV = 0;
+/* A bar with rounded shoulders that stands on the baseline. */
+function barPath(left, width, top, base, open = false) {
+  const tall = base - top;
+  const round = Math.min(4, width / 2, tall);
+  const foot = open ? 0 : Math.min(1, width / 2, tall - round);
+  const n = v => v.toFixed(1);
+  return `M${n(left)} ${n(base - foot)}V${n(top + round)}q0 ${n(-round)} ${n(round)} ${n(-round)}h${n(width - 2 * round)}q${n(round)} 0 ${n(round)} ${n(round)}V${n(base - foot)}` +
+    (open ? "" : `q0 ${n(foot)} ${n(-foot)} ${n(foot)}h${n(2 * foot - width)}q${n(-foot)} 0 ${n(-foot)} ${n(-foot)}z`);
+}
 
-  // Points sit at bar centres so the running-total line lines up with its interval.
-  const slot = plotW / series.length;
-  const coords = series.map((p, i) => {
-    const x = padX + slot * (i + 0.5);
-    const norm = (vals[i] - minV) / (maxV - minV);
-    const y = padTop + plotH * (1 - norm * 0.92);
-    return [x, y, p, i];
-  });
-
-  const lineD = smoothPath(coords);
-  const first = coords[0];
-  const last = coords[coords.length - 1];
-  const areaD = `${lineD} L ${last[0].toFixed(1)} ${(h - 3).toFixed(1)} L ${first[0].toFixed(1)} ${(h - 3).toFixed(1)} Z`;
-  const buckets = series.map(p => Math.max(0, Number((hasUsd ? p.bucketUsd : p.tokens) || 0)));
-  const maxB = Math.max(...buckets, 0);
-  const barW = Math.max(1.5, slot * 0.58);
-  const bars = maxB > 0 ? buckets.map((v, i) => {
-    const bh = (v / maxB) * plotH * 0.92;
-    const x = padX + slot * i + (slot - barW) / 2;
-    return `<rect class="ch-bar" x="${x.toFixed(1)}" y="${(h - 3 - bh).toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5"/>`;
-  }).join("") : "";
-
-  if (flat) {
-    svg.innerHTML = `
-      <line x1="${padX}" y1="${h - 3}" x2="${w - padX}" y2="${h - 3}" class="ch-grid" stroke-width="1" stroke-dasharray="2.5 2.5"/>
-      <line x1="${padX}" y1="${(h - padBot).toFixed(1)}" x2="${w - padX}" y2="${(h - padBot).toFixed(1)}" class="ch-line ch-flat" stroke-width="2" stroke-linecap="round"/>
-      <line id="scrubLine" x1="0" y1="0" x2="0" y2="0" style="display:none"/>
-      <circle id="scrubDot" cx="0" cy="0" r="0" style="display:none"/>
-    `;
-    wrap._coords = [];
-    wrap._scrubIdx = null;
-    return;
-  }
-
-  svg.innerHTML = `
-    <defs>
-      <linearGradient id="heroAreaGrad" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" class="ch-fill-top"/>
-        <stop offset="100%" class="ch-fill-bottom"/>
-      </linearGradient>
-    </defs>
-    <line x1="${padX}" y1="${h - 3}" x2="${w - padX}" y2="${h - 3}" class="ch-grid" stroke-width="1" stroke-dasharray="2.5 2.5"/>
-    <g class="${animate && !prefersReducedMotion() ? "chart-line-anim" : ""}">
-      ${bars}
-      <path d="${areaD}" fill="url(#heroAreaGrad)"/>
-      <path d="${lineD}" class="ch-line" fill="none" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
-    </g>
-    <circle id="endDotHalo" class="halo-pulse ch-dot" cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="4.8"/>
-    <circle id="endDot" cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="2.8" class="ch-dot ch-dot-ring" stroke-width="1.5"/>
-    <line id="scrubLine" x1="0" y1="${padTop - 2}" x2="0" y2="${h - 3}" class="ch-scrub" stroke-width="1.1" style="display:none"/>
-    <circle id="scrubDot" cx="0" cy="0" r="3.6" class="ch-dot ch-dot-ring" stroke-width="1.8" style="display:none"/>
-  `;
-
-  wrap._coords = coords;
-  if (wrap._scrubIdx !== null && wrap._scrubIdx !== undefined) scrubTo(wrap._scrubIdx);
+function drawBars(svg, series, hasUsd, w, h, repriced = null) {
+  const amounts = series.map(p => Math.max(0, Number((hasUsd ? p.bucketUsd : p.tokens) || 0)));
+  const top = Math.max(...amounts, 0) * Math.max(1, repriced ?? 1);
+  const gap = Math.min(5, Math.max(2, w * 0.01), w / series.length * 0.4);
+  const width = (w - gap * (series.length - 1)) / series.length;
+  // A small reading still shows.
+  const tall = amount => top > 0 && amount > 0 ? Math.max(1.5, amount / top * h) : 0;
+  svg.innerHTML = amounts.map((amount, i) => {
+    const left = i * (width + gap);
+    const solid = tall(amount * (repriced ?? 1));
+    return `<g class="ch-slot">${solid ? `<path class="ch-bar" d="${barPath(left, width, h - solid, h)}"/>` : ""}${
+      repriced !== null && amount > 0 ? `<path class="ch-was" d="${barPath(left + 0.5, Math.max(1, width - 1), h - tall(amount) + 0.5, h, true)}"/>` : ""}</g>`;
+  }).join("");
+  return series.map((p, i) => [i * (width + gap) + width / 2, h - tall(amounts[i]), p, i]);
 }
 
 function axisStartLabel(report, series, summary) {
@@ -304,6 +304,11 @@ function paintChartAxis(series, summary) {
   if (!start || !end) return;
   const show = series.length >= 2;
   start.textContent = show ? axisStartLabel(state.report, series, summary) : "";
+  // The middle label sits where its interval ends.
+  const mid = document.getElementById("chartAxisMid");
+  const half = Math.floor(series.length / 2);
+  mid.textContent = show ? String(series[half - 1].label || "") : "";
+  mid.style.left = show ? (half / series.length * 100).toFixed(2) + "%" : "";
   const asOf = summary?.window?.to || summary?.generatedAt || state.report?.generatedAt;
   const time = Date.parse(asOf);
   const stale = Number.isFinite(time) && Date.now() - time >= 5 * 60000;
@@ -320,46 +325,67 @@ function paintChartAxis(series, summary) {
   }
 }
 
-/* Inspect one interval: the hero shows the running total through it and what it added. */
+/* One interval's own times. The report's steps are equal; the analysis names each start. */
+function chartInterval(idx) {
+  const count = document.getElementById("chartWrap")._coords?.length || 0;
+  const report = state.report;
+  if (!report || !(idx >= 0) || idx >= count) return null;
+  let from, to, zone;
+  if (state.tool !== "all" || isMoreWindowActive()) {
+    const summary = filteredHeroSummary();
+    if (!summary?.series?.[idx]) return null;
+    from = Date.parse(summary.series[idx].bucketStart);
+    to = Date.parse(h9BucketEnd(summary, idx));
+    zone = summary.displayTimezone;
+  } else {
+    const first = Date.parse((report.period === "all" ? report.seriesFrom : report.from) || report.activeFrom || "");
+    const step = (Date.parse(report.to || report.generatedAt || "") - first) / count;
+    from = first + step * idx;
+    to = from + step;
+  }
+  if (!(to > from)) return null;
+  return { from: new Date(from).toISOString(), to: new Date(to).toISOString(), label: intervalLabel(from, to, zone || report.timezone) };
+}
+
+/* "2:24 – 3:12 PM", "Sun 6:00 PM – Mon 2:00 AM", "Dec 14", "Dec 14 – 16". */
+function intervalLabel(from, to, timeZone) {
+  const words = (ms, options) => {
+    try { return new Date(ms).toLocaleString("en-US", { ...options, timeZone: timeZone || undefined }); }
+    catch { return new Date(ms).toLocaleString("en-US", options); }
+  };
+  const date = ms => words(ms, { month: "short", day: "numeric" });
+  if (to - from >= 23 * 3600000) {
+    const a = date(from), b = date(to - 1);
+    return a === b ? a : `${a} – ${a.split(" ")[0] === b.split(" ")[0] ? b.split(" ")[1] : b}`;
+  }
+  const time = ms => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...(timeZone ? { timeZone } : {}) }).replace(/\s/g, "\u00a0");
+  const today = date(Date.now());
+  const day = ms => date(ms) === today ? "" : words(ms, { weekday: "short" }) + " " + (Date.now() - ms > 6 * 86400000 ? date(ms) + " " : "");
+  const a = time(from), b = time(to);
+  const same = date(from) === date(to - 1);
+  const half = a.match(/\u00a0([AP]M)$/)?.[0];
+  return `${day(from)}${same && half && b.endsWith(half) ? a.slice(0, -half.length) : a} – ${same ? "" : day(to)}${b}`;
+}
+
+/* Inspect one interval. Its reading sits above the bar; the total stays where it is. */
 function scrubTo(idx) {
   const wrap = document.getElementById("chartWrap");
   const coords = wrap._coords;
   if (!coords || !coords.length || !state.report) return false;
   idx = Math.max(0, Math.min(coords.length - 1, idx));
   wrap._scrubIdx = idx;
-  const best = coords[idx];
-  const line = document.getElementById("scrubLine");
-  const dot = document.getElementById("scrubDot");
-  if (line && dot) {
-    line.setAttribute("x1", best[0].toFixed(1));
-    line.setAttribute("x2", best[0].toFixed(1));
-    line.style.display = "";
-    dot.setAttribute("cx", best[0].toFixed(1));
-    dot.setAttribute("cy", best[1].toFixed(1));
-    dot.style.display = "";
-  }
-  document.querySelectorAll("#chartSvg .ch-bar").forEach((b, i) => b.classList.toggle("on", i === idx));
-  const pt = best[2];
-  cancelAnimationFrame(heroAnimId);
-  // Older all-tool breakdowns have a priced total but only token intervals.
-  // Only the final point has a defensible cumulative dollar amount.
-  const totals = !wrap._hasValue && state.tool === "all" && isMoreWindowActive()
-    ? filteredHeroSummary()?.totals : null;
-  const known = h9Finite(totals?.trackedValue) ?? h9Finite(totals?.knownValue);
-  if (known != null) {
-    setHeroValue(idx === wrap._coords.length - 1
-      ? (totals.trackedValue == null ? "≥" : "") + fmtMoney(known) : "—");
-  } else {
-    const value = fmtMoney(wrap._hasValue ? pt.cumulativeUsd : null);
-    const partial = wrap._hasValue && pt.cumulativeUsd != null && pt.cumulativeUsdComplete === false;
-    setHeroValue(partial ? "≥" + value : value);
-  }
-  document.getElementById("heroTokens").textContent = `${fmtTokens(pt.cumulativeTokens)} tokens`;
-  const added = wrap._unit === "tokens"
-    ? (pt.tokens != null ? ` (+${fmtTokens(pt.tokens)} tokens)` : "")
-    : pt.bucketUsd == null ? (pt.bucketUsdComplete === false ? " (unpriced)" : "")
-    : ` (+${pt.bucketUsdComplete === false ? "≥" : ""}${fmtMoney(Math.max(0, Number(pt.bucketUsd)))})`;
-  document.getElementById("heroTokensContext").textContent = `through ${pt.label}${added}`;
+  wrap.classList.add("is-scrubbing");
+  document.querySelectorAll("#chartSvg .ch-slot").forEach((b, i) => b.classList.toggle("on", i === idx));
+  const [x, , pt] = coords[idx];
+  const used = h9Finite(pt.bucketUsd);
+  const amount = wrap._unit === "tokens" ? `${fmtTokens(pt.tokens)} tokens`
+    : used === null ? "Unpriced"
+    : wrap._repriced !== null ? "≈" + heroMoney(used * wrap._repriced)
+    : heroMoney(Math.max(0, used)) + (pt.bucketUsdComplete === false ? "+" : "");
+  const tip = document.getElementById("chartTip");
+  tip.textContent = `${chartInterval(idx)?.label || pt.label || ""} · ${amount}`;
+  tip.hidden = false;
+  tip.style.left = Math.max(0, Math.min(x - tip.offsetWidth / 2, wrap.clientWidth - tip.offsetWidth)) + "px";
   return true;
 }
 
@@ -367,12 +393,9 @@ function endScrub() {
   const wrap = document.getElementById("chartWrap");
   if (wrap._scrubIdx === null || wrap._scrubIdx === undefined) return false;
   wrap._scrubIdx = null;
-  const line = document.getElementById("scrubLine");
-  const dot = document.getElementById("scrubDot");
-  if (line) line.style.display = "none";
-  if (dot) dot.style.display = "none";
-  document.querySelectorAll("#chartSvg .ch-bar.on").forEach(b => b.classList.remove("on"));
-  h9SyncHeroFromFilter(false);
+  wrap.classList.remove("is-scrubbing");
+  document.querySelectorAll("#chartSvg .ch-slot.on").forEach(b => b.classList.remove("on"));
+  document.getElementById("chartTip").hidden = true;
   return true;
 }
 
@@ -381,22 +404,25 @@ function bindChartScrub() {
   wrap._scrubIdx = null;
   document.getElementById("chartUnit").addEventListener("click", e => {
     const button = e.target.closest("[data-chart-unit]");
-    if (!button || button.disabled || button.dataset.chartUnit === wrap._unit) return;
+    if (!button || button.disabled || button.dataset.chartUnit === spendUnit()) return;
     endScrub();
     state.chartUnit = button.dataset.chartUnit;
-    renderChart(true);
+    if (state.h9SortKey === "value" || state.h9SortKey === "tokens") state.h9SortKey = state.chartUnit === "usd" ? "value" : "tokens";
+    repaintSpend();
   });
-  wrap.addEventListener("mousemove", (e) => {
+  const barAt = e => {
     const coords = wrap._coords;
-    if (!coords || !coords.length) return;
+    if (!coords?.length) return null;
     const mx = e.clientX - wrap.getBoundingClientRect().left;
-    let bestIdx = 0;
-    let bestDist = Infinity;
-    coords.forEach((c, i) => {
-      const d = Math.abs(c[0] - mx);
-      if (d < bestDist) { bestDist = d; bestIdx = i; }
-    });
-    if (wrap._scrubIdx !== bestIdx) scrubTo(bestIdx);
+    return coords.reduce((best, c, i) => Math.abs(c[0] - mx) < Math.abs(coords[best][0] - mx) ? i : best, 0);
+  };
+  wrap.addEventListener("mousemove", e => {
+    const next = barAt(e);
+    if (next !== null && wrap._scrubIdx !== next) scrubTo(next);
+  });
+  wrap.addEventListener("click", e => {
+    const at = barAt(e);
+    if (at !== null && wrap._canOpen && chartInterval(at)) openRuns("interval:" + at);
   });
   wrap.addEventListener("mouseleave", endScrub);
   wrap.addEventListener("blur", endScrub);
@@ -409,11 +435,13 @@ function bindChartScrub() {
     else if (e.key === "ArrowRight") next = cur === null || cur === undefined ? coords.length - 1 : cur + 1;
     else if (e.key === "Home") next = 0;
     else if (e.key === "End") next = coords.length - 1;
+    else if (e.key === "Enter" && cur != null && wrap._canOpen && chartInterval(cur)) { e.preventDefault(); openRuns("interval:" + cur); return; }
     else if (e.key === "Escape" && endScrub()) { e.preventDefault(); e.stopPropagation(); return; }
     if (next !== null) {
       e.preventDefault();
       scrubTo(next);
-      announce(["heroValue", "heroTokens", "heroTokensContext"].map(id => document.getElementById(id).textContent).join(", "));
+      const pt = coords[wrap._scrubIdx][2];
+      announce(document.getElementById("chartTip").textContent + (wrap._unit === "usd" ? `, ${fmtTokens(pt.tokens)} tokens` : ""));
     }
   });
 }
@@ -464,7 +492,7 @@ function getNormalizedProviders(data) {
       barPct: 100,
       tone: "muted",
       resetsAt: null,
-      summary: `${(t.models || []).length} models`
+      summary: t.models?.length === 1 ? "1 model" : `${(t.models || []).length} models`
     },
     burn: {
       dayTokens: state.period === "today" ? Number(t.tokens || 0) : null,
@@ -507,49 +535,15 @@ function providerCountText(tools) {
   return count ? "across " + count + (count === 1 ? " provider" : " providers") : "";
 }
 
-function paintHeroText(data, animate = true) {
-  const heroSection = document.getElementById("heroSection");
-  heroSection.classList.remove("is-loading", "is-first-start");
-  heroSection.removeAttribute("aria-busy");
-  const total = data.total || {};
-  const unavailable = data.scope === "unavailable";
-  const hasEvents = Number(total.events || 0) > 0;
-  if (animate) {
-    animateHeroNumber(total.valueUsd, hasEvents, unavailable);
-  } else {
-    cancelAnimationFrame(heroAnimId);
-    heroAnimId = 0;
-    if (!unavailable) {
-      state.displayedUsd = hasEvents && Number.isFinite(Number(total.valueUsd))
-        ? Math.max(0, Number(total.valueUsd))
-        : 0;
-    }
-    setHeroValue(unavailable ? "Unavailable" : hasEvents ? fmtMoney(total.valueUsd) : "$0.00");
-  }
-  if (state.tool === "all" && !isMoreWindowActive()) {
-    paintHeroCredits(unavailable ? null : total);
-    updatePriceDisclosure(!unavailable && hasEvents && total.complete === false, total.valueUsd != null);
-  }
-
-  const providers = getNormalizedProviders(data).filter(p => !p.organization);
+function heroMetaText(data) {
   const machines = data.machines || [];
-  const selectedMachines = data.scope === "local-fallback"
+  const selected = data.scope === "local-fallback"
     ? machines.filter(m => m.isLocal)
     : state.machine === "all" ? machines : machines.filter(m => m.id === state.machine);
-  const machineCount = Math.max(1, selectedMachines.length);
-
-  if (unavailable) {
-    document.getElementById("heroTokens").textContent = "—";
-    document.getElementById("heroTokensContext").textContent = "";
-  } else if (reportIsEmpty(data)) {
-    document.getElementById("heroTokens").textContent = providers.length ? "No usage recorded this period" : "No usage recorded yet";
-    document.getElementById("heroTokensContext").textContent = "";
-  } else {
-    document.getElementById("heroTokens").textContent = total.creditEvents && !total.tokens
-      ? "Credit usage" : `${fmtTokens(total.tokens || 0)} tokens`;
-    document.getElementById("heroTokensContext").textContent = providerCountText(data.tools?.length ? data.tools : providers);
-  }
-
+  const count = Math.max(1, selected.length);
+  const offline = selected.filter(m => m.online === false).length;
+  const scope = data.scope === "local-fallback" ? "This computer only" :
+    `${count} ${count === 1 ? "computer" : "computers"}${offline ? ` (${offline} offline)` : ""}`;
   let freshness = "Updated just now";
   if (state.demo) {
     freshness = "Sample data";
@@ -560,12 +554,36 @@ function paintHeroText(data, animate = true) {
     else if (ageSec >= 3600) freshness = `Updated ${Math.floor(ageSec / 3600)}h ago`;
     else if (ageSec >= 60) freshness = `Updated ${Math.floor(ageSec / 60)}m ago`;
   }
-  const offline = selectedMachines.filter(m => m.online === false).length;
-  const syncText = data.scope === "local-fallback" ? "This computer only" :
-    `${machineCount} ${machineCount === 1 ? "computer" : "computers"}${offline ? ` (${offline} offline)` : ""}`;
-  document.getElementById("heroMeta").textContent = unavailable ? "Usage could not be loaded" : `${syncText} · ${freshness}`;
-  document.getElementById("footerStatus").textContent =
-    `Click a provider for its tokens and models${data.timezone ? " · " + data.timezone : ""}`;
+  return `${scope} · ${freshness}`;
+}
+
+/* The title bar only speaks up when the numbers are not plainly live. */
+function paintStatus(text, warn) {
+  const badge = document.getElementById("liveBadge");
+  badge.classList.remove("pending");
+  badge.classList.toggle("warn", warn);
+  badge.classList.toggle("is-live", text === "Live" && !warn);
+  document.getElementById("liveText").textContent = text;
+  const at = Date.parse(state.report?.generatedAt || "");
+  document.getElementById("liveTime").textContent = Number.isFinite(at) ? "· " + hzClock(at) : "";
+}
+
+function paintHeroText(data, animate = true) {
+  const heroSection = document.getElementById("heroSection");
+  heroSection.classList.remove("is-loading", "is-first-start", "is-failed");
+  heroSection.removeAttribute("aria-busy");
+  const total = data.total || {};
+  const unavailable = data.scope === "unavailable";
+  if (state.tool === "all" && !isMoreWindowActive()) {
+    paintHeroFigures(animate);
+    paintHeroCredits(unavailable ? null : total);
+    updatePriceDisclosure(!unavailable && Number(total.events || 0) > 0 && total.complete === false, total.valueUsd != null);
+    const providers = getNormalizedProviders(data).filter(p => !p.organization);
+    document.getElementById("heroTokensContext").textContent = unavailable || reportIsEmpty(data) ? ""
+      : providerCountText(data.tools?.length ? data.tools : providers);
+    paintWhatIf();
+  }
+  document.getElementById("heroMeta").textContent = unavailable ? "Usage could not be loaded" : heroMetaText(data);
   document.getElementById("heroTitle").textContent = isMoreWindowActive()
     ? (H9_WINDOW_TITLES[state.analyticsWindow] || "Spend")
     : (({ today: "Today", week: "Last 7 days", month: "This month", all: "All time" })[state.period] || "Spend");
@@ -574,12 +592,8 @@ function paintHeroText(data, animate = true) {
   const cached = data.hubCached || sync?.failing || sync?.circuitOpen || sync?.lastError || sync?.lastSyncError;
   const limited = data.quotaStatus === "stale" || data.quotaStatus === "unavailable";
   const warn = !!(cached || limited || data.scope === "unavailable" || data.scope === "local-fallback");
-  const badge = document.getElementById("liveBadge");
-  badge.classList.remove("pending");
-  badge.classList.toggle("warn", warn);
-  document.getElementById("liveText").textContent =
-    state.demo ? "Sample" :
+  paintStatus(state.demo ? "Sample" :
     data.scope === "unavailable" ? "Offline" :
     data.scope === "local-fallback" ? "Local copy" :
-    cached ? "Cached" : limited ? "Partial" : "Live";
+    cached ? "Cached" : limited ? "Partial" : "Live", warn);
 }

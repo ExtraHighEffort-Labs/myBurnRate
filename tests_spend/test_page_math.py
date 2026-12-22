@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 from datetime import UTC, datetime
+from html import unescape
 
 import pytest
 
@@ -67,11 +68,12 @@ function makeElement(id) {
       contains: name => classes.has(name),
     },
     setAttribute: (key, value) => { attrs.set(key, String(value)); },
+    toggleAttribute: (key, on) => { if (on) attrs.set(key, ""); else attrs.delete(key); return on; },
     getAttribute: key => (attrs.has(key) ? attrs.get(key) : null),
     removeAttribute: key => { attrs.delete(key); },
     hasAttribute: key => attrs.has(key),
     addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true,
-    querySelector: () => null, querySelectorAll: () => [],
+    querySelector: selector => (/^[a-z]+$/.test(selector) ? byId(id + " " + selector) : null), querySelectorAll: () => [],
     closest: () => null, matches: () => false, contains: () => false,
     appendChild: child => child, insertBefore: child => child, removeChild: child => child,
     append() {}, prepend() {}, remove() {}, replaceChildren() {}, insertAdjacentHTML() {},
@@ -88,6 +90,8 @@ const byId = id => {
   if (!elements.has(id)) elements.set(id, makeElement(id));
   return elements.get(id);
 };
+
+byId("ovZoom").children = [makeElement("short"), makeElement("long")];
 
 const NOW = Date.parse(job.now);
 class FixedDate extends Date {
@@ -159,9 +163,8 @@ vm.runInContext(`(() => {
   };
 })();`, context);
 
-for (const part of job.parts) {
-  vm.runInContext(fs.readFileSync(path.join(job.jsDir, part), "utf8"), context, { filename: part });
-}
+// One script, as in the built page: a partial may use a function that a later one declares.
+vm.runInContext(job.parts.map(part => fs.readFileSync(path.join(job.jsDir, part), "utf8")).join(""), context, { filename: "page.js" });
 sandbox.pywebview = { api: Object.fromEntries(job.api.map(name => [name, async () => ({ ok: false })])) };
 vm.runInContext("globalThis.fixture = " + JSON.stringify(job.fixture) + ";", context);
 const result = vm.runInContext("(function () {\n" + job.scenario + "\n})()", context, { filename: "scenario.js" });
@@ -205,8 +208,26 @@ def run_page(
 
 
 def chips(html: str) -> list[str]:
-    """Text of every plan value chip in a piece of rendered page HTML."""
+    """Text of every plan comparison in the rendered Settings list."""
     return re.findall(r'<span class="plan-roi-badge[^"]*">([^<]*)</span>', html)
+
+
+def plain(html: str) -> str:
+    return " ".join(unescape(re.sub(r"<[^>]+>", "", html)).split())
+
+
+def plan_rows(html: str) -> list[str]:
+    """Every row of the Plans view, as "name: what it returned / what it cost"."""
+    rows = re.findall(r'<span class="entry-top">.*?<b>(.*?)</b>.*?<span class="cost[^"]*">(.*?)</span></span>', html, re.DOTALL)
+    return [f"{plain(name)}: {plain(cost)}" for name, cost in rows]
+
+
+def test_a_count_that_rounds_up_to_the_next_unit_uses_that_unit(tmp_path):
+    counts = [999, 999_949, 999_950, 1_200_000, 999_949_999, 999_950_000]
+
+    out = run_page(tmp_path, "return fixture.counts.map(fmtTokens);", fixture={"counts": counts})
+
+    assert out == ["999", "999.9K", "1.0M", "1.2M", "999.9M", "1.00B"]
 
 
 # ---- T8a-1: the headline of a period whose usage has no price ----------------------
@@ -229,6 +250,7 @@ UNPRICED_ONLY = _report(
 HERO_UNPRICED = """
 const shown = () => document.getElementById("heroValue").textContent;
 const out = {};
+state.report = fixture.report;
 state.displayedUsd = 0;                    // first paint after start-up
 paintHeroText(fixture.report, true);       // the animated path renderReport takes
 out.firstPaint = shown();
@@ -261,11 +283,12 @@ def test_unpriced_only_usage_never_shows_a_zero_dollar_headline(tmp_path):
 
 
 FULL_RENDER = """
+state.report = fixture.report;
 renderReport(fixture.report);              // what the window does with every report
 runFrames(10000);
 return {
   value: document.getElementById("heroValue").textContent,
-  tokens: document.getElementById("heroTokens").textContent,
+  tokens: document.getElementById("heroTokens").innerHTML,
 };
 """
 
@@ -282,6 +305,7 @@ def test_priced_measured_zero_and_empty_headlines_are_unchanged(tmp_path):
         """
         const shown = () => document.getElementById("heroValue").textContent;
         const out = {};
+        const paintHeroText = (report, animate) => { state.report = report; globalThis.paintHeroText(report, animate); };
         state.displayedUsd = 0;
         paintHeroText(fixture.priced, true);
         out.pricedFramesQueued = pendingFrames();
@@ -469,9 +493,13 @@ state.machine = fixture.machine || "all";
 state.report = fixture.report;
 state.h9Summary = { subscriptions: fixture.subscriptions };
 paintSummary(fixture.report);
-renderPlans(fixture.report, getNormalizedProviders(fixture.report).filter(p => !p.organization));
+renderPlans();
 return {
   html: document.getElementById("plansList").innerHTML,
+  unused: document.getElementById("planNotes").innerHTML,
+  save: document.getElementById("saveTitle").textContent + ": " + document.getElementById("saveNote").textContent,
+  say: document.getElementById("planSay").innerHTML,
+  line: document.getElementById("planLine").innerHTML,
   headline: document.getElementById("metricPlans").textContent,
   headlineNote: document.getElementById("metricPlansNote").textContent,
 };
@@ -491,7 +519,8 @@ def _plans_card(
             **extra,
         },
     )
-    return {**out, "chips": chips(out["html"])}
+    unused = re.findall(r'data-do="plan:[^"]*"[^>]*>(.*?)</button>', out["unused"])
+    return {**out, "rows": plan_rows(out["html"]), "unused": [plain(u) for u in unused], "say": plain(out["say"])}
 
 
 CODEX_20 = [_subscription("Codex", "codex", 20)]
@@ -505,7 +534,7 @@ def test_plans_use_report_rows_even_when_spend_failed(tmp_path):
         state.tool = "codex";
         showAnalysisNotice("Failed");
         setActiveViewTab("plans");
-        renderPlans(fixture, fixture.providers);
+        renderPlans();
         const rows = document.getElementById("plansList").innerHTML;
         const notice = document.getElementById("analysisNotice").hidden;
         const needsSpend = h9NeedsSummary();
@@ -540,10 +569,10 @@ def test_shared_plans_do_not_each_claim_the_whole_usage_value(tmp_path):
         _subscription("Plan B", "zcode", 20),
         _subscription("Go", "opencode-go", 20),
     ]
-    assert _plans_card(tmp_path, "month", report, subscriptions)["chips"] == [
-        "Shared usage",
-        "Shared usage",
-        "4.0× · $40.00 value",
+    # Plan A and Plan B feed one source: one row, both prices, the usage once.
+    assert _plans_card(tmp_path, "month", report, subscriptions)["rows"] == [
+        "Go: $40 / $10",
+        "Plan A + Plan B: $30 / $20",
     ]
     assert _settings_chips(tmp_path, "month", report, settings) == [
         "Shared usage",
@@ -551,9 +580,9 @@ def test_shared_plans_do_not_each_claim_the_whole_usage_value(tmp_path):
         "4.0× · $40.00",
     ]
     report["plans"]["accruedByTool"] = {"opencode": 15, "opencode-go": 15}
-    assert _plans_card(tmp_path, "month", report, subscriptions[1:])["chips"] == [
-        "2.0× · $30.00 value",
-        "2.7× · $40.00 value",
+    assert _plans_card(tmp_path, "month", report, subscriptions[1:])["rows"] == [
+        "Go: $40 / $15",
+        "Plan B: $30 / $15",
     ]
 
 
@@ -615,7 +644,7 @@ return [fmtCredits(.25),fmtCredits(null),fmtCredits(0),
     ]
 
 
-def test_all_time_chip_divides_by_plan_cost_accrued_over_the_whole_span(tmp_path):
+def test_all_time_row_sets_value_against_plan_cost_accrued_over_the_whole_span(tmp_path):
     # $600 of value over six months of a $20 a month plan: $120 accrued, so 5x, not 30x.
     report = _plan_report(
         600,
@@ -625,11 +654,12 @@ def test_all_time_chip_divides_by_plan_cost_accrued_over_the_whole_span(tmp_path
 
     card = _plans_card(tmp_path, "all", report, CODEX_20)
 
-    assert card["chips"] == ["5.0× · $600.00 value"]
+    assert card["rows"] == ["Codex: $600 / $120"]
+    assert card["say"] == "5.0× plan cost"
     assert (card["headline"], card["headlineNote"]) == ("5.0×", "of plan cost")
 
 
-def test_this_month_chip_agrees_with_the_of_plan_cost_figure(tmp_path):
+def test_this_month_row_agrees_with_the_of_plan_cost_figure(tmp_path):
     # Day three: $10 of value against $2 accrued so far, not against the whole month's $20.
     report = _plan_report(
         10,
@@ -639,19 +669,20 @@ def test_this_month_chip_agrees_with_the_of_plan_cost_figure(tmp_path):
 
     card = _plans_card(tmp_path, "month", report, CODEX_20)
 
-    assert card["chips"] == ["5.0× · $10.00 value"]
-    assert card["chips"][0].split(" · ")[0] == card["headline"] == "5.0×"
+    assert card["rows"] == ["Codex: $10 / $2.00"]
+    assert card["say"] == "5.0× plan cost"
+    assert card["headline"] == "5.0×"
 
 
 @pytest.mark.parametrize(
-    ("period", "accrued", "value", "chip"),
+    ("period", "accrued", "value", "row"),
     [
-        ("today", 0.4, 1.0, "2.5× · $1.00 value"),
-        ("week", 4.0, 10.0, "2.5× · $10.00 value"),
+        ("today", 0.4, 1.0, "$1.00 / $0.40"),
+        ("week", 4.0, 10.0, "$10 / $4.00"),
     ],
 )
-def test_today_and_week_chips_use_the_same_accrued_cost(
-    tmp_path, period, accrued, value, chip
+def test_today_and_week_rows_use_the_same_accrued_cost(
+    tmp_path, period, accrued, value, row
 ):
     report = _plan_report(
         value,
@@ -661,11 +692,11 @@ def test_today_and_week_chips_use_the_same_accrued_cost(
 
     card = _plans_card(tmp_path, period, report, CODEX_20)
 
-    assert card["chips"] == [chip]
+    assert card["rows"] == [f"Codex: {row}"]
     assert card["headline"] == "2.5×"
 
 
-def test_plan_with_only_unpriced_usage_shows_a_dash_not_unused(tmp_path):
+def test_plan_with_only_unpriced_usage_reads_unpriced_not_unused(tmp_path):
     report = _plan_report(
         None,
         [_provider("codex", None, complete=False)],
@@ -675,21 +706,53 @@ def test_plan_with_only_unpriced_usage_shows_a_dash_not_unused(tmp_path):
 
     card = _plans_card(tmp_path, "month", report, CODEX_20)
 
-    assert card["chips"] == ["—"]
-    assert "unused" not in card["html"]
-    assert "is-warn" not in card["html"] and "is-good" not in card["html"]
+    assert card["rows"] == ["Codex: Unpriced / $2.00"]
+    assert card["unused"] == []
+    assert "is-under" not in card["html"]
 
 
-def test_plan_with_no_usage_still_reads_unused(tmp_path):
+def _unused_codex(events: int = 0, value: float | None = None, **window) -> dict:
+    """A paid Codex plan the server compared with this period's usage."""
     report = _plan_report(
-        0,
-        [_provider("codex", None, tokens=0)],
+        value or 0,
+        [_provider("codex", value, tokens=0) | ({"windows": [window]} if window else {})],
         {"accruedUsd": 2.0, "multiple": 0.0, "basis": "ratio"},
     )
+    comparison = {"events": events, "valueUsd": value, "complete": True, "accruedUsd": 2.0}
+    report["subscriptions"] = [{**CODEX_20[0], "comparison": comparison}]
+    report["generatedAt"] = NOW
+    return report
 
-    card = _plans_card(tmp_path, "month", report, CODEX_20)
 
-    assert card["chips"] == ["0× · unused"]
+def test_a_plan_without_usage_is_listed_as_unused(tmp_path):
+    report = _unused_codex()
+
+    # A week into the month says little, so it only states the fact.
+    early = _plans_card(tmp_path, "month", {**report, "activeFrom": "2026-12-01T00:00:00Z"}, [])
+    assert early["rows"] == []
+    assert early["unused"] == ["Codex · $20/mo"]
+    assert early["save"] == "Review plan costs: Try pausing a subscription"
+
+    late = _plans_card(tmp_path, "all", {**report, "activeFrom": "2026-11-01T12:00:00Z"}, [])
+    assert late["save"] == "Save $20 a month: 1 unused plan since November 1"
+
+
+def test_a_plan_is_not_called_unused_when_something_shows_it_in_use(tmp_path):
+    # An older hub does not say whether the plan was compared at all.
+    legacy = _unused_codex()
+    del legacy["subscriptions"][0]["comparison"]
+    # The provider reports part of the limit gone, whatever the local logs say.
+    limit = _unused_codex(limitKey="weekly", label="Weekly", remainingPct=70)
+    cases = {
+        "measured": (_unused_codex(events=3, value=1.5), {}),
+        "legacy": (legacy, {}),
+        "limit": (limit, {}),
+        "one computer": (_unused_codex(), {"machine": "laptop"}),
+    }
+    for name, (report, extra) in cases.items():
+        card = _plans_card(tmp_path, "month", report, [], **extra)
+        assert card["unused"] == [], name
+        assert len(card["rows"]) == 1, name
 
 
 def test_equal_monthly_prices_have_distinct_accruals_and_no_guess_on_old_hubs(tmp_path):
@@ -701,13 +764,13 @@ def test_equal_monthly_prices_have_distinct_accruals_and_no_guess_on_old_hubs(tm
     )
     subs = [_subscription("Codex", "codex", 31), _subscription("Claude", "claude-code", 31)]
     settings = _plan_settings(_term("Codex", "codex", "31"), _term("Claude", "claude-code", "31"))
-    assert _plans_card(tmp_path, "month", report, subs)["chips"] == [
-        "0.6× · $8.00 value", "1.0× · $0.50 value",
+    assert _plans_card(tmp_path, "month", report, subs)["rows"] == [
+        "Codex: $8.00 / $15", "Claude: $0.50 / $0.50",
     ]
     assert _settings_chips(tmp_path, "month", report, settings) == ["0.6× · $8.00", "1.0× · $0.50"]
     del report["plans"]["accruedByTool"]
-    assert _plans_card(tmp_path, "month", report, subs)["chips"] == [
-        "$8.00 API value", "$0.50 API value",
+    assert _plans_card(tmp_path, "month", report, subs)["rows"] == [
+        "Codex: $8.00", "Claude: $0.50",
     ]
     assert _settings_chips(tmp_path, "month", report, settings) == []
 
@@ -727,7 +790,11 @@ def test_each_plan_uses_its_accrued_cost(tmp_path):
 
     card = _plans_card(tmp_path, "month", report, subscriptions)
 
-    assert card["chips"] == ["2.5× · $50.00 value", "0.5× · $5.00 value"]
+    assert card["rows"] == [
+        "Codex: $50 / $20",
+        "Claude: $5.00 / $10",
+    ]
+    assert card["html"].count("is-under") == 1
 
 
 @pytest.mark.parametrize(
@@ -738,12 +805,13 @@ def test_each_plan_uses_its_accrued_cost(tmp_path):
         {"accruedUsd": 0.0, "multiple": None},
     ],
 )
-def test_without_an_accrued_cost_the_chip_shows_value_and_no_multiple(tmp_path, plans):
+def test_without_an_accrued_cost_the_row_shows_value_and_no_multiple(tmp_path, plans):
     report = _plan_report(600, [_provider("codex", 600)], plans)
 
     card = _plans_card(tmp_path, "all", report, CODEX_20)
 
-    assert card["chips"] == ["$600.00 API value"]
+    assert card["rows"] == ["Codex: $600"]
+    assert card["say"] == "$600.00 of usage"
     assert card["headline"] == "—"
 
 
@@ -752,7 +820,8 @@ def test_single_computer_view_has_no_plan_multiple(tmp_path):
 
     card = _plans_card(tmp_path, "all", report, CODEX_20, machine="laptop")
 
-    assert card["chips"] == ["$600.00 API value"]
+    assert card["rows"] == ["Codex: $600"]
+    assert card["say"] == "$600.00 of usage"
     assert (card["headline"], card["headlineNote"]) == ("—", "all computers")
 
 
@@ -997,16 +1066,16 @@ def _six_months_of_a_twenty_dollar_plan(tmp_path, model: str = SYNTHETIC_MODEL):
 
 
 @pytest.mark.parametrize(
-    ("period", "window", "value", "multiple"),
+    ("period", "window", "value", "cost", "multiple"),
     [
         # Six months of the plan accrue just under $120, so $600 is 5.0x, not 30x.
-        ("all", "all", "$600.00", "5.0×"),
+        ("all", "all", "$600", "$120", "5.0"),
         # A week into December the plan has accrued $4.19 of its $20.
-        ("month", "mtd", "$30.00", "7.2×"),
+        ("month", "mtd", "$30", "$4.19", "7.2"),
     ],
 )
-def test_chips_agree_with_the_headline_on_the_report_the_server_sends(
-    tmp_path, period, window, value, multiple
+def test_rows_agree_with_the_headline_on_the_report_the_server_sends(
+    tmp_path, period, window, value, cost, multiple
 ):
     settings, pricing, now, plan_settings = _six_months_of_a_twenty_dollar_plan(
         tmp_path
@@ -1025,10 +1094,11 @@ def test_chips_agree_with_the_headline_on_the_report_the_server_sends(
 
     card = _plans_card(tmp_path, period, report, summary["subscriptions"])
 
-    assert (card["headline"], card["headlineNote"]) == (multiple, "of plan cost")
-    assert card["chips"] == [f"{multiple} · {value} value"]
+    assert (card["headline"], card["headlineNote"]) == (f"{multiple}×", "of plan cost")
+    assert card["say"] == f"{multiple}× plan cost"
+    assert card["rows"] == [f"Codex: {value} / {cost}"]
     assert _settings_chips(tmp_path, period, report, plan_settings) == [
-        f"{multiple} · {value}"
+        f"{multiple}× · {value}.00"
     ]
 
 
@@ -1052,7 +1122,7 @@ def test_usage_the_server_could_not_price_is_never_shown_as_zero(tmp_path):
     card = _plans_card(tmp_path, "month", report, summary["subscriptions"])
 
     assert hero == {"value": "Unpriced", "tokens": "3.0M tokens"}
-    assert card["chips"] == ["—"]
+    assert card["rows"] == ["Codex: Unpriced / $4.19"]
     assert (card["headline"], card["headlineNote"]) == ("—", "no plan data")
     assert _settings_chips(tmp_path, "month", report, plan_settings) == ["—"]
 
@@ -1149,12 +1219,13 @@ report({
 
 @needs_chrome
 @browser
-def test_window_all_time_plan_chip_divides_by_the_accrued_plan_cost(tmp_path):
+def test_window_all_time_plan_row_is_set_against_the_accrued_plan_cost(tmp_path):
     report = demo_report("all")
     for provider in report["providers"]:
         if provider["key"] == "codex":
             provider["valueUsd"] = 600.0
     report["plans"] = {"accruedUsd": 120.0, "multiple": 5.0, "basis": "ratio"}
+    del report["subscriptions"]
     fixtures = _build_h9_fixtures()
     for summary in fixtures["summariesAll"].values():
         summary["subscriptions"] = [_subscription("Codex", "codex", 20)]
@@ -1165,10 +1236,10 @@ def test_window_all_time_plan_chip_divides_by_the_accrued_plan_cost(tmp_path):
         probe="""
 await until(() => state.report);
 document.querySelector('#viewNavBar [data-view="plans"]').click();
-await until(() => state.h9Summary && document.querySelector('#plansList .plan-roi-badge'));
+await until(() => state.h9Summary && document.querySelector('#plansList .cost'));
 report({
   title: document.getElementById('heroTitle').textContent,
-  plans: [...document.querySelectorAll('#plansList li')].map(li => li.children[0].textContent + ' | ' + li.querySelector('.plan-roi-badge').textContent),
+  plans: [...document.querySelectorAll('#plansList .entry')].map(row => row.querySelector('b').textContent + ' | ' + row.querySelector('.cost').textContent),
   headline: document.getElementById('metricPlans').textContent + ' ' + document.getElementById('metricPlansNote').textContent,
 });
 """,
@@ -1180,6 +1251,6 @@ report({
     # Six months of a $20 plan is $120 accrued: $600 of value is 5x, not 30x.
     assert r == {
         "title": "All time",
-        "plans": ["Codex | 5.0× · $600.00 value"],
+        "plans": ["Codex | $600 / $120"],
         "headline": "5.0× of plan cost",
     }

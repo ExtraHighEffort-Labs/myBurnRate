@@ -56,7 +56,7 @@ TAB_WINDOW_TITLE = "BURNRATE tab"
 #: How long the tab stays opaque after the pointer leaves it (Auto-fade).
 TAB_FADE_DELAY = 1.5
 TAB_LIGHT_BACKGROUND = "#FFFFFF"
-TAB_DARK_BACKGROUND = "#131823"
+TAB_DARK_BACKGROUND = "#121720"
 
 
 def _win32_user32():
