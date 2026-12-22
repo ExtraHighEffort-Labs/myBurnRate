@@ -946,6 +946,20 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                 if self._refreshes_running == 0:
                     self._refresh_idle.set()
 
+    def _read_for_account(self, read) -> tuple[dict, dict]:
+        """One read and the view it belongs to. Refused when the connected account changed meanwhile."""
+        client = self._ensure_ready()
+        auth = self._quota_session_scope()
+        with self._lock:
+            epoch = self._view_epoch
+        report = read(client)
+        with self._lock:
+            current = epoch == self._view_epoch
+        if not current or auth != self._quota_session_scope():
+            raise DesktopError("Computer connection changed. Refresh to load current usage.")
+        on_hub = auth and auth[0] == "spoke" and isinstance(client, NativeClient)
+        return report, {"viewEpoch": epoch} if on_hub else {}
+
     def fetch_plans(self, period: str = "month") -> dict:
         """Plan costs against usage for a period of their own, beside a Spend view on another one.
 
@@ -953,21 +967,14 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         """
         if not isinstance(period, str) or period not in PERIOD_LABELS:
             return {"ok": False, "error": "Unknown period."}
-        try:
-            client = self._ensure_ready()
-            auth = self._quota_session_scope()
-            with self._lock:
-                epoch = self._view_epoch
+
+        def read(client):
             with self._bounded_read_lock:
-                report = client.snapshot(period, "all")
-            with self._lock:
-                current = epoch == self._view_epoch
-            if not current or auth != self._quota_session_scope():
-                return {"ok": False, "error": "Computer connection changed. Refresh to load current usage."}
-            result = {"ok": True, "report": {key: report[key] for key in _PLAN_REPORT_KEYS if key in report}}
-            if auth and auth[0] == "spoke" and isinstance(client, NativeClient):
-                result["viewEpoch"] = epoch
-            return result
+                return client.snapshot(period, "all")
+
+        try:
+            report, scope = self._read_for_account(read)
+            return {"ok": True, "report": {key: report[key] for key in _PLAN_REPORT_KEYS if key in report}, **scope}
         except DesktopError as exc:
             return {"ok": False, "error": str(exc)}
         except (OSError, RuntimeError, ValueError, KeyError, TypeError):
@@ -1552,10 +1559,11 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
     def fetch_runs(self, query: dict | None = None) -> dict:
         """Recorded runs and projects behind one Spend figure."""
         try:
-            report = self._ensure_ready().request("/api/spend/runs?" + _runs_query(query))
+            path = "/api/spend/runs?" + _runs_query(query)
+            report, scope = self._read_for_account(lambda client: client.request(path))
             if not isinstance(report, dict) or not isinstance(report.get("runs"), list):
                 return {"ok": False, "error": "Could not load run history."}
-            return {"ok": True, "report": report}
+            return {"ok": True, "report": report, **scope}
         except DesktopError as exc:
             return {"ok": False, "error": str(exc)}
         except (OSError, RuntimeError, ValueError, KeyError, TypeError):

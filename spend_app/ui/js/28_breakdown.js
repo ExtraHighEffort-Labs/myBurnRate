@@ -182,9 +182,21 @@ const runsReport = () => runsBook.key === runsKey() ? runsBook.report : null;
 /* A hub without run history leaves only this computer's. */
 const runsAreLocal = report => report.scope === "local-fallback" && state.report?.scope !== "local-fallback";
 
+/* An answer for another account never replaces this one's. */
+const runsBelongHere = res => !!res?.ok && Array.isArray(res.report?.runs) && (res.viewEpoch ?? null) === usageViewEpoch;
+
+/* The account changed: its runs leave the lists, an open card and any answer still on its way. */
+function dropRuns() {
+  Object.assign(runsBook, { key: "", at: 0, report: null, failed: "" });
+  runsList.request++;
+  runsList.report = null;
+  if (cardOpen() && document.getElementById("runRows")) closeCard();
+}
+
 async function loadRuns(force = false) {
   const key = runsKey();
   const query = runsQuery();
+  const account = usageViewEpoch;
   if (!query || runsBook.loading === key || (!force && runsBook.key === key && Date.now() - runsBook.at < RUNS_FRESH_MS)) return;
   runsBook.loading = key;
   runsBook.failed = "";
@@ -192,7 +204,8 @@ async function loadRuns(force = false) {
   try { res = await window.pywebview.api.fetch_runs(query); } catch { res = null; }
   if (runsBook.loading === key) runsBook.loading = "";
   if (key !== runsKey()) return;
-  if (res?.ok && Array.isArray(res.report?.runs)) {
+  if (account !== usageViewEpoch) return loadRuns(true);
+  if (runsBelongHere(res)) {
     Object.assign(runsBook, { key, at: Date.now(), report: res.report });
   } else {
     runsBook.failed = key;
@@ -227,7 +240,7 @@ async function openRuns(arg = "") {
   let res = null;
   try { res = await window.pywebview.api.fetch_runs(asked.query); } catch { res = null; }
   if (request !== runsList.request || !cardOpen() || !document.getElementById("runRows")) return;
-  if (res?.ok && Array.isArray(res.report?.runs)) runsList.report = res.report;
+  if (runsBelongHere(res)) runsList.report = res.report;
   else runsList.failed = res?.error || "Could not load run history.";
   showCard(runsView());
 }

@@ -517,7 +517,7 @@ async function loadUsage(restart = false, opts = {}) {
           document.getElementById("h9AnalyticsSection").hidden = true;
           document.getElementById("toolFilterBtn").hidden = true;
           dropPlanReport();
-          Object.assign(runsBook, { key: "", at: 0, report: null, failed: "" });
+          dropRuns();
           if (state.h9View === "detail") resetH9DetailData();
         }
         if (scope === "unavailable") {

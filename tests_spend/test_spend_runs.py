@@ -193,6 +193,17 @@ def test_saving_runs_writes_the_chosen_file_or_nothing(tmp_path, monkeypatch):
     assert not bridge._ui_busy
 
 
+@pytest.mark.parametrize("read", ["fetch_runs", "fetch_plans"])
+def test_an_answer_for_another_account_is_refused(tmp_path, monkeypatch, read):
+    bridge = DesktopBridge(DemoClient(), demo=True, preferences=tmp_path / "prefs.json")
+    mine, theirs = ("spoke", "https://hub.example.test", 1), ("spoke", "https://hub.example.test", 2)
+    for after, ok in ((mine, True), (theirs, False)):
+        scopes = iter((mine, after))
+        monkeypatch.setattr(bridge, "_quota_session_scope", lambda scopes=scopes: next(scopes))
+        answer = getattr(bridge, read)()
+        assert answer["ok"] is ok and ("report" in answer) is ok
+
+
 def test_the_sample_runs_match_the_sample_report():
     for period in ("today", "week", "month"):
         runs, spend = demo_runs(period), demo_report(period)["total"]

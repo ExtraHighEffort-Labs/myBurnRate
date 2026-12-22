@@ -518,6 +518,43 @@ def test_visible_range_previews_paint_before_refresh_and_clear_on_account_change
 
 @browser
 @needs_chrome
+def test_runs_of_the_previous_account_never_reach_the_next_one(tmp_path):
+    html = build_page(
+        api_js=_h9_api_js() + """
+        REPORT.sync = {role: "spoke", failing: false};
+        REPORT.scope = "all-computers";
+        window.epoch = 1;
+        window.waiting = [];
+        api.fetch_usage = async period => ({ok: true, viewEpoch: window.epoch, report: {...REPORT, period}});
+        api.fetch_runs = query => new Promise(resolve => window.waiting.push((viewEpoch, project) => resolve({
+          ok: true, viewEpoch, report: {scope: "all-computers", runCount: 1, total: {}, models: [], tools: [], runs: [],
+            projects: [{project, runs: 1, tokens: 5, valueUsd: 1, complete: true, models: []}]}})));
+        """,
+        probe=OPEN_SPEND + """
+        document.querySelector('#breakdownTabs [data-group="project"]').click();
+        const names = () => document.getElementById("breakdownList").textContent;
+        await until(() => waiting.length);
+        const asked = waiting.length;
+        window.epoch = 2;
+        await loadUsage(true);
+        waiting[asked - 1](1, "old-account-project");
+        await until(() => waiting.length > asked);
+        const between = [names().includes("old-account-project"), runsBook.report];
+        openRuns("");
+        waiting.at(-1)(2, "new-account-project");
+        waiting[asked](2, "new-account-project");
+        await until(() => names().includes("new-account-project"));
+        report({between, book: runsBook.report.projects[0].project, old: names().includes("old-account-project")});
+        """,
+        extra_css=FAST,
+    )
+    assert probe(html, 440, tmp_path, height=640) == {
+        "between": [False, None], "book": "new-account-project", "old": False,
+    }
+
+
+@browser
+@needs_chrome
 def test_model_detail_and_refresh_keep_the_account(tmp_path):
     fixtures = _build_h9_fixtures()
     model = next(m for m in fixtures["summariesAll"]["1d"]["models"] if m["key"] == "claude-opus-5-6")
