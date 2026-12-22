@@ -13,7 +13,7 @@ Pre-release tags and unreleased branches are best-effort. Every packaged release
 
 ## Reporting a vulnerability
 
-Use GitHub private reporting: <https://github.com/kamol-nazarov/myBurnRate/security/advisories/new>. It is the only intake channel; there is no security mailbox. Never put exploit details, credentials, tokens, session files, `.env` contents, database dumps, real telemetry or real prompts in a public issue, pull request or discussion.
+Use GitHub private reporting: <https://github.com/ExtraHighEffort/myBurnRate/security/advisories/new>. It is the only intake channel; there is no security mailbox. Never put exploit details, credentials, tokens, session files, `.env` contents, database dumps, real telemetry or real prompts in a public issue, pull request or discussion.
 
 Include: what the issue is and who it affects; reproduction steps that need no live credentials or other people's data; the affected version or asset; the security property broken (credential exposure, cross-machine leakage, signature bypass, file read, code execution); and whether a secret may be exposed (say what kind, **do not paste it**, and rotate it).
 

@@ -426,7 +426,8 @@ def asset_url(version=NEW_VERSION):
 
 def test_pre_transfer_manifest_is_rewritten_without_contacting_old_owner():
     _, feed = make_feed()
-    old = "https://github.com/kamol-nazarov/myBurnRate/releases"
+    old = f"https://github.com/{nu._LEGACY_REPO}/releases"
+    assert old != GH
     feed["notes"] = f"See {old}/tag/v{NEW_VERSION}"
     entry = feed["platforms"][nu.PLATFORM_KEY]
     entry["url"] = asset_url().replace(GH, old)
@@ -648,7 +649,7 @@ def test_feed_rejects_non_feeds(raw):
         "https://evil.example/ExtraHighEffort/myBurnRate/releases/download/v1/x.exe",
         "https://objects.githubusercontent.com/ExtraHighEffort/myBurnRate/releases/download/v1/x.exe",
         "https://github.com/someone-else/myBurnRate/releases/download/v1/x.exe",  # foreign repo
-        "https://github.com/kamol-nazarov/other/releases/download/v1/x.exe",
+        "https://github.com/former-owner/other/releases/download/v1/x.exe",
         "https://github.com/ExtraHighEffort/myBurnRate/archive/v1.zip",
         "https://github.com/ExtraHighEffort/myBurnRate/releases/latest/download/x.exe",
         "https://github.com/ExtraHighEffort/myBurnRate/releases/download/",

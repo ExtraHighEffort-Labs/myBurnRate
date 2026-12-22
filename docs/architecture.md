@@ -4,6 +4,11 @@ myBurnRate is a local-first desktop and API stack: a FastAPI service (`127.0.0.1
 
 ## Runtime data flow
 
+![Local records and optional APIs feed the collector. SQLite stores usage locally, and the desktop reads the results through the loopback API.](images/architecture.svg)
+
+<details>
+<summary>Text diagram and collection schedule</summary>
+
 ```text
   Codex / Claude Code / OpenCode / ZCode / Muse Code /
   Grok Build / Antigravity / Traycer
@@ -27,6 +32,8 @@ myBurnRate is a local-first desktop and API stack: a FastAPI service (`127.0.0.1
         ▼
   Native desktop window & floating corner pill  (wealthfront_window.py + tab_window.py)
 ```
+
+</details>
 
 `burnrate serve` launches only the service.
 

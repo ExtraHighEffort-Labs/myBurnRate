@@ -62,7 +62,7 @@ def test_valid_signature_without_pinned_thumbprint_is_untrusted(tmp_path, monkey
     "subject",
     [
         "CN=SignPath Foundation, O=SignPath Foundation",
-        "CN=Kamol Nazarov, O=myBurnRate",
+        "CN=Example Publisher, O=myBurnRate",
     ],
 )
 def test_valid_signature_with_known_subject_but_unpinned_thumbprint_is_untrusted(

@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a BURNRATE defect using synthetic or redacted evidence only
+about: Report a myBurnRate defect using synthetic or redacted evidence only
 title: ""
 labels: []
 ---

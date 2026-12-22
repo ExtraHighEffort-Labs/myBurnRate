@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc" viewBox="0 0 880 448">
+  <title id="title">How myBurnRate turns usage into a desktop report</title>
+  <desc id="desc">Read-only local records and optional provider connections feed the collector. Pricing and SQLite run on the computer. The desktop reads reports through the local API. Sync to a hub is optional.</desc>
+  <defs>
+    <marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path fill="#4164bc" d="M0 0 8 4 0 8Z"/></marker>
+    <style>
+      text {font-size: 17px; font-family: system-ui, sans-serif; text-anchor: middle; fill: #425673}
+      .head {font-size: 20px; font-weight: 700; fill:#12254b}
+      .label {font-size: 13px; font-weight: 700; letter-spacing: 2px; fill:#254cba}
+      .box {fill:#fff;stroke:#bbcdea}
+      .arrow {stroke-width:2.5;stroke:#4164bc;fill:none;marker-end:url(#tip)}
+    </style>
+  </defs>
+  <rect width="880" height="448" rx="26" fill="#eef4ff"/>
+  <text class="label" x="150" y="46">USAGE SOURCES</text>
+  <text class="label" x="440" y="46">ON YOUR COMPUTER</text>
+  <text class="label" x="730" y="46">REPORTS</text>
+  <rect class="box" x="30" y="76" width="240" height="110" rx="16"/>
+  <text class="head" x="150" y="121">Local records</text>
+  <text x="150" y="151">Read-only access</text>
+  <rect class="box" x="30" y="256" width="240" height="110" rx="16" stroke-dasharray="6 5"/>
+  <text class="head" x="150" y="301">Provider APIs</text>
+  <text x="150" y="331">Optional accounts</text>
+  <rect x="320" y="76" width="240" height="110" rx="16" fill="#1d50d8"/>
+  <text x="440" y="121" class="head" style="fill:white">Collector</text>
+  <text x="440" y="151" style="fill:white">Adapters and pricing</text>
+  <rect class="box" x="320" y="256" width="240" height="110" rx="16"/>
+  <text class="head" x="440" y="301">SQLite</text>
+  <text x="440" y="331">Local usage database</text>
+  <rect class="box" x="610" y="256" width="240" height="110" rx="16"/>
+  <text class="head" x="730" y="301">Local API</text>
+  <text x="730" y="331">127.0.0.1:17331</text>
+  <rect class="box" x="610" y="76" width="240" height="110" rx="16"/>
+  <text class="head" x="730" y="121">Desktop</text>
+  <text x="730" y="151">Window or mini monitor</text>
+  <path class="arrow" d="M270 131H315"/>
+  <path class="arrow" stroke-dasharray="6 4" d="M150 256V221H359V191"/>
+  <path class="arrow" d="M440 186V251"/>
+  <path class="arrow" d="M560 311H605"/>
+  <path class="arrow" d="M730 256V191"/>
+  <text x="440" y="413">Optional sync shares usage with a hub you configure.</text>
+</svg>

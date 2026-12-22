@@ -84,6 +84,8 @@ Quiet hours default to **22:00–07:00** in `SPEND_TIMEZONE` (bypassed if run-dr
 
 ## Install and update
 
+Start with [installation and verification](install.md) for Windows, macOS and Linux. The desktop uses **BURNRATE** in its window and data folder. The project and downloads use **myBurnRate**.
+
 `myBurnRate_<version>_x64-setup.exe` installs per user (no admin prompt) into `%LOCALAPPDATA%\Programs\BURNRATE` with Start Menu and Desktop shortcuts; data stays in `%LOCALAPPDATA%\BURNRATE`. `/S` installs silently. Uninstalling keeps your data unless you opt in interactively.
 
 Installed copies (`BURNRATE.installed` beside `BURNRATE.exe`) check about a minute after launch and daily. You can also use **Settings → General → Check for updates**.
