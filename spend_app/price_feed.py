@@ -22,10 +22,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from spend_app.native_update import ORG_REPO, REPO
 from spend_app.pricing import _OFFICIAL_SOURCE_PREFIXES, PricingEngine, pricing_digest
 
 LOGGER = logging.getLogger("burnrate.price_feed")
-FEED_URL = "https://raw.githubusercontent.com/ExtraHighEffort/myBurnRate/price-feed/price-feed.json"
+FEED_URL = f"https://raw.githubusercontent.com/{ORG_REPO}/price-feed/price-feed.json"
+BRIDGE_FEED_URL = f"https://raw.githubusercontent.com/{REPO}/price-feed/price-feed.json"
 OPT_OUT_ENV = "BURNRATE_NO_PRICE_FEED"
 FILE_NAME = "price-feed.json"
 SCHEMA = 1
@@ -175,8 +177,14 @@ def refresh(settings, *, fetch: Fetcher | None = None, now: datetime | None = No
         except FeedRejected:
             etag = ""
         try:
-            response = (fetch or _fetch)(FEED_URL, etag)
-            if response.status == 304 and etag:
+            # A validator belongs to one URL. Existing caches predate the organization.
+            source = saved.get("source", BRIDGE_FEED_URL)
+            for url in (FEED_URL, BRIDGE_FEED_URL):
+                validator = etag if source == url else ""
+                response = (fetch or _fetch)(url, validator)
+                if response.status != 404:
+                    break
+            if response.status == 304 and validator:
                 os.utime(feed_path(settings))  # when the prices were last confirmed
                 return "current"
             if response.status != 200:
@@ -194,7 +202,7 @@ def refresh(settings, *, fetch: Fetcher | None = None, now: datetime | None = No
         pending = path.with_name(f"{path.name}.{os.getpid()}.tmp")
         try:
             pending.write_text(
-                json.dumps({"etag": response.etag, "feed": feed}, separators=(",", ":")), encoding="utf-8"
+                json.dumps({"source": url, "etag": response.etag, "feed": feed}, separators=(",", ":")), encoding="utf-8"
             )
             os.replace(pending, path)
         except OSError as exc:

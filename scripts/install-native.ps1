@@ -17,7 +17,9 @@ $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $Repo = 'ExtraHighEffort/myBurnRate'
-$FeedUrl = "https://github.com/$Repo/releases/latest/download/native-latest.json"
+$OrgRepo = 'ExtraHighEffort-Labs/myBurnRate'
+$FeedUrl = "https://github.com/$OrgRepo/releases/latest/download/native-latest.json"
+$BridgeFeedUrl = "https://github.com/$Repo/releases/latest/download/native-latest.json"
 $MinisignPublicKey = 'dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVDQUNGNEMxNUMxRkNENkQKUldSdHpSOWN3ZlNzWE9yblR0Q1BIZUFTY3VhbWFFeHB2OWVkOVZhUjF5dVNaQm1CWHZTM0I3WkMK'
 
 if (-not ('Burnrate.Minisign' -as [type])) {
@@ -385,13 +387,55 @@ function Test-MinisignFile {
     }
 }
 
-Write-Host "Checking latest myBurnRate release from $Repo..." -ForegroundColor Cyan
-$FeedRaw = Invoke-WebRequest -Uri $FeedUrl -UseBasicParsing -TimeoutSec 30
+function Get-ReleaseFile {
+    param([string]$Url, [string]$Destination, [int]$Timeout)
+    # Inspect every redirect, including the one from releases/latest to a versioned asset.
+    for ($hop = 0; $hop -le 5; $hop++) {
+        $target = [uri]$Url
+        $isRelease = $target.Host -eq 'github.com' -and (
+            $target.AbsolutePath.StartsWith("/$OrgRepo/releases/", [StringComparison]::OrdinalIgnoreCase) -or
+            $target.AbsolutePath.StartsWith("/$Repo/releases/", [StringComparison]::OrdinalIgnoreCase)
+        ) -and $target.AbsolutePath -notmatch '%'
+        $isAsset = $target.Host -in @('release-assets.githubusercontent.com', 'objects.githubusercontent.com')
+        if ($target.Scheme -ne 'https' -or $target.Port -ne 443 -or $target.UserInfo -or
+            $Url -match '[\\\x00-\x20]' -or -not ($isRelease -or $isAsset)) {
+            throw 'Unexpected myBurnRate download destination.'
+        }
+        $request = @{ Uri = $Url; UseBasicParsing = $true; TimeoutSec = $Timeout; MaximumRedirection = 0 }
+        if ($Destination) { $request.OutFile = $Destination; $request.PassThru = $true }
+        try {
+            # Windows PowerShell returns the 3xx response. PowerShell 7 can throw it.
+            $response = Invoke-WebRequest @request -ErrorAction SilentlyContinue
+        } catch {
+            $response = $_.Exception.Response
+            if ($null -eq $response) { throw }
+        }
+        $status = [int]$response.StatusCode
+        if ($status -eq 200) { return $response }
+        if ($hop -eq 0 -and $Url -ceq $FeedUrl -and $status -eq 404) {
+            $Url = $BridgeFeedUrl
+            continue
+        }
+        # PowerShell 7 represents Location as a Uri. Casting it to text decodes
+        # escaped spaces in GitHub's signed asset URLs.
+        $location = $response.Headers.Location
+        if ($location -is [uri]) { $location = $location.OriginalString }
+        else { $location = [string]$location }
+        if ($status -notin @(301, 302, 303, 307, 308) -or -not $location -or $location -match '[\\\x00-\x20]') {
+            throw "GitHub download failed (HTTP $status)."
+        }
+        $Url = [uri]::new($target, $location).AbsoluteUri
+    }
+    throw 'Too many GitHub redirects.'
+}
+
+Write-Host "Checking latest myBurnRate release..." -ForegroundColor Cyan
+$FeedRaw = Get-ReleaseFile -Url $FeedUrl -Timeout 30
 $FeedText = if ($FeedRaw.Content -is [byte[]]) { [System.Text.Encoding]::UTF8.GetString($FeedRaw.Content) } else { [string]$FeedRaw.Content }
 $Feed = $FeedText | ConvertFrom-Json
 
 $Version = [string]$Feed.version
-if ($Version -notmatch '^[0-9A-Za-z.+-]+$') {
+if ($Version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+(?:[-+A-Za-z0-9][0-9A-Za-z.+-]*)?\z') {
     throw "Unexpected version format in native-latest.json: '$Version'"
 }
 
@@ -404,7 +448,10 @@ $ExpectedName = "myBurnRate_${Version}_x64-setup.exe"
 $ExpectedUrl = "https://github.com/$Repo/releases/download/v$Version/$ExpectedName"
 # Older signed releases used this owner. Download only from the current one.
 $LegacyUrl = "https://github.com/kamol-nazarov/myBurnRate/releases/download/v$Version/$ExpectedName"
-if ([string]$Win.url -notin @($ExpectedUrl, $LegacyUrl)) {
+$OrgUrl = "https://github.com/$OrgRepo/releases/download/v$Version/$ExpectedName"
+if ([string]$Win.url -ceq $OrgUrl) {
+    $ExpectedUrl = $OrgUrl
+} elseif ([string]$Win.url -cnotin @($ExpectedUrl, $LegacyUrl)) {
     throw "Unexpected installer URL in feed: $($Win.url)"
 }
 
@@ -420,7 +467,7 @@ $InstallerPath = Join-Path $WorkDir $ExpectedName
 
 try {
     Write-Host "Downloading $ExpectedName ($([Math]::Round($ExpectedSize / 1MB, 1)) MB)..." -ForegroundColor Cyan
-    Invoke-WebRequest -Uri $ExpectedUrl -OutFile $InstallerPath -UseBasicParsing -TimeoutSec 180
+    $null = Get-ReleaseFile -Url $ExpectedUrl -Destination $InstallerPath -Timeout 180
 
     $ActualSize = (Get-Item -LiteralPath $InstallerPath).Length
     if ($ActualSize -ne $ExpectedSize) {
@@ -437,7 +484,7 @@ try {
     Write-Host "SHA-256 verified ($($ActualSha.Substring(0, 12))...). Installing per-user..." -ForegroundColor Green
     $sigUrl = $ExpectedUrl + '.sig'
     $SigPath = Join-Path $WorkDir ($ExpectedName + '.sig')
-    Invoke-WebRequest -Uri $sigUrl -OutFile $SigPath -UseBasicParsing -TimeoutSec 30
+    $null = Get-ReleaseFile -Url $sigUrl -Destination $SigPath -Timeout 30
 
     Test-MinisignFile -Path $InstallerPath -SignaturePath $SigPath -ExpectedFile $ExpectedName -PublicKey $MinisignPublicKey
     Write-Host 'Minisign signature verified against the pinned update key.' -ForegroundColor Green

@@ -933,7 +933,7 @@ function drawWeekCard(week) {
     week.scope === "all-computers" ? "All computers" : "Weekly usage";
   ctx.fillText("Measured with BURNRATE · " + source, 80, 572);
   ctx.textAlign = "right";
-  ctx.fillText("github.com/kamol-nazarov/myBurnRate", 1120, 572);
+  ctx.fillText("github.com/ExtraHighEffort/myBurnRate", 1120, 572);
   ctx.textAlign = "left";
   return canvas;
 }

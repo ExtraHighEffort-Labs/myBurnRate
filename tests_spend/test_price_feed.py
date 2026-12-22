@@ -253,3 +253,55 @@ def test_only_a_card_without_a_successor_counts_as_ending(documents) -> None:
     ending = {item["model_key"] for item in card_expiries(engine.prices)}
     assert "claude-test-10" in ending
     assert NEW_MODEL not in ending
+
+
+def test_price_feed_moves_without_reusing_other_repository_etag(settings, documents):
+    org = "https://raw.githubusercontent.com/ExtraHighEffort-Labs/myBurnRate/price-feed/price-feed.json"
+    personal = "https://raw.githubusercontent.com/ExtraHighEffort/myBurnRate/price-feed/price-feed.json"
+    calls = []
+    responses = iter([
+        Fetched(404), answer(feed_of(documents), '"personal"')("", ""),
+        Fetched(404), Fetched(304),
+        answer(feed_of(documents, new_card()), '"org"')("", ""),
+        Fetched(304),
+    ])
+
+    def fetch(url, etag):
+        calls.append((url, etag))
+        return next(responses)
+
+    assert price_feed.refresh(settings, fetch=fetch) == "updated"
+    # Existing clients stored the feed and ETag without its URL.
+    path = price_feed.feed_path(settings)
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved.pop("source") == personal
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    assert price_feed.refresh(settings, fetch=fetch) == "current"
+    assert price_feed.refresh(settings, fetch=fetch) == "updated"
+    assert price_feed.refresh(settings, fetch=fetch) == "current"
+    assert calls == [
+        (org, ""), (personal, ""), (org, ""), (personal, '"personal"'),
+        (org, ""), (org, '"org"'),
+    ]
+    assert rate(price_feed.load_pricing(settings)).output_per_mtok == 10
+
+
+@pytest.mark.parametrize("status", [200, 302, 304, 403, 429, 500])
+def test_invalid_organization_prices_do_not_switch_or_discard_good_data(settings, documents, status):
+    def personal(url, etag):
+        if url == price_feed.FEED_URL:
+            return Fetched(404)
+        return answer(feed_of(documents, new_card()))(url, etag)
+
+    assert price_feed.refresh(settings, fetch=personal) == "updated"
+    path = price_feed.feed_path(settings)
+    prior = path.read_bytes()
+    calls = []
+
+    def invalid(url, etag):
+        calls.append((url, etag))
+        return Fetched(status, body=b"bad prices")
+
+    assert price_feed.refresh(settings, fetch=invalid) == ("rejected" if status == 200 else "unreachable")
+    assert calls == [(price_feed.FEED_URL, "")]
+    assert path.read_bytes() == prior
