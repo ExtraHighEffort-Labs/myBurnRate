@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import csv
+import sys
 import io
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -174,7 +176,10 @@ class _Window:
         return self.answer
 
 
-def test_saving_runs_writes_the_chosen_file_or_nothing(tmp_path):
+def test_saving_runs_writes_the_chosen_file_or_nothing(tmp_path, monkeypatch):
+    # pywebview is only installed on Windows.
+    webview = SimpleNamespace(FileDialog=SimpleNamespace(SAVE=30))
+    monkeypatch.setitem(sys.modules, "webview", webview)
     bridge = DesktopBridge(DemoClient(), demo=True, preferences=tmp_path / "prefs.json")
     assert bridge.save_runs({})["ok"] is False
     bridge._window = _Window(None)

@@ -18,6 +18,14 @@
 a1fed2c256b59c18affb2acf5108c546c8abf58b:tests_spend/test_scheduler.py:generic-api-key:70
 a6288bde0ce33f1d28e5b2e10ef4fc2336c5a613:tests_spend/test_setup_flow.py:generic-api-key:326
 ad361cc9636f8daab73021e2860fbb3e5da5f3b5:tests_spend/test_security_hardening.py:generic-api-key:216
+af5382b8206b7f08dd15787b6cc69b14bd1f58f9:pricing/openai.yaml:generic-api-key:459
+af5382b8206b7f08dd15787b6cc69b14bd1f58f9:pricing/openai.yaml:generic-api-key:489
+af5382b8206b7f08dd15787b6cc69b14bd1f58f9:pricing/openai.yaml:generic-api-key:500
+af5382b8206b7f08dd15787b6cc69b14bd1f58f9:pricing/openai.yaml:generic-api-key:511
+af5382b8206b7f08dd15787b6cc69b14bd1f58f9:pricing/openai.yaml:generic-api-key:522
+af5382b8206b7f08dd15787b6cc69b14bd1f58f9:pricing/openai.yaml:generic-api-key:533
+af5382b8206b7f08dd15787b6cc69b14bd1f58f9:pricing/openai.yaml:generic-api-key:544
+af5382b8206b7f08dd15787b6cc69b14bd1f58f9:pricing/openai.yaml:generic-api-key:555
 caee0630ad77f1bada3e2750571895a10f64cef6:tests_spend/test_error_redaction.py:generic-api-key:1017
 caee0630ad77f1bada3e2750571895a10f64cef6:tests_spend/test_error_redaction.py:generic-api-key:1018
 caee0630ad77f1bada3e2750571895a10f64cef6:tests_spend/test_error_redaction.py:generic-api-key:1021
