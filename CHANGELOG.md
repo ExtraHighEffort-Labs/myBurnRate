@@ -9,6 +9,8 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+## [0.6.39] - Unreleased
+
 - **Overview** is redesigned around one question: when does your main tool run out, and what covers the gap? A sentence answers it, a pace dial tests working slower or faster, and one tap previews a backup. The next tools share a 4-hour, 36-hour or 7-day clock, and every other tool sits in a grid below with what it has left. The **At risk** and **In use** filters are gone.
 - **Spend** adds **What if one model did it all?**, which prices the same tokens at another model's list price, and lists of projects and single runs.
 - **Plans** compares each plan with its usage over a period of its own, and **Simulate** tries pausing plans: what you would save and which backups you would lose.
