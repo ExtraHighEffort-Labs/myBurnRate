@@ -31,6 +31,41 @@ from spend_app.ui.build import (
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_price_disclosure_distinguishes_missing_counts_from_rates():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node is unavailable")
+    harness = r"""
+const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
+const elements = {};
+const state = {tool: "all", report: {total: {unpricedEvents: 8, telemetryComplete: false}}};
+const ctx = {
+  state, document: {getElementById: id => elements[id] ??= {addEventListener() {}}},
+  filteredHeroSummary: () => null, isMoreWindowActive: () => false,
+  h9Num: String, h9Finite: n => Number.isFinite(n) ? n : null,
+  apiHas: () => true, bindRadioKeys() {}, esc: String
+};
+vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);
+ctx.paintPriceDisclosure();
+assert.equal(elements.pricingReason.textContent, "8 events without a value");
+assert.match(elements.pricingHelp.textContent, /token counts are incomplete/);
+ctx.filteredHeroSummary = () => ({totals:{unpricedModels:[{name:"A",records:1}]}});
+ctx.paintPriceDisclosure();
+assert.equal(elements.pricingReason.textContent, "1 event without a price");
+assert.match(elements.pricingHelp.textContent, /rate or part/);
+ctx.filteredHeroSummary = () => null;
+state.report.total.telemetryComplete = true;
+ctx.paintPriceDisclosure();
+assert.equal(elements.pricingReason.textContent, "8 events without a price");
+assert.doesNotMatch(elements.pricingHelp.textContent, /incomplete/);
+"""
+    result = subprocess.run(
+        [node, "-e", harness, str(UI_DIR / "js/25_report_controls.js")],
+        capture_output=True, text=True, timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+
+
 def _copy_partials(dest: Path) -> Path:
     for subdir in MANIFEST:
         shutil.copytree(UI_DIR / subdir, dest / subdir)

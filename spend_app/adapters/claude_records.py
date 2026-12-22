@@ -13,9 +13,34 @@ from spend_app.adapters.local_common import count
 from spend_app.source_health import quarantine
 from spend_app.timeutil import parse_utc
 
-PARSER_VERSION = "claude-message-5"
+PARSER_VERSION = "claude-message-6"
 FIELDS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens")
 DURATION_FIELDS = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
+
+
+def _message_counts(usage, values):
+    """A fork may zero all four summary counters but keep the original message usage."""
+    iterations = usage.get("iterations")
+    if not isinstance(iterations, list) or len(iterations) != 1:
+        return None
+    item = iterations[0]
+    if not isinstance(item, dict) or item.get("type") != "message":
+        return None
+    cache = item.get("cache_creation")
+    if not isinstance(cache, dict):
+        return None
+    durations = [count(cache.get(name)) for name in DURATION_FIELDS]
+    if None in durations or durations != [values.get(name) for name in DURATION_FIELDS]:
+        return None
+    counts = {name: count(item.get(name)) for name in FIELDS}
+    if None in counts.values() or not sum(durations) or sum(durations) != counts["cache_creation_input_tokens"]:
+        return None
+    # Never combine two breakdowns or replace a partially populated summary.
+    if not (all(values.get(k) == 0 for k in FIELDS) or all(values.get(k) == counts[k] for k in FIELDS)):
+        return None
+    if usage.get("total_tokens") is not None and count(usage["total_tokens"]) != sum(counts.values()):
+        return None
+    return counts
 
 
 def merge_observations(group, *, saved=(), issues=None):
@@ -172,6 +197,9 @@ def reduce_records_into(records, health, fallback_session, *, observations: dict
                     values[name] = count(cache[name])
         if cache is not None and not isinstance(cache, dict):
             health.note(quarantine("claude_optional_cache_metadata_invalid"))
+        confirmed = _message_counts(usage, values)
+        if confirmed:
+            values.update(confirmed)
         details = usage.get("output_tokens_details")
         reasoning = count(details.get("thinking_tokens")) if isinstance(details, dict) else None
         if reasoning is None and previous:
@@ -199,8 +227,12 @@ def reduce_records_into(records, health, fallback_session, *, observations: dict
                        input_tokens=0, cached_input_tokens=0, cache_write_tokens=0,
                        cache_write_1h_tokens=0, output_tokens=0, reasoning_tokens=reasoning,
                        cost_usd=None, raw_id=key)
-        incoming = Observation(row, aliases, when.timestamp(), "claude_message", int(bool(message.get("stop_reason"))),
-                               tuple(values.items()), request_envelopes=request_envelopes)
+        authority = int(bool(message.get("stop_reason")))
+        # The extra tie-breaker supersedes v5's saved zero-vs-original conflicts
+        # at this revision only. Two disagreeing iterations still conflict.
+        ranks = tuple((k, (when.timestamp(), authority, 1)) for k in FIELDS) if confirmed else ()
+        incoming = Observation(row, aliases, when.timestamp(), "claude_message", authority,
+                               tuple(values.items()), field_ranks=ranks, request_envelopes=request_envelopes)
         errors = []
         observations[key] = merge_observations(([previous] if previous else []) + [incoming], issues=errors)
         touched.add(key)

@@ -97,7 +97,7 @@ try {
         Step "Pinning deploy/hub/compose.yaml and preparing the release pull request"
         $composePath = Join-Path $repoRoot "deploy\hub\compose.yaml"
         $compose = Get-Content -Raw -Encoding UTF8 $composePath
-        $compose = [regex]::Replace($compose, "ghcr\.io/kamol-nazarov/myburnrate-hub:[^\s}]+", "ghcr.io/kamol-nazarov/$pinRef")
+        $compose = [regex]::Replace($compose, "ghcr\.io/extrahigheffort/myburnrate-hub:[^\s}]+", "ghcr.io/extrahigheffort/$pinRef")
         $compose = [regex]::Replace($compose, "# The v[^\r\n]+ tag promotes this candidate digest to the [^\r\n]+ image\.", "# The $tag tag promotes this candidate digest to the $Version image.")
         [IO.File]::WriteAllText($composePath, $compose, [Text.UTF8Encoding]::new($false))
 
@@ -170,12 +170,12 @@ try {
         Step "Updating Hub server on $HubHost to $tag"
         if ($HubComposeDir) {
             $digest = ($pinRef -split '@', 2)[1]
-            $image = "ghcr.io/kamol-nazarov/myburnrate-hub@$digest"
-            Invoke-Checked gh @("attestation", "verify", "oci://$image", "--repo", "kamol-nazarov/myBurnRate",
-                "--signer-workflow", "kamol-nazarov/myBurnRate/.github/workflows/hub-image.yml",
+            $image = "ghcr.io/extrahigheffort/myburnrate-hub@$digest"
+            Invoke-Checked gh @("attestation", "verify", "oci://$image", "--repo", "ExtraHighEffort/myBurnRate",
+                "--signer-workflow", "ExtraHighEffort/myBurnRate/.github/workflows/hub-image.yml",
                 "--source-ref", "refs/tags/$tag", "--source-digest", $expectedCommit)
             $verify = ('sudo git -C /opt/burnrate fetch --no-tags origin refs/tags/{0}:refs/tags/{0} && sudo git -C /opt/burnrate -c gpg.ssh.allowedSignersFile=/etc/burnrate/release-allowed-signers -c gpg.minTrustLevel=fully verify-tag refs/tags/{0} && test "$(sudo git -C /opt/burnrate rev-parse --verify refs/tags/{0}^{{commit}})" = {1}' -f $tag,$expectedCommit)
-            $remoteCmd = "$verify && cd '$HubComposeDir' && docker pull '$image' && sed -i 's|ghcr.io/kamol-nazarov/myburnrate-hub:[^}]*|ghcr.io/kamol-nazarov/$pinRef|g' compose.yaml && docker compose up -d && sleep 2 && docker compose ps"
+            $remoteCmd = "$verify && cd '$HubComposeDir' && docker pull '$image' && sed -E -i 's#ghcr[.]io/(kamol-nazarov|extrahigheffort)/myburnrate-hub:[^}]*#ghcr.io/extrahigheffort/$pinRef#g' compose.yaml && docker compose up -d && sleep 2 && docker compose ps"
             Invoke-Checked ssh @($HubHost, $remoteCmd)
         } else {
             Invoke-Checked $py @("-m", "spend_app", "hub", "update", "--ssh", $HubHost, "--tag", $tag, "--require-host-preflight")
@@ -203,8 +203,8 @@ try {
 
             $verifyWheel = "import sys; from pathlib import Path; from spend_app.native_update import verify_minisign_file; p=Path(sys.argv[1]); verify_minisign_file(p, Path(str(p)+'.sig').read_text(encoding='utf-8'), expected_file=p.name, expected_version=sys.argv[2])"
             Invoke-Checked $pyExe @("-I", "-c", $verifyWheel, $whlPath, $Version)
-            Invoke-Checked gh @("attestation", "verify", $whlPath, "--repo", "kamol-nazarov/myBurnRate",
-                "--signer-workflow", "kamol-nazarov/myBurnRate/.github/workflows/release.yml",
+            Invoke-Checked gh @("attestation", "verify", $whlPath, "--repo", "ExtraHighEffort/myBurnRate",
+                "--signer-workflow", "ExtraHighEffort/myBurnRate/.github/workflows/release.yml",
                 "--source-ref", "refs/tags/$tag", "--source-digest", $expectedCommit)
 
             # Stop running desktop & service cleanly

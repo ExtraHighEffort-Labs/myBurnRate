@@ -333,7 +333,7 @@ def test_both_hub_services_share_a_complete_image_override() -> None:
     services = yaml.safe_load((ROOT / "deploy/hub/compose.yaml").read_text(encoding="utf-8"))["services"]
     image = services["hub"]["image"]
     assert services["publish-check"]["image"] == image
-    assert re.fullmatch(r"\$\{BURNRATE_HUB_IMAGE:-ghcr\.io/kamol-nazarov/myburnrate-hub:[^{}\s]+\}", image)
+    assert re.fullmatch(r"\$\{BURNRATE_HUB_IMAGE:-ghcr\.io/extrahigheffort/myburnrate-hub:[^{}\s]+\}", image)
 
 
 def test_compose_image_pin_rule_rejects_tag_only_on_dated_changelog_or_version_mismatch() -> None:
@@ -342,17 +342,17 @@ def test_compose_image_pin_rule_rejects_tag_only_on_dated_changelog_or_version_m
     )
     tag_only_compose = (
         caddy_line
-        + "image: ${BURNRATE_HUB_IMAGE:-ghcr.io/kamol-nazarov/myburnrate-hub:0.5.9}\n"
+        + "image: ${BURNRATE_HUB_IMAGE:-ghcr.io/extrahigheffort/myburnrate-hub:0.5.9}\n"
     )
     digest_compose = (
         caddy_line
-        + "image: ${BURNRATE_HUB_IMAGE:-ghcr.io/kamol-nazarov/myburnrate-hub:0.5.9@sha256:"
+        + "image: ${BURNRATE_HUB_IMAGE:-ghcr.io/extrahigheffort/myburnrate-hub:0.5.9@sha256:"
         + ("b" * 64)
         + "}\n"
     )
     rc_digest_compose = (
         caddy_line
-        + "image: ${BURNRATE_HUB_IMAGE:-ghcr.io/kamol-nazarov/myburnrate-hub:0.5.9-rc.1@sha256:"
+        + "image: ${BURNRATE_HUB_IMAGE:-ghcr.io/extrahigheffort/myburnrate-hub:0.5.9-rc.1@sha256:"
         + ("b" * 64)
         + "}\n"
     )
@@ -368,13 +368,13 @@ def test_compose_image_pin_rule_rejects_tag_only_on_dated_changelog_or_version_m
     # Negative 2: mismatched version + tag-only pin must fail even with Unreleased
     with pytest.raises(AssertionError):
         _assert_compose_images_pinned(
-            caddy_line + "image: ghcr.io/kamol-nazarov/myburnrate-hub:0.5.8\n",
+            caddy_line + "image: ghcr.io/extrahigheffort/myburnrate-hub:0.5.8\n",
             changelog=unreleased_changelog,
             app_version="0.5.9",
         )
     with pytest.raises(AssertionError):
         _assert_compose_images_pinned(
-            caddy_line + "image: ghcr.io/kamol-nazarov/myburnrate-hub:0.6.0\n",
+            caddy_line + "image: ghcr.io/extrahigheffort/myburnrate-hub:0.6.0\n",
             changelog=unreleased_changelog,
             app_version="0.5.9",
         )
@@ -382,7 +382,7 @@ def test_compose_image_pin_rule_rejects_tag_only_on_dated_changelog_or_version_m
     # Negative 3: tag-only rc pin (without @sha256:) must fail even when Unreleased
     with pytest.raises(AssertionError):
         _assert_compose_images_pinned(
-            caddy_line + "image: ${BURNRATE_HUB_IMAGE:-ghcr.io/kamol-nazarov/myburnrate-hub:0.5.9-rc.1}\n",
+            caddy_line + "image: ${BURNRATE_HUB_IMAGE:-ghcr.io/extrahigheffort/myburnrate-hub:0.5.9-rc.1}\n",
             changelog=unreleased_changelog,
             app_version="0.5.9",
         )
@@ -391,7 +391,7 @@ def test_compose_image_pin_rule_rejects_tag_only_on_dated_changelog_or_version_m
     with pytest.raises(AssertionError):
         _assert_compose_images_pinned(
             caddy_line
-            + "image: ${BURNRATE_HUB_IMAGE:-ghcr.io/kamol-nazarov/myburnrate-hub:0.5.9-dirty@sha256:"
+            + "image: ${BURNRATE_HUB_IMAGE:-ghcr.io/extrahigheffort/myburnrate-hub:0.5.9-dirty@sha256:"
             + ("b" * 64)
             + "}\n",
             changelog=unreleased_changelog,

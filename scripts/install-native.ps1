@@ -16,7 +16,7 @@ param(
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$Repo = 'kamol-nazarov/myBurnRate'
+$Repo = 'ExtraHighEffort/myBurnRate'
 $FeedUrl = "https://github.com/$Repo/releases/latest/download/native-latest.json"
 $MinisignPublicKey = 'dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVDQUNGNEMxNUMxRkNENkQKUldSdHpSOWN3ZlNzWE9yblR0Q1BIZUFTY3VhbWFFeHB2OWVkOVZhUjF5dVNaQm1CWHZTM0I3WkMK'
 
@@ -402,7 +402,9 @@ if (-not $Win) {
 
 $ExpectedName = "myBurnRate_${Version}_x64-setup.exe"
 $ExpectedUrl = "https://github.com/$Repo/releases/download/v$Version/$ExpectedName"
-if ([string]$Win.url -ne $ExpectedUrl) {
+# Older signed releases used this owner. Download only from the current one.
+$LegacyUrl = "https://github.com/kamol-nazarov/myBurnRate/releases/download/v$Version/$ExpectedName"
+if ([string]$Win.url -notin @($ExpectedUrl, $LegacyUrl)) {
     throw "Unexpected installer URL in feed: $($Win.url)"
 }
 

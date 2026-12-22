@@ -119,3 +119,19 @@ condition = "AND"
 regexTarget = "line"
 paths = ["(^|/)tests_spend/test_setup_flow\\.py$"]
 regexes = ["^\\ \\ \\ \\ sample\\ =\\ \\(\"Authorization:\\ Bearer\\ abc\\.def\\-123\\\\nkey=sk\\-or\\-v1\\-0123456789abcdef\\ api_key=\\\\\"plainsecret\\\\\"\\\\n\"$"]
+
+# The generated feed is a single line. Match only these public model fields
+# so a different finding on that same line still fails the history scan.
+[[rules]]
+id = "generic-api-key"
+[[rules.allowlists]]
+description = "Public Claude and GPT model identifiers in the generated price feed"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^price-feed\.json$''']
+regexes = [
+    '''^model_key":"claude-mythos-5(-1|-2)?"$''',
+    '''^model_key":"gpt-6-rosalind"$''',
+    '''^model_key":"gpt-(5\.6|6\.2)-cyber"$''',
+    '''^model_key":"gpt-(6-luna|6\.1-sol|6\.1-terra|6\.2-astra|6\.2-sol|6\.3-astra)-healthcare"$''',
+]

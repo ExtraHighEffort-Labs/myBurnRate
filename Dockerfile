@@ -48,5 +48,5 @@ CMD ["burnrate", "serve", "--host", "127.0.0.1", "--port", "17331"]
 
 LABEL org.opencontainers.image.title="BURNRATE hub" \
       org.opencontainers.image.description="Self-hosted hub that BURNRATE computers sync usage to" \
-      org.opencontainers.image.source="https://github.com/kamol-nazarov/myBurnRate" \
+      org.opencontainers.image.source="https://github.com/ExtraHighEffort/myBurnRate" \
       org.opencontainers.image.licenses="Apache-2.0"

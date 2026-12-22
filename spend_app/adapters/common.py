@@ -754,6 +754,11 @@ def persist_rows(
                     ),
                 ):
                     priced_written += 1
+                if row.source == "claude_local":
+                    connection.execute(
+                        "DELETE FROM coverage_gap_events WHERE raw_id=? AND issue=?",
+                        (row.raw_id, INCOMPLETE_TELEMETRY_ISSUE),
+                    )
                 if row.source in ORGANIZATION_SOURCES:
                     connection.execute(
                         "DELETE FROM coverage_gap_events WHERE raw_id=? AND issue=?",

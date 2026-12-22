@@ -905,7 +905,7 @@ def test_updates_delegate_and_normalise_the_module_results(monkeypatch):
             "version": "0.6.0",
             "notes": "Fixes",
             "canInstall": True,
-            "pageUrl": "https://github.com/kamol-nazarov/myBurnRate/releases/tag/v0.6.0",
+            "pageUrl": "https://github.com/ExtraHighEffort/myBurnRate/releases/tag/v0.6.0",
         },
     )
     assert bridge.get_initial_state()["update"] == {
@@ -997,8 +997,8 @@ def test_install_update_reports_restart_quits_and_forwards_progress(monkeypatch)
 @pytest.mark.parametrize(
     "url",
     [
-        "https://github.com/kamol-nazarov/myBurnRate/releases/latest",
-        "https://github.com/kamol-nazarov/myBurnRate/releases/tag/v0.6.0?x=1#top",
+        "https://github.com/ExtraHighEffort/myBurnRate/releases/latest",
+        "https://github.com/ExtraHighEffort/myBurnRate/releases/tag/v0.6.0?x=1#top",
     ],
 )
 def test_open_external_accepts_only_the_pinned_repository(url, monkeypatch):
@@ -1013,28 +1013,29 @@ def test_open_external_accepts_only_the_pinned_repository(url, monkeypatch):
 @pytest.mark.parametrize(
     "url",
     [
-        "http://github.com/kamol-nazarov/myBurnRate/releases",
-        "https://evil.example/kamol-nazarov/myBurnRate/releases",
-        "https://github.com.evil.example/kamol-nazarov/myBurnRate/x",
+        "http://github.com/ExtraHighEffort/myBurnRate/releases",
+        "https://evil.example/ExtraHighEffort/myBurnRate/releases",
+        "https://github.com.evil.example/ExtraHighEffort/myBurnRate/x",
         "https://github.com/someone-else/myBurnRate/releases",
         "https://github.com/kamol-nazarov/otherRepo/releases",
-        "https://github.com/kamol-nazarov/myBurnRate",
-        "https://github.com/kamol-nazarov/myBurnRateX/releases",
-        "https://github.com/kamol-nazarov/myburnrate/releases",
+        "https://github.com/ExtraHighEffort/myBurnRate",
+        "https://github.com/ExtraHighEffort/myBurnRateX/releases",
+        "https://github.com/ExtraHighEffort/myburnrate/releases",
+        "https://github.com/kamol-nazarov/myBurnRate/releases",
         "javascript:alert(1)",
         "file:///C:/Windows/System32/calc.exe",
-        "https://user:pw@github.com/kamol-nazarov/myBurnRate/x",
-        "https://github.com@evil.example/kamol-nazarov/myBurnRate/x",
-        "https://github.com:444/kamol-nazarov/myBurnRate/x",
-        " https://github.com/kamol-nazarov/myBurnRate/x",
-        "https://github.com/kamol-nazarov/myBurnRate/x\n",
-        "https://github.com/kamol-nazarov/myBurnRate/x\nhttp://evil.example",
-        "https://github.com/kamol-nazarov/myBurnRate/a b",
-        "https://github.com/kamol-nazarov/myBurnRate/x\r\nHost: evil",
-        "https://github.com/kamol-nazarov/myBurnRate/x\t",
-        "https://github.com/kamol-nazarov/myBurnRate/../../evil/repo",
-        "https://github.com\\@evil.example/kamol-nazarov/myBurnRate/x",
-        "//github.com/kamol-nazarov/myBurnRate/x",
+        "https://user:pw@github.com/ExtraHighEffort/myBurnRate/x",
+        "https://github.com@evil.example/ExtraHighEffort/myBurnRate/x",
+        "https://github.com:444/ExtraHighEffort/myBurnRate/x",
+        " https://github.com/ExtraHighEffort/myBurnRate/x",
+        "https://github.com/ExtraHighEffort/myBurnRate/x\n",
+        "https://github.com/ExtraHighEffort/myBurnRate/x\nhttp://evil.example",
+        "https://github.com/ExtraHighEffort/myBurnRate/a b",
+        "https://github.com/ExtraHighEffort/myBurnRate/x\r\nHost: evil",
+        "https://github.com/ExtraHighEffort/myBurnRate/x\t",
+        "https://github.com/ExtraHighEffort/myBurnRate/../../evil/repo",
+        "https://github.com\\@evil.example/ExtraHighEffort/myBurnRate/x",
+        "//github.com/ExtraHighEffort/myBurnRate/x",
         "",
         None,
         42,
@@ -1052,7 +1053,7 @@ def test_open_external_rejects_everything_else(url, monkeypatch):
 def test_open_external_is_inert_in_the_smoke_test_and_reports_launch_failure(
     monkeypatch,
 ):
-    good = "https://github.com/kamol-nazarov/myBurnRate/releases"
+    good = "https://github.com/ExtraHighEffort/myBurnRate/releases"
     monkeypatch.setattr(host_module, "open_in_browser", lambda u: pytest.fail("opened"))
     smoke = DesktopBridge(DemoClient(), demo=True, smoke_test=True)
     assert smoke.open_external(good)["ok"] is False

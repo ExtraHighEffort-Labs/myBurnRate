@@ -39,7 +39,8 @@ from spend_app.child_environment import child_environment
 from typing import Any, BinaryIO, Protocol
 from urllib.parse import urljoin, urlsplit
 
-REPO = "kamol-nazarov/myBurnRate"
+REPO = "ExtraHighEffort/myBurnRate"
+_LEGACY_REPO = "kamol-nazarov/myBurnRate"
 FEED_URL = f"https://github.com/{REPO}/releases/latest/download/native-latest.json"
 RELEASES_URL = f"https://github.com/{REPO}/releases"
 LATEST_PAGE_URL = f"{RELEASES_URL}/latest"
@@ -60,6 +61,7 @@ MAX_NOTES = 4000
 CHUNK = 256 * 1024
 
 _DOWNLOAD_PATH = f"/{REPO}/releases/download/".casefold()
+_LEGACY_DOWNLOAD_PATH = f"/{_LEGACY_REPO}/releases/download/".casefold()
 _RELEASES_PATH = f"/{REPO}/releases/".casefold()
 _ASSET_HOSTS = frozenset(
     {"objects.githubusercontent.com", "release-assets.githubusercontent.com"}
@@ -436,7 +438,7 @@ def _clean_notes(value: Any) -> str:
     if not isinstance(value, str):
         return ""
     text = "".join(ch for ch in value if ch == "\n" or ch >= " ")
-    return text.strip()[:MAX_NOTES]
+    return text.strip().replace(f"https://github.com/{_LEGACY_REPO}/releases/", f"{RELEASES_URL}/")[:MAX_NOTES]
 
 
 def validate_asset_url(url: Any) -> str:
@@ -460,10 +462,14 @@ def validate_asset_url(url: Any) -> str:
         or "%" in parts.path
         or "\\" in parts.path
         or ".." in parts.path.split("/")
-        or not parts.path.casefold().startswith(_DOWNLOAD_PATH)
-        or len(parts.path) == len(_DOWNLOAD_PATH)
+        or not parts.path.casefold().startswith((_DOWNLOAD_PATH, _LEGACY_DOWNLOAD_PATH))
+        or parts.path.casefold() in (_DOWNLOAD_PATH, _LEGACY_DOWNLOAD_PATH)
     ):
         raise FeedError("The update's download address is not allowed.")
+    # Pre-transfer manifests still name the former owner. Never connect to
+    # that namespace, even if it is later reused by another account.
+    if parts.path.casefold().startswith(_LEGACY_DOWNLOAD_PATH):
+        return f"https://github.com/{REPO}/releases/download/" + parts.path[len(_LEGACY_DOWNLOAD_PATH):]
     return url
 
 
@@ -477,6 +483,7 @@ def validate_redirect(url: str) -> str:
     host = parts.hostname or ""
     allowed_host = host in _ASSET_HOSTS or (
         host == "github.com" and parts.path.casefold().startswith(_RELEASES_PATH)
+        and "%" not in parts.path and "\\" not in parts.path and ".." not in parts.path.split("/")
     )
     if (
         parts.scheme != "https"
