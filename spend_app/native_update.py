@@ -39,10 +39,12 @@ from spend_app.child_environment import child_environment
 from typing import Any, BinaryIO, Protocol
 from urllib.parse import urljoin, urlsplit
 
-# Keep the bridge release on the repository pinned by 0.6.40.
+# Keep the original release location pinned for installed clients.
 REPO = "ExtraHighEffort/myBurnRate"
 ORG_REPO = "ExtraHighEffort-Labs/myBurnRate"
-_LEGACY_REPO = "kamol-nazarov/myBurnRate"
+# Recognize the exact retired owner in old manifests without embedding their name.
+# Never send requests there, even if the old account name is reused.
+_LEGACY_OWNER_SHA256 = "e0e504bdeeed6ad40af71803879d87aa39093a76d006132c8e0e7abad255698b"
 FEED_URL = f"https://github.com/{ORG_REPO}/releases/latest/download/native-latest.json"
 BRIDGE_FEED_URL = f"https://github.com/{REPO}/releases/latest/download/native-latest.json"
 RELEASES_URL = f"https://github.com/{REPO}/releases"
@@ -64,9 +66,10 @@ MAX_NOTES = 4000
 CHUNK = 256 * 1024
 
 _DOWNLOAD_PATH = f"/{REPO}/releases/download/".casefold()
-_LEGACY_DOWNLOAD_PATH = f"/{_LEGACY_REPO}/releases/download/".casefold()
 _ORG_DOWNLOAD_PATH = f"/{ORG_REPO}/releases/download/".casefold()
-_DOWNLOAD_PATHS = (_ORG_DOWNLOAD_PATH, _DOWNLOAD_PATH, _LEGACY_DOWNLOAD_PATH)
+_DOWNLOAD_PATHS = (_ORG_DOWNLOAD_PATH, _DOWNLOAD_PATH)
+_OLD_DOWNLOAD = re.compile(r"/([a-z0-9-]{1,39})/myburnrate/releases/download/", re.ASCII | re.I)
+_NOTE_LINK = re.compile(r"https://github\.com/([a-z0-9-]{1,39})/myBurnRate/releases/", re.ASCII | re.I)
 _RELEASES_PATHS = tuple(f"/{repo}/releases/".casefold() for repo in (ORG_REPO, REPO))
 _ASSET_HOSTS = frozenset(
     {"objects.githubusercontent.com", "release-assets.githubusercontent.com"}
@@ -445,11 +448,20 @@ class Feed:
         return RELEASES_URL
 
 
+def _legacy_owner(owner: str) -> bool:
+    """Recognize the pre-rename owner only after matching an ASCII GitHub path."""
+    return hashlib.sha256(owner.lower().encode("ascii")).hexdigest() == _LEGACY_OWNER_SHA256
+
+
 def _clean_notes(value: Any) -> str:
     if not isinstance(value, str):
         return ""
     text = "".join(ch for ch in value if ch == "\n" or ch >= " ")
-    return text.strip().replace(f"https://github.com/{_LEGACY_REPO}/releases/", f"{RELEASES_URL}/")[:MAX_NOTES]
+
+    def canonical_link(match: re.Match[str]) -> str:
+        return f"{RELEASES_URL}/" if _legacy_owner(match[1]) else match[0]
+
+    return _NOTE_LINK.sub(canonical_link, text.strip())[:MAX_NOTES]
 
 
 def validate_asset_url(url: Any) -> str:
@@ -473,15 +485,15 @@ def validate_asset_url(url: Any) -> str:
         or "%" in parts.path
         or "\\" in parts.path
         or ".." in parts.path.split("/")
-        or not parts.path.casefold().startswith(_DOWNLOAD_PATHS)
-        or parts.path.casefold() in _DOWNLOAD_PATHS
     ):
         raise FeedError("The update's download address is not allowed.")
-    # Pre-transfer manifests still name the former owner. Never connect to
-    # that namespace, even if it is later reused by another account.
-    if parts.path.casefold().startswith(_LEGACY_DOWNLOAD_PATH):
-        return f"https://github.com/{REPO}/releases/download/" + parts.path[len(_LEGACY_DOWNLOAD_PATH):]
-    return url
+    path = parts.path.casefold()
+    if path.startswith(_DOWNLOAD_PATHS) and path not in _DOWNLOAD_PATHS:
+        return url
+    match = _OLD_DOWNLOAD.match(parts.path)
+    if match and match.end() < len(parts.path) and _legacy_owner(match[1]):
+        return f"{RELEASES_URL}/download/" + parts.path[match.end():]
+    raise FeedError("The update's download address is not allowed.")
 
 
 def validate_redirect(url: str) -> str:

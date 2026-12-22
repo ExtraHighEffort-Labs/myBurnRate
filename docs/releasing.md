@@ -95,12 +95,12 @@ The packaging helper rejects credentials, paths, query strings, and fragments.
 
 ## Desktop update transition
 
-Publish 0.6.41 from `ExtraHighEffort/myBurnRate` using the existing release workflow and signing key. The updater in 0.6.40 verifies both the repository in each asset URL and the destination of each redirect. A redirect straight to the organization would be rejected.
+Continue to publish from `ExtraHighEffort/myBurnRate` with the existing release workflow and signing key during the transition. The updater in 0.6.40 verifies both the repository in each asset URL and the destination of each redirect. A redirect straight to the organization would be rejected.
 
 Before a later organization release, verify these steps with disposable installations.
 
-1. Check that the 0.6.41 manifest names the personal repository for both artifacts. Verify an installed 0.6.40 app and a managed 0.6.40 wheel can each reach the signed 0.6.41 update.
-2. Check that 0.6.41 accepts a newer organization release, including its signed wheel and installer, and rejects a bad signature or unrelated host. Confirm the price feed is published for the new catalog version.
+1. Check that the release manifest names the personal repository for both artifacts. Verify that installed Windows and managed Python desktops on 0.6.40 and 0.6.41 can reach the new signed update.
+2. Check that 0.6.41 and later versions accept a newer organization release, including its signed wheel and installer, and rejects a bad signature or unrelated host. Confirm the price feed is published for the new catalog version.
 3. Keep the original public release path, versioned downloads, signatures and checksums available for clients that have not upgraded. Changing the repository address or visibility before that path is secured can strand those clients.
 
 ## The update-signing key

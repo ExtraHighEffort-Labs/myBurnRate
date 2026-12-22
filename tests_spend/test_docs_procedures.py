@@ -258,13 +258,13 @@ def test_public_downloads_match_package_version() -> None:
 
 def test_public_docs_omit_previous_identity() -> None:
     """Keep pre-rename compatibility details out of public instructions."""
-    from spend_app.native_update import _LEGACY_REPO
+    from spend_app.native_update import _legacy_owner
 
-    former = _LEGACY_REPO.split("/", 1)[0].casefold()
+    names = re.compile(r"\b(?=([a-z0-9]{1,39}[- ][a-z0-9]{1,39})\b)", re.ASCII)
     documents = _markdown_files() + list(
         (ROOT / ".github" / "ISSUE_TEMPLATE").glob("*.yml")
     )
     for file in documents:
         text = file.read_text(encoding="utf-8").casefold()
-        if former in text or former.replace("-", " ") in text:
+        if any(_legacy_owner(m[1].replace(" ", "-")) for m in names.finditer(text)):
             pytest.fail(f"Previous account reference in {file.relative_to(ROOT)}")

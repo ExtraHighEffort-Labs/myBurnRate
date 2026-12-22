@@ -9,6 +9,13 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+## [0.6.42] - Unreleased
+
+### Changed
+
+- The Windows installer and desktop updater recognize older release links without storing the retired account name. Downloads still use the supported repositories and the same pinned update key.
+- The Hub deployment helper checks the registry namespace before updating image references. Test accounts and paths use fictional data.
+
 ## [0.6.41] - 2026-12-22
 
 ### Changed
