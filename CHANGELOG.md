@@ -9,7 +9,7 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
-## [0.6.40] - Unreleased
+## [0.6.40] - 2026-12-22
 
 - **Claude Code** now recovers token counts when a copied session reports zeros but preserves a matching, detailed usage record. Each request counts once. BURNRATE rechecks available transcripts on the next scan.
 - **Spend** explains when incomplete token counts prevent a subtotal from including every event.
