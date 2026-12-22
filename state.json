@@ -17,6 +17,22 @@
     }
    ]
   },
+  "openrouter:google/gemma-3-27b-it": {
+   "base": "2efe618f3f5b014b",
+   "provider": "openrouter",
+   "rows": [
+    {
+     "cache_write_per_mtok": "0",
+     "cached_input_per_mtok": "0.04",
+     "effective_from": "2026-12-22T18:39:15Z",
+     "input_per_mtok": "0.08",
+     "model_key": "openrouter:google/gemma-3-27b-it",
+     "observed_at": "2026-12-22T19:57:47Z",
+     "output_per_mtok": "0.45",
+     "source_url": "https://openrouter.ai/api/v1/models?q=google/gemma-3-27b-it"
+    }
+   ]
+  },
   "openrouter:google/gemma-3-4b-it": {
    "base": "e7852a94a0a97ee0",
    "provider": "openrouter",
@@ -59,57 +75,49 @@
    ]
   }
  },
- "published": "9af6dd5c4a8dd4be",
- "published_at": "2026-12-22T18:39:15Z",
+ "published": "f65015a94d8d6196",
+ "published_at": "2026-12-22T19:57:47Z",
  "schema": 1,
  "sources": {
   "anthropic": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-22T18:39:15Z"
+   "read_at": "2026-12-22T19:57:47Z"
   },
   "deepseek": {
    "listed": 2,
    "pending": {},
-   "read_at": "2026-12-22T18:39:15Z"
+   "read_at": "2026-12-22T19:57:47Z"
   },
   "google": {
    "listed": 11,
    "pending": {},
-   "read_at": "2026-12-22T18:39:15Z"
+   "read_at": "2026-12-22T19:57:47Z"
   },
   "openai": {
    "listed": 41,
    "pending": {},
-   "read_at": "2026-12-22T18:39:15Z"
+   "read_at": "2026-12-22T19:57:47Z"
   },
   "opencode-go": {
    "listed": 33,
    "pending": {},
-   "read_at": "2026-12-22T18:39:15Z"
+   "read_at": "2026-12-22T19:57:47Z"
   },
   "openrouter": {
-   "listed": 309,
-   "pending": {
-    "openrouter:google/gemma-3-27b-it": {
-     "changes": {
-      "cached_input_per_mtok": "0.04",
-      "output_per_mtok": "0.45"
-     },
-     "since": "2026-12-22T18:39:15Z"
-    }
-   },
-   "read_at": "2026-12-22T18:39:15Z"
+   "listed": 310,
+   "pending": {},
+   "read_at": "2026-12-22T19:57:47Z"
   },
   "xai": {
    "listed": 7,
    "pending": {},
-   "read_at": "2026-12-22T18:39:15Z"
+   "read_at": "2026-12-22T19:57:47Z"
   },
   "zai": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-22T18:39:15Z"
+   "read_at": "2026-12-22T19:57:47Z"
   }
  },
  "watched": {
