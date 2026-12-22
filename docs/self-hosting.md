@@ -55,7 +55,7 @@ before starting the two runtime containers:
   hostnames, accepting only loopback (`127.0.0.0/8`, `::1`), RFC 1918 private,
   CGNAT (`100.64.0.0/10`), and Tailscale IPv6 (`fd7a:115c:a1e0::/48`)
   addresses unless `BURNRATE_HUB_ALLOW_PUBLIC=1` is set.
-- **`hub`** runs the image `ghcr.io/kamol-nazarov/myburnrate-hub`, built from
+- **`hub`** runs the image `ghcr.io/extrahigheffort/myburnrate-hub`, built from
   the repository's [`Dockerfile`](../Dockerfile) by the release workflow for
   x86-64 and ARM. It binds `127.0.0.1:17331`, keeps its database in `hub-data`,
   and trusts `X-Forwarded-For` from Caddy on loopback (`BURNRATE_TRUSTED_PROXIES=127.0.0.1,::1`).
@@ -88,7 +88,7 @@ HTTPS over your tailnet; do not put credentials in URLs or shell history.
 
 - **Update:** release metadata pins Caddy and the hub image by digest. Set
   `BURNRATE_HUB_IMAGE` to the new `tag@sha256:...` from the release
-  (`docker buildx imagetools inspect ghcr.io/kamol-nazarov/myburnrate-hub:0.6.27`
+  (`docker buildx imagetools inspect ghcr.io/extrahigheffort/myburnrate-hub:0.6.27`
   prints it), then `docker compose pull && docker compose up -d`.
 - **Logs:** `docker compose logs -f hub`.
 

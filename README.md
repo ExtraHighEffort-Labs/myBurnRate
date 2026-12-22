@@ -4,13 +4,13 @@
 
 myBurnRate reads the usage your tools already record on your computer, prices it against effective-dated official rate cards, and tracks what is left of every plan window or prepaid balance. It listens on `127.0.0.1` only — no proxy, no telemetry, and no prompts, code, or responses are ever stored.
 
-[![CI](https://github.com/kamol-nazarov/myBurnRate/actions/workflows/ci.yml/badge.svg?branch=prod)](https://github.com/kamol-nazarov/myBurnRate/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/kamol-nazarov/myBurnRate?sort=semver&label=release)](https://github.com/kamol-nazarov/myBurnRate/releases/latest)
+[![CI](https://github.com/ExtraHighEffort/myBurnRate/actions/workflows/ci.yml/badge.svg?branch=prod)](https://github.com/ExtraHighEffort/myBurnRate/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/ExtraHighEffort/myBurnRate?sort=semver&label=release)](https://github.com/ExtraHighEffort/myBurnRate/releases/latest)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4c566a)](#install)
 
-> **Current release:** `v0.6.39` · [Release notes](docs/releases/RELEASE-0.6.39.md) · [Changelog](CHANGELOG.md)
+> **Current release:** `v0.6.40` · [Release notes](docs/releases/RELEASE-0.6.40.md) · [Changelog](CHANGELOG.md)
 
 **Start here:** [connect a provider](docs/providers.md#connecting-sources) · [where a number came from](docs/pricing.md#methodology) · [stale or missing data](docs/troubleshooting.md)
 
@@ -41,24 +41,26 @@ See the [native desktop guide](docs/native-app.md) for everyday HUD features, th
 Run in PowerShell (installs per user into `%LOCALAPPDATA%\Programs\BURNRATE`, no admin prompt; data lives separately in `%LOCALAPPDATA%\BURNRATE`):
 
 ```powershell
-irm https://github.com/kamol-nazarov/myBurnRate/releases/latest/download/install-native.ps1 | iex
+irm https://github.com/ExtraHighEffort/myBurnRate/releases/latest/download/install-native.ps1 | iex
 ```
 
-The script verifies `native-latest.json`, release URL, byte size, SHA-256 digest, and Ed25519 minisign signature against the pinned key before installing silently. You can also download `myBurnRate_<version>_x64-setup.exe` directly from the [latest release](https://github.com/kamol-nazarov/myBurnRate/releases/latest). Installed copies and managed Python installs support verified one-click **Install & restart** updates under **Settings → General → Check for updates**.
+If an older version reports an unexpected redirect, run the latest installer once to restore update checks.
+
+The script verifies `native-latest.json`, release URL, byte size, SHA-256 digest, and Ed25519 minisign signature against the pinned key before installing silently. You can also download `myBurnRate_<version>_x64-setup.exe` directly from the [latest release](https://github.com/ExtraHighEffort/myBurnRate/releases/latest). Installed copies and managed Python installs support verified one-click **Install & restart** updates under **Settings → General → Check for updates**.
 
 ### Every platform (Python 3.12 wheel)
 
-myBurnRate is not published on PyPI (do not run `pip install burnrate`). Install the release wheel directly, replacing `<version>` with the [latest release](https://github.com/kamol-nazarov/myBurnRate/releases/latest):
+myBurnRate is not published on PyPI (do not run `pip install burnrate`). Install the release wheel directly, replacing `<version>` with the [latest release](https://github.com/ExtraHighEffort/myBurnRate/releases/latest):
 
 ```bash
-python -m pip install "https://github.com/kamol-nazarov/myBurnRate/releases/download/v<version>/burnrate-<version>-py3-none-any.whl"
+python -m pip install "https://github.com/ExtraHighEffort/myBurnRate/releases/download/v<version>/burnrate-<version>-py3-none-any.whl"
 ```
 
 **First launch on Windows:** while the SignPath Foundation code-signing application is pending, SmartScreen may warn on unsigned installers — choose **More info → Run anyway**, or verify the download first:
 
 ```bash
-gh attestation verify myBurnRate_<version>_x64-setup.exe --repo kamol-nazarov/myBurnRate
-gh attestation verify burnrate-<version>-py3-none-any.whl --repo kamol-nazarov/myBurnRate
+gh attestation verify myBurnRate_<version>_x64-setup.exe --repo ExtraHighEffort/myBurnRate
+gh attestation verify burnrate-<version>-py3-none-any.whl --repo ExtraHighEffort/myBurnRate
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
@@ -88,7 +90,7 @@ Full file paths, network hosts, multi-account setup, and double-count rules live
 
 - **Loopback and read-only:** binds `127.0.0.1:17331`, opens harness stores read-only, never stores prompts, responses, diffs, code or credentials in SQLite. See [docs/privacy.md](docs/privacy.md) and [SECURITY.md](SECURITY.md).
 - **Verified updates:** signed with a pinned Ed25519 minisign key; `BURNRATE_NO_UPDATE_CHECK=1` disables update checks.
-- **Multi-computer hubs:** sync computers to your own tailnet hub (`ghcr.io/kamol-nazarov/myburnrate-hub` or systemd; [docs/self-hosting.md](docs/self-hosting.md)) or run multi-tenant Cloud mode ([docs/cloud-deployment.md](docs/cloud-deployment.md)). A spoke falls back to a labeled **Local copy** when its hub is offline.
+- **Multi-computer hubs:** sync computers to your own tailnet hub (`ghcr.io/extrahigheffort/myburnrate-hub` or systemd; [docs/self-hosting.md](docs/self-hosting.md)) or run multi-tenant Cloud mode ([docs/cloud-deployment.md](docs/cloud-deployment.md)). A spoke falls back to a labeled **Local copy** when its hub is offline.
 
 ## Command line
 
@@ -101,7 +103,7 @@ Full file paths, network hosts, multi-account setup, and double-count rules live
 - **Build from source (CPython 3.12):**
 
 ```powershell
-git clone https://github.com/kamol-nazarov/myBurnRate.git
+git clone https://github.com/ExtraHighEffort/myBurnRate.git
 cd myBurnRate
 python -m pip install -e ".[dev]"
 burnrate desktop --demo
@@ -116,7 +118,7 @@ For Windows background service scripts, UI building (`python -m spend_app.ui.bui
 
 ## Support, supply chain & license
 
-- **Issues:** Open an [issue](https://github.com/kamol-nazarov/myBurnRate/issues) with paths, hostnames, and secrets redacted.
-- **Security:** Report privately via [GitHub security advisories](https://github.com/kamol-nazarov/myBurnRate/security/advisories/new) ([SECURITY.md](SECURITY.md)). Conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
-- **Code signing:** Free signing via [SignPath.io](https://about.signpath.io/) / [SignPath Foundation](https://signpath.org/) (pending approval; committers/approvers: [kamol-nazarov](https://github.com/kamol-nazarov); policy in [docs/code-signing.md](docs/code-signing.md)). Releases build on GitHub Actions from signed tags with `SHA256SUMS`, build provenance attestations, and pinned Ed25519 update signatures.
+- **Issues:** Open an [issue](https://github.com/ExtraHighEffort/myBurnRate/issues) with paths, hostnames, and secrets redacted.
+- **Security:** Report privately via [GitHub security advisories](https://github.com/ExtraHighEffort/myBurnRate/security/advisories/new) ([SECURITY.md](SECURITY.md)). Conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- **Code signing:** Free signing via [SignPath.io](https://about.signpath.io/) / [SignPath Foundation](https://signpath.org/) (pending approval; committers/approvers: [ExtraHighEffort](https://github.com/ExtraHighEffort); policy in [docs/code-signing.md](docs/code-signing.md)). Releases build on GitHub Actions from signed tags with `SHA256SUMS`, build provenance attestations, and pinned Ed25519 update signatures.
 - **License:** [Apache License 2.0](LICENSE) (third-party notices and bundled fonts in [NOTICE](NOTICE)). myBurnRate is not affiliated with, endorsed by, or sponsored by OpenAI, Anthropic, Cursor, xAI, Google, Z.AI, OpenRouter, DeepSeek, Requesty, Traycer, or Muse.

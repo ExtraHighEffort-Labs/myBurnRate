@@ -9,6 +9,12 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+## [0.6.40] - Unreleased
+
+- **Claude Code** now recovers token counts when a copied session reports zeros but preserves a matching, detailed usage record. Each request counts once. BURNRATE rechecks available transcripts on the next scan.
+- **Spend** explains when incomplete token counts prevent a subtotal from including every event.
+- **Windows updates** and live prices use the new GitHub address. The updater also recognizes older release manifests and still verifies each download.
+
 ## [0.6.39] - 2026-12-21
 
 - **Overview** is redesigned around one question: when does your main tool run out, and what covers the gap? A sentence answers it, a pace dial tests working slower or faster, and one tap previews a backup. The next tools share a 4-hour, 36-hour or 7-day clock, and every other tool sits in a grid below with what it has left. The **At risk** and **In use** filters are gone.

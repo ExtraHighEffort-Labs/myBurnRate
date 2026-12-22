@@ -39,7 +39,7 @@ maintainer's computer, so every download traces back to a tagged commit.
    `CHANGELOG.md` still says `- Unreleased`, then manually dispatch
    [`.github/workflows/hub-image.yml`](../.github/workflows/hub-image.yml)
    from `release/<version>` with `version=<version>`. The workflow validates
-   `spend_app.__version__`, publishes `ghcr.io/kamol-nazarov/myburnrate-hub:<version>-rc.<run_number>`,
+   `spend_app.__version__`, publishes `ghcr.io/extrahigheffort/myburnrate-hub:<version>-rc.<run_number>`,
    and prints its digest.
 5. Pin `deploy/hub/compose.yaml` (`publish-check` and `hub`) to the published
    candidate `<version>-rc.<run_number>@sha256:<digest>` (for example
@@ -110,5 +110,5 @@ name and the file must not be renamed afterwards. The release's `publish` job ne
 
 Verify a download with:
 
-- `gh attestation verify <file> --repo kamol-nazarov/myBurnRate`; or
+- `gh attestation verify <file> --repo ExtraHighEffort/myBurnRate`; or
 - `sha256sum -c SHA256SUMS`.
