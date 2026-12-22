@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.41/myBurnRate_0.6.41_x64-setup.exe"><img alt="Download for Windows x64" src="https://img.shields.io/badge/Download_for_Windows_x64-194EDB?style=for-the-badge"></a>
+  <a href="https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.42/myBurnRate_0.6.42_x64-setup.exe"><img alt="Download for Windows x64" src="https://img.shields.io/badge/Download_for_Windows_x64-194EDB?style=for-the-badge"></a>
   <a href="docs/install.md#macos-and-linux"><img alt="Install on macOS or Linux" src="https://img.shields.io/badge/macOS_%26_Linux-172441?style=for-the-badge"></a>
 </p>
 
@@ -68,9 +68,9 @@ Pin the **mini monitor** to a corner of your screen. Hover for the next reset, y
 
 ## Install
 
-**Current release** · [v0.6.41](https://github.com/ExtraHighEffort/myBurnRate/releases/tag/v0.6.41) · [Release notes](docs/releases/RELEASE-0.6.41.md) · [Changelog](CHANGELOG.md)
+**Current release** · [v0.6.42](https://github.com/ExtraHighEffort/myBurnRate/releases/tag/v0.6.42) · [Release notes](docs/releases/RELEASE-0.6.42.md) · [Changelog](CHANGELOG.md)
 
-**Windows 10 or 11, x64** — [Download the installer](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.41/myBurnRate_0.6.41_x64-setup.exe). It installs for your user account. Windows may show an unknown publisher. [Verify the download](docs/install.md#verify-a-download) before running it.
+**Windows 10 or 11, x64** — [Download the installer](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.42/myBurnRate_0.6.42_x64-setup.exe). It installs for your user account. Windows may show an unknown publisher. [Verify the download](docs/install.md#verify-a-download) before running it.
 
 **macOS and Linux** — Follow the [Python 3.12 setup guide](docs/install.md#macos-and-linux) to install the wheel in a virtual environment. The app is distributed on GitHub Releases and has no PyPI package.
 
@@ -84,14 +84,14 @@ On Windows, the [PowerShell installer](https://github.com/ExtraHighEffort/myBurn
 With a Python 3.12 virtual environment active, install the current wheel and try sample data.
 
 ```bash
-python -m pip install "https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.41/burnrate-0.6.41-py3-none-any.whl"
+python -m pip install "https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.42/burnrate-0.6.42-py3-none-any.whl"
 burnrate desktop --demo
 ```
 
 To verify a downloaded wheel, run these commands in the directory containing the wheel and its matching `SHA256SUMS`. The first uses GitHub CLI. The second uses GNU coreutils.
 
 ```bash
-gh attestation verify burnrate-0.6.41-py3-none-any.whl --repo ExtraHighEffort/myBurnRate --source-ref refs/tags/v0.6.41
+gh attestation verify burnrate-0.6.42-py3-none-any.whl --repo ExtraHighEffort/myBurnRate --source-ref refs/tags/v0.6.42
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 

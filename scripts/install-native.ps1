@@ -446,13 +446,26 @@ if (-not $Win) {
 
 $ExpectedName = "myBurnRate_${Version}_x64-setup.exe"
 $ExpectedUrl = "https://github.com/$Repo/releases/download/v$Version/$ExpectedName"
-# Older signed releases used this owner. Download only from the current one.
-$LegacyUrl = "https://github.com/kamol-nazarov/myBurnRate/releases/download/v$Version/$ExpectedName"
 $OrgUrl = "https://github.com/$OrgRepo/releases/download/v$Version/$ExpectedName"
-if ([string]$Win.url -ceq $OrgUrl) {
+$ManifestUrl = [string]$Win.url
+if ($ManifestUrl -ceq $OrgUrl) {
     $ExpectedUrl = $OrgUrl
-} elseif ([string]$Win.url -cnotin @($ExpectedUrl, $LegacyUrl)) {
-    throw "Unexpected installer URL in feed: $($Win.url)"
+} elseif ($ManifestUrl -cne $ExpectedUrl) {
+    # Recognize only the pinned historical owner and this exact versioned path.
+    # Always download through the current repository, even for older manifests.
+    $LegacyOwnerSha256 = 'e0e504bdeeed6ad40af71803879d87aa39093a76d006132c8e0e7abad255698b'
+    $suffix = [regex]::Escape("/myBurnRate/releases/download/v$Version/$ExpectedName")
+    if ($ManifestUrl -cnotmatch "\Ahttps://github\.com/([a-z0-9-]{1,39})$suffix\z") {
+        throw 'Unexpected installer URL in feed.'
+    }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = [Text.Encoding]::ASCII.GetBytes($Matches[1])
+        $ownerDigest = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '')
+    } finally {
+        $sha.Dispose()
+    }
+    if ($ownerDigest -ne $LegacyOwnerSha256) { throw 'Unexpected installer URL in feed.' }
 }
 
 $ExpectedSha = ([string]$Win.sha256).Trim().ToLowerInvariant()

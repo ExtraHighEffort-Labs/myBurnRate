@@ -175,7 +175,23 @@ try {
                 "--signer-workflow", "ExtraHighEffort/myBurnRate/.github/workflows/hub-image.yml",
                 "--source-ref", "refs/tags/$tag", "--source-digest", $expectedCommit)
             $verify = ('sudo git -C /opt/burnrate fetch --no-tags origin refs/tags/{0}:refs/tags/{0} && sudo git -C /opt/burnrate -c gpg.ssh.allowedSignersFile=/etc/burnrate/release-allowed-signers -c gpg.minTrustLevel=fully verify-tag refs/tags/{0} && test "$(sudo git -C /opt/burnrate rev-parse --verify refs/tags/{0}^{{commit}})" = {1}' -f $tag,$expectedCommit)
-            $remoteCmd = "$verify && cd '$HubComposeDir' && docker pull '$image' && sed -E -i 's#ghcr[.]io/(kamol-nazarov|extrahigheffort)/myburnrate-hub:[^}]*#ghcr.io/extrahigheffort/$pinRef#g' compose.yaml && docker compose up -d && sleep 2 && docker compose ps"
+            # Only migrate the current or pinned historical namespace. Validate
+            # owners before any in-place edit and keep the destination fixed.
+            $pinCompose = @'
+owners=$(sed -nE 's#^.*ghcr[.]io/([a-z0-9-]+)/myburnrate-hub:.*#\1#p' compose.yaml | sort -u)
+test -n "$owners" || exit 1
+for owner in $owners; do
+    if [ "$owner" != extrahigheffort ]; then
+        digest=$(printf '%s' "$owner" | sha256sum | cut -d' ' -f1)
+        test "$digest" = 'e0e504bdeeed6ad40af71803879d87aa39093a76d006132c8e0e7abad255698b' || exit 1
+    fi
+done
+for owner in $owners; do
+    sed -E -i "s#ghcr[.]io/$owner/myburnrate-hub:[^}]*#ghcr.io/extrahigheffort/RELEASE_PIN#g" compose.yaml || exit 1
+done
+'@
+            $pinCompose = $pinCompose.Replace('RELEASE_PIN', $pinRef).Replace("`r", '')
+            $remoteCmd = "$verify && cd '$HubComposeDir' && docker pull '$image' && ( `n$pinCompose`n) && docker compose up -d && sleep 2 && docker compose ps"
             Invoke-Checked ssh @($HubHost, $remoteCmd)
         } else {
             Invoke-Checked $py @("-m", "spend_app", "hub", "update", "--ssh", $HubHost, "--tag", $tag, "--require-host-preflight")

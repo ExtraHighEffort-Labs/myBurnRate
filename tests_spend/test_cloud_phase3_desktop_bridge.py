@@ -96,11 +96,11 @@ def test_desktop_bridge_cloud_register_pair_reset_email_and_delete(tmp_path: Pat
         pc2, vault2, db2 = _make_bridge(tmp_path, "pc2")
 
         # 1. PC1 registers via 2-step OTP
-        start = pc1.cloud_register_start("kamol@example.com", "super-secret-pass-123")
+        start = pc1.cloud_register_start("reader@example.com", "super-secret-pass-123")
         assert start["ok"] is True and start["verificationRequired"] is True
-        otp_mail = mailer.last(to="kamol@example.com", tag="register_verify")
+        otp_mail = mailer.last(to="reader@example.com", tag="register_verify")
         assert otp_mail is not None
-        verified = pc1.cloud_register_verify("kamol@example.com", _extract_otp(otp_mail.text), computer_name="Office PC")
+        verified = pc1.cloud_register_verify("reader@example.com", _extract_otp(otp_mail.text), computer_name="Office PC")
         assert verified["ok"] is True
         assert verified["mode"] == "cloud"
         assert verified["passwordAuthenticated"] is True
@@ -129,12 +129,12 @@ def test_desktop_bridge_cloud_register_pair_reset_email_and_delete(tmp_path: Pat
         assert blocked_del["ok"] is False
 
         # 3. PC1 changes email via 2-step OTP
-        ec_req = pc1.cloud_email_change_request("super-secret-pass-123", "kamol.new@example.com")
+        ec_req = pc1.cloud_email_change_request("super-secret-pass-123", "reader.new@example.com")
         assert ec_req["ok"] is True
-        ec_mail = mailer.last(to="kamol.new@example.com", tag="email_change_verify")
+        ec_mail = mailer.last(to="reader.new@example.com", tag="email_change_verify")
         assert ec_mail is not None
         ec_conf = pc1.cloud_email_change_confirm(_extract_otp(ec_mail.text))
-        assert ec_conf["ok"] is True and ec_conf["email"] == "kamol.new@example.com"
+        assert ec_conf["ok"] is True and ec_conf["email"] == "reader.new@example.com"
 
         # 4. PC1 changes password (routes automatically to /api/cloud/password/change for br_cs_!)
         pw_ok = pc1.change_password("super-secret-pass-123", "brand-new-pass-456")

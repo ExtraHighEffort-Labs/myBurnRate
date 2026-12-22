@@ -710,14 +710,16 @@ def test_install_native_via_iex_verifies_signature_and_blocks_tampering_in_ps5_a
         assert list(temp_dir.glob("myburnrate-install-*")) == []
 
 
-@pytest.mark.parametrize("route", ["missing", "encoded", "error", "unexpected", "wrong-repo"])
+@pytest.mark.parametrize(
+    "route", ["missing", "encoded", "error", "unexpected", "wrong-repo", "legacy", "foreign"]
+)
 def test_bootstrap_selects_only_pinned_release_assets(tmp_path, route):
     shells = _available_shells()
     if not shells:
         pytest.skip("PowerShell is not available")
 
     host = "https://github.com/ExtraHighEffort-Labs/myBurnRate/releases"
-    if route == "missing":
+    if route in {"missing", "legacy", "foreign"}:
         host = "https://github.com/ExtraHighEffort/myBurnRate/releases"
     if route == "wrong-repo":
         host += "-untrusted"
@@ -729,6 +731,12 @@ def test_bootstrap_selects_only_pinned_release_assets(tmp_path, route):
     original = (SCRIPTS / "install-native.ps1").read_text(encoding="utf-8")
     assert original.count(nu.PUBLIC_KEY_B64) == 1
     candidate = original.replace(nu.PUBLIC_KEY_B64, key)
+    if route in {"legacy", "foreign"}:
+        owner = "fixture-owner"
+        entry["url"] = installer.replace("ExtraHighEffort", owner)
+        if route == "legacy":
+            digest = hashlib.sha256(owner.encode()).hexdigest()
+            candidate = candidate.replace(nu._LEGACY_OWNER_SHA256, digest)
     for label, shell in shells:
         folder = tmp_path / label
         res, starts, _, _ = _run_install_native_via_iex(
@@ -736,11 +744,14 @@ def test_bootstrap_selects_only_pinned_release_assets(tmp_path, route):
             sig_text=entry["signature"], route=route,
         )
         requests = (folder / "requests.log").read_text(encoding="utf-8").splitlines()
-        if route in {"missing", "encoded"}:
+        if route in {"missing", "encoded", "legacy"}:
             assert res.returncode == 0, f"{label} {route}: {res.stderr}"
-            second = (nu.BRIDGE_FEED_URL if route == "missing"
-                      else "https://release-assets.githubusercontent.com/test/feed?name=a%20b")
-            assert requests == [nu.FEED_URL, second, installer, installer + ".sig"]
+            feeds = [nu.FEED_URL]
+            if route == "missing":
+                feeds.append(nu.BRIDGE_FEED_URL)
+            if route == "encoded":
+                feeds.append("https://release-assets.githubusercontent.com/test/feed?name=a%20b")
+            assert requests == feeds + [installer, installer + ".sig"]
             assert len(starts) == 2
         else:
             assert res.returncode != 0 and starts == []
@@ -842,3 +853,9 @@ ConvertTo-Json -InputObject $out -Compress
     assert not (lad_exit / "Programs" / "BURNRATE" / "BURNRATE.exe").exists()
     assert not (lad_clean / "Programs" / "BURNRATE").exists()
     assert not (lad_clean / "BURNRATE" / "BURNRATE.exe").exists()
+
+
+def test_retired_owner_pin_matches_across_release_helpers():
+    for name in ("deploy-prod.ps1", "install-native.ps1"):
+        script = (SCRIPTS / name).read_text(encoding="utf-8")
+        assert script.count(nu._LEGACY_OWNER_SHA256) == 1

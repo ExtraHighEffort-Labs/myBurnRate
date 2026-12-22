@@ -39,7 +39,13 @@ def release(folder, owner, version):
 @pytest.mark.parametrize("wheel", [False, True], ids=["native", "managed"])
 @pytest.mark.parametrize(
     ("owner", "current", "version"),
-    [(PERSONAL, "0.6.40", "0.6.41"), (LABS, "0.6.41", "0.6.42")],
+    [
+        (PERSONAL, "0.6.40", "0.6.41"),
+        (PERSONAL, "0.6.40", "0.6.42"),
+        (PERSONAL, "0.6.41", "0.6.42"),
+        (LABS, "0.6.41", "0.6.42"),
+        (LABS, "0.6.42", "0.6.43"),
+    ],
 )
 def test_verified_handoff(tmp_path, monkeypatch, wheel, owner, current, version):
     artifacts = tmp_path / "assets"

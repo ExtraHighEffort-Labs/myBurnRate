@@ -424,10 +424,11 @@ def asset_url(version=NEW_VERSION):
     return f"{GH}/download/v{version}/myBurnRate_{version}_x64-setup.exe"
 
 
-def test_pre_transfer_manifest_is_rewritten_without_contacting_old_owner():
+def test_pre_transfer_manifest_is_rewritten_without_contacting_old_owner(monkeypatch):
     _, feed = make_feed()
-    old = f"https://github.com/{nu._LEGACY_REPO}/releases"
-    assert old != GH
+    owner = "fixture-owner"
+    monkeypatch.setattr(nu, "_LEGACY_OWNER_SHA256", hashlib.sha256(owner.encode()).hexdigest())
+    old = f"https://github.com/{owner}/myBurnRate/releases"
     feed["notes"] = f"See {old}/tag/v{NEW_VERSION}"
     entry = feed["platforms"][nu.PLATFORM_KEY]
     entry["url"] = asset_url().replace(GH, old)
@@ -437,6 +438,14 @@ def test_pre_transfer_manifest_is_rewritten_without_contacting_old_owner():
     assert parsed.asset.url == asset_url()
     assert parsed.notes == f"See {GH}/tag/v{NEW_VERSION}"
     assert parsed.wheel.url == f"{GH}/download/v{NEW_VERSION}/{wheel}"
+    for url in (
+        old + "/download/",
+        entry["url"].replace(owner, owner + "-other"),
+        entry["url"].replace("myBurnRate", "wrong-repo"),
+        entry["url"] + "?extra",
+    ):
+        with pytest.raises(nu.FeedError):
+            nu.validate_asset_url(url)
     for url in (old + "/latest", GH + "/../other", GH + "/%2e%2e/other"):
         with pytest.raises(nu.UpdateError):
             nu.validate_redirect(url)
