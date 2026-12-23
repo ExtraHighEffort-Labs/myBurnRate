@@ -98,6 +98,29 @@ def test_todays_total_is_the_same_without_loading_the_replies(tmp_path, pricing_
             assert today(start) == expected
 
 
+@pytest.mark.parametrize("shared", [{"source": "cursor_csv", "tool_key": "cursor"}, {"organization_scope": "org-1"}])
+def test_rows_reconciled_over_the_whole_range_are_read_once(tmp_path, pricing_engine, monkeypatch, shared):
+    path = tmp_path / "shared.db"
+    _seed_three_day_db(path)
+    now = BASE_TIME + timedelta(days=3, minutes=9)
+    start = now - timedelta(hours=9, minutes=31)
+    with db.connect(path) as c:
+        changed = c.execute(
+            f"UPDATE usage_events SET {','.join(f'{column}=?' for column in shared)} WHERE id=("
+            "SELECT max(id) FROM usage_events WHERE occurred_epoch_us >= ? AND occurred_epoch_us < ?)",
+            (*shared.values(), epoch_micros(start), epoch_micros(now))).rowcount
+    assert changed == 1
+    agg.reset_memo()
+    reads = []
+    original = agg._load_enriched
+    monkeypatch.setattr(agg, "_load_enriched", lambda *a: reads.append(a[2:4]) or original(*a))
+    with db.connect_readonly(path) as c:
+        for _ in range(2):
+            events, staged = agg._enriched_usage(c, pricing_engine, start, now)
+            assert (events, staged) == original(c, pricing_engine, start, now, "all", "all")
+    assert reads == [(start, now)] * 2
+
+
 def test_only_affected_hours_reload_and_rollbacks_never_escape(
     tmp_path, pricing_engine, monkeypatch
 ):

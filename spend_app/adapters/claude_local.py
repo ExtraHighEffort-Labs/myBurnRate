@@ -406,9 +406,13 @@ def _stream_jsonl_into(raw_handle, stem: str, health: SourceHealth, tail: dict |
     touched: set[str] | None = set() if tail is not None else None
     parsed_lines = 0
     last_ended_nl = True
+    torn = False
     saw_bytes = False
     for raw_line in raw_handle:
         saw_bytes = True
+        # The tool can finish a line between two reads of this loop. Neither half is readable, so the
+        # place after them is not kept and the next pass reads the whole line.
+        torn = torn or not last_ended_nl
         if prefix_buf is not None and len(prefix_buf) < 4096:
             prefix_buf.extend(raw_line[: 4096 - len(prefix_buf)])
         offset += len(raw_line)
@@ -439,7 +443,7 @@ def _stream_jsonl_into(raw_handle, stem: str, health: SourceHealth, tail: dict |
         offset=offset,
         line_num=line_num,
         parsed_lines=parsed_lines,
-        last_ended_nl=last_ended_nl,
+        last_ended_nl=last_ended_nl and not torn,
         saw_bytes=saw_bytes,
         prefix_buf=prefix_buf,
         touched=touched,

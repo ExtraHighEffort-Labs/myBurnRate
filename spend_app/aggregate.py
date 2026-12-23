@@ -1177,6 +1177,19 @@ def _shared_candidate(event):
     return bool(event.get("organization_scope")) or event.get("source") in _CURSOR_EVENT_SOURCE_SET
 
 
+def _has_shared_candidates(connection, start: datetime, end: datetime) -> bool:
+    """Whether the range holds a row that ``_shared_candidate`` accepts, for any tool or computer."""
+    sources = sorted(_CURSOR_EVENT_SOURCE_SET)
+    return any(
+        connection.execute(
+            f"SELECT EXISTS(SELECT 1 FROM {table} WHERE occurred_epoch_us >= ? AND occurred_epoch_us < ? "
+            f"AND (organization_scope <> '' OR source IN ({','.join('?' for _ in sources)})))",
+            (epoch_micros(start), epoch_micros(end), *sources),
+        ).fetchone()[0]
+        for table in ("usage_events", "unpriced_usage_events")
+    )
+
+
 def _epoch_params(start: datetime, end: datetime, tool: str) -> list[object]:
     params: list[object] = [epoch_micros(start), epoch_micros(end)]
     if tool != "all":
@@ -1769,6 +1782,10 @@ def _enriched_usage_in_snapshot(connection, pricing: PricingEngine, start: datet
     identity = _connection_identity(connection)
     if not identity or not has_usage_cache_revisions(connection):
         return _load_enriched(connection, pricing, start, end, tool, machine)
+    # Asked before any hour is loaded. Those rows are reconciled over the whole range, so the hours
+    # would be read and then thrown away on every refresh.
+    if _has_shared_candidates(connection, start, end):
+        return _load_enriched(connection, pricing, start, end, tool, machine)
     revisions = dict(usage_cache_revision(connection, first, last))
     base_key = (identity, pricing_digest(pricing))
 
@@ -1789,11 +1806,6 @@ def _enriched_usage_in_snapshot(connection, pricing: PricingEngine, start: datet
         *(hour(first + timedelta(hours=index)) for index in range(hours)),
         _load_enriched(connection, pricing, last, end, tool, machine),
     ]
-    # Checked before filtering: a kept hour is loaded for every tool and machine, so its own
-    # reconciliation could differ from a filtered read's.
-    if any(_shared_candidate(row)
-           for part in parts for rows in part for row in rows):
-        return _load_enriched(connection, pricing, start, end, tool, machine)
     return ([event for part in parts for event in part[0] if keep(event)],
             [event for part in parts for event in part[1] if keep(event)])
 

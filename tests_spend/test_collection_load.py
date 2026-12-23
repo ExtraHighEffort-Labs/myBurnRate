@@ -359,3 +359,54 @@ def test_saved_folder_inside_a_cloud_folder_is_still_listed(tmp_path: Path, monk
     else:
         with pytest.raises(paths.LocationError):
             listed_files(root, "**/*.jsonl")
+
+
+@pytest.mark.parametrize("continuing", [False, True])
+def test_reply_finished_while_the_file_is_being_read_is_not_lost(tmp_path: Path, monkeypatch, continuing) -> None:
+    """The first half of a line is read, the tool writes the rest, and the rest is read as a line of its own."""
+    claude_local.clear_cache()
+    root, database = tmp_path / "projects", tmp_path / "spend.db"
+    path = root / "app" / "long.jsonl"
+    pricing = PricingEngine.load(ROOT / "pricing")
+
+    def one_pass() -> None:
+        with approved(str(root)):
+            claude_local.ingest(database_path=database, pricing=pricing, session_glob=str(root / "**" / "*.jsonl"))
+
+    _write(path, "".join(_reply("long", i, 100_000) for i in range(3)))
+    if continuing:
+        one_pass()
+        assert _output_tokens(database) == (3, 60)
+    late = _reply("long", 3, 100)
+    _write(path, late[:90], "a")
+
+    finished = []
+
+    class Racing:
+        def __init__(self, handle):
+            self._handle = handle
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            self._handle.close()
+
+        def __getattr__(self, name):
+            return getattr(self._handle, name)
+
+        def __iter__(self):
+            while line := self._handle.readline():
+                yield line
+                if not line.endswith(b"\n") and not finished:
+                    finished.append(True)
+                    _write(path, late[90:], "a")
+
+    real = claude_local.open_binary_read_only
+    with monkeypatch.context() as patch:
+        patch.setattr(claude_local, "open_binary_read_only", lambda file: Racing(real(file)))
+        one_pass()
+    assert finished
+    _write(path, _reply("long", 4), "a")
+    one_pass()
+    assert _output_tokens(database) == (5, 100)
