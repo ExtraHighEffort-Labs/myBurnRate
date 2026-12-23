@@ -851,7 +851,7 @@ def codex_quota_samples(
             weekly = window
             break
     used_pct = _number(weekly.get("usedPct")) if isinstance(weekly, dict) else None
-    from spend_app.codex_quota import freshness_reason
+    from spend_app.codex_quota import SESSION, freshness_reason
     reason = freshness_reason(payload.get("observedAt"), _window_reset(weekly) if weekly else None, now or datetime.now(UTC))
     if used_pct is None or not 0 <= used_pct <= 100 or reason or not payload.get("scope"):
         if provider_key != "codex":
@@ -865,7 +865,7 @@ def codex_quota_samples(
                 reason or "The local Codex snapshot had no verified weekly rate-limit window/scope.",
             )
         ]
-    return [
+    samples = [
         QuotaSample(
             provider_key=provider_key,
             limit_key="weekly",
@@ -879,6 +879,13 @@ def codex_quota_samples(
             scope=payload["scope"],
         )
     ]
+    # Only on plans that have one; a plan without it gets no row, not an empty one.
+    session = next((w for w in payload["windows"] if isinstance(w, dict) and w.get("key") == SESSION), None)
+    session_pct = _number(session.get("usedPct")) if session else None
+    if session_pct is not None and 0 <= session_pct <= 100:
+        samples.append(replace(samples[0], limit_key=SESSION, label="Codex 5-hour window", pct=session_pct,
+                               resets_at=_window_reset(session)))
+    return samples
 
 
 def muse_quota_samples(payload: dict, *, source: str) -> list[QuotaSample]:

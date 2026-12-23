@@ -7,7 +7,7 @@ import re
 import pytest
 
 from spend_app.wealthfront_window import merge_provider_entries
-from tests_spend.d2_fixtures import OVERVIEW, d2_report
+from tests_spend.d2_fixtures import OVERVIEW, _pace, _window, d2_report
 from tests_spend.test_h9_desktop_analytics import _h9_api_js
 from tests_spend.test_wealthfront_ui import (
     FAST,
@@ -169,6 +169,24 @@ def test_overview_leads_with_the_run_out_and_shows_every_tool_once(tmp_path):
         ["OpenCode Go", "Go"],
         ["Grok Build", "SuperGrok Heavy"],
     ]
+
+
+@needs_chrome
+@browser
+def test_codex_is_no_backup_while_its_five_hour_window_is_full(tmp_path):
+    """Its weekly limit has the most room of any tool, but a full five-hour window still stops it."""
+    decisions = {}
+    for name, five_hour in (("weekly only", None), ("room in both", 90.0), ("five-hour full", 0.0)):
+        report = d2_report()
+        codex = report["providers"][1]
+        codex["windows"] = [_window("weekly", "Weekly", 96.0, 100.0, pace=_pace("safe", None, None))]
+        if five_hour is not None:
+            codex["windows"].append(_window("5h", "5-hour", five_hour, 3.0, pace=_pace("safe", None, None) if five_hour else None))
+        decisions[name] = probe(build_page(pref="dark", color_scheme="dark", report=report, probe=LIMITS_PROBE, extra_css=FAST),
+                                440, tmp_path, height=640)["decision"]
+    assert decisions["weekly only"].startswith("Use Codex until ")
+    assert decisions["room in both"].startswith("Use Codex until ")
+    assert decisions["five-hour full"].startswith("Use Grok Build until ")
 
 
 TOOLS_PROBE = OVERVIEW + "report({ tools: shownTools(), say: tidy(document.getElementById('ovSay')) });"

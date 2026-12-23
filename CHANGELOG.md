@@ -11,6 +11,7 @@ This project is licensed under Apache-2.0.
 
 ### Fixed
 
+- **Codex's 5-hour limit** is read on plans that have one, such as ChatGPT Plus. Only the weekly limit was read, so Codex could be suggested as the backup while its 5-hour window was full. Plans with only a weekly limit look the same as before.
 - **Models with several prompt-length prices** are valued at the tier each request reaches. Qwen3 Coder Flash, Qwen3.7 Flash and four Gemini models on OpenRouter charged long prompts at the short-prompt price or stayed unpriced. ([#23](https://github.com/ExtraHighEffort/myBurnRate/issues/23))
 - **Models that bill only their input** (ScaleDown Summarize and Extract) have a price. Their free output shows as `$0`, not as missing.
 - **Codex Auto-review** was valued about 12 times too high from July 30, 2026, when OpenAI moved it from GPT-5.4 to GPT-5.6 Luna.

@@ -97,7 +97,7 @@ def _write_codex_session(
                 "primary": {
                     "used_percent": 15.0,
                     "window_minutes": 300,
-                    "resets_at": (now + timedelta(hours=4)).timestamp(),
+                    "resets_at": (observed + timedelta(hours=4)).timestamp(),
                 },
                 "secondary": {
                     "used_percent": used_pct,
@@ -278,10 +278,11 @@ def test_codex_limits_no_args_preserves_default_behavior(tmp_path: Path, monkeyp
     assert result["poolId"] == "codex"
     assert result["plan"] == "ChatGPT Pro"
     assert result["scope"] == codex_quota.scope(default_sessions)
-    assert len(result["windows"]) == 1
-    assert result["windows"][0]["key"] == "weekly"
+    assert [w["key"] for w in result["windows"]] == ["weekly", "5h"]
     assert result["windows"][0]["usedPct"] == 27.5
     assert result["windows"][0]["remainingPct"] == 72.5
+    assert result["windows"][1]["usedPct"] == 15.0
+    assert result["windows"][1]["remainingPct"] == 85.0
 
 
 def test_codex_limits_custom_root_directory_and_glob_keep_default_intact(tmp_path: Path, monkeypatch) -> None:
@@ -1572,14 +1573,17 @@ def test_extra_codex_quota_validates_stale_root_disabled_and_removed(
         assert meta_keys[f"{codex_quota.KEY}:codex-work"]["scope"] == codex_quota.scope(work_sessions)
         assert meta_keys[f"{codex_quota.KEY}:studio-codex"]["scope"] == codex_quota.scope(studio_sessions)
 
+        def weekly_rows(now):
+            return {r["provider_key"]: r for r in codex_quota.read_rows(conn, now=now) if r["limit_key"] == "weekly"}
+
         # Fresh read keeps all three lanes exact.
-        fresh = {r["provider_key"]: r for r in codex_quota.read_rows(conn, now=NOW)}
+        fresh = weekly_rows(NOW)
         assert fresh["codex"]["pct"] == 15.0
         assert fresh["codex-work"]["pct"] == 42.0
         assert fresh["studio-codex"]["pct"] == 68.0
 
         # 1) Stale (>6h) masks extra Codex rows even before reset passes.
-        stale = {r["provider_key"]: r for r in codex_quota.read_rows(conn, now=NOW + timedelta(hours=7))}
+        stale = weekly_rows(NOW + timedelta(hours=7))
         assert stale["codex"]["pct"] is None
         assert stale["codex-work"]["pct"] is None
         assert stale["codex-work"]["unit"] == "unavailable"
@@ -1595,7 +1599,7 @@ def test_extra_codex_quota_validates_stale_root_disabled_and_removed(
         state = profile_store.load(conn)
         state["profiles"]["codex_local"]["codex-work"]["location"] = str(work_moved)
         conn.execute("UPDATE app_meta SET value=? WHERE key=?", (profile_store.encode(state), profile_store.KEY))
-        root_changed = {r["provider_key"]: r for r in codex_quota.read_rows(conn, now=NOW)}
+        root_changed = weekly_rows(NOW)
         assert root_changed["codex"]["pct"] == 15.0
         assert root_changed["studio-codex"]["pct"] == 68.0
         assert root_changed["codex-work"]["pct"] is None
@@ -1606,7 +1610,7 @@ def test_extra_codex_quota_validates_stale_root_disabled_and_removed(
         state["profiles"]["codex_local"]["codex-work"]["location"] = str(work_sessions)
         state["profiles"]["codex_local"]["codex-work"]["enabled"] = False
         conn.execute("UPDATE app_meta SET value=? WHERE key=?", (profile_store.encode(state), profile_store.KEY))
-        disabled = {r["provider_key"]: r for r in codex_quota.read_rows(conn, now=NOW)}
+        disabled = weekly_rows(NOW)
         assert disabled["codex"]["pct"] == 15.0
         assert disabled["studio-codex"]["pct"] == 68.0
         assert disabled["codex-work"]["pct"] is None
@@ -1617,7 +1621,7 @@ def test_extra_codex_quota_validates_stale_root_disabled_and_removed(
         state["profiles"]["codex_local"].pop("codex-work")
         state["profiles"]["codex_local"].pop("studio")
         conn.execute("UPDATE app_meta SET value=? WHERE key=?", (profile_store.encode(state), profile_store.KEY))
-        removed = {r["provider_key"]: r for r in codex_quota.read_rows(conn, now=NOW)}
+        removed = weekly_rows(NOW)
         assert removed["codex"]["pct"] == 15.0
         assert removed["codex-work"]["pct"] is None
         assert removed["codex-work"]["unit"] == "unavailable"

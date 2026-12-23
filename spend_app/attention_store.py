@@ -101,6 +101,7 @@ def _latest_quota_row(connection, provider: str, limit_key: str) -> dict | None:
 def quota_facts(connection, config, now):
     # Each lookup seeks a declared provider/window in idx_quotas_lane_polled on real SQLite.
     pairs = [(provider, key) for provider, limits in REQUIRED_LIMITS.items() for key, _label in limits]
+    pairs.append(("codex", codex_quota.SESSION))
     if isinstance(connection, sqlite3.Connection):
         rows = []
         for provider, key in pairs:
@@ -114,7 +115,7 @@ def quota_facts(connection, config, now):
             for _ in pairs
         )
         rows = [dict(r) for r in connection.execute(query, tuple(x for pair in pairs for x in pair))]
-    provenance = meta(connection, codex_quota.KEY, {})
+    provenance = {limit: meta(connection, codex_quota.meta_key("codex", limit), {}) for limit in ("weekly", codex_quota.SESSION)}
     # Reuse the released Codex scope/pool/freshness mask, restricted to these latest rows.
     # Its scope helper resolves configured path identity only; it does not discover/read telemetry.
     masked = codex_quota.read_rows(connection, now=now, rows=rows)
@@ -124,7 +125,7 @@ def quota_facts(connection, config, now):
     for row in masked:
         provider = row["provider_key"]
         eligible = provider == "codex" and row["source"] == PROVIDER_SOURCES["codex"] and not default_suppressed
-        proof = provenance if provider == "codex" else {}
+        proof = provenance.get(row["limit_key"], {}) if provider == "codex" else {}
         item = quota_fact(row, proof, now, eligible_scope=eligible)
         if provider == "codex" and default_suppressed:
             item.update(eligibility="disabled" if codex_binding.get("enabled") is False else "awaiting",

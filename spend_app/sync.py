@@ -2720,7 +2720,7 @@ def _mask_expired_hub_quotas(data: dict, now: datetime) -> dict:
     (capacity rows and /api/spend/limits windows) without inferring a zero.
     Returns a copy; the cached Hub payload is never mutated.
     """
-    from spend_app.codex_quota import UNDATED_TRACKED_MAX_AGE, timestamp
+    from spend_app.codex_quota import SESSION, UNDATED_TRACKED_MAX_AGE, timestamp
 
     def expired(value, *, provider_key: object = None, row: dict | None = None) -> bool:
         reset = timestamp(value)
@@ -2734,12 +2734,20 @@ def _mask_expired_hub_quotas(data: dict, now: datetime) -> dict:
         anchor = observed or polled
         return anchor is not None and (now - anchor) > UNDATED_TRACKED_MAX_AGE
 
+    def over(card_key: object, row: object) -> bool:
+        """Codex's optional five-hour window, finished: it no longer says anything (codex_quota.mask_expired_synced)."""
+        return (isinstance(row, dict) and row.get("limitKey") == SESSION and str(card_key or "").split("-")[0] == "codex"
+                and (row.get("unit") == "unavailable" or expired(row.get("resetsAt"))))
+
     result = dict(data)
     if isinstance(data.get("capacity"), list):
         cards = []
         for card in data["capacity"]:
             rows = card.get("rows") if isinstance(card, dict) else None
             provider_key = card.get("providerKey") if isinstance(card, dict) else None
+            if isinstance(rows, list) and any(over(provider_key, row) for row in rows):
+                rows = [row for row in rows if not over(provider_key, row)]
+                card = {**card, "rows": rows}
             if not isinstance(rows, list) or not any(
                 isinstance(row, dict) and not row.get("isPayg") and row.get("unit") != "unavailable"
                 and expired(row.get("resetsAt"), provider_key=provider_key, row=row)

@@ -50,7 +50,7 @@ Pin the **mini monitor** to a corner of your screen. Hover for the next reset, y
 | Tool | Usage and API value | Plan or balance |
 | --- | --- | --- |
 | Claude Code, including extra accounts | Local transcripts | 5-hour and weekly |
-| Codex | Local sessions | Weekly |
+| Codex | Local sessions | Weekly, and 5-hour on plans that have it |
 | OpenCode with Z.AI Coding Plan and ZCode | Local sessions | Shared 5-hour and weekly credits |
 | OpenCode Go (experimental), including extra profiles | Local sessions | 5-hour, weekly and monthly |
 | Grok Build (experimental) | Local sessions | Weekly |

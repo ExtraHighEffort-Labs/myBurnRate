@@ -909,7 +909,16 @@ def _codex_profile_name(key: str) -> str:
 
 
 def _codex_limits(root: Path | None = None, key: str = "codex") -> dict:
-    from spend_app.codex_quota import freshness_reason, newest, scope, unresolved_scope
+    from spend_app.codex_quota import (
+        SESSION,
+        SESSION_MINUTES,
+        WEEKLY_MINUTES,
+        freshness_reason,
+        newest,
+        scope,
+        session_reading,
+        unresolved_scope,
+    )
     from spend_app.connection_paths import LocationError, _has_surrogate_ancestor, _lstat_existing, _same_physical, confined, identity, source_files, stat_path
     from spend_app.providers import default_codex_glob
     custom_root = root is not None
@@ -988,19 +997,23 @@ def _codex_limits(root: Path | None = None, key: str = "codex") -> dict:
     observed, limits = latest
     if limits.get("ambiguous"):
         return {**missing, "detail": "Conflicting main-pool observations at the newest timestamp; wait for a fresh snapshot."}
-    window = next(w for w in (limits.get("primary"), limits.get("secondary"))
-                  if isinstance(w, dict) and w.get("window_minutes") == 10080)
+    window, session = limits["primary"], limits.get("secondary")
     observed_at = _iso_from_seconds(observed)
     reset_at = _iso_from_seconds(window["resets_at"])
     reason = freshness_reason(observed_at, reset_at, now)
     if reason:
         return {**missing, "detail": reason, "observedAt": observed_at}
+    windows = [{"key": "weekly", "windowMinutes": WEEKLY_MINUTES,
+                "usedPct": window["used_percent"], "remainingPct": 100 - window["used_percent"],
+                "label": "Weekly", "resetAt": reset_at}]
+    if session:
+        used, resets = session_reading(session["used_percent"], _iso_from_seconds(session["resets_at"]), now)
+        windows.append({"key": SESSION, "windowMinutes": SESSION_MINUTES, "usedPct": used, "remainingPct": 100 - used,
+                        "label": "5-hour", "resetAt": resets})
     return {"key": key, "name": name, "status": "exact", "poolId": "codex",
             "plan": f"ChatGPT {str(limits.get('plan_type') or 'unknown').title()}",
             "scope": unresolved_scope(raw_root) if custom_root else scope(resolved_root), "observedAt": observed_at,
-            "windows": [{"key": "weekly", "windowMinutes": 10080,
-                         "usedPct": window["used_percent"], "remainingPct": 100 - window["used_percent"],
-                         "label": "Weekly", "resetAt": reset_at}],
+            "windows": windows,
             "detail": "Main Codex pool from local telemetry; other pools excluded."}
 
 

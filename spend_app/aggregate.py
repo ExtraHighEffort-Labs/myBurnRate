@@ -639,6 +639,7 @@ COVERAGE_TARGETS = (
 )
 CAPACITY_LIMIT_ORDER = {
     "claude-code": ("5h", "weekly", "weekly-fable"),
+    "codex": ("weekly", "5h"),  # every plan has the weekly one
     "antigravity": ("gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly"),
     "opencode": ("5h", "weekly"),
     "muse": ("5h", "weekly"),
@@ -2501,6 +2502,7 @@ def _capacity_limit_rank(provider_key: str, limit_key: str) -> int:
     order = CAPACITY_LIMIT_ORDER.get(provider_key) or (
         CAPACITY_LIMIT_ORDER["claude-code"] if provider_key.startswith("claude-code-")
         else CAPACITY_LIMIT_ORDER["opencode-go"] if provider_key.startswith("opencode-go-")
+        else CAPACITY_LIMIT_ORDER["codex"] if provider_key.startswith("codex-")
         else ()
     )
     try:

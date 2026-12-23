@@ -19,7 +19,7 @@ Auto-detect runs only on request, on the computer running myBurnRate, without sc
 
 | Source | Accepted locations | Default location gives | Custom location gives |
 | --- | --- | --- | --- |
-| Codex | `~/.codex`, `sessions`, `archived_sessions`, or a `.jsonl` or `.jsonl.zst` file | Usage, activity, weekly quota | Usage only |
+| Codex | `~/.codex`, `sessions`, `archived_sessions`, or a `.jsonl` or `.jsonl.zst` file | Usage, activity, weekly and five-hour quota | Usage only |
 | Claude Code | `~/.claude`, `projects`, `transcripts`, or a `.jsonl` file | Usage, activity, cached plan quota | Usage only |
 | OpenCode | `~/.local/share/opencode`, `opencode*.db`, or `storage/message` JSON | Usage, Z.AI / Go quota | Usage only |
 | ZCode | `~/.zcode`, `cli/db/db.sqlite`, or `projects` transcripts | Usage, activity, shared Z.AI quota | Usage only |
@@ -73,7 +73,7 @@ For Copilot CLI, an itemized token count takes precedence for its class. Missing
 
 | Source | Stability | Interface | Network host | Usage & spend | Quota / balance |
 | --- | --- | --- | --- | --- | --- |
-| **Codex Desktop** | Supported | `~\.codex\sessions\**\*.jsonl`, `state_5.sqlite`, `thread_history_1.sqlite` | None | Per-turn tokens exact; spend `exact` when card is `exact` | Weekly `pct` + reset from verified `limit_id=codex` (6 h freshness) |
+| **Codex Desktop** | Supported | `~\.codex\sessions\**\*.jsonl`, `state_5.sqlite`, `thread_history_1.sqlite` | None | Per-turn tokens exact; spend `exact` when card is `exact` | Weekly `pct` + reset, and the five-hour window on plans that have one, from verified `limit_id=codex` (6 h freshness) |
 | **Claude Code** | Supported (quota experimental) | `~\.claude\projects\**\*.jsonl`; quota from `.claude.json` cache, Claude Desktop `plan-usage-history.json` or Traycer CLI | None | Per-request tokens exact (incl. 5m/1h cache writes); spend `exact` | 5h + weekly `pct` (resets from cache or Traycer; Desktop history has none) |
 | **OpenCode** | Supported | `~\.local\share\opencode\opencode.db` (v1/v2 `session_v2`+`session_message`, legacy JSON) and extra profiles (`~\.opencode-*`) | `api.z.ai` (if Z.AI quota on) | Granular tokens (project from `session_v2`/`session`; OpenRouter/DeepSeek/Go add separate reasoning); spend `derived` | Shared Z.AI 5h + weekly `credits` |
 | **ZCode** | Supported | `~\.zcode\cli\db\db.sqlite` (`model_usage`, `turn_usage`), `.zcode/projects` | Shares Z.AI quota | Per-request tokens exact; spend `derived` | Shared Z.AI 5h + weekly `credits` |
@@ -139,7 +139,7 @@ The helper never opens SQLite: it keeps only allowlisted rate-limit metadata fro
 ## Per-source behavior & live-session rules
 
 - **Live sessions.** An open editor or idle shell is never live. Codex: active non-archived thread (`completed_at IS NULL`, updated within 6 h). Claude: trailing `user` event without a terminal assistant `stop_reason`. Grok: running PID **and** session-folder activity within 5 min. ZCode: `turn_usage.status='running'`. Antigravity: `BUSY`/`RUNNING`. Traycer: `turn.started` + active CLI (15 s cache, or 90 s lifecycle fallback; `turn.stopped` without usage is diagnostics-only `no_data`).
-- **Codex.** The Limits card shows the default profile's saved `config.toml` speed (`Standard`, `Fast`, `Ultrafast`) without changing historical pricing. Quota accepts only explicit `limit_id=codex` 10,080-minute weekly snapshots; model-specific pools and snapshots older than 6 hours or past reset become unavailable.
+- **Codex.** The Limits card shows the default profile's saved `config.toml` speed (`Standard`, `Fast`, `Ultrafast`) without changing historical pricing. Quota accepts only explicit `limit_id=codex` snapshots with a 10,080-minute weekly window; model-specific pools and snapshots older than 6 hours or past reset become unavailable. When the same snapshot also has a 300-minute window, as it does on [plans with a five-hour limit](https://learn.chatgpt.com/docs/pricing), the card shows it and Codex counts as available only while both have room. Plans without one show the weekly limit alone. A five-hour window whose reset has passed shows 100% left with no reset time.
 - **Traycer CLI.** `traycer.exe agent profile-rate-limits|list` runs hidden with a 15-minute failure circuit breaker; disable with `BURNRATE_ENABLE_TRAYCER_CLI=0`.
 - **Antigravity.** The localhost call (`verify=False` on `127.0.0.1`) keeps only model, timing, opaque IDs and numeric usage. See [privacy.md](privacy.md).
 
