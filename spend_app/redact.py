@@ -7,6 +7,7 @@ import ipaddress
 import logging
 import os
 import re
+import sys
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -151,19 +152,34 @@ def hub_terms_from_urls(raw_values) -> list[str]:
     return sorted(terms, key=len, reverse=True)
 
 
+_build_config_missing = False
+
+
+def _build_config():
+    """The module a private build adds, or None. Looked for on disk only once per process.
+
+    Every log line and label is redacted, and Python searches the disk again on each import of
+    a module that is not there.
+    """
+    global _build_config_missing
+    module = sys.modules.get("spend_app._build_config")
+    if module is None and not _build_config_missing:
+        try:
+            module = importlib.import_module("spend_app._build_config")
+        except ImportError:
+            _build_config_missing = True
+    return module
+
+
 def configured_hub_terms() -> list[str]:
     """Return configured/built-in hub origins, netlocs, and non-loopback hosts."""
     raw_values: list[str] = []
     env_url = os.getenv("BURNRATE_HUB_URL", "").strip()
     if env_url:
         raw_values.append(env_url)
-    try:
-        mod = importlib.import_module("spend_app._build_config")
-        builtin_url = str(getattr(mod, "BUILTIN_HUB_URL", "") or "").strip()
-        if builtin_url:
-            raw_values.append(builtin_url)
-    except ImportError:
-        pass
+    builtin_url = str(getattr(_build_config(), "BUILTIN_HUB_URL", "") or "").strip()
+    if builtin_url:
+        raw_values.append(builtin_url)
     return hub_terms_from_urls(raw_values)
 
 

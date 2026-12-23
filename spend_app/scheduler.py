@@ -19,7 +19,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from spend_app import schema_handoff
 from spend_app.aggregate import aggregate_summary_cached, data_clock, recently_requested_summaries
 from spend_app.config import Settings
-from spend_app.db import connect, connect_readonly, initialize, prune_ingest_runs
+from spend_app.db import connect, connect_readonly, initialize, job_schemas, prune_ingest_runs
 from spend_app.freshness import pass_finished, pass_started
 from spend_app.pricing import PricingEngine
 from spend_app.providers import (
@@ -338,7 +338,8 @@ class CollectionScheduler(BackgroundScheduler):
             if schema_handoff.is_upgraded(self.database_path):
                 return None
             try:
-                return func(*args, **kwargs)
+                with job_schemas():
+                    return func(*args, **kwargs)
             except schema_handoff.DatabaseUpgradedError as exc:
                 schema_handoff.record(exc, self.database_path)
                 self._stop_for_handoff()

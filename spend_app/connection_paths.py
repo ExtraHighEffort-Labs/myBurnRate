@@ -6,6 +6,9 @@ import os
 import re
 import sqlite3
 import stat
+import threading
+import time
+from collections import OrderedDict
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -559,6 +562,111 @@ def source_file_entries(root, suffix, budget=100000, *, skip_dirs=frozenset(), u
             stack[first_child:] = sorted(stack[first_child:], key=lambda path: path.name)
 
 
+# A kept folder listing is used only while the folder itself is unchanged, and never longer than
+# this: where a folder's time does not move reliably, a new file waits at most until the relist.
+LISTING_SECONDS = 300.0
+# A folder that changed this close to its listing can gain an entry in the same clock tick, so it
+# is listed once more on the next call.
+LISTING_HOT_NS = 2_000_000_000
+_MAX_LISTED_ROOTS = 32
+_LISTINGS: OrderedDict[tuple, dict] = OrderedDict()
+_LISTINGS_LOCK = threading.Lock()
+
+
+def _folder_marker(directory: str):
+    """What changes when an entry is added, removed or renamed; None for a link or junction."""
+    try:
+        info = os.lstat(directory)
+    except OSError as exc:
+        if not _long_path_error(exc, directory):
+            raise
+        info = os.lstat(_extended_path(directory))
+    attrs = getattr(info, "st_file_attributes", None)
+    if stat.S_ISLNK(info.st_mode) or (attrs or 0) & 0x400 or (attrs is None and is_junction(directory)):
+        return None
+    return info.st_mtime_ns, info.st_ino, info.st_dev, info.st_ctime_ns, info.st_size
+
+
+def clear_listings() -> None:
+    with _LISTINGS_LOCK:
+        _LISTINGS.clear()
+
+
+def listed_files(root, suffix, budget=100000, *, skip_dirs=frozenset(), unreadable=None) -> list[str]:
+    """The names ``source_file_entries`` finds, listing again only the folders that changed.
+
+    A collector asks for the same tree on every pass, and most of its folders have not changed
+    for weeks. The safeguards are the same: the approved root is verified on every call, every
+    folder is checked for being a link before its kept listing is used, and opening any file
+    still runs the full ``confined`` check. Only names are kept. A caller must ask for each
+    file's size and time itself.
+    """
+    base = confined(Path(root), root)
+    if base.is_file():
+        return [str(base)]
+    patterns = [p.split("/") for p in ((suffix,) if isinstance(suffix, str) else suffix)]
+    key = (str(base), tuple(map(tuple, patterns)), frozenset(skip_dirs))
+    with _LISTINGS_LOCK:
+        kept = _LISTINGS.get(key, {})
+    top = str(base)
+    current: dict[str, tuple] = {}
+    found: list[str] = []
+    visited = 0
+    stack: list[tuple[str, tuple]] = [(top, ())]
+    while stack:
+        directory, parts = stack.pop()
+        try:
+            marker = _folder_marker(directory)
+            if marker is None:
+                if directory == top:
+                    raise LocationError("The saved location changed. Recheck it before collecting.")
+                continue
+            now = time.monotonic()
+            listing = kept.get(directory)
+            if listing is None or listing[0] != marker or listing[1] or now - listing[2] >= LISTING_SECONDS:
+                hot = abs(time.time_ns() - marker[0]) < LISTING_HOT_NS
+                folders, files, entries = [], [], 0
+                with _open_scandir(directory) as scan:
+                    for entry in scan:
+                        entries += 1
+                        if visited + entries > budget:
+                            break
+                        kind = _entry_kind(entry)
+                        if kind == "dir":
+                            if entry.name not in skip_dirs and any(
+                                matches_parts((*parts, entry.name), pattern, prefix=True) for pattern in patterns
+                            ):
+                                folders.append((_plain_path(entry.path), entry.name))
+                        elif kind == "file" and any(
+                            matches_parts((*parts, entry.name), pattern) for pattern in patterns
+                        ):
+                            files.append(_plain_path(entry.path))
+                listing = (marker, hot, now, tuple(folders), tuple(files), entries)
+        except OSError as exc:
+            if _long_path_error(exc, directory):
+                continue
+            if directory == top:
+                raise
+            if isinstance(exc, (FileNotFoundError, NotADirectoryError)):
+                continue
+            if unreadable is None:
+                raise
+            unreadable.append("permission_denied" if isinstance(exc, PermissionError) else "unavailable")
+            continue
+        visited += listing[5]
+        if visited > budget:
+            raise SampleLimit("Inspection limit reached; the sample does not establish whether usage history is present.")
+        current[directory] = listing
+        found.extend(listing[4])
+        stack.extend((path, (*parts, name)) for path, name in listing[3])
+    with _LISTINGS_LOCK:
+        _LISTINGS[key] = current
+        _LISTINGS.move_to_end(key)
+        while len(_LISTINGS) > _MAX_LISTED_ROOTS:
+            _LISTINGS.popitem(last=False)
+    return found
+
+
 def source_files(root, suffix, budget=100000, *, unreadable=None):
     for path, _info in source_file_entries(root, suffix, budget=budget, unreadable=unreadable):
         yield path
@@ -682,7 +790,7 @@ def codex_log_patterns(patterns):
 
 
 def adapter_files(pattern, *, skip_dirs=frozenset(), unreadable=None, codex_archives=False):
-    """Files matching ``pattern``. ``unreadable`` goes to the scan of an approved root (``source_file_entries``)."""
+    """Files matching ``pattern``. ``unreadable`` goes to the scan of an approved root (``listed_files``)."""
     root = APPROVED_ROOT.get()
     if not root:
         if skip_dirs:
@@ -701,7 +809,7 @@ def adapter_files(pattern, *, skip_dirs=frozenset(), unreadable=None, codex_arch
         patterns = relative
     if codex_archives:
         patterns = codex_log_patterns(patterns)
-    return [str(p) for p, _info in source_file_entries(root, patterns, skip_dirs=skip_dirs, unreadable=unreadable)]
+    return listed_files(root, patterns, skip_dirs=skip_dirs, unreadable=unreadable)
 
 
 def transcript_patterns(source, root, fallback="**/*.jsonl"):

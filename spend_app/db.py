@@ -3465,9 +3465,40 @@ def schema_is_behind(path: Path, *, require_stored: bool = False) -> bool:
 _PASS_SCHEMAS: ContextVar[dict | None] = ContextVar("collection_pass_schemas", default=None)
 
 
+# A long-running service repeats the full start-up check at least this often.
+JOB_SCHEMA_SECONDS = 300.0
+_JOB_SCHEMAS: dict = {}
+_JOB_SCHEMAS_LOCK = threading.Lock()
+_job_schemas_since = float("-inf")
+
+
+@contextmanager
+def job_schemas():
+    """Let the scheduled jobs of one service share initialization receipts for a few minutes.
+
+    Several jobs run every few seconds, and each one repeated every start-up check. A receipt is
+    still compared with the file on every use (see ``_collection_schema_stamp``), so a replaced,
+    upgraded or edited database gets the full check at once.
+    """
+    global _job_schemas_since
+    with _JOB_SCHEMAS_LOCK:
+        now = time.monotonic()
+        if now - _job_schemas_since >= JOB_SCHEMA_SECONDS:
+            _JOB_SCHEMAS.clear()
+            _job_schemas_since = now
+    token = _PASS_SCHEMAS.set(_JOB_SCHEMAS)
+    try:
+        yield
+    finally:
+        _PASS_SCHEMAS.reset(token)
+
+
 @contextmanager
 def collection_schemas():
-    """Keep initialization receipts only for the duration of a single collector pass."""
+    """Keep initialization receipts for a single collector pass, or the scheduled job around it."""
+    if _PASS_SCHEMAS.get() is not None:
+        yield
+        return
     token = _PASS_SCHEMAS.set({})
     try:
         yield
@@ -3523,9 +3554,10 @@ def initialize(path: Path) -> None:
     receipts = _PASS_SCHEMAS.get() if resolved is not None else None
     if already_checked and receipts is not None and resolved in receipts:
         schema_handoff.refuse_writes(db_path)
-        if _collection_schema_stamp(db_path) == receipts[resolved]:
+        stamp = _collection_schema_stamp(db_path)
+        if stamp is not None and stamp == receipts.get(resolved):
             return
-        del receipts[resolved]
+        receipts.pop(resolved, None)
 
     # The first initialize of a process holds the file's start-up lock from the corruption probe to
     # the end of the schema work (see spend_app.db_lock): another process then sees the file only

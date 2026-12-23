@@ -267,6 +267,7 @@ def pricing_facts(connection, pricing, state, now, health=None):
         elif scan.get("complete"):
             scan.update(complete=False, full=False)
         scan["high"] = high
+        readable: dict[str, bool] = {}  # thousands of rows name the same few models
         rows = list(connection.execute(
             "SELECT u.id,u.source,u.tool_key,u.model_key,u.occurred_at,u.ingested_at,u.input_tokens,u.cached_input_tokens,u.cache_write_tokens,u.cache_write_1h_tokens,u.output_tokens,u.unclassified_tokens,u.telemetry_complete,u.cost_usd,c.issue AS coverage_issue,p.model_key AS gap_model FROM unpriced_usage_events u LEFT JOIN coverage_gap_events c ON c.raw_id=u.raw_id LEFT JOIN pricing_gap_events p ON p.raw_id=u.raw_id WHERE u.id>? AND u.id<=? ORDER BY u.id LIMIT ?",
             (scan["cursor"], high, BATCH)))
@@ -276,7 +277,9 @@ def pricing_facts(connection, pricing, state, now, health=None):
             source, model = row["source"], row["model_key"]
             spec = REGISTRY.get(source)
             when = stamp(row["occurred_at"])
-            if not spec or "usage" not in spec.capabilities or "admin" in spec.capabilities or row.get("coverage_issue") or row.get("gap_model") not in (None,model) or not row["telemetry_complete"] or row["unclassified_tokens"] or not when or not stamp(row["ingested_at"]) or safe_label(model) != model or model.lower().startswith(("unknown", "unresolved")):
+            if model not in readable:
+                readable[model] = safe_label(model) == model
+            if not spec or "usage" not in spec.capabilities or "admin" in spec.capabilities or row.get("coverage_issue") or row.get("gap_model") not in (None,model) or not row["telemetry_complete"] or row["unclassified_tokens"] or not when or not stamp(row["ingested_at"]) or not readable[model] or model.lower().startswith(("unknown", "unresolved")):
                 continue
             if row["cached_input_tokens"] > row["input_tokens"] or row.get("cache_write_1h_tokens",0) > row["cache_write_tokens"]:
                 continue

@@ -33,6 +33,7 @@ Portable copies are updated by hand.
 - Two new switches turn off the `agy` and Traycer commands. A source you turn off now also stays off after a restart or an update.
 - Uninstalling with **Also delete my myBurnRate data** removes your saved keys too. Version 0.6.42 and older leave them in Windows Credential Manager.
 - If Microsoft Edge WebView2 is missing, the app says so and offers a link.
+- The background service uses far less of your processor and disk when many Claude Code sessions or sub-agents are active. It no longer reads long sessions from the start on every check.
 - Notifications are short and carry the name and logo of myBurnRate. Opening Qoder without sending anything no longer brings up "Qoder isn't being recorded".
 - The app is now called myBurnRate everywhere you see it. Folders and commands keep their names.
 

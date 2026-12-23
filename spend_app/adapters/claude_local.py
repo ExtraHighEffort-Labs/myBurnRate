@@ -69,10 +69,13 @@ _FILE_SIGNATURES: dict[str, tuple[int, int]] = {}
 _FILE_QUARANTINED: dict = {}
 # Bounded in-memory tail state for large active append-only transcripts (>= 256 KiB).
 # Lets a 15-second pass read and reconcile only newly appended turns instead of
-# re-parsing 100–300 MB files from byte 0.
+# re-parsing 100–300 MB files from byte 0. Every sub-agent writes its own transcript,
+# so a busy day has far more than a dozen active files, and a file that loses its place
+# here is read again from the start on every pass. The two limits together hold half of what
+# 12 files of 512 replies could.
 _TAIL_MIN_BYTES = 256 * 1024
-_TAIL_MAX_ENTRIES = 12
-_TAIL_MAX_OBS_PER_FILE = 512
+_TAIL_MAX_ENTRIES = 64
+_TAIL_MAX_OBS_PER_FILE = 48
 _TAIL_STATE: OrderedDict[tuple, dict] = OrderedDict()
 # Folders the scan never enters. A name is matched bare, at any depth, so it may
 # only be listed if it can appear nowhere on the path of a transcript:

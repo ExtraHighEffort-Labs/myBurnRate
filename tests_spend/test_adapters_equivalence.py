@@ -3248,7 +3248,9 @@ def _assert_claude_tuple_equal(actual: tuple, expected: tuple) -> None:
         assert list(tail_a["observations"].keys()) == list(tail_e["observations"].keys())
 
 
-def test_claude_parse_for_ingest_edge_cases_and_tail_equivalence(tmp_path: Path) -> None:
+def test_claude_parse_for_ingest_edge_cases_and_tail_equivalence(tmp_path: Path, monkeypatch) -> None:
+    # Written for 512 remembered replies: the repeated reply below must still be one of them.
+    monkeypatch.setattr(claude_local, "_TAIL_MAX_OBS_PER_FILE", 512)
     p = tmp_path / "claude-sess.jsonl"
 
     # 1. Small file (< _TAIL_MIN_BYTES): no tail retained
