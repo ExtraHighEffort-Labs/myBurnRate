@@ -20,6 +20,7 @@ This project is licensed under Apache-2.0.
 ### Fixed
 
 - **Codex in VS Code is counted.** The extension reports its own name, and myBurnRate skipped it, so none of that work was in your numbers. Codex's app server, MCP server and Python SDK were skipped too. The first start after this update reads your Codex files once more to add it.
+- **The request that shortens a long Codex thread is counted.** Codex sends one when a thread gets too long. Its tokens are in the session file but not in the thread's running total, which was all myBurnRate read. OpenCode 2 does the same, and that request is counted too.
 - **A source you turn off stays off.** It came back on when the background service was restarted from the app or by an update.
 - **Check for updates is honest when it is off.** With update checks turned off it said that you were up to date.
 - **Uninstalling with "Also delete my data" removes your saved keys and sign-ins.** It left them in Windows Credential Manager.
