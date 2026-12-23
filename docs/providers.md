@@ -6,7 +6,7 @@ myBurnRate reads files your AI tools already keep on your computer. It opens the
 
 ## Connecting sources
 
-The app looks for supported tools in their usual folders when it first starts. Most people have nothing to set up. To change something, open **Settings → Sources**.
+The app looks for supported tools in their usual folders when it first starts. Most people have nothing to set up, apart from [one question about limits](#limits-read-with-a-saved-sign-in). To change something, open **Settings → Sources**.
 
 - **Tools on this PC** lists what was found. **Check again** looks once more.
 - **Usage & balance sources** lists every source. Choose **Configure** or **Choose folder**, pick the folder and choose **Check and use this folder**.
@@ -20,9 +20,9 @@ If you set `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `GROK_HOME` or `XDG_DATA_HOME` for
 
 ### Limits read with a saved sign-in
 
-Some tools do not keep their limits in a file. For these the app uses a sign-in that is already on your computer. All five are on by default when the tool is there. Turn them off under **Read limits with a saved sign-in** in **Settings → Sources**, or with the variable.
+Some tools do not keep their limits in a file. For these the app can use a sign-in or command that is already on your computer. A new installation asks first. All five stay off until you say yes in setup, turn on the switch in **Settings → Sources** or set the variable to `1`. An installation updated from 0.6.42 or earlier keeps the ones that were on. The same switch, or `0`, turns one off.
 
-| Switch | What it uses | Contacts | Variable, set to `0` |
+| Switch | What it uses | Contacts | Variable |
 | --- | --- | --- | --- |
 | **Read Z.AI credits with your Coding Plan key** | The key saved by OpenCode or ZCode, `Z_AI_API_KEY`, or the key in `~/.config/glm-acp-agent` | `api.z.ai` | `BURNRATE_ENABLE_ZAI_QUOTA` |
 | **Read OpenCode Go usage with OpenCode's sign-in** | OpenCode's saved sign-in | `opencode.ai` | `BURNRATE_ENABLE_OPENCODE_GO_QUOTA` |
@@ -62,7 +62,7 @@ Keys are kept in the password store of your system, such as Windows Credential M
 | **OpenCode Go** (experimental) | OpenCode's files | 5-hour, weekly and monthly (switch). Every 30 seconds in use, otherwise every 5 minutes | `opencode.ai` |
 | **Muse Code** (experimental) | `~/.local/share/muse` | 5-hour and weekly (switch). Every 30 seconds in use, otherwise every 5 minutes. Meta reports them only for a few hours after you use Muse | `api.meta.ai` |
 | **Grok Build** (experimental) | `~/.grok` | Weekly, from the tool's own log, or the Traycer command (switch) when that is older than 15 minutes. Checked every 30 seconds in use, otherwise every 5 minutes | Nothing. Traycer contacts its own service |
-| **Antigravity** (experimental) | The open Antigravity app on this computer, and conversations started in T3 Code under `~/.t3` | The `agy` command (switch), every 5 minutes. With the switch off, the open Antigravity app | `127.0.0.1`. `agy` contacts Google |
+| **Antigravity** (experimental) | The open Antigravity app on this computer, and conversations started in T3 Code under `~/.t3` | The `agy` command (switch), every 5 minutes, or the open Antigravity app when `agy` gives nothing | `127.0.0.1`. `agy` contacts Google |
 | **GitHub Copilot CLI** (experimental) | `~/.copilot/session-state` | None | Nothing |
 | **Qoder** (experimental) | `~/.qoder/projects` | None | Nothing |
 | **MiniMax Agent** (experimental) | `~/.minimax/v2/sqlite` | None | Nothing |

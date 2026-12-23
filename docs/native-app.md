@@ -42,7 +42,7 @@ A **gap** is the time between running out and the refill.
 
 **Availability** shows your tools on one time line for 4 hours, 36 hours or 7 days. Blue means the tool has room. Grey means it is out. Point at a line to read a moment. The button beside the ranges shows every tool.
 
-**Other tools** lists what the rest have left now, in 1 hour and in 4 hours. Drag to change the order, or press Alt+Up and Alt+Down.
+**Other tools** lists what the rest have left now, in 1 hour and in 4 hours. Drag to change the order, or press Alt+Up and Alt+Down. **Not on** means the app has not asked for that limit, because it needs [your OK](providers.md#limits-read-with-a-saved-sign-in) first.
 
 Select any tool for its limits, reset times and models.
 

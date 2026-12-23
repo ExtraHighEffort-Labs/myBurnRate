@@ -15,8 +15,8 @@ You need Windows 10 or 11 on an x64 PC. You do not need administrator rights.
 
 The window opens on **Get started** and looks for your AI tools. It reads the files they already keep on this PC.
 
-- **Tools found.** The list shows each tool and whether its limit can be read. There is nothing else to set up. Choose **Done**. Usage appears in about a minute.
-- **Limits.** **Read limits with a saved sign-in** lists the readings that use another tool's sign-in or command. They are on when that tool is installed. Turn off any you do not want.
+- **Tools found.** The list shows each tool and whether its limit can be read. Choose **Done**. Usage appears in about a minute.
+- **One question, if you use Z.AI, OpenCode, Muse Code, `agy` or Traycer.** Setup asks whether to show how much is left of those plans too. For that it uses a sign-in or command the tool already has, so nothing happens until you say yes. Choose **Turn on all**, choose **Keep them off**, or use the switch of a single tool. You can change it later in **Settings → Sources**. [What each one reads and contacts](privacy.md#plan-checks)
 - **Nothing found.** Install one of the [supported tools](providers.md), use it once and choose **Check again**. If your tool keeps its files somewhere else, choose **Choose a folder**. To look around first, choose **See it with sample data**.
 
 A forecast needs at least two readings of a limit, taken a minute or more apart. If a tool shows **No pace forecast yet**, keep working and look again later.
@@ -98,7 +98,7 @@ Sample data is made up. This mode does not read your tools or record any usage.
 
 ## macOS and Linux
 
-For now, macOS and Linux get a basic window. It shows tokens and API value by tool and model. It has no limits, forecasts, backup suggestions, Plans or mini monitor. Those need Windows. Its background service still asks for your limits with saved sign-ins. [How to turn that off](privacy.md#on-by-default)
+For now, macOS and Linux get a basic window. It shows tokens and API value by tool and model. It has no limits, forecasts, backup suggestions, Plans or mini monitor. Those need Windows. A new installation does not ask any provider for your limits. One updated from 0.6.42 or earlier goes on asking until you turn it off. [How to change that](privacy.md#plan-checks)
 
 > [!WARNING]
 > Do not run `pip install burnrate`. On PyPI that name belongs to another project. myBurnRate is only on GitHub Releases.

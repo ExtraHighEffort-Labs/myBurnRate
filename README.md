@@ -93,12 +93,12 @@ There is no myBurnRate account to create, and the app has no analytics or teleme
 | --- | --- | --- |
 | Update check, to GitHub | Shortly after start, then daily | `BURNRATE_NO_UPDATE_CHECK=1` |
 | Public price list, from GitHub | Every 15 minutes | `BURNRATE_NO_PRICE_FEED=1` |
-| A request for your limits, to Z.AI, OpenCode or Muse Code | If that tool saved a sign-in on your computer. The request carries it | **Settings → Sources** |
-| The same, through the `agy` or Traycer command | If it is installed. The command uses its own sign-in | **Settings → Sources** |
+| A request for your limits, to Z.AI, OpenCode or Muse Code | Only after you say yes in setup or **Settings → Sources**. The request carries the sign-in that tool saved on your computer | **Settings → Sources** |
+| The same, through the `agy` or Traycer command | Only after you say yes. The command uses its own sign-in | **Settings → Sources** |
 | Balances, organization usage and sync | Only after you set them up | Disconnect or sign out in **Settings** |
 | Diagnostic data, to Microsoft | While the window is open. It comes from WebView2, the Windows part that draws the window | [Partly, in Windows](docs/privacy.md#the-window) |
 
-The names starting with `BURNRATE_` go in the app's settings file: [how to set one](docs/configuration.md#set-a-variable). On macOS and Linux, [the other checks are turned off there too](docs/privacy.md#on-by-default).
+The names starting with `BURNRATE_` go in the app's settings file: [how to set one](docs/configuration.md#set-a-variable). If you updated from 0.6.42 or earlier, the limit requests you had [stay on](docs/privacy.md#plan-checks).
 
 For Claude Code and Codex it reads limits those tools already save. It never reads your Claude sign-in. [Everything it reads and sends](docs/privacy.md) · [Security policy](SECURITY.md)
 

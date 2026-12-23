@@ -28,10 +28,11 @@ myBurnRate has no analytics and does not send usage records unless the user conn
 
 - **Prices.** The app downloads a price list from GitHub every 15 minutes. It sends its version. `BURNRATE_NO_PRICE_FEED=1` turns this off.
 - **Updates.** An installed Windows copy asks GitHub for the latest version after start and then daily. It sends its version. It installs nothing until the user presses a button. `BURNRATE_NO_UPDATE_CHECK=1` turns this off.
-- **Plan limits.** If the user has Z.AI, OpenCode Go or Muse Code set up, the app asks that provider how much of the plan is left. It uses the sign-in that tool saved on the computer. If the `agy` or `traycer` command is installed, the app runs it for the same purpose, with that command's own sign-in. These five checks are on by default. Each has a switch in **Settings → Sources**.
 - **Microsoft WebView2.** Windows' own browser component draws the window. It can send diagnostic data and SmartScreen checks to Microsoft.
 
 These happen only after the user sets them up: sync to a server the user chooses, and balance or cost checks with a key the user adds.
+
+**Plan limits** need the user's yes on a new installation. The app can ask Z.AI, OpenCode Go or Muse Code how much of the plan is left, with the sign-in that tool saved on the computer. It can also run the `agy` or `traycer` command for the same purpose, with that command's own sign-in. Setup asks once, and each of the five has a switch in **Settings → Sources**. An installation updated from 0.6.42 or earlier, where they were on, keeps them on.
 
 The [privacy page](privacy.md#what-leaves-your-computer) lists every address, what is sent and how to stop it. The installer puts nothing outside the user's own account. [How to remove everything](privacy.md#how-to-wipe).
 

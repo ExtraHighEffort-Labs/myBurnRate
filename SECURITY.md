@@ -80,7 +80,8 @@ A change that breaks one of these is a security bug.
 - **No conversations are kept.** The app reads usage out of session files without saving prompts, replies, reasoning, diffs, attachments, code or tool calls. A running session is saved with a fixed tool label or a name the person typed. Names a tool made from a prompt are dropped. Set `BURNRATE_HIDE_LOCAL_TITLES=1` to save only the fixed label. Synced sessions always carry the fixed label.
 - **Keys stay out of the database and API answers.** Keys added in the app go to Windows Credential Manager, macOS Keychain or Secret Service. Keys in `.env` are plain text in that file. Known key formats are removed from saved error messages.
 - **Private data folder.** On Windows only the user, the system and administrators have access. On macOS and Linux the folder is `0700`.
-- **Known addresses only.** Requests that carry a key use HTTPS, a fixed list of addresses, timeouts and no proxy settings. They do not follow redirects. Plan checks for Z.AI, OpenCode Go and Muse reuse a sign-in that tool saved. The `agy` and `traycer` commands use their own. All five are on by default and can be turned off. The [privacy page](docs/privacy.md#what-leaves-your-computer) lists every address.
+- **Another tool's sign-in needs a yes.** On a new installation, none of these five checks reads a sign-in, starts a command or sends a request before the person turns it on. Installations from 0.6.42 or earlier keep the checks that were on. An unanswered question is never treated as a yes.
+- **Known addresses only.** Requests that carry a key use HTTPS, a fixed list of addresses, timeouts and no proxy settings. They do not follow redirects. Plan checks for Z.AI, OpenCode Go and Muse reuse a sign-in that tool saved. The `agy` and `traycer` commands use their own. The [privacy page](docs/privacy.md#what-leaves-your-computer) lists every address.
 
 ### Updates and starting the app
 

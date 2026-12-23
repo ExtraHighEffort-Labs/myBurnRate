@@ -13,7 +13,7 @@ This project is licensed under Apache-2.0.
 
 - **A calmer first start.** Setup lists only the tools it found, reads each limit, and stays until you choose Done. If it finds none, you can check again, choose a folder or open sample data.
 - **Sample data** opens from setup. The installer also adds **myBurnRate (sample data)** to the Start menu. An update inside the app does not add it.
-- **Switches** in **Settings → Sources** for the `agy` and Traycer commands. myBurnRate starts them when they are installed, and there was no way to turn that off.
+- **Switches** in **Settings → Sources** for the `agy` and Traycer commands. Up to 0.6.42 the app started them when they were installed, and there was no way to turn that off.
 - **A clear message when Microsoft Edge WebView2 is missing**, with a link to get it and a button for the basic window. An empty window opened before.
 - The Windows app includes the licences of everything it contains, in `THIRD_PARTY_LICENSES.txt`.
 
@@ -46,6 +46,7 @@ This project is licensed under Apache-2.0.
 
 ### Changed
 
+- **A new installation asks before it uses another tool's sign-in or command.** The plan checks for Z.AI, OpenCode Go, Muse, `agy` and Traycer started seconds after the first start, before setup was finished. Setup now asks once, with one button for yes and one for no. Until you say yes, no sign-in is read for them, no command runs and nothing is sent. **If you update, nothing changes:** what was on stays on. Limits that Claude Code, Codex and Grok save on your computer appear without a question. On macOS and Linux, a new installation makes these checks only if you [set a variable](docs/configuration.md#limits-and-accounts).
 - **The app is called myBurnRate everywhere you see it.** Windows, notifications and the tray still said BURNRATE. Folders, settings and the `burnrate` command keep their names, so nothing moves.
 - **Hub owners:** the maintainer's own server check is no longer built in. If you run a check before a hub restarts, set `BURNRATE_HUB_PREFLIGHT` to its path or pass `--preflight`. `scripts/deploy-prod.ps1 -DeployHub` now needs `-HubHost`.
 - myBurnRate Cloud is offered only when its address is set or an account already exists. Self-hosted sync has not changed.
