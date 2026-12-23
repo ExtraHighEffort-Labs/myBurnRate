@@ -203,8 +203,8 @@ def seed(database_path: Path, *, now: datetime | None = None, days: int = 30) ->
 
 
 AGENTS = (
-    ("claude:demo-live-1", "Claude Code · northwind-web", "claude-opus-5-5"),
-    ("codex:demo-live-2", "Codex · contoso-api", "gpt-6.1-sol"),
+    ("claude:demo-live-1", "Claude Code", "claude-opus-5-5"),
+    ("codex:demo-live-2", "Codex", "gpt-6.1-sol"),
 )
 
 

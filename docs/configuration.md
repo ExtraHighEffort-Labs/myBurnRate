@@ -55,7 +55,7 @@ All optional keys are empty by default (copy `.env.example` to `.env` if needed;
 | `BURNRATE_NO_UPDATE_CHECK` | Set `1` to disable automatic and manual GitHub update checks |
 | `BURNRATE_WEBVIEW_LOW_MEMORY` | Set `0` to opt out of WebView2 low-memory browser flags and native memory management for hidden windows |
 | `BURNRATE_WEBVIEW_GPU` | Set `1` before opening the desktop to keep WebView2’s graphics acceleration defaults. The standard low-memory mode uses software rendering to save RAM. Existing graphics switches take precedence. |
-| `BURNRATE_HIDE_LOCAL_TITLES` | Set `1` to store fixed tool labels instead of session titles in local `agent_runs` |
+| `BURNRATE_HIDE_LOCAL_TITLES` | Set `1` to store only fixed tool labels in local `agent_runs`. By default a session keeps its name only when you typed it yourself in Grok Build (`/rename`) or Traycer |
 | `BURNRATE_HUB_URL` | Hub origin override (takes precedence over build-time `spend_app/_build_config.py`) |
 | `BURNRATE_CENTRAL_SERVER` | Set `1` to run as a self-hosted central hub |
 | `BURNRATE_SETUP_TOKEN` | One-time token authorizing first-owner registration on a self-hosted hub |

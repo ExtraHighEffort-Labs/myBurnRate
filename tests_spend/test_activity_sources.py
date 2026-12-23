@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from spend_app import limits
 from spend_app.adapters import PROVIDERS as ADAPTER_PROVIDERS
 from spend_app.adapters import REGISTRY as ADAPTER_REGISTRY
+from spend_app.db import connect
 from spend_app.limits import (
     _antigravity_active_sessions,
     _codex_active_sessions,
@@ -22,7 +23,7 @@ from spend_app.providers import (
     STABILITIES,
     capability_reports,
 )
-from spend_app.quotas import agent_run_records
+from spend_app.quotas import agent_run_records, poll_activity
 
 
 def test_codex_activity_uses_in_progress_turns_and_rejects_stale_or_archived(tmp_path) -> None:
@@ -62,7 +63,6 @@ def test_codex_activity_uses_in_progress_turns_and_rejects_stale_or_archived(tmp
     assert sessions == [
         {
             "sessionId": "current",
-            "title": "Current Codex task",
             "model": "gpt-5.6-sol",
             "startedAt": "2026-09-04T11:59:00Z",
             "lastSeenAt": "2026-09-04T11:59:55Z",
@@ -70,7 +70,7 @@ def test_codex_activity_uses_in_progress_turns_and_rejects_stale_or_archived(tmp
     ]
     records = agent_run_records({"codexSessions": sessions})
     assert [(row.id, row.name, row.model_key, row.state) for row in records] == [
-        ("codex:current", "Current Codex task", "gpt-5.6-sol", "live")
+        ("codex:current", "Codex", "gpt-5.6-sol", "live")
     ]
 
 
@@ -115,7 +115,6 @@ def test_zcode_activity_uses_running_turn_status(tmp_path) -> None:
     assert _zcode_active_sessions(path, now=now) == [
         {
             "sessionId": "session-1:turn-1",
-            "title": "Live ZCode task",
             "model": "zcode:glm-5.3-flash",
             "startedAt": "2026-09-04T11:59:00Z",
             "lastSeenAt": "2026-09-04T11:59:59Z",
@@ -155,7 +154,6 @@ def test_antigravity_activity_requires_busy_status_and_reads_model(monkeypatch) 
     assert _antigravity_active_sessions(now=now) == [
         {
             "sessionId": "busy",
-            "title": "Live Antigravity task",
             "model": "antigravity:gemini-3.8-flash",
             "startedAt": "2026-09-04T11:58:00Z",
             "lastSeenAt": "2026-09-04T11:59:59Z",
@@ -246,12 +244,132 @@ def test_claude_activity_requires_an_unfinished_recent_turn(tmp_path) -> None:
     assert _claude_active_sessions(tmp_path, now=now) == [
         {
             "sessionId": "live-session",
-            "title": "Live Claude task",
             "model": "claude-fable-5-1",
             "startedAt": "2026-09-04T11:59:00Z",
             "lastSeenAt": "2026-09-04T11:59:55Z",
         }
     ]
+
+
+def _write_sqlite(path, script: str, rows: dict[str, list[tuple]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(path)
+    try:
+        connection.executescript(script)
+        for table, values in rows.items():
+            connection.executemany(f"INSERT INTO {table} VALUES({','.join('?' * len(values[0]))})", values)
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def test_no_prompt_or_generated_title_reaches_the_database(tmp_path, monkeypatch) -> None:
+    """Every field a tool fills from the conversation holds SECRET; SQLite must never see it."""
+    secret = "SYNTHETIC-PROMPT move the invoice table for Example Ltd"
+    now = datetime.now(UTC)
+    seconds = int(now.timestamp())
+    millis = seconds * 1000
+    stamp = now.isoformat().replace("+00:00", "Z")
+    limits.reset_activity_cache()
+    limits._GROK_SESSION_DIRS.clear()
+
+    # Codex: an unnamed thread keeps the prompt in title; Codex saves its start, or a title written from it, as name.
+    _write_sqlite(
+        tmp_path / "state.sqlite",
+        "CREATE TABLE threads(id TEXT PRIMARY KEY,name TEXT,title TEXT,model TEXT,updated_at INTEGER,archived INTEGER)",
+        {"threads": [("unnamed", None, secret, "gpt-5.6-sol", seconds, 0), ("auto", secret[:59], secret, "gpt-5.6-sol", seconds, 0)]},
+    )
+    _write_sqlite(
+        tmp_path / "history.sqlite",
+        "CREATE TABLE thread_turns(thread_id TEXT,status TEXT,started_at INTEGER,completed_at INTEGER)",
+        {"thread_turns": [("unnamed", "inProgress", seconds, None), ("auto", "inProgress", seconds, None)]},
+    )
+    # ZCode: an imported session's title is marked "custom" too, so the source column does not help.
+    _write_sqlite(
+        tmp_path / "zcode.sqlite",
+        """
+        CREATE TABLE session(id TEXT PRIMARY KEY,title TEXT,title_source TEXT,time_updated INTEGER,time_archived INTEGER);
+        CREATE TABLE turn_usage(session_id TEXT,turn_id TEXT,status TEXT,started_at INTEGER,completed_at INTEGER);
+        CREATE TABLE model_usage(session_id TEXT,turn_id TEXT,model_id TEXT,status TEXT,started_at INTEGER);
+        """,
+        {"session": [("z1", secret, "first_input", millis, None), ("z2", secret, "custom", millis, None)],
+         "turn_usage": [("z1", "t", "running", millis, None), ("z2", "t", "running", millis, None)]},
+    )
+    # Claude: a branch is named after the first prompt, a plan slug after its text.
+    (tmp_path / "projects" / "p").mkdir(parents=True)
+    (tmp_path / "projects" / "p" / "c1.jsonl").write_text("\n".join(json.dumps(event) for event in (
+        {"type": "custom-title", "customTitle": secret, "sessionId": "c1"},
+        {"type": "ai-title", "aiTitle": secret, "sessionId": "c1"},
+        {"type": "summary", "summary": secret},
+        {"type": "user", "timestamp": stamp, "sessionId": "c1", "slug": secret, "message": {"role": "user", "content": secret}},
+    )) + "\n", encoding="utf-8")
+    # Grok: both titles come from the conversation until the person runs /rename.
+    grok = tmp_path / "grok" / "project"
+    for session_id, extra in (
+        ("g1", {"generated_title": secret}),
+        ("g2", {"generated_title": "Invoice work", "title_is_manual": True}),
+    ):
+        (grok / session_id).mkdir(parents=True)
+        (grok / session_id / "summary.json").write_text(json.dumps(
+            {"session_summary": secret, "last_recap": secret, "current_model_id": "grok-4.6", **extra}), encoding="utf-8")
+    active = tmp_path / "active_sessions.json"
+    active.write_text(json.dumps([
+        {"session_id": session_id, "pid": 1, "cwd": "C:/Dev/example", "opened_at": stamp} for session_id in ("g1", "g2")
+    ]), encoding="utf-8")
+    # Traycer: the title comes from the first message until the person edits it.
+    turn = [{"body": {"type": "turn.started", "timestamp": millis, "metadata": {"text": secret}}}]
+    _write_sqlite(
+        tmp_path / ".traycer" / "host" / "epic-state" / "epic" / "chat" / "chat.db",
+        "CREATE TABLE chat_projection(chat_id TEXT PRIMARY KEY, through_seq INTEGER, projection_json TEXT, created_at INTEGER, updated_at INTEGER)",
+        {"chat_projection": [
+            (chat_id, 1, json.dumps({"title": title, "isTitleEditedByUser": edited, "lifecycle": {"state": "active"},
+                                     "settings": {"harnessId": "codex", "model": "gpt-5.6"}, "events": turn}), millis, millis)
+            for chat_id, title, edited in (("t1", secret, False), ("t2", "Billing agent", True))
+        ]},
+    )
+    monkeypatch.setattr("spend_app.limits.Path.home", lambda: tmp_path)
+    monkeypatch.setattr(limits, "_traycer_active_agent_ids", lambda *_args, **_kwargs: {"t1", "t2"})
+    monkeypatch.setattr(limits, "_antigravity_rpc_json", lambda method, _payload, **_kwargs: {
+        "trajectorySummaries": {"a1": {"status": "CASCADE_RUN_STATUS_BUSY", "summary": secret, "lastModifiedTime": stamp}}
+    } if method == "GetAllCascadeTrajectories" else {})
+    monkeypatch.delenv("BURNRATE_HIDE_LOCAL_TITLES", raising=False)
+
+    def collect() -> dict:
+        return {
+            **limits._traycer_activity(),
+            "grokSessions": limits._grok_active_sessions(active, tmp_path / "grok", alive=lambda _pid: True),
+            "codexSessions": _codex_active_sessions(tmp_path / "state.sqlite", tmp_path / "history.sqlite"),
+            "claudeSessions": _claude_active_sessions(tmp_path / "projects"),
+            "zcodeSessions": _zcode_active_sessions(tmp_path / "zcode.sqlite"),
+            "antigravitySessions": _antigravity_active_sessions(),
+        }
+
+    def stored(database) -> dict:
+        with connect(database) as connection:
+            names = dict(connection.execute("SELECT id,name FROM agent_runs"))
+            connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        assert secret[:20].encode() not in database.read_bytes()
+        return names
+
+    labels = {
+        "codex:unnamed": "Codex", "codex:auto": "Codex", "zcode:z1:t": "ZCode", "zcode:z2:t": "ZCode",
+        "claude:c1": "Claude Code", "grok:g1": "Grok Build · example", "traycer:t1": "Traycer", "antigravity:a1": "Antigravity",
+    }
+    database = tmp_path / "data" / "spend.db"
+    poll_activity(database, collector=collect)
+    # Only names the tool itself marks as typed by the person are kept.
+    assert stored(database) == {**labels, "grok:g2": "Invoice work", "traycer:t2": "Billing agent"}
+
+    monkeypatch.setenv("BURNRATE_HIDE_LOCAL_TITLES", "1")
+    hidden = tmp_path / "hidden" / "spend.db"
+    poll_activity(hidden, collector=collect)
+    assert stored(hidden) == {**labels, "grok:g1": "Grok Build", "grok:g2": "Grok Build", "traycer:t2": "Traycer"}
+
+    # The rows go as soon as nothing is running.
+    poll_activity(database, collector=dict)
+    assert stored(database) == {}
+    limits.reset_activity_cache()
+    limits._GROK_SESSION_DIRS.clear()
 
 
 def test_provider_capability_vocabulary_is_declared() -> None:

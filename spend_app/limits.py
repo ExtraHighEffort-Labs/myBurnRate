@@ -2002,7 +2002,9 @@ def _grok_active_sessions(
                 if latest_activity < cutoff:
                     continue
                 summary = json.loads((session_dir / "summary.json").read_text(encoding="utf-8"))
-                title = summary.get("session_summary") or None
+                # Grok writes both titles from the conversation until /rename sets title_is_manual.
+                if summary.get("title_is_manual") is True and isinstance(summary.get("generated_title"), str):
+                    title = summary["generated_title"].strip() or None
                 model = summary.get("current_model_id") or None
                 if not isinstance(model, str) or not model.strip():
                     model = None
@@ -2011,9 +2013,9 @@ def _grok_active_sessions(
         sessions.append(
             _session_record(
                 session_id,
-                str(title or f"Grok Build · {folder_name(cwd) or 'session'}"),
                 f"supergrok:{model.strip().lower()}" if model else None,
                 str(opened_at),
+                title=title or f"Grok Build · {folder_name(cwd) or 'session'}",
             )
         )
     return sessions
@@ -2021,12 +2023,21 @@ def _grok_active_sessions(
 
 def _session_record(
     session_id: str,
-    title: str,
     model: str | None,
     started_at: str,
     last_seen_at: str | None = None,
+    *,
+    title: str | None = None,
 ) -> dict:
-    row: dict = {"sessionId": session_id, "title": title, "model": model, "startedAt": started_at}
+    """One live session. Without ``title`` it is stored under its tool's fixed label.
+
+    Pass ``title`` only for a name the person typed. Coding tools fill their own
+    titles with the first prompt or a summary of the conversation, and neither
+    may reach the database.
+    """
+    row: dict = {"sessionId": session_id, "model": model, "startedAt": started_at}
+    if title:
+        row["title"] = title
     if last_seen_at is not None:
         row["lastSeenAt"] = last_seen_at
     return row
@@ -2057,7 +2068,12 @@ def _codex_active_sessions(
     *,
     now: datetime | None = None,
 ) -> list[dict]:
-    """Active Codex turns from the desktop app's read-only projection stores."""
+    """Active Codex turns from the desktop app's read-only projection stores.
+
+    ``threads.title`` is the first prompt. ``threads.name`` is not read either:
+    Codex saves the start of that prompt, or a title written from it, as the name
+    of a thread nobody named, and the row does not say which it is.
+    """
     state_sig = _sqlite_file_sig(state_path)
     history_sig = _sqlite_file_sig(history_path)
     if state_sig is None or history_sig is None:
@@ -2086,24 +2102,23 @@ def _codex_active_sessions(
             rows = []
             for turn in turns:
                 thread = state.execute(
-                    "SELECT id,name,title,model,updated_at,archived FROM threads WHERE id=?",
+                    "SELECT id,model,updated_at,archived FROM threads WHERE id=?",
                     (turn[0],),
                 ).fetchone()
-                if thread is not None and not thread[5]:
-                    rows.append((int(turn[1] or 0), int(thread[4] or 0), str(thread[0]),
-                                 str(thread[1] or thread[2] or "Codex task"), str(thread[3] or "codex")))
+                if thread is not None and not thread[3]:
+                    rows.append((int(turn[1] or 0), int(thread[2] or 0), str(thread[0]), str(thread[1] or "codex")))
             return rows
 
     raw_rows = _cached_sqlite_rows(_CODEX_ACTIVITY_CACHE, (str(state_path), str(history_path)), (state_sig, history_sig), load)
     if raw_rows is None:
         return []
     sessions = []
-    for turn_started, updated_at, thread_id, title, model in raw_rows:
+    for turn_started, updated_at, thread_id, model in raw_rows:
         if turn_started < cutoff or updated_at < cutoff:
             continue
         started_at, last_seen_at = _iso_from_seconds(turn_started), _iso_from_seconds(updated_at)
         if started_at and last_seen_at:
-            sessions.append(_session_record(thread_id, title, model, started_at, last_seen_at))
+            sessions.append(_session_record(thread_id, model, started_at, last_seen_at))
     return _sort_sessions(sessions)
 
 
@@ -2112,7 +2127,11 @@ def _zcode_active_sessions(
     *,
     now: datetime | None = None,
 ) -> list[dict]:
-    """Active ZCode turns from its structured, read-only local metrics DB."""
+    """Active ZCode turns from its structured, read-only local metrics DB.
+
+    ``session.title`` is not read: ZCode fills it with the first prompt, or with
+    a title written from it.
+    """
     sig = _sqlite_file_sig(path)
     if sig is None:
         return []
@@ -2123,7 +2142,7 @@ def _zcode_active_sessions(
         try:
             rows = connection.execute(
                 """
-                SELECT t.session_id,t.turn_id,t.started_at,s.time_updated,s.title,
+                SELECT t.session_id,t.turn_id,t.started_at,s.time_updated,
                        (SELECT model_id FROM model_usage m
                         WHERE m.session_id=t.session_id AND m.turn_id=t.turn_id
                         ORDER BY CASE WHEN m.status='running' THEN 0 ELSE 1 END,
@@ -2136,8 +2155,8 @@ def _zcode_active_sessions(
             ).fetchall()
             return [
                 (str(session_id), str(turn_id), started_at, int(updated_at or 0),
-                 str(title or "ZCode session"), "zcode:" + (str(model or "unknown").strip().lower() or "unknown"))
-                for session_id, turn_id, started_at, updated_at, title, model in rows
+                 "zcode:" + (str(model or "unknown").strip().lower() or "unknown"))
+                for session_id, turn_id, started_at, updated_at, model in rows
             ]
         finally:
             connection.close()
@@ -2146,17 +2165,20 @@ def _zcode_active_sessions(
     if raw_rows is None:
         return []
     sessions = []
-    for session_id, turn_id, started_at, updated_at, title, model_key in raw_rows:
+    for session_id, turn_id, started_at, updated_at, model_key in raw_rows:
         if updated_at < cutoff_ms:
             continue
         started, last_seen = _iso_from_millis(started_at), _iso_from_millis(updated_at)
         if started and last_seen:
-            sessions.append(_session_record(f"{session_id}:{turn_id}", title, model_key, started, last_seen))
+            sessions.append(_session_record(f"{session_id}:{turn_id}", model_key, started, last_seen))
     return _sort_sessions(sessions)
 
 
 def _antigravity_active_sessions(*, now: datetime | None = None) -> list[dict]:
-    """Busy Antigravity trajectories from its read-only localhost RPC."""
+    """Busy Antigravity trajectories from its read-only localhost RPC.
+
+    A trajectory's ``summary`` describes the conversation, so it is not kept.
+    """
     current = (now or datetime.now(UTC)).astimezone(UTC)
     cutoff = current.timestamp() - LOCAL_ACTIVITY_MAX_AGE_SECONDS
     try:
@@ -2182,7 +2204,6 @@ def _antigravity_active_sessions(*, now: datetime | None = None) -> list[dict]:
             if last_seen_epoch < cutoff:
                 continue
             started = str(summary.get("createdTime") or last_seen)
-            title = summary.get("summary")
             model_key = "antigravity"
             try:
                 detail = _antigravity_rpc_json(
@@ -2200,15 +2221,7 @@ def _antigravity_active_sessions(*, now: datetime | None = None) -> list[dict]:
                         break
             except (OSError, ValueError, httpx.HTTPError, RuntimeError):
                 pass
-            sessions.append(
-                _session_record(
-                    str(trajectory_id),
-                    str(title if isinstance(title, str) and title.strip() else "Antigravity session"),
-                    model_key,
-                    started,
-                    last_seen,
-                )
-            )
+            sessions.append(_session_record(str(trajectory_id), model_key, started, last_seen))
         return _sort_sessions(sessions)
     except (OSError, ValueError, httpx.HTTPError, RuntimeError):
         return []
@@ -2223,6 +2236,9 @@ def _claude_active_sessions(
 
     Only event envelopes in the tail are inspected. Message text, tool input,
     tool output, and attachments are neither read into the result nor stored.
+    ``customTitle`` and ``slug`` are left alone too: Claude Code names a branch
+    after the first prompt and a plan after its text, and both look the same here
+    as a name typed with /rename.
     """
     if not projects_dir.is_dir():
         return []
@@ -2349,8 +2365,6 @@ def _claude_active_sessions(
             active_started = None
             last_seen = None
             model = None
-            slug = None
-            title = None
             session_id = path.stem
             for line in lines:
                 try:
@@ -2358,13 +2372,9 @@ def _claude_active_sessions(
                 except json.JSONDecodeError:
                     continue
                 event_type = event.get("type")
-                if event_type == "custom-title" and event.get("customTitle"):
-                    title = str(event["customTitle"])
-                    continue
                 timestamp = event.get("timestamp")
                 if timestamp:
                     last_seen = str(timestamp)
-                slug = event.get("slug") or slug
                 session_id = str(event.get("sessionId") or session_id)
                 if event_type == "user" and timestamp:
                     if not active:
@@ -2392,7 +2402,6 @@ def _claude_active_sessions(
                     parsed = (
                         last_seen_epoch,
                         session_id,
-                        title or (str(slug).replace("-", " ").title() if slug else "Claude Code task"),
                         str(model or "claude-code"),
                         active_started,
                         last_seen,
@@ -2401,10 +2410,10 @@ def _claude_active_sessions(
                 _lru_put(_CLAUDE_ACTIVITY_CACHE, cache_key, (size, mtime_ns, parsed), 128)
         if parsed is None:
             continue
-        last_seen_epoch, session_id, title, model, active_started, last_seen = parsed
+        last_seen_epoch, session_id, model, active_started, last_seen = parsed
         if last_seen_epoch < cutoff:
             continue
-        sessions.append(_session_record(session_id, title, model, active_started, last_seen))
+        sessions.append(_session_record(session_id, model, active_started, last_seen))
     return _sort_sessions(sessions)
 
 
@@ -2510,7 +2519,8 @@ def _projection_lifecycle(projection: dict) -> dict | None:
         return None
     lifecycle = projection.get("lifecycle")
     return {
-        "title": projection.get("title") or "Untitled agent",
+        # Traycer writes this title from the first message until the person edits it.
+        "title": projection.get("title") if projection.get("isTitleEditedByUser") is True else None,
         "parentChatId": projection.get("parentChatId"),
         "lifecycleState": lifecycle.get("state") if isinstance(lifecycle, dict) else None,
         "lastLifecycle": last_lifecycle,
@@ -2532,7 +2542,7 @@ def _activity_from_lifecycle(
     last_usage_ms = int(summary.get("lastUsageMs") or 0)
     record = {
         "chatId": str(chat_id),
-        "title": summary.get("title") or "Untitled agent",
+        "title": summary.get("title"),
         "parentChatId": summary.get("parentChatId"),
         "harness": last_lifecycle.get("harness") or "unknown",
         "model": last_lifecycle.get("model") or "unknown",
