@@ -229,7 +229,7 @@ def test_desktop_bridge_public_method_allowlist_and_removed_setup_routes(
         "set_auto_fade", "set_close_to_tray", "set_close_to_tab", "set_glass_window",
         "set_hide_from_taskbar", "set_hud_density", "set_hud_mini",
         "set_idle_opacity", "set_low_quota_alerts", "set_notification_kind",
-        "set_pill_limit", "set_quick_peek_hotkey", "set_setup_consent", "set_theme",
+        "set_pill_limit", "set_quick_peek_hotkey", "set_setup_consent", "set_setup_consents", "set_theme",
         "set_topmost", "set_ui_busy", "share_backups", "show_recovery_file", "show_tab", "sign_in", "sign_out",
         "trigger_sync", "update_summary",
     }

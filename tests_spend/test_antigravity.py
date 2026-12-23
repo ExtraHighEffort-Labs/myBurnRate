@@ -450,7 +450,7 @@ def test_agy_switch_off_starts_no_process_and_on_reads_again(tmp_path, monkeypat
         return {sample.limit_key: sample for sample in samples}
 
     try:
-        assert poll()["gemini-5h"].pct == pytest.approx(1.3)  # on by default
+        assert poll()["gemini-5h"].pct == pytest.approx(1.3)  # on without a value, after an update
         assert marker.read_text() == "xxx"  # --version, usage --help, usage --json
 
         for value in ("0", "false", "OFF"):

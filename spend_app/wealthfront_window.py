@@ -379,6 +379,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             "dismissedPlans": list(self._dismissed_plans),
             "primaryTool": self._primary_tool,
             "demo": self._demo,
+            "setupOpen": self._setup_open(),
             "theme": self._theme,
             "closeToTray": self._close_to_tray,
             "closeToTab": self._close_to_tab,
@@ -393,6 +394,21 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             "hudDensity": self._hud_density,
             "quickPeekHotkey": self.hotkey_state(),
         }
+
+    def _setup_open(self) -> bool:
+        """Whether a new installation still has to finish setup, and with it the question about plan checks."""
+        from spend_app.db import connect_readonly
+        from spend_app.integration_policy import asks_first
+        from spend_app.setup_wizard import read_setup_state
+
+        db_path = self._db_path()
+        if self._demo or db_path is None or not asks_first():
+            return False
+        try:
+            with connect_readonly(db_path, busy_timeout_ms=1000) as connection:
+                return not read_setup_state(connection).get("completed")
+        except (OSError, sqlite3.Error):
+            return True  # the service has not made the database yet
 
     # -- theme -------------------------------------------------------------
 

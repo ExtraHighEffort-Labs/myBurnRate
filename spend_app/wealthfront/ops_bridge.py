@@ -191,16 +191,21 @@ class _OpsBridgeMixin:
         )
 
     def set_setup_consent(self, key: str, enabled: bool) -> dict:
+        return self.set_setup_consents({key: enabled})
+
+    def set_setup_consents(self, switches: dict) -> dict:
+        """Turn several plan checks on or off in one go: the answer to the question in setup."""
         if self._demo:
             return {"ok": False, "error": "Settings changes are disabled in demo mode."}
-        clean_key = str(key or "").strip()
-        if not clean_key:
+        changes = {
+            str(key or "").strip(): bool(enabled)
+            for key, enabled in (switches.items() if isinstance(switches, dict) else ())
+        }
+        if not changes or "" in changes:
             return {"ok": False, "error": "Choose a setting to change."}
 
         def _run():
-            res = self._client.request(
-                "/api/setup/consent", {"switches": {clean_key: bool(enabled)}}
-            )
+            res = self._client.request("/api/setup/consent", {"switches": changes})
             return {
                 "ok": True,
                 "consent": res.get("consent") or [],

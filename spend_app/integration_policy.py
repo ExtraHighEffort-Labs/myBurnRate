@@ -4,17 +4,21 @@ Every credential-bearing or network lane is classified BEFORE any credential
 is read or any request is transmitted:
 
 - ``local`` — passive local files/stores and provider-emitted snapshots, and
-  the two command-line tools BURNRATE starts (``agy`` and Traycer). Permitted
-  unless the lane names a switch and that switch says no. The two tools contact
-  their own servers with their own sign-ins, which BURNRATE never reads.
+  the two command-line tools BURNRATE starts (``agy`` and Traycer). Files are
+  permitted; the two tools need their switch. They contact their own servers
+  with their own sign-ins, which BURNRATE never reads.
 - ``configured`` — a dedicated API credential the user explicitly configured
   for this application (admin keys in the BURNRATE environment). Permitted
   when the credential exists; documented interface only.
 - ``opt-in-native`` — quota reads using credentials stored by another tool.
-  The desktop service and CLI load the same per-user switches via
-  ``config.load_user_env`` and enable Z.AI, OpenCode Go and Muse by default.
-  Setup shows these switches and persists changes in the per-user ``.env``.
+  Setup asks for them and Settings persists changes in the per-user ``.env``.
   These requests identify as BURNRATE. Claude's sign-in is never reused.
+
+The three native lanes, ``agy`` and Traycer are the plan checks. On a new
+installation a plan check waits: without a yes nothing of the tool's sign-in is
+read, nothing is started and nothing is sent. An installation from 0.6.42 or
+earlier keeps them on unless they were turned off. ``config.load_user_env``
+tells the two apart for the service, the CLI and the desktop app.
 
 Policy is checked by :func:`authorize` before collectors touch credentials;
 a denied lane returns an actionable reason and never performs I/O.
@@ -25,6 +29,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from enum import Enum
+
+from spend_app.config import PLAN_CHECKS_ENV
 
 APP_IDENTITY = "burnrate"
 
@@ -42,7 +48,8 @@ class LanePolicy:
     description: str
     allowed_hosts: tuple[str, ...] = ()
     consent_env: str | None = None
-    default_enabled: bool = False
+    # A plan check: it borrows another tool's sign-in or command, so a new installation asks first.
+    plan_check: bool = False
 
 
 # Shipped lane registry. Hosts are exact suffix allowlists; a lane must never
@@ -68,7 +75,7 @@ LANES: dict[str, LanePolicy] = {
         Lane.LOCAL,
         "Invokes the locally installed Traycer CLI for provider quota snapshots.",
         consent_env="BURNRATE_ENABLE_TRAYCER_CLI",
-        default_enabled=True,
+        plan_check=True,
     ),
     "antigravity_cli": LanePolicy(
         "antigravity_cli",
@@ -76,7 +83,7 @@ LANES: dict[str, LanePolicy] = {
         "Runs `agy usage --json` for the Antigravity quota windows. agy contacts "
         "Google with its own sign-in.",
         consent_env="BURNRATE_ENABLE_AGY_QUOTA",
-        default_enabled=True,
+        plan_check=True,
     ),
     "antigravity_quota_rpc": LanePolicy(
         "antigravity_quota_rpc",
@@ -92,7 +99,7 @@ LANES: dict[str, LanePolicy] = {
         "Muse Code session token.",
         allowed_hosts=("api.meta.ai",),
         consent_env="BURNRATE_ENABLE_MUSE_QUOTA",
-        default_enabled=True,
+        plan_check=True,
     ),
     "openrouter_credits": LanePolicy(
         "openrouter_credits",
@@ -126,6 +133,7 @@ LANES: dict[str, LanePolicy] = {
         "Z.AI quota endpoint reusing the Coding Plan key stored by OpenCode, ZCode or glm-acp-agent.",
         allowed_hosts=("api.z.ai",),
         consent_env="BURNRATE_ENABLE_ZAI_QUOTA",
+        plan_check=True,
     ),
     "opencode_go_quota": LanePolicy(
         "opencode_go_quota",
@@ -133,15 +141,48 @@ LANES: dict[str, LanePolicy] = {
         "OpenCode Go usage endpoint reusing the OpenCode Console key stored by OpenCode.",
         allowed_hosts=("opencode.ai",),
         consent_env="BURNRATE_ENABLE_OPENCODE_GO_QUOTA",
+        plan_check=True,
     ),
 }
 
 # Every opt-in lane has its switch there (setup_checks.CONSENT_SWITCHES).
-_DISABLED_REASON = "Turned off. Switch it on in Settings → Sources."
+OFF_REASON = "Turned off. Switch it on in Settings → Sources."
+WAITING_REASON = "Waiting for your OK. Turn it on in Settings → Sources."
+_YES, _NO = {"1", "true", "yes", "on"}, {"0", "false", "no", "off"}
 
 
 class PolicyDenied(PermissionError):
     """Raised before any credential read or network transmission."""
+
+
+def asks_first(environ: dict[str, str] | None = None) -> bool:
+    """Whether a plan check without a value of its own waits here for the person's yes.
+
+    Only an installation that is known to be from 0.6.42 or earlier does not ask.
+    """
+    source = environ if environ is not None else os.environ
+    return source.get(PLAN_CHECKS_ENV, "").strip().lower() != "on"
+
+
+def check_state(lane_key: str, *, environ: dict[str, str] | None = None) -> str:
+    """A plan check is "on", "off", or "waiting" when nobody has answered yet."""
+    policy = LANES[lane_key]
+    source = environ if environ is not None else os.environ
+    value = source.get(policy.consent_env or "")
+    answer = (value or "").strip().lower()
+    if answer in _YES:
+        return "on"
+    if answer in _NO:
+        return "off"
+    if asks_first(source):
+        return "waiting"
+    # Up to 0.6.42 a value that is neither left agy and Traycer on and turned the other three off.
+    return "on" if value is None or policy.lane is Lane.LOCAL else "off"
+
+
+def hands_off(lane_key: str, *, environ: dict[str, str] | None = None) -> bool:
+    """No yes on an installation that asks first, so not even what stays on this PC is looked at."""
+    return asks_first(environ) and check_state(lane_key, environ=environ) != "on"
 
 
 def authorize(lane_key: str, *, environ: dict[str, str] | None = None) -> tuple[bool, str | None]:
@@ -153,26 +194,24 @@ def authorize(lane_key: str, *, environ: dict[str, str] | None = None) -> tuple[
     policy = LANES.get(lane_key)
     if policy is None:
         return False, f"unknown integration lane: {lane_key}"
+    if policy.plan_check:
+        state = check_state(lane_key, environ=environ)
+        if state == "on":
+            return True, None
+        if state == "waiting":
+            return False, WAITING_REASON
+        if policy.lane is Lane.LOCAL:
+            return False, "Turned off in Settings → Sources (" + str(policy.consent_env) + "=0)."
+        return False, OFF_REASON
     if policy.lane is Lane.LOCAL and policy.consent_env:
         source = environ if environ is not None else os.environ
-        value = source.get(policy.consent_env, "").strip().lower()
-        if policy.default_enabled:
-            enabled = value not in {"0", "false", "no", "off"}
-            return enabled, None if enabled else "Turned off in Settings → Sources (" + policy.consent_env + "=0)."
-        enabled = value in {"1", "true", "yes", "on"}
+        enabled = source.get(policy.consent_env, "").strip().lower() in _YES
         return enabled, None if enabled else "Optional status-line snapshot is disabled. Enable " + policy.consent_env + " explicitly to use it."
     if policy.lane is Lane.LOCAL:
         return True, None
     if policy.lane is Lane.CONFIGURED:
         return True, None
-    env = policy.consent_env
-    if env is None:
-        return False, "no consent path is defined for this lane"
-    source = environ if environ is not None else os.environ
-    consent = source.get(env, "1" if policy.default_enabled else "").strip().lower()
-    if consent in {"1", "true", "yes", "on"}:
-        return True, None
-    return False, _DISABLED_REASON
+    return False, "no consent path is defined for this lane"
 
 
 def require(lane_key: str, *, environ: dict[str, str] | None = None) -> None:

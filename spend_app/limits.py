@@ -41,7 +41,7 @@ from spend_app.adapters.local_common import sqlite_read_only, folder_name
 from spend_app.adapters.traycer_local import projection_index, settings_candidates
 from spend_app.connection_paths import source_files as _DEFAULT_CP_SOURCE_FILES
 from spend_app.db import connect
-from spend_app.integration_policy import PolicyDenied, authorize, identity_headers, require
+from spend_app.integration_policy import PolicyDenied, authorize, hands_off, identity_headers, require
 from spend_app.platform_paths import app_support_dir, process_command_lines
 from spend_app.platform_paths import executable as platform_executable
 
@@ -394,7 +394,7 @@ def _reset_antigravity_quota_state() -> None:
 
 
 def agy_quota_enabled() -> bool:
-    """Whether BURNRATE may start the ``agy`` command (default: on)."""
+    """Whether BURNRATE may start the ``agy`` command."""
     return authorize("antigravity_cli")[0]
 
 
@@ -708,6 +708,8 @@ def _antigravity_failure(status: str, detail: str) -> dict:
 
 
 def _antigravity_limits_probe() -> dict:
+    if hands_off("antigravity_cli"):
+        return _antigravity_failure("unavailable", authorize("antigravity_cli")[1])
     state, windows = "unsupported", []
     try:
         require("antigravity_cli")
@@ -1515,6 +1517,8 @@ def _opencode_go_keys(database: Path | None = None) -> list[str]:
     ``database`` names an extra profile's store; only the default profile
     also takes ``OPENCODE_API_KEY``.
     """
+    if hands_off("opencode_go_quota"):
+        return []
     keys = [_opencode_credential("opencode", database)]
     from spend_app.providers import default_opencode_database
 
@@ -1530,10 +1534,23 @@ def _opencode_go_keys(database: Path | None = None) -> list[str]:
     return list(dict.fromkeys(key for key in keys if key))
 
 
+def _opencode_store_exists(database: Path | None = None) -> bool:
+    """Whether OpenCode has a store that can hold a sign-in. Nothing in it is opened."""
+    from spend_app.providers import default_opencode_database
+
+    path = Path(database) if database is not None else default_opencode_database()
+    try:
+        return path.is_file() or (path.parent / "auth.json").is_file()
+    except OSError:
+        return False
+
+
 def _opencode_go_limits_uncached(database: Path | None = None, *, provider_key: str = "opencode-go") -> dict:
     allowed, reason = authorize("opencode_go_quota")
     if not allowed:
-        return _limit_result(provider_key, "OpenCode Go", "unavailable", reason, plan="Go")
+        # An installation that asks first says why there is no reading; an earlier one never had a card here.
+        says_why = hands_off("opencode_go_quota") and _opencode_store_exists(database)
+        return _limit_result(provider_key, "OpenCode Go", "waiting" if says_why else "unavailable", reason, plan="Go")
     keys = _opencode_go_keys(database) if database is not None else _opencode_go_keys()
     if not keys:
         return _limit_result(provider_key, "OpenCode Go", "absent", "No OpenCode Console or Go key was found.", plan="Go")
@@ -1763,8 +1780,12 @@ def _traycer_profile_rate_limits(harness: str) -> dict:
 
 
 def traycer_cli_enabled(environ=None) -> bool:
-    """Whether experimental Traycer CLI process spawns are permitted (default: on)."""
+    """Whether experimental Traycer CLI process spawns are permitted."""
     return authorize("traycer_profile", environ=environ)[0]
+
+
+def traycer_cli_path() -> Path:
+    return Path.home() / ".traycer" / "cli" / "bin" / platform_executable("traycer")
 
 
 def _require_traycer_cli() -> None:
@@ -1782,7 +1803,7 @@ def _run_traycer_cli(
     empty_msg: str,
 ) -> dict:
     _require_traycer_cli()
-    executable = Path.home() / ".traycer" / "cli" / "bin" / platform_executable("traycer")
+    executable = traycer_cli_path()
     if not executable.is_file():
         raise RuntimeError(unavailable_msg)
     environment = child_environment()

@@ -35,7 +35,14 @@ from spend_app.error_codes import (
 from spend_app.diagnostics import detect_local_sources
 from spend_app.plan_service import PlanConflict, PlanError, apply_mutation, effective_terms, list_plans
 from spend_app.pricing import PricingEngine
-from spend_app.setup_checks import collection_progress, consent_for_setup, lane_rows, plan_suggestions, write_consent
+from spend_app.setup_checks import (
+    collection_progress,
+    consent_for_setup,
+    consent_key_for_lane,
+    lane_rows,
+    plan_suggestions,
+    write_consent,
+)
 from spend_app.subscription_transfer import (
     attach_sign_in_history,
     deferred_uploads,
@@ -1436,14 +1443,18 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
             switches = body.get("switches") if isinstance(body, dict) else None
             if not isinstance(switches, dict) or not switches:
                 raise ValueError("Choose at least one setting to change.")
-            consent, warning = write_consent({str(key): bool(value) for key, value in switches.items()})
+            _changed, warning = write_consent({str(key): bool(value) for key, value in switches.items()})
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=422)
-        # Readers check these switches on every poll; make the next one due now.
+        # Readers check these switches on every poll; make the next one due now. A check that was off
+        # has asked nobody, so there is no pause to keep.
         from spend_app.quotas import nudge_quota_lanes
 
-        nudge_quota_lanes(settings.database_path, reset_failure_backoff=True)
-        return JSONResponse({"ok": True, "consent": consent, "warning": warning}, headers={"Cache-Control": "no-store"})
+        nudge_quota_lanes(settings.database_path, reset_failure_backoff=True,
+                          at_once=lambda lane: consent_key_for_lane(lane) in switches)
+        return JSONResponse(
+            {"ok": True, "consent": consent_for_setup(), "warning": warning}, headers={"Cache-Control": "no-store"}
+        )
 
     @router.get("/api/setup/notifications")
     def setup_notifications():

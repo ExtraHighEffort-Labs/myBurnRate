@@ -253,7 +253,10 @@ def create_app(
 
     trusted_proxies()
     initialize(settings.database_path)
+    from spend_app.setup_checks import mark_new_installation
     from spend_app.sync import migrate_legacy_spoke_secrets
+
+    mark_new_installation(settings.database_path)
 
     migrate_legacy_spoke_secrets(settings.database_path)
     from spend_app.db import connect

@@ -16,13 +16,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from spend_app.config import PLAN_CHECKS_ENV, PLAN_CHECKS_KEY, demo_mode
 from spend_app.db import connect
-from spend_app.integration_policy import authorize
+from spend_app.integration_policy import OFF_REASON, WAITING_REASON, check_state
 
 # Meters that reuse another application's sign-in, and the command-line tools
-# BURNRATE starts. They are on by default (see config.load_user_env and
-# integration_policy); the wizard shows them so the choice is visible and can
-# be turned off.
+# BURNRATE starts. A new installation asks before it uses one of them; one from
+# 0.6.42 or earlier keeps what it had (see config.load_user_env and
+# integration_policy).
 CONSENT_SWITCHES = (
     {
         "key": "zai",
@@ -155,24 +156,64 @@ REASON_SEPARATOR = " — "
 
 def consent_state(environ=None) -> list[dict]:
     env = os.environ if environ is None else environ
+    states = [(switch, check_state(switch["policy"], environ=env)) for switch in CONSENT_SWITCHES]
     return [
         {
             "key": switch["key"],
             "label": switch["label"],
             "detail": switch["detail"],
-            # The first variable is the switch; the rest follow it.
-            "enabled": authorize(switch["policy"], environ=env)[0],
+            "enabled": state == "on",
+            # Off because nobody has answered yet, not because someone turned it off.
+            "waiting": state == "waiting",
             "lanes": list(switch["lanes"]),
         }
-        for switch in CONSENT_SWITCHES
+        for switch, state in states
     ]
 
 
-def consent_for_setup() -> list[dict]:
-    """The switches, with whether the agy command is here: Antigravity itself may not be."""
-    from spend_app.limits import agy_installed
+def _tools_here() -> dict[str, bool]:
+    """Which tool each switch is about is on this PC: names in PATH and files that exist. Nothing is opened."""
+    from spend_app.limits import _opencode_store_exists, agy_installed, traycer_cli_path
+    from spend_app.native_onboarding import probe_tools
 
-    return [{**item, "found": agy_installed()} if item["key"] == "agy" else item for item in consent_state()]
+    def exists(path: Path) -> bool:
+        try:
+            return path.is_file()
+        except OSError:
+            return False
+
+    tools, home = probe_tools(), Path.home()
+    opencode = tools["opencode_local"] or _opencode_store_exists()
+    return {
+        "zai": opencode or tools["zcode_local"] or bool(os.environ.get("Z_AI_API_KEY"))
+        or exists(home / ".config" / "glm-acp-agent" / "credentials.json"),
+        "opencode_go": opencode,
+        "muse": tools["muse_local"] or exists(Path(os.environ.get("MUSE_AUTH_PATH") or home / ".config" / "muse" / "auth.json")),
+        # Its limits also come from Antigravity itself while that is open.
+        "agy": agy_installed() or tools["antigravity_local"],
+        "traycer": exists(traycer_cli_path()),
+    }
+
+
+def consent_for_setup() -> list[dict]:
+    """The switches, with whether their tool is on this PC. Sample data finds none and asks for none."""
+    if demo_mode():
+        return [{**item, "waiting": False, "found": False} for item in consent_state()]
+    here = _tools_here()
+    return [{**item, "found": here[item["key"]]} for item in consent_state()]
+
+
+def mark_new_installation(database_path: Path | str) -> None:
+    """Keep in a new installation's database that it asks first.
+
+    Without its settings file it would otherwise look like one from before myBurnRate asked.
+    """
+    if demo_mode() or os.environ.get(PLAN_CHECKS_ENV, "").strip().lower() != "ask":
+        return
+    with connect(Path(database_path)) as connection:
+        connection.execute(
+            "INSERT INTO app_meta(key, value) VALUES(?, 'ask') ON CONFLICT(key) DO NOTHING", (PLAN_CHECKS_KEY,)
+        )
 
 
 def consent_key_for_lane(lane: str) -> str | None:
@@ -193,6 +234,9 @@ def write_consent(changes: dict, *, env_file: Path | None = None) -> tuple[list[
     unknown = [key for key in changes if key not in known]
     if unknown:
         raise ValueError("Unknown setting: " + ", ".join(sorted(unknown)))
+    if demo_mode():
+        # The demo has its own data folder but not its own settings file.
+        raise ValueError("Sample data: the plan checks cannot be changed here.")
     path = Path(env_file) if env_file is not None else settings_file()
     warning = None
     for key, enabled in changes.items():
@@ -261,7 +305,7 @@ def _usage(harness: dict | None) -> dict:
 IDLE_REASONS = ("reports usage only for a few hours after you use it",)
 
 
-def _meter(lane: str, rows: list[dict], now: datetime, consent_on: bool | None) -> dict:
+def _meter(lane: str, rows: list[dict], now: datetime, consent_on: bool | None, *, waiting: bool = False) -> dict:
     from spend_app.quotas import without_limit
 
     readings = [
@@ -286,8 +330,13 @@ def _meter(lane: str, rows: list[dict], now: datetime, consent_on: bool | None) 
             return {"state": "held", "text": f"{value} · last reading {_ago(age)}",
                     "detail": reason or "No newer value has arrived, so the last reading is shown.", "fix": hint}
         return {"state": "ok", "text": value, "detail": None, "fix": None}
+    if waiting:
+        return {"state": "waiting", "text": "Waiting for your OK", "detail": None, "fix": hint}
     reason = next((str(row["label"]).split(REASON_SEPARATOR, 1)[1] for row in rows
                    if row["unit"] == "unavailable" and REASON_SEPARATOR in str(row["label"])), None)
+    if consent_on and reason in {WAITING_REASON, OFF_REASON}:
+        # Turned on since the last check, which wrote this reason.
+        return {"state": "reading", "text": "Reading now", "detail": "The first reading takes a moment.", "fix": None}
     if rows and not reason:
         reason = "The window reset; waiting for a new reading."
     if reason and any(phrase in reason for phrase in IDLE_REASONS):
@@ -319,17 +368,19 @@ def _latest_local_quotas(connection) -> dict[str, list[dict]]:
 def lane_rows(settings, harnesses: list[dict], *, now: datetime | None = None) -> dict:
     """One row per plan card on this computer, plus usage-only tools and tools not found."""
     from spend_app.aggregate import provider_meta
-    from spend_app.quotas import BALANCE_SOURCES, REQUIRED_LIMITS, default_quota_collectors
+    from spend_app.quotas import BALANCE_SOURCES, NO_GO_PLAN, REQUIRED_LIMITS, default_quota_collectors
 
     moment = now or datetime.now(UTC)
     by_source = {item["source"]: item for item in harnesses}
-    consent = {item["key"]: item["enabled"] for item in consent_state()}
+    consent = {item["key"]: item for item in consent_state()}
     try:
         lanes = [key for key in default_quota_collectors(settings.database_path) if key not in BALANCE_SOURCES]
     except Exception:
         lanes = [key for key in REQUIRED_LIMITS if key not in BALANCE_SOURCES]
     with connect(Path(settings.database_path)) as connection:
         quotas = _latest_local_quotas(connection)
+    if all(str(row["label"]).endswith(REASON_SEPARATOR + NO_GO_PLAN) for row in quotas.get("opencode-go", [])):
+        quotas.pop("opencode-go", None)  # no Go plan, no row
     order = list(LANE_NAMES)
     lanes = sorted(
         (lane for lane in lanes if lane in quotas or lane in REQUIRED_LIMITS),
@@ -355,7 +406,10 @@ def lane_rows(settings, harnesses: list[dict], *, now: datetime | None = None) -
             "plan": meta.get("plan"),
             "tool": meta.get("toolKey") or lane,
             "usage": usage,
-            "meter": _meter(lane, quotas.get(lane, []), moment, consent.get(consent_key) if consent_key else None),
+            "meter": _meter(
+                lane, quotas.get(lane, []), moment, consent[consent_key]["enabled"] if consent_key else None,
+                waiting=bool(consent_key and consent[consent_key]["waiting"]),
+            ),
             "consent": consent_key,
         })
     lane_sources = set(LANE_USAGE_SOURCES.values())

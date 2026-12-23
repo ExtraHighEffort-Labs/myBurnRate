@@ -10,6 +10,8 @@
   "tests_spend/test_aggregation.py": 14.44,
   "tests_spend/test_antigravity.py": 11.79,
   "tests_spend/test_api.py": 11.09,
+  "tests_spend/test_ask_first.py": 52.4,
+  "tests_spend/test_ask_first_ui.py": 0.1,
   "tests_spend/test_attention_unit.py": 1.11,
   "tests_spend/test_audit_0613_auth_audit_bugs.py": 3.18,
   "tests_spend/test_audit_0613_credentials_vault.py": 1.94,
