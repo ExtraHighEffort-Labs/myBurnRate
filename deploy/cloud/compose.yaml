@@ -1,6 +1,6 @@
-# Isolated multi-user hosted cloud stack for myBurnRate Cloud.
-# Safe to run alongside other workloads on a shared Linux host (dedicated network & volume)
-# and portable to a dedicated VPS by copying ./data/cloud (or restoring from R2/S3).
+# Multi-user myBurnRate server (Cloud mode). See docs/cloud-deployment.md.
+# Runs next to other services on a Linux host, with its own network and volume. To move it
+# to another server, copy the cloud_data volume (or restore from R2/S3).
 #
 # Quick start:
 #   cp .env.example .env   # fill in domain + Resend API key + R2/S3 backup credentials

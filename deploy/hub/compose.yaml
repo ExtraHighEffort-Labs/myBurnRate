@@ -1,10 +1,11 @@
-# Tailnet-only BURNRATE hub with Caddy reverse proxy (see docs/self-hosting.md).
+# Tailnet-only myBurnRate hub with Caddy reverse proxy (see docs/self-hosting.md).
 #
-# A hub MUST be reachable on your tailnet (or private network) ONLY — never expose
+# A hub MUST be reachable on your tailnet (or private network) ONLY. Never expose
 # it on the public Internet. Use a one-time setup token to create the first
 # owner from a desktop, or create the account locally on the hub.
 #
-# Create the owner account immediately after starting the hub.
+# Create the owner account immediately after starting the hub. Caddy also needs access to
+# Tailscale for its certificate. Both steps are in docs/self-hosting.md.
 #
 #   BURNRATE_TAILNET_IP=100.x.y.z \
 #   BURNRATE_DOMAIN=burnrate.tailnet.ts.net \
