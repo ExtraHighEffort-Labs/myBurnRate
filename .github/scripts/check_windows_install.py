@@ -331,29 +331,40 @@ def in_page(expression: str, seconds: float = 120) -> dict:
     """What an awaited expression returns in the app's own page, over WebView2's debugging port."""
     from tests_spend import browser_runtime as browser
 
-    def pages():
-        try:
-            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open("http://127.0.0.1:9333/json", timeout=5) as response:
-                return [page for page in json.load(response) if page.get("type") == "page"]
-        except (OSError, ValueError):
-            return []
+    seen = []
 
-    last = {}
-    for page in until(pages, 60, 1):
+    def evaluate(page: dict, code: str) -> dict:
         connection = browser._ws_connect(page["webSocketDebuggerUrl"], timeout=seconds)
         try:
             browser._ws_send_frame(connection, 1, json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {
-                "expression": f"(async () => window.pywebview?.api?.check_for_update ? await ({expression}) : null)()",
-                "awaitPromise": True, "returnByValue": True}}).encode())
-            while last.get("id") != 1:
-                last = json.loads(browser._ws_recv_text(connection))
+                "expression": code, "awaitPromise": True, "returnByValue": True}}).encode())
+            answer = {}
+            while answer.get("id") != 1:
+                answer = json.loads(browser._ws_recv_text(connection))
         finally:
             connection.close()
-        value = last.get("result", {}).get("result", {}).get("value")
-        if value is not None:
-            return value
-        last = {}
-    return {}
+        return answer.get("result", {}).get("result", {})
+
+    def main_page():
+        """The full window's page: it exists before the app attaches its functions, and the pill never has these."""
+        seen.clear()
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open("http://127.0.0.1:9333/json", timeout=5) as response:
+                pages = [page for page in json.load(response) if page.get("type") == "page"]
+            for page in pages:
+                kind = evaluate(page, "typeof window.pywebview?.api?.check_for_update").get("value")
+                seen.append((page.get("title"), kind))
+                if kind == "function":
+                    return page
+        except (OSError, RuntimeError, ValueError) as exc:
+            seen.append(repr(exc)[:200])
+        return None
+
+    page = until(main_page, 90, 1)
+    if not page:
+        print("      the app's page is not reachable:", seen, visible_titles(), flush=True)
+        return {}
+    return evaluate(page, f"(async () => await ({expression}))()").get("value") or {}
 
 
 def update_in_app(released: Path, expected: str, history: dict) -> int:
@@ -369,6 +380,7 @@ def update_in_app(released: Path, expected: str, history: dict) -> int:
     found = in_page("window.pywebview.api.check_for_update()")
     check(f"the app finds {expected}", expected in json.dumps(found), json.dumps(found)[:300])
     if not found:
+        picture("no-page")
         return report()
     before = service_pid()
     try:
