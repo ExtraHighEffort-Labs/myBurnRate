@@ -1,9 +1,12 @@
 import json
+from decimal import Decimal
 from pathlib import Path
 
 from spend_app.adapters.codex_local import ingest, parse_file, reset_file_cache
+from spend_app.adapters.codex_records import RolloutState, reduce_records
 from spend_app.db import connect
 from spend_app.pricing import PricingEngine
+from spend_app.source_health import SourceHealth
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -200,11 +203,13 @@ def test_prompt_text_is_not_persisted(tmp_path: Path) -> None:
 
 
 def _rollout(path: Path, *records, session: str = "s1", append: bool = False, **meta) -> None:
-    """A made-up rollout: ("turn", id), ("tier", service_tier[, thread id]) and ("tokens",) records."""
+    """A made-up rollout: ("turn", id[, model]), ("tier", service_tier[, thread id]), ("tokens",) and ("reply",) records."""
     rows = [] if append else [("session_meta", {"id": session, "cwd": r"C:\Dev\Example", "originator": "codex_cli_rs", "source": "cli", **meta})]
     for kind, *values in records:
         if kind == "turn":
-            rows.append(("turn_context", {"model": "gpt-6.2-sol", "turn_id": values[0]}))
+            rows.append(("turn_context", {"model": values[1] if len(values) > 1 else "gpt-6.2-sol", "turn_id": values[0]}))
+        elif kind == "reply":
+            rows.append(("response_item", {"type": "message", "role": "assistant"}))
         elif kind == "tier":
             settings = {"model": "gpt-6.2-sol", "model_provider_id": "openai", "service_tier": values[0]}
             rows.append(("event_msg", {"type": "thread_settings_applied", "thread_settings": settings,
@@ -225,11 +230,44 @@ def _speeds(path: Path) -> list[str]:
 
 def test_the_speed_a_turn_begins_with_is_kept(tmp_path: Path) -> None:
     path = tmp_path / "rollout.jsonl"
-    # Codex writes the settings after the first turn's context, and a change made while a turn runs is for the next one.
+    # Codex can write the settings right after the first turn's context. A change made while a turn runs is for the next one.
     _rollout(path, ("turn", "t1"), ("tier", "priority", "s1"), ("tokens",), ("tier", "default", "s1"), ("tokens",),
              ("turn", "t2"), ("tokens",), ("tier", "ultrafast", "s1"), ("turn", "t3"), ("tokens",),
              ("tier", "flex", "s1"), ("turn", "t4"), ("tokens",), ("tier", None, "s1"), ("turn", "t5"), ("tokens",))
     assert _speeds(path) == ["-fast", "-fast", "", "-ultrafast", "-flex", ""]
+
+
+def test_a_speed_picked_before_a_turns_first_count_is_for_the_next_turn(tmp_path: Path) -> None:
+    path = tmp_path / "rollout.jsonl"
+    # In the first turn, right after the settings it began with, and in a later turn: on, then off again.
+    _rollout(path, ("turn", "t1"), ("tier", "default", "s1"), ("tier", "priority", "s1"), ("tokens",), ("tokens",),
+             ("turn", "t2"), ("reply",), ("tier", "default", "s1"), ("tokens",), ("tokens",), ("turn", "t3"), ("tokens",))
+    assert _speeds(path) == ["", "", "-fast", "-fast", ""]
+    # Codex before 0.163.0 wrote no settings for the first turn, so a later record says nothing about it.
+    _rollout(path, ("turn", "t1"), ("reply",), ("tier", "priority"), ("tokens",), ("turn", "t2"), ("tokens",))
+    assert _speeds(path) == ["", "-fast"]
+
+
+def test_a_turns_speed_does_not_depend_on_when_the_file_is_read(tmp_path: Path) -> None:
+    path = tmp_path / "rollout.jsonl"
+    _rollout(path, ("turn", "t1"), ("tier", "priority", "s1"), ("tier", "default", "s1"), ("tokens",), ("turn", "t2"), ("tier", "flex", "s1"), ("tokens",))
+    records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    for cut in range(1, len(records)):
+        state, seen = RolloutState(), {}
+        for part in (records[:cut], records[cut:]):
+            seen |= {event.row.raw_id: event.row.model_key for event in reduce_records(part, SourceHealth(), "s1", checkpoint=state)[1]}
+        assert list(seen.values()) == ["gpt-6.2-sol-fast", "gpt-6.2-sol"], cut
+
+
+def test_a_model_that_codex_never_sends_as_fast_stays_standard(tmp_path: Path) -> None:
+    path, pricing = tmp_path / "rollout.jsonl", PricingEngine.load(ROOT / "pricing")
+    _rollout(path, ("tier", "priority", "s1"), ("turn", "t1", "gpt-5.4-mini"), ("tokens",), ("turn", "t2", "gpt-5.2"), ("tokens",),
+             ("turn", "t3", "gpt-5.4"), ("tokens",), ("tier", "flex", "s1"), ("turn", "t4", "gpt-5.4-mini"), ("tokens",))
+    rows = [event.row for event in parse_file(path)[1]]
+    assert [row.model_key for row in rows] == ["gpt-5.4-mini", "gpt-5.2", "gpt-5.4-fast", "gpt-5.4-mini-flex"]
+    # 0.1M * 0.75 + 10k * 4.50 = 0.12; 0.1M * 1.75 + 10k * 14 = 0.315; twice 0.1M * 2.50 + 10k * 15; half of 0.12
+    assert [pricing.compute(model_key=row.model_key, occurred_at=row.occurred_at, input_tokens=row.input_tokens, cached_input_tokens=0,
+                            cache_write_tokens=0, output_tokens=row.output_tokens) for row in rows] == [Decimal(x) for x in ("0.12", "0.315", "0.8", "0.06")]
 
 
 def test_only_a_threads_own_openai_settings_count(tmp_path: Path) -> None:
