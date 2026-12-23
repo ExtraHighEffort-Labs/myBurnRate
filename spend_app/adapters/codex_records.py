@@ -13,7 +13,7 @@ from spend_app.adapters.local_common import count, project_name
 from spend_app.source_health import quarantine
 from spend_app.timeutil import parse_utc
 
-PARSER_VERSION = "codex-rollout-7"
+PARSER_VERSION = "codex-rollout-8"
 # The names OpenAI's own clients write (openai/codex otel/src/metrics/tags.rs and sdk/python client.py
 # at 254fb6369c0ee81c68cdcf0c996116e7156410a4), and T3 Code. A client missing here is not counted at all.
 ORIGINATORS = frozenset({
@@ -122,6 +122,11 @@ class RolloutState:
     latest_time: datetime | None = None
     epoch: str = "initial"
     legacy_index: int = 0
+    # Usage records no token_count has repeated yet, whether the thread was
+    # compacted since, and a counted request whose own record is still to come.
+    replies: tuple = ()
+    compacted: bool = False
+    unrecorded: tuple | None = None
     at_timestamp: dict = field(default_factory=dict)
     tail: Observation | None = None
     seen: frozenset[str] = frozenset()
@@ -143,6 +148,7 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
     pending_reasoning = state.pending_reasoning
     latest_time, epoch = state.latest_time, state.epoch
     legacy_index = state.legacy_index
+    replies, compacted, unrecorded = state.replies, state.compacted, state.unrecorded
     at_timestamp = state.at_timestamp.copy()
     previous_key = None
     # A repeated counter can add legacy aliases or complete a coarse tail.
@@ -153,6 +159,18 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
         observations[previous_key] = prior_tail
         aliases[previous_key] = list(prior_tail.aliases)
     prior_count = len(state.seen) - len(observations)
+
+    def count_replies(uncounted):
+        """Requests the thread's counter leaves out, such as the one that compacts it."""
+        for response, stamp, reply_model, used in uncounted:
+            key = stable_id("codex-response", response)
+            if key in state.seen:
+                raise ReplayRequired
+            values = used["values"]
+            row = UsageRow(source="codex_local", tool_key="codex", model_key=reply_model or "unknown", occurred_at=stamp, session_id=session["id"], project=session["project"], input_tokens=values[0], cached_input_tokens=values[1], cache_write_tokens=values[2], cache_write_1h_tokens=0, output_tokens=values[3], reasoning_tokens=used["reasoning"], cost_usd=None, raw_id=key)
+            observations[key] = Observation(row, (), stamp.timestamp(), "response")
+            health.note_ok()
+
     for outer in records:
         payload = outer.get("payload")
         if not isinstance(payload, dict):
@@ -203,6 +221,20 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
                     replaying = False
                     current_model = None
             current_model = model_from(payload) or current_model
+            continue
+        if kind == "token_usage_record":
+            # Written once per reply with the reply's own ID, before the token_count that repeats it.
+            used, response = usage_vector(payload.get("usage")), payload.get("response_id")
+            if (replaying or when is None or payload.get("thread_id") != session["id"]
+                    or not isinstance(response, str) or not 0 < len(response) <= 512
+                    or not used or not used["complete"] or not used["total"]):
+                continue
+            if unrecorded != used["values"]:
+                replies = (*replies[-7:], (response, when, model_from(payload) or current_model, used))
+            unrecorded = None
+            continue
+        if kind == "compacted":
+            compacted = bool(replies)
             continue
         if kind != "event_msg" or event != "token_count":
             continue
@@ -272,6 +304,10 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
                     continue
             key = stable_id("codex-counter", session["id"], epoch, cumulative["total"])
             if delta_total == 0:
+                if compacted:
+                    # The counter did not move, so it holds none of the replies since the last request.
+                    count_replies(replies)
+                    replies, compacted = (), False
                 if legacy and previous_key:
                     aliases.setdefault(previous_key, []).append(legacy)
                 # A single coarse total can acquire its component breakdown.
@@ -359,6 +395,13 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
         if inherited:
             components += (("inherited_tokens", inherited),)
         observations[key] = Observation(row, (), when.timestamp(), form, authority=inherited, components=components)
+        repeated = next((reply for reply in reversed(replies) if last and reply[3]["values"] == last["values"]), None)
+        if repeated is None:
+            unrecorded = last["values"] if last else None
+        elif selected["total"] == last["total"]:
+            # The counter grew by this reply alone, so an earlier one is not in it.
+            count_replies(reply for reply in replies if reply is not repeated)
+        replies, compacted = (), False
         if legacy:
             aliases.setdefault(key, []).append(legacy)
         accounted = tuple(a+b-old for a,b,old in zip(accounted, values, old_values))
@@ -389,6 +432,7 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
         state.pending_reasoning = pending_reasoning
         state.latest_time, state.epoch = latest_time, epoch
         state.legacy_index = legacy_index
+        state.replies, state.compacted, state.unrecorded = replies, compacted, unrecorded
         # Earlier timestamps cannot acquire new ordinals (stale guard above).
         stamp = latest_time.isoformat() if latest_time else None
         state.at_timestamp = {k: n for k, n in at_timestamp.items() if k[1] == stamp}
