@@ -20,7 +20,7 @@ Common reasons:
 - Batch discounts, most regional prices and some Fast requests are [not included](pricing.md#what-the-value-leaves-out).
 - Some requests are [not counted](providers.md#usage-that-is-not-counted), because the tool does not save their usage or the app does not read it.
 
-If a model or a price looks wrong, [report it](https://github.com/ExtraHighEffort/myBurnRate/issues/new?template=bug_report.yml) with the tool, the model and the date. Please leave out logs and prompts.
+If a model or a price looks wrong, [report it](https://github.com/ExtraHighEffort-Labs/myBurnRate/issues/new?template=bug_report.yml) with the tool, the model and the date. Please leave out logs and prompts.
 
 ### How does it know when I'll run out?
 
@@ -54,7 +54,7 @@ It isn't code-signed yet, and Windows warns about unsigned apps that few people 
 
 ### Does it slow down my computer?
 
-It checks for new usage every 15 seconds and reads only what changed. The first look at a long history takes longer. If you notice it, [tell us](https://github.com/ExtraHighEffort/myBurnRate/issues/new?template=bug_report.yml) how much memory and processor time it uses.
+It checks for new usage every 15 seconds and reads only what changed. The first look at a long history takes longer. If you notice it, [tell us](https://github.com/ExtraHighEffort-Labs/myBurnRate/issues/new?template=bug_report.yml) how much memory and processor time it uses.
 
 ## Tools and computers
 
@@ -64,7 +64,7 @@ You get a basic window with tokens and API value. Forecasts, backup suggestions,
 
 ### Does it count Codex in VS Code?
 
-Yes, from version 0.6.43. It counts OpenAI's own clients: the Codex app, the CLI, the VS Code extension and the SDKs. A different app that runs Codex under its own name is left out until it is added. [Tell us](https://github.com/ExtraHighEffort/myBurnRate/issues/new?template=new_tool.yml) which one you use.
+Yes, from version 0.6.43. It counts OpenAI's own clients: the Codex app, the CLI, the VS Code extension and the SDKs. A different app that runs Codex under its own name is left out until it is added. [Tell us](https://github.com/ExtraHighEffort-Labs/myBurnRate/issues/new?template=new_tool.yml) which one you use.
 
 ### Does it read tools inside WSL?
 
@@ -76,7 +76,7 @@ Yes, with a sync server (a hub) that you run yourself. There is no myBurnRate cl
 
 ### Is it on PyPI, winget or the Microsoft Store?
 
-No. The `burnrate` package on PyPI belongs to someone else. Download myBurnRate only from [GitHub Releases](https://github.com/ExtraHighEffort/myBurnRate/releases).
+No. The `burnrate` package on PyPI belongs to someone else. Download myBurnRate only from [GitHub Releases](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases).
 
 ### Can I try it without any AI tools?
 

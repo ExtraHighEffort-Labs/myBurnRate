@@ -22,7 +22,7 @@ You need a computer that is always on. Choose one way to install:
 You need Docker with Compose and Tailscale on the hub computer. [Turn on HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) in Tailscale.
 
 ```sh
-git clone https://github.com/ExtraHighEffort/myBurnRate.git
+git clone https://github.com/ExtraHighEffort-Labs/myBurnRate.git
 cd myBurnRate/deploy/hub
 export BURNRATE_TAILNET_IP=100.x.y.z
 export BURNRATE_DOMAIN=burnrate.<tailnet>.ts.net
@@ -35,7 +35,7 @@ docker compose up -d
 [`compose.yaml`](../deploy/hub/compose.yaml) starts three things:
 
 - **`publish-check`** stops the start if `BURNRATE_TAILNET_IP` is empty, a hostname, a public address or `0.0.0.0`.
-- **`hub`** runs `ghcr.io/extrahigheffort/myburnrate-hub`, which this repository builds for x86-64 and ARM. It keeps its database in the `hub-data` volume.
+- **`hub`** runs `ghcr.io/extrahigheffort-labs/myburnrate-hub`, which this repository builds for x86-64 and ARM. It keeps its database in the `hub-data` volume.
 - **`caddy`** adds HTTPS and listens only on the Tailscale address, port 443.
 
 **The certificate needs one more step.** Caddy gets the certificate for a `.ts.net` name [from Tailscale on the same computer](https://caddyserver.com/docs/automatic-https). The Caddy container cannot reach Tailscale unless you share its socket. Create `compose.override.yaml` next to `compose.yaml`:
@@ -80,8 +80,10 @@ docker compose up -d
 `compose.yaml` names the hub image of the latest release by its digest. If you set `BURNRATE_HUB_IMAGE` yourself, change it too. This prints the digest of a version:
 
 ```sh
-docker buildx imagetools inspect ghcr.io/extrahigheffort/myburnrate-hub:<version>
+docker buildx imagetools inspect ghcr.io/extrahigheffort-labs/myburnrate-hub:<version>
 ```
+
+Images up to 0.6.42 are at `ghcr.io/extrahigheffort/myburnrate-hub`.
 
 For logs, run `docker compose logs -f hub`.
 
@@ -142,7 +144,7 @@ LIMIT 10;
 On a Linux computer with Python 3.12, Git and Tailscale:
 
 ```sh
-git clone https://github.com/ExtraHighEffort/myBurnRate.git /opt/burnrate
+git clone https://github.com/ExtraHighEffort-Labs/myBurnRate.git /opt/burnrate
 cd /opt/burnrate
 python3.12 -m venv .venv
 .venv/bin/pip install --require-hashes -r requirements-build.txt

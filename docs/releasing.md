@@ -35,7 +35,7 @@ Repository rules accept changes to `prod`, and to a `release/*` branch that alre
 ### Build the hub image
 
 10. Commit, then push that commit as `release/<version>`.
-11. Run the [Hub image workflow](../.github/workflows/hub-image.yml) by hand on `release/<version>` with `version=<version>`. It publishes `ghcr.io/extrahigheffort/myburnrate-hub:<version>-rc.<run>` for x86-64 and ARM and prints its digest.
+11. Run the [Hub image workflow](../.github/workflows/hub-image.yml) by hand on `release/<version>` with `version=<version>`. It publishes `ghcr.io/extrahigheffort-labs/myburnrate-hub:<version>-rc.<run>` for x86-64 and ARM and prints its digest.
 12. On your work branch, set both images in `deploy/hub/compose.yaml` to `<version>-rc.<run>@sha256:<digest>`. In `CHANGELOG.md`, replace `Unreleased` with the date. Commit both together. A test refuses a dated changelog without a digest, and a missing digest without `Unreleased`.
 
 `scripts/deploy-prod.ps1 -Version <version> -PrepareCandidate` does steps 10 to 12 from a `release/<version>` branch. Its last push goes to that same branch. If GitHub refuses it, push the commit to your work branch instead.
@@ -95,9 +95,10 @@ Installed copies that already updated stay on the bad version. Fix it in a new v
 
 - **Never mark a release as the latest without `native-latest.json`.** Installed copies would stop finding updates.
 - **Never rename a signed file.** The signature includes its file name.
-- **Publish from one repository only.** The app and `install-native.ps1` accept two addresses, `ExtraHighEffort/myBurnRate` and `ExtraHighEffort-Labs/myBurnRate`. Today releases come from the first.
+- **Publish from one repository only.** The app and `install-native.ps1` accept two addresses, `ExtraHighEffort/myBurnRate` and `ExtraHighEffort-Labs/myBurnRate`. Releases come from the second. Keep both in the code: the files of 0.6.42 and older name the first.
 - **Keep old releases, signatures and hub images.** People on older versions still use them.
-- **Do not change the repository's address as part of a release.** Version 0.6.40 refuses a redirect to a new address and would need one manual download. Follow the maintainer's runbook.
+- **Never create a repository or fork at `ExtraHighEffort/myBurnRate`.** GitHub would delete the redirects for good, and links in older versions would stop working.
+- **Keep the hub images up to 0.6.42** at `ghcr.io/extrahigheffort/myburnrate-hub`. Do not delete that package.
 
 ## Hub address in builds
 
@@ -119,8 +120,8 @@ The app reads `native-latest.json` from the latest release. It installs a file o
 ## Check a download
 
 ```sh
-gh attestation verify <file> --owner ExtraHighEffort --signer-repo ExtraHighEffort/myBurnRate --source-ref refs/tags/v<version>
+gh attestation verify <file> --repo ExtraHighEffort-Labs/myBurnRate --source-ref refs/tags/v<version>
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
-The first command shows that this repository's workflow built the file from the tag. It needs the [GitHub CLI](https://cli.github.com/). Name the repository the release was built in. The shorter `--repo ExtraHighEffort/myBurnRate` also works, but GitHub stops finding older files that way once a repository has moved to another account. The form above still finds them.
+The first command shows that this repository's workflow built the file from the tag. It needs the [GitHub CLI](https://cli.github.com/). Releases up to 0.6.42 were built at the old address. For those, use `--owner ExtraHighEffort --signer-repo ExtraHighEffort/myBurnRate` in place of `--repo`.

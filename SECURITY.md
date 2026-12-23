@@ -13,7 +13,7 @@ Preview builds and unreleased branches get help when there is time. There are no
 
 ## Reporting a vulnerability
 
-Use GitHub's private form: <https://github.com/ExtraHighEffort/myBurnRate/security/advisories/new>. Only the maintainer can see it. There is no security email address.
+Use GitHub's private form: <https://github.com/ExtraHighEffort-Labs/myBurnRate/security/advisories/new>. Only the maintainer can see it. There is no security email address.
 
 Tell us:
 

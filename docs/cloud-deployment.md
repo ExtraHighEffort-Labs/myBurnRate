@@ -23,7 +23,7 @@ You are responsible for the data of everyone who signs up. What their computers 
 ## 2. Configure & Launch
 
 ```sh
-git clone https://github.com/ExtraHighEffort/myBurnRate.git
+git clone https://github.com/ExtraHighEffort-Labs/myBurnRate.git
 cd myBurnRate/deploy/cloud
 cp .env.example .env
 chmod 600 .env

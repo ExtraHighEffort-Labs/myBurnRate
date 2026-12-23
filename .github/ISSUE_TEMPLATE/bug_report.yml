@@ -8,7 +8,7 @@ body:
         Thanks for reporting this. Short answers are fine.
 
         This page is public. Leave out keys, prompts, `.env` files, databases, email addresses and personal paths.
-        Found a security problem? [Report it privately](https://github.com/ExtraHighEffort/myBurnRate/security/advisories/new) instead.
+        Found a security problem? [Report it privately](https://github.com/ExtraHighEffort-Labs/myBurnRate/security/advisories/new) instead.
   - type: textarea
     id: what
     attributes:

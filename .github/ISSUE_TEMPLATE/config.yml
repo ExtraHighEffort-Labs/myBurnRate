@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security problem privately
-    url: https://github.com/ExtraHighEffort/myBurnRate/security/advisories/new
+    url: https://github.com/ExtraHighEffort-Labs/myBurnRate/security/advisories/new
     about: Only the maintainer can see it. Please do not open a public issue for this.
   - name: Report someone's behavior privately
-    url: https://github.com/ExtraHighEffort/myBurnRate/security/advisories/new
+    url: https://github.com/ExtraHighEffort-Labs/myBurnRate/security/advisories/new
     about: Start the title with "Conduct:". The Code of Conduct explains what happens next.

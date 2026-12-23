@@ -2,14 +2,16 @@
 
 This release counts Codex in VS Code and Fast mode at its real price, reads Codex's 5-hour limit, stops storing session names, corrects many prices and asks before it uses another tool's sign-in. Your settings, connected tools and history stay.
 
+**New address.** myBurnRate now lives at [ExtraHighEffort-Labs/myBurnRate](https://github.com/ExtraHighEffort-Labs/myBurnRate). Old links still work. Version 0.6.40 and older cannot update themselves across the move, so download the installer once.
+
 ## Get the update
 
 | Installation | Next step |
 | --- | --- |
 | Installed Windows app on 0.6.41 or 0.6.42 | Open **Settings → General → Check for updates → Install & restart**. |
-| New Windows 10 or 11 installation | [Download the x64 installer](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.43/myBurnRate_0.6.43_x64-setup.exe). |
+| New Windows 10 or 11 installation | [Download the x64 installer](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/myBurnRate_0.6.43_x64-setup.exe). |
 | Installed Windows app on 0.6.40 or older | Download the installer once and run it over your copy. Your history stays. |
-| Python 3.12 on Windows, macOS or Linux | [Download the wheel](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.43/burnrate-0.6.43-py3-none-any.whl) and install it in your existing environment. |
+| Python 3.12 on Windows, macOS or Linux | [Download the wheel](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/burnrate-0.6.43-py3-none-any.whl) and install it in your existing environment. |
 
 Portable copies are updated by hand.
 
@@ -32,15 +34,15 @@ Portable copies are updated by hand.
 - If Microsoft Edge WebView2 is missing, the app says so and offers a link.
 - The app is now called myBurnRate everywhere you see it. Folders and commands keep their names.
 
-The [changelog](https://github.com/ExtraHighEffort/myBurnRate/blob/v0.6.43/CHANGELOG.md) has everything.
+The [changelog](https://github.com/ExtraHighEffort-Labs/myBurnRate/blob/v0.6.43/CHANGELOG.md) has everything.
 
 ## Known limits
 
-- The installer is not code-signed, so Windows may warn you. If Smart App Control is on, Windows blocks it. [More about Windows warnings](https://github.com/ExtraHighEffort/myBurnRate/blob/v0.6.43/docs/install.md#windows-warnings)
-- Some usage is not counted, such as the request with which Claude Code shortens a long thread, and Codex runs started by an app that myBurnRate does not know. [What is not counted](https://github.com/ExtraHighEffort/myBurnRate/blob/v0.6.43/docs/providers.md#usage-that-is-not-counted)
+- The installer is not code-signed, so Windows may warn you. If Smart App Control is on, Windows blocks it. [More about Windows warnings](https://github.com/ExtraHighEffort-Labs/myBurnRate/blob/v0.6.43/docs/install.md#windows-warnings)
+- Some usage is not counted, such as the request with which Claude Code shortens a long thread, and Codex runs started by an app that myBurnRate does not know. [What is not counted](https://github.com/ExtraHighEffort-Labs/myBurnRate/blob/v0.6.43/docs/providers.md#usage-that-is-not-counted)
 - macOS and Linux get a basic window without limits or forecasts. A new installation there does not ask any provider for your limits.
 - Tools inside WSL are not read by the Windows app.
 
 ## Verify the files
 
-The installer and wheel include update signatures. Use the [verification guide](https://github.com/ExtraHighEffort/myBurnRate/blob/v0.6.43/docs/install.md#verify-a-download) and [SHA256SUMS](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.43/SHA256SUMS) before a manual installation.
+The installer and wheel include update signatures. Use the [verification guide](https://github.com/ExtraHighEffort-Labs/myBurnRate/blob/v0.6.43/docs/install.md#verify-a-download) and [SHA256SUMS](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/SHA256SUMS) before a manual installation.

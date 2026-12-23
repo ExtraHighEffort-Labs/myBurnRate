@@ -34,7 +34,7 @@ EXPERIMENTAL = {
     "qoder_local",
     "minimax_local",
 }
-HELP_URL = "https://github.com/ExtraHighEffort/myBurnRate/blob/prod/docs/providers.md"
+HELP_URL = "https://github.com/ExtraHighEffort-Labs/myBurnRate/blob/prod/docs/providers.md"
 
 
 def source_path_hint(source):

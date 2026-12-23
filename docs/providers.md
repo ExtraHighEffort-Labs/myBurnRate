@@ -85,7 +85,7 @@ The app shows the limits it finds. A missing 5-hour limit is often correct.
 
 ### Apps that run Codex under their own name
 
-Each Codex session says which app started it. The app counts OpenAI's own clients and T3 Code. Runs started from Traycer come only from Traycer's records in `~/.traycer`, so they count once. If those records are not on this computer, the runs are not counted at all. Any other app is left out until it is added, because it may also be counted somewhere else. **Settings → Sources** shows under **Last read** how many sessions were left out and why. If your app is missing, [tell us its name](https://github.com/ExtraHighEffort/myBurnRate/issues/new?template=new_tool.yml).
+Each Codex session says which app started it. The app counts OpenAI's own clients and T3 Code. Runs started from Traycer come only from Traycer's records in `~/.traycer`, so they count once. If those records are not on this computer, the runs are not counted at all. Any other app is left out until it is added, because it may also be counted somewhere else. **Settings → Sources** shows under **Last read** how many sessions were left out and why. If your app is missing, [tell us its name](https://github.com/ExtraHighEffort-Labs/myBurnRate/issues/new?template=new_tool.yml).
 
 ### How old a Claude reading can be
 

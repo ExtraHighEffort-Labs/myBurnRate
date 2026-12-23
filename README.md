@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.43/myBurnRate_0.6.43_x64-setup.exe"><img alt="Download for Windows x64" src="https://img.shields.io/badge/Download_for_Windows_x64-151412?style=for-the-badge"></a>
+  <a href="https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/myBurnRate_0.6.43_x64-setup.exe"><img alt="Download for Windows x64" src="https://img.shields.io/badge/Download_for_Windows_x64-151412?style=for-the-badge"></a>
   <a href="docs/install.md#macos-and-linux"><img alt="Basic window for macOS and Linux" src="https://img.shields.io/badge/macOS_%26_Linux_(basic)-6B5FB5?style=for-the-badge"></a>
 </p>
 
@@ -23,8 +23,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ExtraHighEffort/myBurnRate/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/ExtraHighEffort/myBurnRate/actions/workflows/ci.yml/badge.svg?branch=prod"></a>
-  <a href="https://github.com/ExtraHighEffort/myBurnRate/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ExtraHighEffort/myBurnRate?sort=semver&amp;label=release"></a>
+  <a href="https://github.com/ExtraHighEffort-Labs/myBurnRate/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/ExtraHighEffort-Labs/myBurnRate/actions/workflows/ci.yml/badge.svg?branch=prod"></a>
+  <a href="https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ExtraHighEffort-Labs/myBurnRate?sort=semver&amp;label=release"></a>
   <a href="LICENSE"><img alt="Apache 2.0 license" src="https://img.shields.io/badge/license-Apache--2.0-355173"></a>
 </p>
 
@@ -52,7 +52,7 @@ The **mini monitor** sits in a corner of your screen and shows the time left. Po
 
 ## Install
 
-**Windows 10 or 11, x64.** [Download the installer](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.43/myBurnRate_0.6.43_x64-setup.exe) ([v0.6.43](https://github.com/ExtraHighEffort/myBurnRate/releases/tag/v0.6.43), [release notes](docs/releases/RELEASE-0.6.43.md)). It needs no administrator rights.
+**Windows 10 or 11, x64.** [Download the installer](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/myBurnRate_0.6.43_x64-setup.exe) ([v0.6.43](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/tag/v0.6.43), [release notes](docs/releases/RELEASE-0.6.43.md)). It needs no administrator rights.
 
 > [!NOTE]
 > The installer is not signed yet, so Windows may say **Windows protected your PC**. [Check the download](docs/install.md#verify-a-download) first, then choose **More info → Run anyway**. If Smart App Control is on, Windows blocks unsigned apps and has no exception for a single app. [More about Windows warnings](docs/install.md#windows-warnings)
@@ -126,19 +126,19 @@ Three different things are easy to mix up:
 <details>
 <summary>Install from the command line, or check a download</summary>
 
-On Windows, the [PowerShell installer](https://github.com/ExtraHighEffort/myBurnRate/releases/latest/download/install-native.ps1) checks the installer's size, checksum and update signature. [Read the script and the steps](docs/install.md#windows-powershell) first.
+On Windows, the [PowerShell installer](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/latest/download/install-native.ps1) checks the installer's size, checksum and update signature. [Read the script and the steps](docs/install.md#windows-powershell) first.
 
 In a Python 3.12 virtual environment, install the wheel and open the sample data. No Python 3.12? [Use uv](docs/install.md#macos-and-linux).
 
 ```bash
-python -m pip install "https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.43/burnrate-0.6.43-py3-none-any.whl"
+python -m pip install "https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/burnrate-0.6.43-py3-none-any.whl"
 burnrate desktop --demo
 ```
 
 To check a wheel, run these where the wheel and its `SHA256SUMS` are. The first uses GitHub CLI, the second GNU coreutils.
 
 ```bash
-gh attestation verify burnrate-0.6.43-py3-none-any.whl --repo ExtraHighEffort/myBurnRate --source-ref refs/tags/v0.6.43
+gh attestation verify burnrate-0.6.43-py3-none-any.whl --repo ExtraHighEffort-Labs/myBurnRate --source-ref refs/tags/v0.6.43
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
@@ -156,6 +156,6 @@ sha256sum -c --ignore-missing SHA256SUMS
 
 ## Help and feedback
 
-[Report a bug](https://github.com/ExtraHighEffort/myBurnRate/issues/new?template=bug_report.yml) · [Suggest something](https://github.com/ExtraHighEffort/myBurnRate/issues/new?template=feature_request.yml) · [Report a vulnerability privately](https://github.com/ExtraHighEffort/myBurnRate/security/advisories/new) · [Code of conduct](CODE_OF_CONDUCT.md)
+[Report a bug](https://github.com/ExtraHighEffort-Labs/myBurnRate/issues/new?template=bug_report.yml) · [Suggest something](https://github.com/ExtraHighEffort-Labs/myBurnRate/issues/new?template=feature_request.yml) · [Report a vulnerability privately](https://github.com/ExtraHighEffort-Labs/myBurnRate/security/advisories/new) · [Code of conduct](CODE_OF_CONDUCT.md)
 
 Made by [ExtraHighEffort Labs](https://extrahigheffort-labs.github.io/). Released under the [Apache License 2.0](LICENSE), with [third-party notices](NOTICE). myBurnRate is independent and not affiliated with the companies whose tools it supports.

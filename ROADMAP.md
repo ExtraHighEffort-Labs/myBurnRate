@@ -1,10 +1,10 @@
 # Roadmap
 
-This is what we intend to work on. It is not a promise, and there are no dates. For what already works, see the [README](README.md) and the [releases](https://github.com/ExtraHighEffort/myBurnRate/releases).
+This is what we intend to work on. It is not a promise, and there are no dates. For what already works, see the [README](README.md) and the [releases](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases).
 
 ## Now
 
-- **Keep updates working.** Versions 0.6.41 and later accept updates from this repository and from ExtraHighEffort-Labs, so they can keep updating if the project's address changes. Version 0.6.40 would then need [one manual download](docs/install.md#update-an-existing-installation), as older versions already do. Your history and settings stay in place.
+- **Keep updates working.** myBurnRate now lives in the ExtraHighEffort Labs organization, and links to the old address redirect. Versions 0.6.41 and later update in the app. Older ones need [one manual download](docs/install.md#update-an-existing-installation). Your history and settings stay in place.
 
 ## Next
 
@@ -35,4 +35,4 @@ These reports are the most useful:
 | A wrong or missing price | The model name and a link to the provider's price page |
 | Trouble installing | Your system, how you installed and the first step that went wrong |
 
-[Open an issue](https://github.com/ExtraHighEffort/myBurnRate/issues/new/choose). Leave out personal paths, account details and real session files.
+[Open an issue](https://github.com/ExtraHighEffort-Labs/myBurnRate/issues/new/choose). Leave out personal paths, account details and real session files.

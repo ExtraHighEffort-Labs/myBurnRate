@@ -47,10 +47,10 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://extrahigheffort-labs.github.io/myburnrate/"
-Documentation = "https://github.com/ExtraHighEffort/myBurnRate/tree/prod/docs"
-Repository = "https://github.com/ExtraHighEffort/myBurnRate"
-Issues = "https://github.com/ExtraHighEffort/myBurnRate/issues"
-Changelog = "https://github.com/ExtraHighEffort/myBurnRate/blob/prod/CHANGELOG.md"
+Documentation = "https://github.com/ExtraHighEffort-Labs/myBurnRate/tree/prod/docs"
+Repository = "https://github.com/ExtraHighEffort-Labs/myBurnRate"
+Issues = "https://github.com/ExtraHighEffort-Labs/myBurnRate/issues"
+Changelog = "https://github.com/ExtraHighEffort-Labs/myBurnRate/blob/prod/CHANGELOG.md"
 
 [tool.uv]
 constraint-dependencies = [

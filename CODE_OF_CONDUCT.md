@@ -4,7 +4,7 @@ This project follows the [Contributor Covenant, version 2.1](https://www.contrib
 
 ## Reporting
 
-Open a [private report](https://github.com/ExtraHighEffort/myBurnRate/security/advisories/new) and start the title with `Conduct:`. GitHub uses the same form for security problems, so ignore the fields that do not fit. Only the maintainer can see it, and it is not published. Do not put personal information in a public issue.
+Open a [private report](https://github.com/ExtraHighEffort-Labs/myBurnRate/security/advisories/new) and start the title with `Conduct:`. GitHub uses the same form for security problems, so ignore the fields that do not fit. Only the maintainer can see it, and it is not published. Do not put personal information in a public issue.
 
 If the report is about the maintainer, or you do not want to use this repository, use GitHub's [Report abuse](https://github.com/contact/report-abuse) form.
 

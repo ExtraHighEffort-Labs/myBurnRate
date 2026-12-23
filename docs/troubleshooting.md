@@ -74,7 +74,7 @@ Then look at the tool's switch in **Settings → Sources**. It must be on for Z.
 
 1. Select **Subtotal** beside the amount in **Spend**. It names the models.
 2. Choose **Refresh pricing**. The price list is updated a few times a day, and usage that waited for a price is then valued too.
-3. Still missing? [Report the model name](https://github.com/ExtraHighEffort/myBurnRate/issues). [What the value leaves out](pricing.md#what-the-value-leaves-out)
+3. Still missing? [Report the model name](https://github.com/ExtraHighEffort-Labs/myBurnRate/issues). [What the value leaves out](pricing.md#what-the-value-leaves-out)
 
 A `+` after an amount means part of the usage has no price, so the real value is higher.
 
@@ -117,8 +117,8 @@ Nothing is installed unless every check passes. The version you have keeps worki
 | --- | --- |
 | **Could not reach GitHub** or **GitHub did not answer in time** | Check your connection and try again. |
 | **GitHub answered with HTTP status …** | Try again later. |
-| **The download was redirected somewhere unexpected** | Your version is too old to follow a new download address. Download the [latest installer](https://github.com/ExtraHighEffort/myBurnRate/releases/latest) once and run it. |
-| **not the expected size**, **checksum does not match** or **not signed by the same publisher** | The file was deleted and not run. Try once more. If it happens again, [report it](https://github.com/ExtraHighEffort/myBurnRate/issues). |
+| **The download was redirected somewhere unexpected** | Your version is too old to follow a new download address. Download the [latest installer](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/latest) once and run it. |
+| **not the expected size**, **checksum does not match** or **not signed by the same publisher** | The file was deleted and not run. Try once more. If it happens again, [report it](https://github.com/ExtraHighEffort-Labs/myBurnRate/issues). |
 | **Update checks are turned off on this computer** | `BURNRATE_NO_UPDATE_CHECK=1` is set. [Remove it](configuration.md#set-a-variable), or update by hand. |
 | **This copy updates through pip or git** | See [how to update your kind of installation](install.md#update-an-existing-installation). |
 | **Could not replace myBurnRate files because another process is using them** | Quit myBurnRate, [stop its background service](#stop-the-background-service) and try again. |
@@ -280,6 +280,6 @@ The sources are `codex-local`, `claude-local`, `traycer-local`, `opencode-local`
 
 ## Get help
 
-[Open an issue](https://github.com/ExtraHighEffort/myBurnRate/issues) and say what you saw, your myBurnRate version and your Windows version. A support bundle helps.
+[Open an issue](https://github.com/ExtraHighEffort-Labs/myBurnRate/issues) and say what you saw, your myBurnRate version and your Windows version. A support bundle helps.
 
-Do not post `.env` files, API keys, prompts or raw files from your tools. Report a security problem [privately](https://github.com/ExtraHighEffort/myBurnRate/security/advisories/new).
+Do not post `.env` files, API keys, prompts or raw files from your tools. Report a security problem [privately](https://github.com/ExtraHighEffort-Labs/myBurnRate/security/advisories/new).

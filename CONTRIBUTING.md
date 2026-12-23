@@ -10,7 +10,7 @@ By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Your cont
 
 ## Good first contributions
 
-Look at issues marked [good first issue](https://github.com/ExtraHighEffort/myBurnRate/labels/good%20first%20issue). If there are none, these are good places to start:
+Look at issues marked [good first issue](https://github.com/ExtraHighEffort-Labs/myBurnRate/labels/good%20first%20issue). If there are none, these are good places to start:
 
 - **A missing or wrong price.** You edit one YAML file and link the provider's price page. See [adding a price revision](#adding-a-price-revision).
 - **A step in the docs that did not work for you.** Fix the sentence that sent you the wrong way.
@@ -28,7 +28,7 @@ You need Python 3.12 and Git. The full window works only on Windows. The service
 Windows PowerShell:
 
 ```powershell
-git clone https://github.com/ExtraHighEffort/myBurnRate.git
+git clone https://github.com/ExtraHighEffort-Labs/myBurnRate.git
 cd myBurnRate
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
@@ -38,7 +38,7 @@ python -m pip install -e ".[dev]"
 macOS or Linux:
 
 ```sh
-git clone https://github.com/ExtraHighEffort/myBurnRate.git
+git clone https://github.com/ExtraHighEffort-Labs/myBurnRate.git
 cd myBurnRate
 python3.12 -m venv .venv
 source .venv/bin/activate
@@ -149,7 +149,7 @@ The app also downloads [live prices](docs/pricing.md#live-prices), which cover m
 
 ## Adding a provider
 
-Open an issue first with the [new tool form](https://github.com/ExtraHighEffort/myBurnRate/issues/new?template=new_tool.yml). We need to know which files the tool writes and what they look like.
+Open an issue first with the [new tool form](https://github.com/ExtraHighEffort-Labs/myBurnRate/issues/new?template=new_tool.yml). We need to know which files the tool writes and what they look like.
 
 `spend_app/adapters/minimax_local.py` is a small reader to copy from.
 
@@ -197,4 +197,4 @@ A check that goes online needs more: an entry with its exact address in `spend_a
 
 You do not have to fix a failed check alone. Say where you are stuck.
 
-Questions are welcome in [issues](https://github.com/ExtraHighEffort/myBurnRate/issues).
+Questions are welcome in [issues](https://github.com/ExtraHighEffort-Labs/myBurnRate/issues).

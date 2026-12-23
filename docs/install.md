@@ -6,7 +6,7 @@ On Windows, use the [installer](#windows). On macOS and Linux there is a [basic 
 
 You need Windows 10 or 11 on an x64 PC. You do not need administrator rights.
 
-1. Download [myBurnRate_0.6.43_x64-setup.exe](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.43/myBurnRate_0.6.43_x64-setup.exe).
+1. Download [myBurnRate_0.6.43_x64-setup.exe](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/myBurnRate_0.6.43_x64-setup.exe).
 2. [Check the download](#verify-a-download). This is worth a minute, because the installer is not code-signed yet.
 3. Run it. If Windows stops you, read [Windows warnings](#windows-warnings).
 4. Open **myBurnRate** from the Start menu or the desktop.
@@ -34,7 +34,7 @@ The folders, the command and the wheel use the older name `BURNRATE` or `burnrat
 
 ### The other files in a release
 
-Most people need only the installer. Each [release](https://github.com/ExtraHighEffort/myBurnRate/releases/tag/v0.6.43) also has these files.
+Most people need only the installer. Each [release](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/tag/v0.6.43) also has these files.
 
 | File | What it is for |
 | --- | --- |
@@ -53,7 +53,7 @@ The installer has no Windows code signature yet. Windows shows an unknown publis
 
 **Smart App Control** is a separate Windows 11 feature. When it is on, it blocks unsigned apps it does not recognize. [Microsoft says](https://support.microsoft.com/windows/smart-app-control-faq-285ea03d-fa88-4d56-882e-6698afdb7003) you cannot allow a single app. You can wait for a signed version, or turn it off for the whole PC. Turning it off lowers protection for every app, and on older versions of Windows 11 you must reset the PC to turn it on again.
 
-An antivirus program can also stop an unsigned app. Check the download, then use that program's own steps to allow it. Please [tell us](https://github.com/ExtraHighEffort/myBurnRate/issues) which program it was.
+An antivirus program can also stop an unsigned app. Check the download, then use that program's own steps to allow it. Please [tell us](https://github.com/ExtraHighEffort-Labs/myBurnRate/issues) which program it was.
 
 ### WebView2
 
@@ -66,11 +66,11 @@ The window uses Microsoft Edge WebView2. Windows 11 includes it, and so do most 
 
 `install-native.ps1` downloads and installs the **latest** version. Before it runs the installer, it checks the address, size, SHA-256 checksum and update signature. For a fixed version, use the installer above.
 
-1. Download [install-native.ps1](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.43/install-native.ps1) and read it.
+1. Download [install-native.ps1](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/install-native.ps1) and read it.
 2. Check where it came from with [GitHub CLI](https://cli.github.com/).
 
    ```powershell
-   gh attestation verify .\install-native.ps1 --repo ExtraHighEffort/myBurnRate --source-ref refs/tags/v0.6.43
+   gh attestation verify .\install-native.ps1 --repo ExtraHighEffort-Labs/myBurnRate --source-ref refs/tags/v0.6.43
    ```
 
 3. Run it. This allows only this one script and leaves your PowerShell policy as it is.
@@ -105,7 +105,7 @@ For now, macOS and Linux get a basic window. It shows tokens and API value by to
 
 You need a graphical desktop and Python 3.12 with Tk. If you don't have that Python, use [uv](https://docs.astral.sh/uv/getting-started/installation/), which brings its own. Ubuntu 26.04 no longer offers Python 3.12.
 
-1. Download [burnrate-0.6.43-py3-none-any.whl](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.43/burnrate-0.6.43-py3-none-any.whl) and [check it](#verify-a-download).
+1. Download [burnrate-0.6.43-py3-none-any.whl](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/burnrate-0.6.43-py3-none-any.whl) and [check it](#verify-a-download).
 2. Install the file from the download folder, in one of two ways.
 
    With uv:
@@ -142,14 +142,14 @@ There are two checks. The first shows where the file was built. The second shows
 **1. Where it was built.** GitHub records which workflow built each release file. [GitHub CLI](https://cli.github.com/) checks that record. Run the line for your file in the download folder.
 
 ```powershell
-gh attestation verify myBurnRate_0.6.43_x64-setup.exe --repo ExtraHighEffort/myBurnRate --source-ref refs/tags/v0.6.43
+gh attestation verify myBurnRate_0.6.43_x64-setup.exe --repo ExtraHighEffort-Labs/myBurnRate --source-ref refs/tags/v0.6.43
 ```
 
 ```bash
-gh attestation verify burnrate-0.6.43-py3-none-any.whl --repo ExtraHighEffort/myBurnRate --source-ref refs/tags/v0.6.43
+gh attestation verify burnrate-0.6.43-py3-none-any.whl --repo ExtraHighEffort-Labs/myBurnRate --source-ref refs/tags/v0.6.43
 ```
 
-**2. The checksum.** Download [SHA256SUMS](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.43/SHA256SUMS) from the same release. Get the checksum of your file and compare the whole value with the line for that file name. Capital and small letters are the same here.
+**2. The checksum.** Download [SHA256SUMS](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/SHA256SUMS) from the same release. Get the checksum of your file and compare the whole value with the line for that file name. Capital and small letters are the same here.
 
 | System | Command |
 | --- | --- |
@@ -159,7 +159,9 @@ gh attestation verify burnrate-0.6.43-py3-none-any.whl --repo ExtraHighEffort/my
 
 A checksum alone does not show who made the file, because `SHA256SUMS` comes from the same page. The first check does.
 
-If a check fails, do not run the file. Download it again from the [release page](https://github.com/ExtraHighEffort/myBurnRate/releases/latest). If it fails again, [report it](https://github.com/ExtraHighEffort/myBurnRate/issues).
+Releases up to 0.6.42 were built before the project moved to its organization. For those, replace `--repo ExtraHighEffort-Labs/myBurnRate` with `--owner ExtraHighEffort --signer-repo ExtraHighEffort/myBurnRate`.
+
+If a check fails, do not run the file. Download it again from the [release page](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/latest). If it fails again, [report it](https://github.com/ExtraHighEffort-Labs/myBurnRate/issues).
 
 The `.sig` files are for the app itself. [Code signing](code-signing.md) explains how they differ from a Windows signature.
 
@@ -182,7 +184,7 @@ If an update fails, the version you have stays in place. [What the messages mean
 ### Go back to an older version
 
 1. Quit myBurnRate and [back up your data](troubleshooting.md#backup-and-restore).
-2. Download the older installer from the [releases page](https://github.com/ExtraHighEffort/myBurnRate/releases) and run it. It replaces the program and keeps your data. For the Python package, install the older wheel with `python -m pip install`.
+2. Download the older installer from the [releases page](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases) and run it. It replaces the program and keeps your data. For the Python package, install the older wheel with `python -m pip install`.
 
 An older version cannot open a database that a newer version has upgraded. It then keeps saying that the app was updated and asks you to restart. Install the newer version again, or [restore a backup](troubleshooting.md#backup-and-restore) from before the update. Versions 0.6.37 to 0.6.43 use the same database version, so you can move between them.
 

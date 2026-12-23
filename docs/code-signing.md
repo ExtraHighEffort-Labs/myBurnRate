@@ -53,7 +53,7 @@ To check a download yourself, use the commands in [Verify a download](install.md
 
 Read the [SignPath Foundation terms](https://signpath.org/terms) first. They cover network use, what the installer must show and what the project's home page must say.
 
-1. Apply at <https://signpath.org/apply> for `ExtraHighEffort/myBurnRate`.
+1. Apply at <https://signpath.org/apply> for `ExtraHighEffort-Labs/myBurnRate`.
 2. In SignPath, create a project with the slug `myBurnRate`. Link the **GitHub.com** trusted build system and install the SignPath GitHub App on the repository.
 3. Give the project this artifact configuration. The workflow uploads the installer inside a zip file.
 

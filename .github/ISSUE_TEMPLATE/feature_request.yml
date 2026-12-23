@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        The [roadmap](https://github.com/ExtraHighEffort/myBurnRate/blob/prod/ROADMAP.md) lists what is planned, and the [docs](https://github.com/ExtraHighEffort/myBurnRate#readme) may already answer a question.
+        The [roadmap](https://github.com/ExtraHighEffort-Labs/myBurnRate/blob/prod/ROADMAP.md) lists what is planned, and the [docs](https://github.com/ExtraHighEffort-Labs/myBurnRate#readme) may already answer a question.
 
         This page is public. Leave out keys, prompts, email addresses, personal paths and real session files.
   - type: textarea
