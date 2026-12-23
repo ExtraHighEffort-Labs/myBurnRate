@@ -1006,6 +1006,22 @@ def test_install_refuses_and_cleans_up_on_every_failure(tmp_path):
         del label
 
 
+@pytest.mark.parametrize("name", ["RemoteProtocolError", "ReadError"])
+def test_a_download_cut_halfway_is_reported_as_a_connection_problem(tmp_path, name):
+    httpx = pytest.importorskip("httpx")
+
+    class Cut(Resp):
+        def iter_chunks(self, size):
+            yield b"MZ"
+            raise getattr(httpx, name)("peer closed connection")
+
+    fx, net = fixture(tmp_path)
+    net.routes[asset_url()] = Cut()
+    result = fx.updater.install()
+    _assert_no_install(fx, result)
+    assert result["error"] == "Could not reach GitHub. Check your connection."
+
+
 def test_install_refuses_oversize_downloads(tmp_path):
     fx, _ = fixture(
         tmp_path, entry={"size": 100}

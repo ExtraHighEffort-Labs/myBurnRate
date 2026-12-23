@@ -1281,7 +1281,9 @@ def _describe(exc: Exception, fallback: str) -> str:
     name = type(exc).__name__
     if "Timeout" in name:
         return "GitHub did not answer in time. Try again in a moment."
-    if "Connect" in name or "Network" in name or isinstance(exc, OSError):
+    # httpx reports a cut download as a protocol or read error; all of them are transport errors.
+    transport = any(base.__name__ == "TransportError" for base in type(exc).__mro__)
+    if transport or "Connect" in name or "Network" in name or isinstance(exc, OSError):
         return "Could not reach GitHub. Check your connection."
     return fallback
 
