@@ -1,17 +1,15 @@
-## Summary
+## What changes, and why?
 
-## Privacy checklist
+<!-- Link the issue if there is one. For a price, link the provider's price page. -->
 
-- [ ] This PR does not add `.env` contents, provider keys, OAuth tokens, or live credentials.
-- [ ] This PR does not include prompts, completions, telemetry dumps, session JSONL, or SQLite copies from a real install.
-- [ ] Fixtures are synthetic (see `tests_spend/fixtures/`). No personal paths, account emails, or Tailscale hostnames.
-- [ ] Screenshots, if any, use synthetic dashboard data only.
+## How did you check it?
 
-## Test plan
+<!-- The tests you ran and what you tried by hand. The full test suite runs when the pull request is ready for review. -->
 
-- [ ] `python -m pytest` (hermetic suite; no `SPEND_REAL_DB_COPY`, no provider env keys)
-- [ ] Desktop UI checks (`pytest tests_spend/test_wealthfront_ui.py tests_spend/test_wealthfront_layout.py`)
+## Before you mark it ready
 
-## Notes
+- [ ] All data in tests, examples and screenshots is made up.
+- [ ] There are no keys, prompts, session files, databases, email addresses or personal paths.
+- [ ] The docs match the change, if people will notice it.
 
-Do not paste secrets into the PR description or review comments.
+New here? [CONTRIBUTING.md](https://github.com/ExtraHighEffort/myBurnRate/blob/prod/CONTRIBUTING.md) lists the checks to run.
