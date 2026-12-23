@@ -451,8 +451,9 @@ $ManifestUrl = [string]$Win.url
 if ($ManifestUrl -ceq $OrgUrl) {
     $ExpectedUrl = $OrgUrl
 } elseif ($ManifestUrl -cne $ExpectedUrl) {
-    # Recognize only the pinned historical owner and this exact versioned path.
-    # Always download through the current repository, even for older manifests.
+    # Releases before 0.6.40 were published under an earlier account name; this is its
+    # SHA-256. We accept that owner only in old manifests, with this exact versioned path,
+    # and always download from the current repository.
     $LegacyOwnerSha256 = 'e0e504bdeeed6ad40af71803879d87aa39093a76d006132c8e0e7abad255698b'
     $suffix = [regex]::Escape("/myBurnRate/releases/download/v$Version/$ExpectedName")
     if ($ManifestUrl -cnotmatch "\Ahttps://github\.com/([a-z0-9-]{1,39})$suffix\z") {

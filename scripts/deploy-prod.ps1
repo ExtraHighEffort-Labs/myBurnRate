@@ -180,8 +180,10 @@ try {
                 "--signer-workflow", "ExtraHighEffort/myBurnRate/.github/workflows/hub-image.yml",
                 "--source-ref", "refs/tags/$tag", "--source-digest", $expectedCommit)
             $verify = ('sudo git -C /opt/burnrate fetch --no-tags origin refs/tags/{0}:refs/tags/{0} && sudo git -C /opt/burnrate -c gpg.ssh.allowedSignersFile=/etc/burnrate/release-allowed-signers -c gpg.minTrustLevel=fully verify-tag refs/tags/{0} && test "$(sudo git -C /opt/burnrate rev-parse --verify refs/tags/{0}^{{commit}})" = {1}' -f $tag,$expectedCommit)
-            # Only migrate the current or pinned historical namespace. Validate
-            # owners before any in-place edit and keep the destination fixed.
+            # Images before 0.6.40 were published under an earlier account name; the hash
+            # below is its SHA-256. Only that namespace and the current one may be
+            # replaced, and the new image always comes from the current account. Validate
+            # owners before any in-place edit.
             $pinCompose = @'
 owners=$(sed -nE 's#^.*ghcr[.]io/([a-z0-9-]+)/myburnrate-hub:.*#\1#p' compose.yaml | sort -u)
 test -n "$owners" || exit 1
