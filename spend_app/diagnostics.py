@@ -106,6 +106,9 @@ def tool_label(source) -> str:
     return "this tool"
 
 
+NOT_ALLOWED_TO_READ = "myBurnRate was not allowed to read "
+
+
 def _permission_denied(raw) -> bool:
     text = str(raw or "").lower()
     return "permission" in text or "access denied" in text
@@ -121,7 +124,7 @@ def safe_reason(raw, source=""):
             + " is missing or disabled."
         )
     if _permission_denied(text):
-        return f"myBurnRate was not allowed to read {tool_label(source)}'s folder."
+        return f"{NOT_ALLOWED_TO_READ}{tool_label(source)}'s folder."
     if "schema" in text:
         return "The source schema is incompatible with the supported format."
     if "authentication" in text or "unauthorized" in text or "401" in text:

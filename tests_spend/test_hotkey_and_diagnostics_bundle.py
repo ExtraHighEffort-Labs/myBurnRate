@@ -23,6 +23,7 @@ from spend_app import (
     diagnostics_repair,
     native_glass,
     native_hotkey,
+    recovery_notice,
 )
 from spend_app import wealthfront_window as host_module
 from spend_app.config import Settings
@@ -456,6 +457,57 @@ def test_run_health_check_healthy_missing_wal_recovery_and_unpriced(tmp_path: Pa
     assert res2["lastRecovery"] is not None
     assert res2["lastRecovery"]["action"] == "restored_backup"
     assert str(Path.home()) not in json.dumps(res2)
+
+
+def test_recovery_notice_and_diagnostics_line_say_what_happened(tmp_path: Path) -> None:
+    now = datetime(2026, 11, 2, 12, 0, tzinfo=UTC)
+    settings = _make_settings(tmp_path, init_db=True)
+    path = settings.database_path
+
+    def record(**changes):
+        receipt = {
+            "action": "restored_backup",
+            "restoredFrom": "auto-20261031T101500Z.db",
+            "quarantineDir": str(path.parent / "backups" / "corrupt-20261101T000000Z"),
+            "at": "2026-11-01T12:00:00Z",
+            **changes,
+        }
+        with db.connect(path) as conn:
+            conn.execute(
+                "INSERT INTO app_meta(key, value) VALUES('db_recovery.last', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (json.dumps(receipt),),
+            )
+
+    def database_line():
+        checks = diagnostics_repair.run_health_check(settings, now=now)["checks"]
+        return next(c["detail"] for c in checks if c["id"] == "database")
+
+    assert recovery_notice.build_notice(path, now=now) is None
+    assert re.fullmatch(r"Healthy \([^)]+\)\.", database_line())
+
+    record()
+    notice = recovery_notice.build_notice(path, now=now)
+    assert notice == {
+        "id": "2026-11-01T12:00:00Z",
+        "kind": "restored",
+        "backupAt": "2026-10-31T10:15:00+00:00",
+        # The damaged file was removed since, so there is nothing to show.
+        "hasFile": False,
+    }
+    assert re.search(r"Restored from a backup on Nov 1, 2026\.$", database_line())
+
+    # Closed once, or a month old: not brought up again. A newer recovery is.
+    assert recovery_notice.build_notice(path, dismissed=notice["id"], now=now) is None
+    assert recovery_notice.build_notice(path, now=datetime(2026, 12, 2, tzinfo=UTC)) is None
+    record(action="reinitialized_fresh", restoredFrom=None, at="2026-11-02T09:00:00Z")
+    newer = recovery_notice.build_notice(path, dismissed=notice["id"], now=now)
+    assert newer["kind"] == "fresh" and newer["backupAt"] is None
+    assert re.search(r"Started new on Nov 2, 2026 because the old file was damaged\.$", database_line())
+
+    # Looking never creates a database.
+    missing = tmp_path / "none" / "spend.db"
+    assert recovery_notice.build_notice(missing) is None and not missing.exists()
 
 
 def test_run_repair_action_allowlist_and_actions(tmp_path: Path) -> None:

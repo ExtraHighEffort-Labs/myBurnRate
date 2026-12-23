@@ -53,6 +53,20 @@ def test_rejected_key_and_cny_only_balance_explain_themselves(monkeypatch) -> No
     assert "CNY" in limits._deepseek_balance_uncached("sk-cny")["detail"]
 
 
+def test_a_failed_lookup_says_what_failed_without_code_names(monkeypatch) -> None:
+    def offline(url, **kwargs):
+        raise httpx.ConnectError("getaddrinfo failed")
+
+    monkeypatch.setattr(limits.httpx, "get", offline)
+    assert limits._deepseek_balance_uncached("sk-any")["detail"] == (
+        "Could not reach DeepSeek. It will try again by itself."
+    )
+    monkeypatch.setattr(limits.httpx, "get", lambda url, **kwargs: reply(503))
+    assert limits._deepseek_balance_uncached("sk-any")["detail"] == (
+        "DeepSeek answered with an error (503). It will try again by itself."
+    )
+
+
 def test_no_connected_key_means_no_card_and_no_request(monkeypatch) -> None:
     monkeypatch.delenv("DEEPSEEK_BALANCE_KEY", raising=False)
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-another-tools-key")  # never borrowed

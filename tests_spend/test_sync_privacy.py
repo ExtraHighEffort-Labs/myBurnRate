@@ -68,7 +68,7 @@ def test_muse_switch_blocks_the_provider_transport_before_sign_in_read(monkeypat
     monkeypatch.setattr("spend_app.limits.httpx.post", unexpected)
     response = _muse_limits_uncached()
     assert response["status"] == "unavailable"
-    assert "BURNRATE_ENABLE_MUSE_QUOTA" in response["detail"]
+    assert response["detail"] == "Turned off. Switch it on in Settings → Sources."
 
 
 def test_privacy_lists_all_provider_and_update_hosts():

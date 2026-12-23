@@ -262,8 +262,10 @@ def test_ensure_service_explicit_port_still_refuses_foreign_without_spawning(
 
     client = NativeClient(settings, port=17331)
     assert client.allow_port_fallback is False
-    with pytest.raises(DesktopError, match="Another program is using port"):
+    with pytest.raises(DesktopError, match="Another program is using port") as caught:
         client.ensure_service()
+    # The code is what gives the page its Restart and Open logs folder buttons.
+    assert caught.value.code == "APP-901"
     assert client.port == 17331
 
 

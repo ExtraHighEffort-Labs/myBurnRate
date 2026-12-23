@@ -73,6 +73,7 @@ def _open_folder(folder: Path) -> None:
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
+        creationflags=0,  # never runs on Windows, where os.startfile opens no console
     )
 
 

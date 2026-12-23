@@ -15,7 +15,7 @@ from spend_app.cloud.tenant import TenantManager
 from spend_app.config import ROOT, Settings
 from spend_app.db import connect, initialize
 from spend_app.redact import redact
-from spend_app.setup_wizard import read_setup_state
+from spend_app.setup_wizard import public_setup_state, read_setup_state, write_setup_state
 from spend_app.sync import _HUB_TEST_CLIENTS
 from spend_app.wealthfront_window import DesktopBridge
 
@@ -151,6 +151,35 @@ def test_desktop_bridge_cloud_register_pair_reset_email_and_delete(tmp_path: Pat
         assert st1["spokeConfig"].get("enabled") is False
     finally:
         _HUB_TEST_CLIENTS.pop(cloud_origin, None)
+
+
+def test_cloud_is_offered_only_with_its_address_set_or_an_account(tmp_path: Path, monkeypatch) -> None:
+    for name in ("BURNRATE_CLOUD_URL", "BURNRATE_HUB_URL"):
+        monkeypatch.delenv(name, raising=False)
+
+    def offer(bridge):
+        def request(_path, _body=None, **_kwargs):
+            with connect(bridge._db_path()) as conn:
+                return {"setup": public_setup_state(read_setup_state(conn))}
+
+        bridge._client.request = request
+        payload = bridge.get_settings_data()
+        return payload["hubMode"], payload["cloudAvailable"]
+
+    bridge, _, path = _make_bridge(tmp_path, "pc")
+    assert offer(bridge) == ("self_hosted", False)
+
+    # Whoever already has a Cloud account keeps it, with nothing set.
+    with connect(path) as conn:
+        state = read_setup_state(conn)
+        state["spokeConfig"] = {"enabled": True, "hubMode": "cloud", "hubUrl": "https://cloud.test"}
+        write_setup_state(conn, state)
+    signed_in, _, _ = _make_bridge(tmp_path, "pc")
+    assert offer(signed_in) == ("cloud", True)
+
+    monkeypatch.setenv("BURNRATE_CLOUD_URL", "https://cloud.test")
+    asked_for, _, _ = _make_bridge(tmp_path, "other")
+    assert offer(asked_for) == ("cloud", True)
 
 
 def test_cloud_tokens_and_resend_key_are_redacted() -> None:

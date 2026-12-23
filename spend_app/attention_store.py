@@ -13,7 +13,7 @@ from uuid import UUID
 
 from spend_app import cadence, codex_quota
 from spend_app.attention_rules import initial, iso, stamp, identity, reduce, mutate, snapshot
-from spend_app.diagnostics import collection_stale_after
+from spend_app.diagnostics import NOT_ALLOWED_TO_READ, collection_stale_after
 from spend_app.connections import eligible as usage_eligible
 from spend_app.connections import suppresses_default_profile
 from spend_app.plans_value_store import load_source_health
@@ -208,9 +208,10 @@ def source_facts(connection, config, now, health=None, timezone_name="UTC"):
                 when = stamp(binding.get("lastImport"))
                 item.update(condition="clear", reasonCode="recovered", observedAt=iso(when) if when else None)
             elif row["status"] == "failed" and (not binding or binding.get("state") == "needs_attention" and verified and when and when >= verified):
-                code = {"Access to local usage metadata was denied.":"source_permission",
-                        "The source schema is incompatible with the supported format.":"source_schema",
+                code = {"The source schema is incompatible with the supported format.":"source_schema",
                         "Source authentication failed.":"source_auth"}.get(row["reason"], "source_failed")
+                if (row["reason"] or "").startswith(NOT_ALLOWED_TO_READ):
+                    code = "source_permission"
                 item.update(condition="breach", reasonCode=code)
                 breaches.append((item, source, when))
             elif not binding and row["status"] == "success":

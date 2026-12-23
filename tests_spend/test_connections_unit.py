@@ -230,7 +230,7 @@ def test_home_normalization_unicode_spaces_and_identity():
 @pytest.mark.skipif(os.name != "nt", reason="Windows path semantics")
 def test_permission_failure_is_friendly():
     with patch.object(Path, "resolve", side_effect=PermissionError("private path")):
-        with pytest.raises(LocationError, match="Permission denied"):
+        with pytest.raises(LocationError, match="Access to this folder was blocked"):
             normalize("C:/fake/sessions", REGISTRY.get("codex_local").connection)
 
 
@@ -252,7 +252,7 @@ def test_cross_origin_and_payload_guards():
     assert asyncio.run(payload(request())) == {}
 
 
-@pytest.mark.parametrize("status,reason", [(401, "Key rejected"), (403, "Key rejected"), (429, "rate limited"), (500, "unavailable")])
+@pytest.mark.parametrize("status,reason", [(401, "did not accept this key"), (403, "did not accept this key"), (429, "Too many tries for now"), (500, "could not be tested right now")])
 def test_provider_test_single_request_redacted(status, reason, monkeypatch):
     response = Mock(status_code=status)
     response.__enter__ = Mock(return_value=response)

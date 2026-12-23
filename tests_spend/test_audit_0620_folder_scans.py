@@ -434,7 +434,7 @@ def test_connection_check_still_fails_when_nothing_could_be_read(
     root, blocked = _checked_folder(tmp_path, collector.home, collector.sessions)
     _patch_listing(monkeypatch, failing={blocked: _denied()})
 
-    with pytest.raises(LocationError, match="Permission denied"):
+    with pytest.raises(LocationError, match="Access to this folder was blocked"):
         _check(collector.adapter.SOURCE, root)
 
 
@@ -446,7 +446,7 @@ def test_connection_check_still_fails_for_a_collector_that_cannot_report_the_ski
     (blocked.parent / "alpha" / "session.jsonl").write_bytes(b"")
     _patch_listing(monkeypatch, failing={blocked: _denied()})
 
-    with pytest.raises(LocationError, match="Permission denied"):
+    with pytest.raises(LocationError, match="Access to this folder was blocked"):
         _check("zcode_local", root)
 
 
