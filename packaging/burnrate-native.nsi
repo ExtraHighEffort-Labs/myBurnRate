@@ -279,6 +279,23 @@ Section "Uninstall"
     RMDir "$APPDATA\antigravity-cli" ; the empty folder agy is started in
   ${EndIf}
 
+  ; Windows can hold files for a few seconds after the app has stopped. Give up before the
+  ; registration goes, so the person can uninstall again and no half-removed folder is left.
+  StrCpy $R4 0
+  ${Do}
+    RMDir /r "$INSTDIR\_internal"
+    ${IfNot} ${FileExists} "$INSTDIR\_internal\*.*"
+      ${Break}
+    ${EndIf}
+    IntOp $R4 $R4 + 1
+    ${If} $R4 >= 30
+      MessageBox MB_ICONSTOP|MB_OK "Some ${APP_NAME} files are still in use. Wait a minute, then uninstall it again." /SD IDOK
+      SetErrorLevel 2
+      Abort
+    ${EndIf}
+    Sleep 500
+  ${Loop}
+
   Delete "$SMPROGRAMS\${SHORTCUT_NAME}.lnk"
   Delete "$DESKTOP\${SHORTCUT_NAME}.lnk"
   Delete "$SMPROGRAMS\${DEMO_SHORTCUT_NAME}.lnk"
@@ -286,7 +303,6 @@ Section "Uninstall"
   Delete "$DESKTOP\${LEGACY_SHORTCUT_NAME}.lnk"
 
   ; Program files only, by name. The folder is removed only if nothing else is in it.
-  RMDir /r "$INSTDIR\_internal"
   Delete "$INSTDIR\${EXE_NAME}"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\NOTICE"

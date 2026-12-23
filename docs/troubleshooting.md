@@ -172,7 +172,7 @@ Your usage is safe on this computer and is sent when sync works again.
 
 This is about the Python package and source copies.
 
-- **Python.** Version 3.12 is required. On Windows, create a new environment with `py -3.12 -m venv .venv` and install again. On macOS and Linux use `python3.12 -m venv`.
+- **Python.** Version 3.12 is required. On Windows, create a new environment with `py -3.12 -m venv .venv` and install again. On macOS and Linux use `python3.12 -m venv`, or [uv](install.md#macos-and-linux) if your system has no Python 3.12.
 - **Pricing YAML.** A price file that is missing or not valid stops the load, so that no price is invented. Install again, or check the folder in `SPEND_PRICING_PATH`.
 
 ## Diagnosing stale or missing data

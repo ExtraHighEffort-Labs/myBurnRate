@@ -55,6 +55,10 @@ PERIOD_LABELS = {
 }
 
 
+def _counted(number: int, noun: str) -> str:
+    return f"{number} {noun}" + ("" if number == 1 else "s")
+
+
 def tokens(value) -> str:
     try:
         number = float(value)
@@ -3164,7 +3168,7 @@ class UsageWindow:
         self.count.configure(
             text="Selected computer unavailable"
             if data.get("scope") == "unavailable"
-            else f"{tokens(data['total'].get('tokens'))} tokens · {len(ordinary)} tools · {computers} computers"
+            else f"{tokens(data['total'].get('tokens'))} tokens · {_counted(len(ordinary), 'tool')} · {_counted(computers, 'computer')}"
             if self.compact
             else "Measured tokens, valued at API rates."
         )

@@ -172,6 +172,26 @@ function Assert-RegisteredInstall([string]$Path) {
     }
 }
 
+# The uninstaller of 0.6.42 and older could leave the _internal folder behind when Windows still held a file,
+# and the next installation was refused. Accept exactly that: the default folder, nothing else in it, no registration.
+function Test-LeftoverRuntime([string]$Path, [string]$Data) {
+    $left = @([IO.Directory]::EnumerateFileSystemEntries($Path))
+    if ($left.Count -ne 1 -or [IO.Path]::GetFileName($left[0]) -ne '_internal' -or -not [IO.Directory]::Exists($left[0]) -or
+        $Path -ne (Join-Path (Split-Path $Data -Parent) 'Programs\BURNRATE')) {
+        return $false
+    }
+    foreach ($key in 'HKCU:\Software\BURNRATE Native', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BURNRATENative') {
+        try {
+            $null = Get-ItemProperty -LiteralPath $key
+            return $false
+        } catch {
+            continue
+        }
+    }
+    Assert-NoReparseChildren $Path
+    return $true
+}
+
 try {
     $program = Get-CanonicalFolder $env:BURNRATE_NSIS_PROGRAM_DIR
     $data = Get-CanonicalFolder $env:BURNRATE_NSIS_DATA_DIR
@@ -189,6 +209,10 @@ try {
     if ($Action -eq 'Install' -and (-not [IO.Directory]::Exists($program) -or
         -not ([IO.Directory]::EnumerateFileSystemEntries($program) | Select-Object -First 1))) {
         exit 0
+    }
+
+    if ($Action -eq 'Install' -and (Test-LeftoverRuntime $program $data)) {
+        exit 2
     }
 
     Assert-RegisteredInstall $program

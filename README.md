@@ -129,7 +129,7 @@ Three different things are easy to mix up:
 
 On Windows, the [PowerShell installer](https://github.com/ExtraHighEffort/myBurnRate/releases/latest/download/install-native.ps1) checks the installer's size, checksum and update signature. [Read the script and the steps](docs/install.md#windows-powershell) first.
 
-In a Python 3.12 virtual environment, install the wheel and open the sample data:
+In a Python 3.12 virtual environment, install the wheel and open the sample data. No Python 3.12? [Use uv](docs/install.md#macos-and-linux).
 
 ```bash
 python -m pip install "https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.42/burnrate-0.6.42-py3-none-any.whl"

@@ -123,6 +123,7 @@ def _installer_guard_batch(shell: str, cases: list[dict[str, str]]) -> list[dict
     script = rf"""
 function Get-ItemProperty {{
     param([string]$LiteralPath)
+    if (-not $env:BR_TEST_REGISTERED_DIR) {{ throw "Not registered" }}
     if ($LiteralPath.EndsWith('\BURNRATE Native')) {{
         return @{{ InstallDir=$env:BR_TEST_REGISTERED_DIR; Version='0.5.9' }}
     }}
@@ -238,6 +239,32 @@ def test_nsis_guard_fresh_registered_and_foreign_paths(tmp_path):
     assert sentinel2.read_bytes() == b"unchanged"
     assert by_id["mismatch_update"]["code"] == 1
     assert "marker" in str(by_id["mismatch_update"]["stderr"])
+
+
+def test_nsis_guard_accepts_only_what_an_older_uninstaller_left_behind(tmp_path):
+    ps = _require_ps5()
+
+    def case(name, *, program="Programs/BURNRATE", extra=None, registered="", action="Install"):
+        local = tmp_path / name
+        folder = local / program
+        (folder / "_internal").mkdir(parents=True)
+        (folder / "_internal" / "held.dll").write_bytes(b"left")
+        if extra:
+            (folder / extra).write_bytes(b"someone's file")
+        return {"id": name, "program": str(folder), "data": str(local / "BURNRATE"),
+                "registered": str(folder) if registered else "", "action": action}
+
+    rows = _installer_guard_batch(ps, [
+        case("left_behind"),
+        case("another_folder", program="Elsewhere"),
+        case("another_file", extra="notes.txt"),
+        case("still_registered", registered="yes"),
+        case("update", action="Update"),
+        case("uninstall", action="Uninstall"),
+    ])
+    assert {row["id"]: row["code"] for row in rows} == {
+        "left_behind": 2, "another_folder": 1, "another_file": 1, "still_registered": 1, "update": 1, "uninstall": 1,
+    }
 
 
 def test_nsis_guard_rejects_data_alias_and_nested_reparse_points(tmp_path):

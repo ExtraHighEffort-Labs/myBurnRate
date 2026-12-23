@@ -590,6 +590,47 @@ def _headless_window():
     return app
 
 
+def test_basic_window_and_its_frame_fit_the_free_screen_area(monkeypatch):
+    from types import SimpleNamespace
+
+    from spend_app import native_theme
+    from spend_app.native_geometry import Monitor, Rect
+
+    calls = []
+    root = SimpleNamespace(
+        tk=SimpleNamespace(call=lambda *_: 96 / 72),
+        winfo_screenwidth=lambda: 1024,
+        winfo_screenheight=lambda: 768,
+        geometry=calls.append,
+        minsize=lambda *size: calls.append(size),
+    )
+    work = Rect(0, 0, 1024, 720)
+    monkeypatch.setattr(native_theme, "enum_monitors", lambda: [Monitor(Rect(0, 0, 1024, 768), work, True)])
+    native_theme.size_window(root, 640, 800, 580, 620)
+    assert calls == ["640x678+192+1", (580, 620)]  # 678 and a 40 pixel frame end at 719
+
+    calls.clear()
+    monkeypatch.setattr(native_theme, "enum_monitors", lambda: [])  # macOS and Linux place it themselves
+    native_theme.size_window(root, 640, 800, 580, 620)
+    assert calls == ["640x678", (580, 620)]
+
+
+def test_basic_window_counts_one_computer_in_the_singular():
+    app = _headless_window()
+    app.compact = True
+    app.report = {
+        "total": {"tokens": 10},
+        "tools": [{"organization": False}],
+        "machines": [{"id": "laptop-a"}],
+    }
+    app._paint_summary()
+    assert app.count.text == "10 tokens · 1 tool · 1 computer"
+    app.report["machines"].append({"id": "laptop-b"})
+    app.report["tools"].clear()
+    app._paint_summary()
+    assert app.count.text == "10 tokens · 0 tools · 2 computers"
+
+
 def test_selected_machine_id_survives_rename_removal_and_duplicate_labels():
     app = _headless_window()
 
