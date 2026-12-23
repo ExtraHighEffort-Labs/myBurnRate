@@ -261,10 +261,7 @@ def openai(text: str, now: datetime) -> Page:
             ):
                 raise Unsupported(f"{name} does not move every price alike")
             if "long_context_threshold" in rates:
-                if name == "fast":
-                    rates["fast_long_context"] = bool(long)
-                elif not long:
-                    continue  # a card has no field for it
+                rates[f"{name}_long_context"] = bool(long)
             rates[f"{name}_multiplier"] = multiplier
         return rates
 

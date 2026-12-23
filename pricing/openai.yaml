@@ -7,7 +7,7 @@
 # Copies of that page from 2026-07-10 to 2026-12-20 show the same ratios at every price change:
 # https://web.archive.org/web/20260710111303/https://developers.openai.com/api/docs/pricing
 # https://web.archive.org/web/20260831060735/https://developers.openai.com/api/docs/pricing
-# fast_long_context: false where the page lists no Fast price above 272K tokens.
+# fast_long_context and flex_long_context: false where the page lists no such price above 272K tokens.
 provider: openai
 exactness: exact
 prices:
@@ -613,6 +613,8 @@ prices:
     long_context_threshold: 272000
     long_input_multiplier: 2
     long_output_multiplier: 1.5
+    flex_multiplier: 0.5
+    flex_long_context: false
     effective_from: 2026-04-24T00:00:00Z
     source_url: https://developers.openai.com/api/docs/pricing
   - model_key: gpt-5.6-cyber

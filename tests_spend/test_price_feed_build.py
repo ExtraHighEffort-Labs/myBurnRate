@@ -134,13 +134,19 @@ def test_openai_speeds_become_multipliers() -> None:
                                               "| gpt-x2 | $5.00 | $25.00 | $0.625 | - | - | - | - | - | - | - |",
                                               "| gpt-x3 | $4.00 | $30.00 | $0.50 | - | - | - | - | - | - | - |")
             + "### Ultrafast pricing data" + table("| gpt-x1 | $12.00 | $60.00 | $1.50 | $15.00 | $30.00 | $24.00 | $90.00 | $3.00 | $30.00 | $60.00 |")
-            + "#### Flex" + table("| gpt-x1 | $1.00 | $5.00 | $0.13 | $1.25 | $2.50 | $2.00 | $7.50 | $0.25 | $2.50 | $5.00 |"))
+            + "#### Flex" + table("| gpt-x1 | $1.00 | $5.00 | $0.13 | $1.25 | $2.50 | $2.00 | $7.50 | $0.25 | $2.50 | $5.00 |",
+                                "| gpt-x4 | $1.00 | $5.00 | - | - | - | - | - | - | - | - |"))
     page = sources.openai(text, NOW)
     models = {m.model: {k: v for k, v in m.rates.items() if k.startswith(("fast", "ultrafast", "flex"))} for m in page.models}
     assert models["gpt-x0"] == {}
-    assert models["gpt-x1"] == {"fast_multiplier": 2, "fast_long_context": True, "ultrafast_multiplier": 6, "flex_multiplier": Decimal("0.5")}
+    assert models["gpt-x1"] == {"fast_multiplier": 2, "fast_long_context": True, "ultrafast_multiplier": 6, "ultrafast_long_context": True,
+                                "flex_multiplier": Decimal("0.5"), "flex_long_context": True}
     assert models["gpt-x2"] == {"fast_multiplier": Decimal("2.5"), "fast_long_context": False}
     assert "gpt-x3" in page.problems  # input at 2x and output at 3x
+    assert models["gpt-x4"] == {"flex_multiplier": Decimal("0.5"), "flex_long_context": False}
+    source = next(s for s in sources.SOURCES if s.provider == "openai")
+    card = feed.new_row(source, "gpt-x4", next(m for m in page.models if m.model == "gpt-x4"), NOW, NOW)
+    assert card["flex_long_context"] is False and "fast_long_context" not in card
 
 
 def test_google_dated_and_tiered_cells() -> None:

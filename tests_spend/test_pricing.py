@@ -188,6 +188,9 @@ PRICING_COMPUTE_CASES = [
     ("gpt62_sol_ultrafast_promo", "gpt-6.2-sol-ultrafast", "2027-03-01T07:59:59Z", 100_000, 0, 0, 0, 10_000, Decimal("0.90"), None),
     ("gpt62_sol_ultrafast_march", "gpt-6.2-sol-ultrafast", "2027-03-01T08:00:00Z", 100_000, 0, 0, 0, 10_000, Decimal("1.80"), None),
     ("gpt6_astra_flex", "gpt-6-astra-flex", "2026-09-04T20:42:18.748Z", 100_000, 90_000, 10_000, 0, 10_000, Decimal("0.4075"), None),
+    # GPT-5.5 Pro at Standard: 0.1M * 30 + 10k * 180 = 4.80. No Flex price above 272K: 0.3M * 60 + 10k * 270 = 20.70.
+    ("gpt55_pro_flex", "gpt-5.5-pro-flex", "2026-12-20T00:00:00Z", 100_000, 0, 0, 0, 10_000, Decimal("2.40"), None),
+    ("gpt55_pro_flex_long", "gpt-5.5-pro-flex", "2026-12-20T00:00:00Z", 300_000, 0, 0, 0, 10_000, Decimal("20.70"), None),
     # OpenAI lists no Flex price for GPT-6.3 Astra, so its Standard price: 0.1M * 8 + 10k * 40
     ("gpt63_astra_flex", "gpt-6.3-astra-flex", "2026-12-20T00:00:00Z", 100_000, 0, 0, 0, 10_000, Decimal("1.20"), None),
     # Cursor's Gemini Flash output went from $3.50 to $3.75: 0.1M * 0.75 + 0.1M * 0.075 + 0.1M output.
@@ -923,6 +926,7 @@ PRICING_VALIDATION_CASES = [
     ),
     ("fast_zero", {"openai.yaml": _MINIMAL_ROW + "    fast_multiplier: 0\n"}, "must be positive"),
     ("fast_long_context_alone", {"openai.yaml": _MINIMAL_ROW + "    fast_long_context: false\n"}, "needs fast_multiplier"),
+    ("flex_long_context_alone", {"openai.yaml": _MINIMAL_ROW + "    fast_multiplier: 2\n    flex_long_context: false\n"}, "needs flex_multiplier"),
     ("peak_multiplier_without_hours", {"deepseek.yaml": _peak_doc({"peak_multiplier": 2})}, "need peak_hours_utc"),
     ("nonfinite_nan", {"openai.yaml": _MINIMAL_ROW.replace("input_per_mtok: 1", "input_per_mtok: 'NaN'")}, "input_per_mtok"),
     ("nonfinite_snan", {"openai.yaml": _MINIMAL_ROW.replace("input_per_mtok: 1", "input_per_mtok: 'sNaN'")}, "input_per_mtok"),

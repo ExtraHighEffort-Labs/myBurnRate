@@ -44,6 +44,8 @@ SERVED_AS = {
     "flex": "flex_multiplier",
     "us": "us_multiplier",
 }
+# False on a card: that speed has no price above long_context_threshold, so Standard applies there.
+SERVED_LONG = ("fast_long_context", "ultrafast_long_context", "flex_long_context")
 _SERVED_KEY = re.compile(r"((?:claude|gpt)-.+?)(?:-(fast|ultrafast|flex))?(?:-(us))?")
 
 
@@ -115,8 +117,10 @@ class Price:
     ultrafast_multiplier: Decimal | None = None
     flex_multiplier: Decimal | None = None
     us_multiplier: Decimal | None = None
-    # False: Fast has no price above long_context_threshold; Standard applies there.
+    # See SERVED_LONG.
     fast_long_context: bool = True
+    ultrafast_long_context: bool = True
+    flex_long_context: bool = True
     # The provider stopped serving the model at effective_to, so no later price is missing.
     retired: bool = False
     # Several prompt-length tiers, or one whose token classes move by different
@@ -175,10 +179,13 @@ def _parse_served(row: dict, *, label: str, path: Path) -> dict:
         found[name] = _parse_decimal(row[name], field=name, label=label, path=path)
         if not found[name]:
             raise ValueError(f"{path}: {label} {name} must be positive")
-    if row.get("fast_long_context") is not None:
-        if type(row["fast_long_context"]) is not bool or "fast_multiplier" not in found:
-            raise ValueError(f"{path}: {label} fast_long_context must be true or false and needs fast_multiplier")
-        found["fast_long_context"] = row["fast_long_context"]
+    for name in SERVED_LONG:
+        if row.get(name) is None:
+            continue
+        multiplier = name.replace("long_context", "multiplier")
+        if type(row[name]) is not bool or multiplier not in found:
+            raise ValueError(f"{path}: {label} {name} must be true or false and needs {multiplier}")
+        found[name] = row[name]
     return found
 
 
@@ -195,7 +202,7 @@ def _as_served(price: Price, model_key: str, served: tuple[str, ...]) -> Price:
             published = False  # Standard is the only price there is
             continue
         factor *= multiplier
-        if how != "fast" or price.fast_long_context:
+        if getattr(price, f"{how}_long_context", True):
             long_factor *= multiplier
 
     def at(card: Price, by: Decimal) -> dict:
