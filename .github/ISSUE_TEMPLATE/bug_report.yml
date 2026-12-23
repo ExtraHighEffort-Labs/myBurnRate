@@ -1,0 +1,63 @@
+name: Bug report
+description: Something in myBurnRate is wrong or broken.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please leave out API keys, prompts, `.env` files, databases, log dumps, account emails and personal paths.
+        Found a security problem? [Report it privately](https://github.com/ExtraHighEffort/myBurnRate/security/advisories/new).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+      placeholder: |
+        1. Open Spend
+        2. Select 7 days
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: myBurnRate version
+      description: Open Settings → General, or run `burnrate --version`.
+      placeholder: 0.6.42
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it?
+      options:
+        - Windows installer
+        - Windows portable zip
+        - PowerShell helper
+        - Python wheel
+        - Source checkout
+        - Self-hosted hub
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Windows 11 24H2
+    validations:
+      required: true
+  - type: input
+    id: tools
+    attributes:
+      label: Which coding tools are affected?
+      placeholder: Claude Code, Codex
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (optional)
+      description: On Windows, use Copy diagnostics in Settings. Read it before you paste it.

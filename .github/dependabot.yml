@@ -15,13 +15,6 @@ updates:
     rebase-strategy: disabled
 
   - package-ecosystem: npm
-    directory: /scripts/asset-tools
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    rebase-strategy: disabled
-
-  - package-ecosystem: npm
     directory: /tools/tauri
     schedule:
       interval: weekly

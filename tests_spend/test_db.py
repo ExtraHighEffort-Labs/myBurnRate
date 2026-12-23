@@ -799,6 +799,8 @@ def test_env_example_has_no_personal_machine_paths() -> None:
     assert "/users/" not in lowered and "/home/" not in lowered
     assert "ai-telemetry" not in lowered
     assert "america/new_york" not in lowered
-    assert "SPEND_TIMEZONE=UTC" in text
+    # Copying the file must not move "today" away from this computer's own time zone.
+    assert "\n# SPEND_TIMEZONE=" in text and "\nSPEND_TIMEZONE=" not in text
+    assert "?token=" not in text
     assert "ANTHROPIC_ADMIN_KEY=" in text
     assert "OPENAI_ADMIN_KEY=" in text
