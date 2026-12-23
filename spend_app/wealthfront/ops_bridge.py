@@ -637,7 +637,7 @@ class _OpsBridgeMixin:
             if exc.status_code == 409:
                 return {"ok": False, "error": "These plans changed. Reload plans before trying again."}
             if body is None and exc.status_code == 503:
-                return {"ok": False, "error": "Connect to your hub and sign in to load plans."}
+                return {"ok": False, "error": "Sign in to your sync server to load plans."}
             if body is not None and exc.status_code == 422:
                 return {"ok": False, "error": "Check the plan price and dates. Plan terms must have valid dates and cannot overlap."}
             return {"ok": False, "error": str(exc)}

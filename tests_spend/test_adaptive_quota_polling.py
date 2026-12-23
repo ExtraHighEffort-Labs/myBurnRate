@@ -121,7 +121,7 @@ def test_throttled_payload_marks_samples_without_inventing_values() -> None:
     for sample in samples:
         assert sample.unit == "unavailable" and sample.pct is None
         assert sample.throttle_seconds == 120.0
-        assert "HTTP 429" in sample.reason and "backs off" in sample.reason
+        assert "HTTP 429" in sample.reason and "try again by itself" in sample.reason
     untouched = _apply_throttle(claude_quota_samples({"status": "error", "detail": "x", "httpStatus": 503}, source="s"), {"httpStatus": 503})
     assert all(sample.throttle_seconds is None for sample in untouched)
 
