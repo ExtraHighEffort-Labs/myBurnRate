@@ -358,7 +358,7 @@ def test_api_answers_503_with_the_stable_code_instead_of_a_500(
             response.json()["error"]["code"] == schema_handoff.ERROR_CODE == "APP-904"
         )
         assert response.headers["Cache-Control"] == "no-store"
-    assert first.json()["error"]["message"].startswith("BURNRATE was updated")
+    assert first.json()["error"]["message"].startswith("myBurnRate was updated")
 
     assert len(handoff_warnings(caplog)) == 1
     assert tracebacks(caplog) == []
@@ -573,7 +573,7 @@ def test_window_shows_the_restart_state_for_app_904(tmp_path: Path) -> None:
         tmp_path,
         """
       state.report = { totals: {} };
-      showLoadError({ code: 'APP-904', error: 'BURNRATE was updated — restart to continue. Error APP-904' }, 'Fallback');
+      showLoadError({ code: 'APP-904', error: 'myBurnRate was updated — restart to continue. Error APP-904' }, 'Fallback');
       const banner = document.getElementById('errorBanner');
       const out = {
         hidden: banner.hidden,
@@ -594,7 +594,7 @@ def test_window_shows_the_restart_state_for_app_904(tmp_path: Path) -> None:
 
     assert result["hidden"] is False
     assert result["upgraded"] is True
-    assert "BURNRATE was updated" in result["html"]
+    assert "myBurnRate was updated" in result["html"]
     # Plain state: no code chip, no "showing the last known values", no action button.
     assert "<code>" not in result["html"]
     assert "<small>" not in result["html"]
@@ -620,7 +620,7 @@ def test_window_restart_state_is_sticky_through_the_service_going_away(
         tmp_path,
         """
       state.report = { totals: {} };
-      showLoadError({ code: 'APP-904', error: 'BURNRATE was updated — restart to continue. Error APP-904' }, 'Fallback');
+      showLoadError({ code: 'APP-904', error: 'myBurnRate was updated — restart to continue. Error APP-904' }, 'Fallback');
       // The service is gone: a thrown transport error, then a no-response result.
       showLoadError(null, 'Could not refresh usage');
       showLoadError({ code: '', error: 'Could not refresh usage' }, 'Fallback');
@@ -646,7 +646,7 @@ def test_window_restart_state_is_sticky_through_the_service_going_away(
     assert result["visible"] is True
     assert result["upgraded"] is True
     assert result["latched"] is True
-    assert "BURNRATE was updated" in result["html"]
+    assert "myBurnRate was updated" in result["html"]
     assert "<button" not in result["html"]
     assert "APP-901" not in result["html"]
     assert "<code>" not in result["html"]

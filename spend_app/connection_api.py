@@ -185,7 +185,7 @@ def trusted(request, mutation=True):
 
 async def payload(request):
     if not trusted(request) or request.headers.get("x-burnrate-request") != "1":
-        raise PermissionError("Request rejected: use the configured BURNRATE origin.")
+        raise PermissionError("Request rejected: use the configured myBurnRate origin.")
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         raise LocationError("Use application/json.")
     chunks = bytearray()
@@ -206,7 +206,7 @@ def connection_router(settings, *, request_collection=None):
     @router.get("/api/connections")
     def status(request: Request):
         if not trusted(request, False):
-            return JSONResponse({"error": "Use the configured BURNRATE origin."}, status_code=403)
+            return JSONResponse({"error": "Use the configured myBurnRate origin."}, status_code=403)
         return JSONResponse(service.list(), headers={"Cache-Control": "no-store"})
 
     async def action(request, method, *, track_mutation=False, refresh_when_saved=False):

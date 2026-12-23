@@ -157,7 +157,7 @@ def validate_bind_host(
     if not is_central:
         if not is_loopback_bind_host(host):
             raise ValueError(
-                f"refusing to bind {host!r}; BURNRATE listens on 127.0.0.1 only"
+                f"refusing to bind {host!r}; myBurnRate listens on 127.0.0.1 only"
             )
         return host
 

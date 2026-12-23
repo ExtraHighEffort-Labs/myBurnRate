@@ -103,7 +103,7 @@ def test_hub_sync_notifies_after_fifteen_minutes_of_failing() -> None:
     sync = {"kind": "sync", "key": "hub", "name": "Hub sync", "state": "failed", "ageSeconds": 600, "detail": "Could not reach the hub."}
     assert notify.health_conditions({"issues": [sync]}) == []
     [condition] = notify.health_conditions({"issues": [{**sync, "ageSeconds": 1200}]})
-    assert condition["titles"]["sync"] == "Hub sync is failing"
+    assert condition["titles"]["sync"] == "Sync is failing"
     assert condition["body"] == "Could not reach the hub. Last sync 20 min ago."
 
 
@@ -159,7 +159,7 @@ def test_macos_and_linux_notifications_pass_the_text_as_arguments(monkeypatch) -
     assert macos[:7] == ["osascript", "-e", "on run argv", "-e",
                          "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run"]
     assert macos[7:] == [title, "Resets soon"]
-    assert linux == ["/usr/bin/notify-send", "--app-name=BURNRATE", title, "Resets soon"]
+    assert linux == ["/usr/bin/notify-send", "--app-name=myBurnRate", title, "Resets soon"]
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows toasts")

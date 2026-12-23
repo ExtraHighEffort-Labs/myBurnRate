@@ -1056,12 +1056,12 @@ class Updater:
             raise UpdateError("Update checks are turned off on this computer.")
         if not self.can_auto_update():
             raise UpdateError(
-                "This copy of BURNRATE cannot update itself. Download the new version instead."
+                "This copy of myBurnRate cannot update itself. Download the new version instead."
             )
         self._report(progress, "checking", None)
         feed = self._read_feed(15.0)
         if not is_newer(feed.version, self.current_version()):
-            raise UpdateError("BURNRATE is already up to date.")
+            raise UpdateError("myBurnRate is already up to date.")
 
         if self.kind() == "wheel":
             return self._install_wheel(feed, progress)

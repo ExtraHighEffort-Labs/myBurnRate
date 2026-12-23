@@ -51,8 +51,8 @@ QUIET_REASONS = ("isn't running", "reports usage only for a few hours after you 
 KINDS = (
     ("threshold", "A plan passes its alert level"),
     ("dry", "A plan will run out before it resets"),
-    ("held", "A meter stops updating for over an hour"),
-    ("sync", "Hub sync keeps failing"),
+    ("held", "A limit stops updating for over an hour"),
+    ("sync", "Sync between computers keeps failing"),
     ("source", "A tool stops being recorded"),
 )
 
@@ -200,10 +200,10 @@ def health_conditions(freshness: dict) -> list[dict]:
                 continue
             conditions.append({"kinds": ["held"], "keys": [f"held|{issue.get('key')}"],
                                "titles": {"held": f"{issue.get('short') or issue.get('name')} meter has not updated for {_span(age)}"},
-                               "body": f"{detail} Open BURNRATE to see the fix.", "urgent": False})
+                               "body": f"{detail} Open myBurnRate to see the fix.", "urgent": False})
         elif issue.get("kind") == "sync" and issue.get("state") == "failed" and (age is None or age > SYNC_FAILING_AFTER_SECONDS):
             since = f" Last sync {_span(age)} ago." if age is not None else ""
-            conditions.append({"kinds": ["sync"], "keys": ["sync|hub"], "titles": {"sync": "Hub sync is failing"},
+            conditions.append({"kinds": ["sync"], "keys": ["sync|hub"], "titles": {"sync": "Sync is failing"},
                                "body": detail + since, "urgent": False})
     return conditions
 
@@ -240,7 +240,7 @@ def source_conditions(evaluations: list[dict], now: datetime, timezone_name: str
             conditions.append({
                 "kinds": ["source"], "keys": [f"source|{evaluation.get('source')}|{_iso(last)}"],
                 "titles": {"source": f"{label} isn't being recorded"},
-                "body": (f"It was used at {_when(newest.astimezone(zone), local_now)}, but BURNRATE has recorded "
+                "body": (f"It was used at {_when(newest.astimezone(zone), local_now)}, but myBurnRate has recorded "
                          f"nothing from it since {_when(last.astimezone(zone), local_now)}."),
                 "urgent": False})
         elif evaluation.get("state") == "store_gone":
@@ -381,7 +381,7 @@ def _show_posix(title: str, body: str, run) -> None:
         notifier = shutil.which("notify-send")
         if not notifier:
             raise OSError("Desktop notifications need notify-send (libnotify)")
-        command = [notifier, "--app-name=BURNRATE", title[:200], body[:600]]
+        command = [notifier, "--app-name=myBurnRate", title[:200], body[:600]]
     completed = run(command, capture_output=True, text=True, timeout=30)
     if completed.returncode != 0:
         raise OSError((completed.stderr or completed.stdout or "notification failed").strip()[-300:])

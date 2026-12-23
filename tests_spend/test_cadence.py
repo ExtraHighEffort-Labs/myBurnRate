@@ -35,7 +35,7 @@ PRICING = ROOT / "pricing"
 NOW = datetime(2026, 10, 24, 12, tzinfo=UTC)
 API_HEADERS = {"X-BURNRATE-Request": "1", "Origin": "http://testserver"}
 PASS = 15
-IDLE_REASON = "Default local source was not detected. Install or connect this optional harness when needed."
+IDLE_REASON = "Not found in its usual folder. Nothing to do if you do not use this tool."
 GONE = "Grok usage log is missing or moved."
 
 

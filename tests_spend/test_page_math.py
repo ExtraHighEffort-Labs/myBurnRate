@@ -299,7 +299,7 @@ def test_full_render_of_unpriced_only_usage_shows_unpriced(tmp_path):
     assert out == {"value": "Unpriced", "tokens": "1.2M tokens"}
 
 
-def test_priced_measured_zero_and_empty_headlines_are_unchanged(tmp_path):
+def test_a_measured_zero_is_a_price_and_no_tool_at_all_is_a_dash(tmp_path):
     out = run_page(
         tmp_path,
         """
@@ -341,7 +341,7 @@ def test_priced_measured_zero_and_empty_headlines_are_unchanged(tmp_path):
         "priced": "$12.34",
         "pricedCountsFrom": 12.34,
         "measuredZero": "$0.00",
-        "empty": "$0.00",
+        "empty": "\u2014",
         "unavailable": "Unavailable",
     }
 

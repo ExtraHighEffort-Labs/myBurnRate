@@ -453,7 +453,7 @@ async def _bounded_json(request: Request, limit: int = 65536, *, require_mutatio
     if require_mutation_header and request.headers.get("x-burnrate-request") != "1":
         raise HTTPException(
             status_code=403,
-            detail="Request rejected: use the configured BURNRATE origin.",
+            detail="Request rejected: use the configured myBurnRate origin.",
         )
     content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if content_type != "application/json":
@@ -1326,7 +1326,7 @@ def _setup_request_refused(request: Request) -> JSONResponse | None:
     """
     if request.headers.get("x-burnrate-request") == "1":
         return None
-    return JSONResponse({"error": "Setup changes must come from the BURNRATE setup page."}, status_code=403)
+    return JSONResponse({"error": "Setup changes must come from the myBurnRate setup page."}, status_code=403)
 
 
 def _api_connections(settings) -> dict:
@@ -1476,8 +1476,8 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
         from starlette.concurrency import run_in_threadpool
 
         try:
-            await run_in_threadpool(show_toast, "BURNRATE notifications are on",
-                                    "You'll hear from BURNRATE when a plan nears its limit or a meter stops updating.",
+            await run_in_threadpool(show_toast, "myBurnRate notifications are on",
+                                    "You'll hear from myBurnRate when a plan nears its limit or a meter stops updating.",
                                     tag="burnrate-test")
         except (OSError, ValueError) as exc:
             return JSONResponse({"error": f"Windows did not show it: {exc}"}, status_code=502)

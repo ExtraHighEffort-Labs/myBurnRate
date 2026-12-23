@@ -122,7 +122,7 @@ function cardSummary(prov, windows) {
   /* Usage-only provider: its own headline, and the explanation as a quiet note. */
   const text = String(prov.key || "").startsWith("opencode-provider:")
     ? "Usage recorded by OpenCode. No provider allowance is connected."
-    : (rem.summary || "Pay-as-you-go telemetry feed — no fixed subscription cap.");
+    : (rem.summary || "Pay as you go. No plan limit.");
   const sub = [rem.sub, fmtCountdown(rem.resetsAt)].filter(Boolean).join(" · ");
   return { head: rem.headline || "—", tone: rem.tone === "danger" ? "is-soon" : "", sub, note: text };
 }
@@ -272,10 +272,11 @@ function upgradeStateLatched() {
 }
 
 function showUpgradeState(message) {
-  upgradeStateMessage = String(message || "").trim() || "BURNRATE was updated — restart to continue.";
+  upgradeStateMessage = String(message || "").trim() || "myBurnRate was updated — restart to continue.";
   const banner = document.getElementById("errorBanner");
   banner.classList.add("is-upgraded");
-  banner.innerHTML = `<div class="err-banner-copy"><span>${esc(upgradeStateMessage)}</span></div>`;
+  banner.innerHTML = `<div class="err-banner-copy"><span>${esc(upgradeStateMessage)}</span></div>${apiHas("quit_app")
+    ? '<button class="btn-secondary recovery-btn" type="button" data-do="quit" title="Then open it again">Quit now</button>' : ""}`;
   banner.hidden = false;
   document.getElementById("sectionStack").classList.remove("is-stale");
 }
@@ -295,8 +296,9 @@ function showLoadError(res, fallback) {
   const stale = !!state.report && !usageScopeChanging;
   const banner = document.getElementById("errorBanner");
   const restartBtn = code === "APP-901"
-    ? `<button class="btn-secondary recovery-btn" id="errorRestartServiceBtn" type="button" data-recovery-action="restart_service">Restart service</button>`
+    ? `<div class="notice-actions"><button class="btn-secondary recovery-btn" id="errorRestartServiceBtn" type="button" data-recovery-action="restart_service">Restart service</button>${logsButtonHtml()}</div>`
     : "";
+  banner.dataset.outage = "1";
   banner.classList.remove("is-upgraded");
   banner.innerHTML = `<div class="err-banner-copy"><span>${esc(message)}</span>${code ? `<code>${esc(code)}</code>` : ""}${stale ? `<small>Showing the last known values.</small>` : ""}</div>${restartBtn}`;
   banner.hidden = false;
@@ -464,7 +466,7 @@ function renderNoticeBanner(data, providers = null) {
   if (data && data.warning) notices.push(data.warning);
   if (data && data.organizationWarning) notices.push(data.organizationWarning);
   if (data && data.quotaStatus === "stale") notices.push("Could not refresh limits. Showing the last known readings.");
-  if (data && data.quotaStatus === "unavailable") notices.push("Limits are unavailable.");
+  if (data && data.quotaStatus === "unavailable" && provList.length) notices.push("Could not get your limits. Check your internet connection. It will try again by itself.");
   if (provList.some(t => t.organization)) {
     notices.push("Organization API feeds carry an Org API tag because they can overlap local tool sessions.");
   }
@@ -536,15 +538,15 @@ function renderNoticeBanner(data, providers = null) {
   const isHubRejected = syncErrRaw === "hub_rejected";
   const isHubUnreachable = !isHubRejected && (
     explicitUnreachable || data?.hubCached || data?.scope === "local-fallback"
-    || (!!warningStr && /until the hub reconnects|could not reach|reconnect your hub/i.test(warningStr))
+    || (!!warningStr && /until the hub reconnects|until your sync server is back|could not reach|reconnect your hub|check your sync server/i.test(warningStr))
   );
   if (isHubRejected && !(data && data.warning)) {
-    notices.push("Hub rejected this computer's sync credential.");
+    notices.push("This computer was signed out of sync. Sign in again to continue.");
   } else if (isHubUnreachable && !(data && data.warning)) {
     notices.push(
       syncErrRaw === "sync_failed"
-        ? "Hub sync failed. Usage stays saved locally."
-        : "Could not reach the hub. Usage stays saved locally."
+        ? "Sync failed. Your usage is saved here and will sync later."
+        : `Could not reach ${syncServerName()}. Your usage is saved here and will sync later.`
     );
   }
   const badgesHtml = (isHubUnreachable && syncMeta)
@@ -561,6 +563,50 @@ function renderNoticeBanner(data, providers = null) {
     banner.textContent = notices.join(" ");
   }
   banner.classList.toggle("visible", notices.length > 0 || !!actionBtn);
+}
+
+/* A damaged database was replaced: say so once, with what it means for the numbers. */
+let recoveryNotice = null;
+async function loadRecoveryNotice() {
+  if (!apiHas("get_recovery_notice")) return;
+  let res = null;
+  try { res = await window.pywebview.api.get_recovery_notice(); } catch (err) { return; }
+  if (!res?.ok) return;
+  recoveryNotice = res.notice || null;
+  paintRecoveryNotice();
+}
+
+function paintRecoveryNotice() {
+  const banner = document.getElementById("recoveryNotice");
+  banner.classList.toggle("visible", !!recoveryNotice);
+  if (!recoveryNotice) return banner.replaceChildren();
+  const { kind, backupAt, hasFile } = recoveryNotice;
+  const made = Date.parse(backupAt || "");
+  const from = Number.isFinite(made)
+    ? `the backup from ${new Date(made).toLocaleString([], { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "a backup";
+  const text = kind === "restored"
+    ? `Your usage database was damaged. myBurnRate restored ${from} and is reading newer usage again. Check your plans and prices in Settings.`
+    : `Your usage database was damaged and there was no usable backup, so myBurnRate started a new one. It is reading your tools' files again. Enter your plans and prices again in Settings.${hasFile ? " The damaged file was kept." : ""}`;
+  banner.innerHTML = `<div class="notice-text">${esc(text)}</div><div class="notice-actions">
+    <button class="btn-secondary recovery-btn" type="button" data-do="settings:plans">Open Settings</button>
+    ${hasFile && kind !== "restored" ? '<button class="btn-secondary recovery-btn" type="button" data-do="recovery-file">Show the file</button>' : ""}
+    <button class="btn-secondary recovery-btn" type="button" data-do="recovery-dismiss">Dismiss</button></div>`;
+}
+
+async function dismissRecoveryNotice() {
+  const id = recoveryNotice?.id;
+  let res = null;
+  try { res = await window.pywebview.api.dismiss_recovery_notice(id); } catch (err) { res = null; }
+  if (!res?.ok) return showToast(res?.error || "Could not save this choice.");
+  recoveryNotice = null;
+  paintRecoveryNotice();
+  document.getElementById("refreshBtn").focus({ preventScroll: true });
+}
+
+async function showRecoveryFile() {
+  let res = null;
+  try { res = await window.pywebview.api.show_recovery_file(); } catch (err) { res = null; }
+  if (!res?.ok) showToast(res?.error || "Could not open the folder.");
 }
 
 function renderReport(data) {
@@ -582,6 +628,9 @@ function renderReport(data) {
   renderHudOps(data);
 
   renderNoticeBanner(data, providers);
+  // Once per start of the service: that is when a damaged database is found.
+  if (!previous || document.getElementById("errorBanner").dataset.outage) loadRecoveryNotice();
+  delete document.getElementById("errorBanner").dataset.outage;
 
   let scopeName = data.scope === "local-fallback" ? "This computer" : "All computers";
   if (state.machine !== "all") {
@@ -602,12 +651,16 @@ function renderReport(data) {
   }
   dragState.pendingRender = false;
 
-  setOnboardingChrome(!providers.length);
+  // Another period or computer was chosen, so there is usage to look at: setup no longer waits for its first.
+  if (!sameSelection && providers.length) state.onboarding.pinned = false;
+  if (providers.length && !state.onboarding.pinned) state.onboarding.seenUsage = true;
+  const inSetup = setupShown();
+  setOnboardingChrome(inSetup);
   renderPlans();
   renderBreakdown();
   updateGlanceBar(providers);
   if ((state.tool && state.tool !== "all") || isMoreWindowActive()) h9SyncHeroFromFilter();
-  if (!providers.length) {
+  if (inSetup) {
     renderOnboarding();
   } else {
     if (state.onboarding) state.onboarding.expanded = null;

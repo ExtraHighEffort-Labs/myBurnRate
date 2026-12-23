@@ -185,7 +185,7 @@
       },
       "coverage": "No successful current capture; historical capture is unverified. Source usage capability is partial; pricing limitations are separate from collection failure.",
       "eventsWritten": 0,
-      "reason": "Access to local usage metadata was denied."
+      "reason": "myBurnRate was not allowed to read Muse Code's folder."
     },
     {
       "source": "openai_admin",
@@ -351,7 +351,7 @@
       "freshnessSeconds": null,
       "measurements": [],
       "reason": null,
-      "nextAction": "Complete a supported turn and recheck.",
+      "nextAction": "Press Check again. If nothing changes, check its key in Settings → Sources.",
       "pricingMissing": [],
       "experimental": false,
       "documentation": "https://github.com/ExtraHighEffort/myBurnRate/blob/prod/docs/providers.md"
@@ -365,7 +365,7 @@
       "freshnessSeconds": null,
       "measurements": [],
       "reason": null,
-      "nextAction": "Complete a supported turn and recheck.",
+      "nextAction": "Use Antigravity once. Your usage shows up here within a minute.",
       "pricingMissing": [],
       "experimental": true,
       "documentation": "https://github.com/ExtraHighEffort/myBurnRate/blob/prod/docs/providers.md"
@@ -379,7 +379,7 @@
       "freshnessSeconds": null,
       "measurements": [],
       "reason": null,
-      "nextAction": "Complete a supported turn and recheck.",
+      "nextAction": "Use Claude Code once. Your usage shows up here within a minute.",
       "pricingMissing": [],
       "experimental": false,
       "documentation": "https://github.com/ExtraHighEffort/myBurnRate/blob/prod/docs/providers.md"
@@ -396,7 +396,7 @@
         "cache components"
       ],
       "reason": null,
-      "nextAction": "No action needed for usage. Quota availability and pricing are reported separately.",
+      "nextAction": "Nothing to do. Limits and prices are checked separately.",
       "pricingMissing": [],
       "experimental": false,
       "documentation": "https://github.com/ExtraHighEffort/myBurnRate/blob/prod/docs/providers.md"
@@ -410,7 +410,7 @@
       "freshnessSeconds": null,
       "measurements": [],
       "reason": null,
-      "nextAction": "Complete a supported turn and recheck.",
+      "nextAction": "Use GitHub Copilot CLI once. Your usage shows up here within a minute.",
       "pricingMissing": [],
       "experimental": true,
       "documentation": "https://github.com/ExtraHighEffort/myBurnRate/blob/prod/docs/providers.md"
@@ -424,7 +424,7 @@
       "freshnessSeconds": null,
       "measurements": [],
       "reason": null,
-      "nextAction": "Complete a supported turn and recheck.",
+      "nextAction": "Press Check again. If nothing changes, check its key in Settings → Sources.",
       "pricingMissing": [],
       "experimental": false,
       "documentation": "https://github.com/ExtraHighEffort/myBurnRate/blob/prod/docs/providers.md"
@@ -440,7 +440,7 @@
         "partial token totals"
       ],
       "reason": "Some model pricing is unavailable; measured usage remains available.",
-      "nextAction": "Complete a supported turn and recheck.",
+      "nextAction": "Use Grok Build once. Your usage shows up here within a minute.",
       "pricingMissing": [
         "synthetic-model"
       ],
@@ -456,7 +456,7 @@
       "freshnessSeconds": null,
       "measurements": [],
       "reason": null,
-      "nextAction": "Complete a supported turn and recheck.",
+      "nextAction": "Use MiniMax Agent once. Your usage shows up here within a minute.",
       "pricingMissing": [],
       "experimental": true,
       "documentation": "https://github.com/ExtraHighEffort/myBurnRate/blob/prod/docs/providers.md"
@@ -469,8 +469,8 @@
       "lastSuccess": "2026-09-08T04:00:00Z",
       "freshnessSeconds": 86400.0,
       "measurements": [],
-      "reason": "Access to local usage metadata was denied.",
-      "nextAction": "Run BURNRATE as the user who owns the usage store and grant that user read access.",
+      "reason": "myBurnRate was not allowed to read Muse Code's folder.",
+      "nextAction": "Give your account read access to that folder (on Windows: Properties → Security), then press Check again.",
       "pricingMissing": [],
       "experimental": true,
       "documentation": "https://github.com/ExtraHighEffort/myBurnRate/blob/prod/docs/providers.md"
@@ -484,7 +484,7 @@
       "freshnessSeconds": null,
       "measurements": [],
       "reason": null,
-      "nextAction": "Complete a supported turn and recheck.",
+      "nextAction": "Press Check again. If nothing changes, check its key in Settings → Sources.",
       "pricingMissing": [],
       "experimental": false,
       "documentation": "https://github.com/ExtraHighEffort/myBurnRate/blob/prod/docs/providers.md"
@@ -498,7 +498,7 @@
       "freshnessSeconds": null,
       "measurements": [],
       "reason": null,
-      "nextAction": "Complete a supported turn and recheck.",
+      "nextAction": "Use OpenCode once. Your usage shows up here within a minute.",
       "pricingMissing": [],
       "experimental": false,
       "documentation": "https://github.com/ExtraHighEffort/myBurnRate/blob/prod/docs/providers.md"
@@ -512,7 +512,7 @@
       "freshnessSeconds": null,
       "measurements": [],
       "reason": null,
-      "nextAction": "Complete a supported turn and recheck.",
+      "nextAction": "Press Check again. If nothing changes, check its key in Settings → Sources.",
       "pricingMissing": [],
       "experimental": false,
       "documentation": "https://github.com/ExtraHighEffort/myBurnRate/blob/prod/docs/providers.md"
@@ -526,7 +526,7 @@
       "freshnessSeconds": null,
       "measurements": [],
       "reason": null,
-      "nextAction": "Complete a supported turn and recheck.",
+      "nextAction": "Use Qoder once. Your usage shows up here within a minute.",
       "pricingMissing": [],
       "experimental": true,
       "documentation": "https://github.com/ExtraHighEffort/myBurnRate/blob/prod/docs/providers.md"
@@ -540,7 +540,7 @@
       "freshnessSeconds": null,
       "measurements": [],
       "reason": null,
-      "nextAction": "Complete a supported turn and recheck.",
+      "nextAction": "Use Traycer once. Your usage shows up here within a minute.",
       "pricingMissing": [],
       "experimental": true,
       "documentation": "https://github.com/ExtraHighEffort/myBurnRate/blob/prod/docs/providers.md"
@@ -554,7 +554,7 @@
       "freshnessSeconds": null,
       "measurements": [],
       "reason": null,
-      "nextAction": "Complete a supported turn and recheck.",
+      "nextAction": "Use ZCode once. Your usage shows up here within a minute.",
       "pricingMissing": [],
       "experimental": false,
       "documentation": "https://github.com/ExtraHighEffort/myBurnRate/blob/prod/docs/providers.md"
@@ -610,7 +610,7 @@
           "asOf": "2026-09-09T04:00:00Z"
         },
         "coverage": "No successful current capture; historical capture is unverified. Source usage capability is partial; pricing limitations are separate from collection failure.",
-        "reason": "Access to local usage metadata was denied.",
+        "reason": "myBurnRate was not allowed to read Muse Code's folder.",
         "eventsWritten": 0
       }
     ],

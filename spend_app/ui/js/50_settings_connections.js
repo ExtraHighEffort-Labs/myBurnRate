@@ -368,7 +368,7 @@ function updatesHtml() {
   const showLastErr = !!(u.lastError && chk.status === "idle");
   if (chk.error || showLastErr) body += `<div class="setting-note err" role="alert">${esc(chk.error || u.lastError)}</div>`;
   if (chk.status === "restarting") {
-    body += `<div class="setting-note" role="status">Restarting BURNRATE to finish the update\u2026</div>`;
+    body += `<div class="setting-note" role="status">Restarting myBurnRate to finish the update\u2026</div>`;
   } else if (info && info.available) {
     const notes = String(info.notes || "").trim();
     body += `
@@ -527,7 +527,7 @@ function planSettingsHtml() {
   }
   return `${status}${editor ? planEditorHtml(editor, data, saving) : `
     <div class="wf-card"><div class="card-header">
-      <span class="card-title">${data.authority === "local" ? "Plans on this computer" : "Plans on your hub"}</span>
+      <span class="card-title">${data.authority === "local" ? "Plans on this computer" : "Plans on your sync server"}</span>
       <button class="btn-secondary" id="addPlanBtn" type="button" data-plan-action="add">Add plan</button>
     </div>${rows.join("") || '<div class="plan-settings-row source-meta">No active or scheduled plans.</div>'}</div>
     ${endedRows.length ? `<details class="wf-card plan-settings-row" id="endedPlans"><summary>Ended plans</summary>${endedRows.join("")}</details>` : ""}
@@ -725,7 +725,7 @@ function paintSettingsBody() {
         </div>
       </div>
       ${(() => { const gv = glassSwitchView(); return switchRow("sw_glass", "Glass window", gv.desc, gv.on, "toggleGlassWindow", gv.disabled); })()}
-      ${switchRow("sw_topmost", "Keep window on top", "Pin BURNRATE above your editor and terminal windows", state.topmost, "toggleTopmost")}
+      ${switchRow("sw_topmost", "Keep window on top", "Pin myBurnRate above your editor and terminal windows", state.topmost, "toggleTopmost")}
       ${switchRow("sw_autofade", "Transparent when not hovered", autoFadeDesc(), state.autoFade, "toggleAutoFade")}
       <div class="cloud-drawer ${state.autoFade ? "open" : ""}" id="idleOpacityDrawer">
         <div class="cloud-drawer-inner">
@@ -739,15 +739,15 @@ function paintSettingsBody() {
           </div>
         </div>
       </div>
-      ${showTray ? switchRow("sw_tray", "Keep running in the tray when closed", "Closing the window keeps BURNRATE running instead of quitting", state.closeToTray, "toggleCloseToTray") : ""}
+      ${showTray ? switchRow("sw_tray", "Keep running in the tray when closed", "Closing the window keeps myBurnRate running instead of quitting", state.closeToTray, "toggleCloseToTray") : ""}
       ${showTray && apiHas("set_close_to_tab") ? `
         <div class="cloud-drawer ${state.closeToTray ? "open" : ""}" id="closeToTabDrawer">
           <div class="cloud-drawer-inner">
-            ${switchRow("sw_close_to_tab", "Keep desktop pill visible when closed", "Closing the taskbar icon shrinks BURNRATE to the floating desktop pill", state.closeToTab, "toggleCloseToTab")}
+            ${switchRow("sw_close_to_tab", "Keep desktop pill visible when closed", "Closing the taskbar icon shrinks myBurnRate to the floating desktop pill", state.closeToTab, "toggleCloseToTab")}
           </div>
         </div>
       ` : ""}
-      ${apiHas("set_hide_from_taskbar") ? switchRow("sw_hide_taskbar", "Hide full window from Windows taskbar", "Keep BURNRATE on your desktop without a taskbar icon", state.hideFromTaskbar, "toggleHideFromTaskbar") : ""}
+      ${apiHas("set_hide_from_taskbar") ? switchRow("sw_hide_taskbar", "Hide full window from Windows taskbar", "Keep myBurnRate on your desktop without a taskbar icon", state.hideFromTaskbar, "toggleHideFromTaskbar") : ""}
       ${showAlerts ? switchRow("sw_alerts", "Low-quota notifications", "Warn when a plan or balance is about to run out", h11NotificationView().master, "toggleLowQuotaAlerts") : ""}
       ${showAlerts ? `<div id="alertSyncWarning" ${state.notifications.servicePending ? "" : "hidden"}><div class="h11-card-block">
         <div class="h11-status-line err" role="alert">The notification service may have different settings. Retry to apply this switch to both plan alerts.</div>
@@ -783,7 +783,7 @@ function paintSettingsBody() {
       ${showQuit ? `
         <div class="toggle-row">
           <div>
-            <div class="source-name">Quit BURNRATE</div>
+            <div class="source-name">Quit myBurnRate</div>
             <div class="source-meta">Exit completely, including the tray icon</div>
           </div>
           <button class="btn-danger-quiet" id="quitBtn" type="button" onclick="quitApp()">Quit</button>
@@ -793,8 +793,8 @@ function paintSettingsBody() {
     <div class="wf-card" id="generalTrayNote" style="padding:7px 12px;font-size:12px;color:var(--ink-secondary);line-height:1.4">
       ${state.trayAvailable && state.closeToTray
         ? (state.closeToTab
-          ? "Closing this window removes the taskbar icon, keeps BURNRATE in the tray, and leaves the floating pill on your desktop. Use Quit to exit."
-          : "Closing this window keeps BURNRATE in the tray. Background collection and live quota polling continue automatically; use Quit to exit.")
+          ? "Closing this window removes the taskbar icon, keeps myBurnRate in the tray, and leaves the floating pill on your desktop. Use Quit to exit."
+          : "Closing this window keeps myBurnRate in the tray. Background collection and live quota polling continue automatically; use Quit to exit.")
         : "Background collection and live quota polling continue automatically when you close this window."}
     </div>
     ${apiHas("get_notification_settings") ? `<div id="h11NotificationsSlot">${h11NotificationsCardHtml()}</div>` : ""}
@@ -854,8 +854,8 @@ function patchGeneralSettingsInPlace() {
   if (note) {
     note.textContent = state.trayAvailable && state.closeToTray
       ? (state.closeToTab
-        ? "Closing this window removes the taskbar icon, keeps BURNRATE in the tray, and leaves the floating pill on your desktop. Use Quit to exit."
-        : "Closing this window keeps BURNRATE in the tray. Background collection and live quota polling continue automatically; use Quit to exit.")
+        ? "Closing this window removes the taskbar icon, keeps myBurnRate in the tray, and leaves the floating pill on your desktop. Use Quit to exit."
+        : "Closing this window keeps myBurnRate in the tray. Background collection and live quota polling continue automatically; use Quit to exit.")
       : "Background collection and live quota polling continue automatically when you close this window.";
   }
 
@@ -934,7 +934,7 @@ function renderApiConnectionRow(c) {
         ${logoHtml(c.source, "source-logo")}
         <div class="source-info">
           <div class="source-name">${esc(c.name)}</div>
-          <div class="source-meta">${esc(c.detail || c.location || c.capabilityNote || "API telemetry")}</div>
+          <div class="source-meta">${esc(c.detail || c.location || c.capabilityNote || onboardingApiMeta(c.source))}</div>
         </div>
         <span class="state-badge ${badgeCls}">${esc(label)}</span>
         ${!state.demo && c.kind !== "external" ? `
@@ -990,7 +990,7 @@ function renderProfileEditor(c, p, isSub) {
           <div>
             ${canRemove ? `<button class="btn-danger-quiet" type="button" data-source="${esc(c.source)}" data-profile="${esc(p.key)}" data-revision="${rev}" onclick="removeProfile(this.dataset.source, this.dataset.profile, Number(this.dataset.revision))">${removeLabel}</button>` : ""}
           </div>
-          <button class="btn-primary" type="submit">Test &amp; connect</button>
+          <button class="btn-primary" type="submit">Check and use this folder</button>
         </div>
       </form>
       ${p.state !== "not_found" ? `
@@ -1030,9 +1030,9 @@ function renderProfileRow(c, p, profileByKey, isSub) {
       const target = profileByKey.get(p.sharesLimitsWith);
       metaParts.push("Shares limits with " + (target ? target.name : p.sharesLimitsWith));
     }
-    if (st === "externally_managed") metaParts.push("Managed externally");
+    if (st === "externally_managed") metaParts.push("Set up outside myBurnRate");
   }
-  const metaText = metaParts.join(" · ") || c.detail || "Local telemetry";
+  const metaText = metaParts.join(" · ") || c.detail || "Reads this tool's local files";
   const titleText = isSub ? (p.name || p.key) : c.name;
   const subNameTag = !isSub && p.name && p.name !== "Default" && p.name !== c.name ? ` · ${p.name}` : "";
   const btnText = editing ? "Cancel" : (isMissing && !isSub ? "Choose folder" : "Configure");
@@ -1047,7 +1047,7 @@ function renderProfileRow(c, p, profileByKey, isSub) {
         <span class="state-badge ${badgeCls}">${esc(badgeText)}</span>
         ${canConfigure ? `
           <button class="btn-secondary" id="cfg_${esc(edKey)}" type="button"
-            aria-expanded="${editing}" aria-label="${editing ? "Cancel editing" : "Configure"} ${esc(titleText)}"
+            aria-expanded="${editing}" aria-label="${btnText} · ${esc(titleText)}"
             data-source="${esc(c.source)}" data-profile="${esc(p.key)}"
             onclick="toggleSourceEdit(this.dataset.source, this.dataset.profile)">
             ${btnText}

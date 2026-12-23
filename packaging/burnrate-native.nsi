@@ -194,7 +194,7 @@ Section "Install"
   WriteRegStr HKCU "${SETTINGS_KEY}" "Version" "${VERSION}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP_NAME}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "BURNRATE contributors"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "ExtraHighEffort"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\${EXE_NAME}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "URLInfoAbout" "https://github.com/ExtraHighEffort/myBurnRate"
@@ -225,7 +225,7 @@ Function un.DataPageCreate
   ${EndIf}
   ${NSD_CreateLabel} 0 0 100% 36u "Uninstalling removes the program and its shortcuts. Your usage history and settings stay in $LOCALAPPDATA\BURNRATE unless you tick the box below."
   Pop $0
-  ${NSD_CreateCheckbox} 0 44u 100% 24u "Also delete my ${APP_NAME} data (usage history, settings, logs). Other BURNRATE apps on this computer use the same data."
+  ${NSD_CreateCheckbox} 0 44u 100% 24u "Also delete my ${APP_NAME} data (usage history, settings, logs). Other myBurnRate apps on this computer use the same data."
   Pop $DeleteDataCheck
   nsDialogs::Show
 FunctionEnd

@@ -37,5 +37,5 @@ def test_legacy_repair_warning_persists_and_clears_after_ack(tmp_path, monkeypat
         assert sync["failing"] is False
         assert bool(issues) is pending
         if pending:
-            assert "Update the hub" in issues[0]["detail"]
-            assert "queued" in issues[0]["detail"]
+            assert "Update your sync server" in issues[0]["detail"]
+            assert "wait on this computer" in issues[0]["detail"]

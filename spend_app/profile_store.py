@@ -265,7 +265,7 @@ def _validate_binding_record(record: object) -> None:
 def decode(raw: str | None) -> dict:
     state = json.loads(raw) if raw is not None else empty_state()
     if not isinstance(state, dict) or state.get("version") != 2:
-        raise LocationError("Connection settings require a newer BURNRATE version.")
+        raise LocationError("Connection settings require a newer myBurnRate version.")
     if (
         not isinstance(state.get("profiles"), dict)
         or not isinstance(state.get("dismissed"), dict)
@@ -366,10 +366,10 @@ def _decode_v1(raw: str | None, *, allow_missing_version: bool = False) -> dict 
         return None
     state = json.loads(raw)
     if not isinstance(state, dict):
-        raise LocationError("Connection settings require a newer BURNRATE version.")
+        raise LocationError("Connection settings require a newer myBurnRate version.")
     version = state.get("version")
     if version != 1 and not (allow_missing_version and version is None):
-        raise LocationError("Connection settings require a newer BURNRATE version.")
+        raise LocationError("Connection settings require a newer myBurnRate version.")
     if (
         not isinstance(state.get("bindings"), dict)
         or not isinstance(state.get("legacy", []), list)

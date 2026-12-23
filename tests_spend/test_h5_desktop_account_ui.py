@@ -1048,6 +1048,7 @@ def _h5_settings_fixture(
         "computerName": computer_name,
         "syncState": sync_state or {"status": "idle", "code": None, "message": None},
         "hubAvailable": True,
+        "hubHost": "sync.test",
     }
 
 
@@ -1064,6 +1065,7 @@ def _h5_onboarding_fixture(
     out["accountEmail"] = email if signed_in else ""
     out["computerName"] = computer_name
     out["machines"] = machines or []
+    out["hubHost"] = "sync.test"
     return out
 
 
@@ -1331,7 +1333,7 @@ def test_h5_ui_coded_error_banners_signed_out(tmp_path: Path):
     settings = _h5_settings_fixture(signed_in=False)
     cases = [
         ("AUTH-101", "That email and password don't match.", "login"),
-        ("NET-001", "Can't reach your hub. Check that this computer is on your network.", "login"),
+        ("NET-001", "Could not reach your sync server.", "login"),
         ("AUTH-103", "An account already exists. Sign in instead.", "register"),
     ]
     probe_js = f"""
@@ -1591,7 +1593,7 @@ def test_h5_ui_sign_out_says_when_the_hub_was_not_reached(tmp_path: Path):
           spokeConfig: { enabled: false, hubConfigured: false, hasOwnerSession: false }
         })
       });
-      return { ok: false, code: "NET-001", message: "Can't reach your hub. Check that this computer is on your network." };
+      return { ok: false, code: "NET-001", message: "Could not reach your sync server." };
     };
     """
     probe_js = """
@@ -1625,11 +1627,11 @@ def test_h5_ui_sign_out_says_when_the_hub_was_not_reached(tmp_path: Path):
     assert r["signOutCalls"] == 1
     assert r["signedOutHeader"] == "Not signed in"
     assert r["bannerIsAlert"] is True
-    assert "Signed out on this computer, but your hub couldn't be reached." in r["banner"]
-    assert "Your hub still trusts this computer." in r["banner"]
+    assert "Signed out on this computer, but your sync server couldn't be reached." in r["banner"]
+    assert "The server still trusts this computer." in r["banner"]
     assert "Error NET-001" in r["banner"]
     # The generic NET-001 wording would read as if nothing had happened on this computer.
-    assert "Can't reach your hub." not in r["banner"]
+    assert "Could not reach your sync server." not in r["banner"]
     assert "Check your connection and try again." not in r["banner"]
     assert "Signed out" not in r["toast"]
 
@@ -1652,7 +1654,7 @@ def test_h5_ui_shared_onboarding_hub_account_form(tmp_path: Path):
     out.compPrefill = document.getElementById('obHubAccountComp').value;
     out.hasBtn = !!document.getElementById('obHubSignInBtn');
     out.hasLegacyOwnerLink = /owner access/i.test(card.textContent);
-    out.hasHubHost = /Hub hub\\.test/i.test(card.textContent);
+    out.hasHubHost = /Sync server hub\\.test/i.test(card.textContent);
     out.hasOriginUrl = /https?:\\/\\//i.test(card.textContent);
 
     document.getElementById('obHubAccountUser').value = 'onb@example.com';
@@ -1804,6 +1806,9 @@ const stages = [];
 stages.push(inspectH5Card('signed_out'));
 
 // 2. Error-with-code state
+const address = document.getElementById('customHubUrlInput');
+address.value = 'sync.test';
+address.dispatchEvent(new Event('input', { bubbles: true }));
 document.getElementById('hubAccountUser').value = 'owner@example.com';
 document.getElementById('hubAccountPass').value = 'very-long-password-123';
 document.getElementById('hubSignInBtn').click();
@@ -1840,6 +1845,7 @@ def test_h5_layout_no_overflow_and_readable_text_across_widths_and_themes(
     tmp_path: Path, theme: str, width: int
 ):
     settings = _h5_settings_fixture(signed_in=False, computer_name="Desktop-Office-Workstation")
+    settings["hubHost"] = ""  # the server address field is part of the form
     html = build_page(
         pref=theme,
         color_scheme=theme,

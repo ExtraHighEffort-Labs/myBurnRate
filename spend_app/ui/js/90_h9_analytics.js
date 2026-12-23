@@ -1070,7 +1070,7 @@ function resetH9DetailData() {
 function renderH9Detail(data) {
   const readTime = Date.parse(data.generatedAt) || Date.now() - (data.hubCacheAgeSeconds || 0) * 1000;
   state.h9DetailUpdatedAt = new Date(readTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  setH9DetailStatus(data.hubCached ? "Showing cached detail. The hub could not be reached." : "", true);
+  setH9DetailStatus(data.hubCached ? "Showing saved detail. Your sync server could not be reached." : "", true);
   data = labelH9Intervals(data);
   state.h9DetailPinned = remapH9Pin(state.h9EntityData, data, state.h9DetailPinned);
   state.h9DetailHover = remapH9Pin(state.h9EntityData, data, state.h9DetailHover);
@@ -1218,7 +1218,7 @@ function renderH9Summary(data) {
   state.h9Pinned = remapH9Pin(previous, data, state.h9Pinned);
   state.h9Hover = remapH9Pin(previous, data, state.h9Hover);
   state.h9Summary = data;
-  if (data.hubCached) showAnalysisNotice("Showing a cached breakdown. The hub could not be reached.");
+  if (data.hubCached) showAnalysisNotice("Showing a saved breakdown. Your sync server could not be reached.");
   else showAnalysisNotice();
   if (viewShown("plans") && state.report) renderPlans();
   if (state.tool !== "all" || isMoreWindowActive()) h9SyncHeroFromFilter();
@@ -1371,7 +1371,7 @@ async function loadH9Detail(showErrors = false) {
       return;
     }
     if (tool && res.entity.selectedTool !== tool) {
-      showFailure("Profile detail is unavailable on this hub");
+      showFailure("Profile detail is unavailable on this sync server");
       return;
     }
 

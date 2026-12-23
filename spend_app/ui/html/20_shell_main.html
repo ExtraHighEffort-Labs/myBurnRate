@@ -13,7 +13,7 @@
   <header class="topbar pywebview-drag-region" id="dragHeader">
     <div class="brand-group">
       <svg class="brand-mark" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8"/><path d="M5.5 20.5 12.4 13l4.3 4.3L24 9M17.5 9H24v6.5" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
-      <span class="brand-title">BURNRATE</span>
+      <span class="brand-title">myBurnRate</span>
     </div>
     <button class="status-btn" id="refreshBtn" type="button" title="Refresh usage &amp; live limits" aria-label="Refresh usage and live limits" aria-describedby="liveBadge">
       <svg class="i" width="11" height="11" aria-hidden="true"><use href="#i-refresh"/></svg>
@@ -39,6 +39,7 @@
     <div class="section-stack" id="sectionStack" data-active-view="limits">
       <div class="notices">
         <div class="notice-banner" id="noticeBanner"></div>
+        <div class="notice-banner" id="recoveryNotice" role="region" aria-label="Database restored"></div>
         <div class="err-banner" id="errorBanner" role="alert" hidden></div>
         <div class="analysis-notice" id="reportNotice" hidden>
           <span id="reportMessage" role="status"></span>
@@ -54,12 +55,12 @@
           <div class="overview" id="providersCard" data-state="loading">
             <div class="forecast-hero">
               <div class="summary">
-                <h2 class="ov-say" id="ovSay"><span>Reading your tools</span></h2>
+                <h2 class="ov-say" id="ovSay" tabindex="-1"><span>Reading your tools</span></h2>
                 <div class="subhead" id="ovThen"></div>
               </div>
               <div class="gauge" id="paceGauge">
                 <svg id="paceArt" viewBox="0 0 128 108" aria-hidden="true"></svg>
-                <div class="gauge-value"><strong id="paceValue">1.0×</strong><span id="paceLabel">Pace</span></div>
+                <div class="gauge-value"><strong id="paceValue">—</strong><span id="paceLabel">Pace</span></div>
                 <input id="paceDial" type="range" min="0.5" max="2" step="0.1" value="1" aria-label="Simulate usage pace" aria-valuetext="1.0 times the current pace">
                 <button type="button" class="pace-reset" id="paceReset" hidden>Reset</button>
                 <div class="tune">
@@ -166,7 +167,7 @@
                 <button class="icon-btn" id="basisBtn" type="button" title="About estimates" aria-label="About estimates"><svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-info"/></svg></button>
               </div>
               <p class="help hero-credits" id="heroCredits" hidden></p>
-              <p class="help hero-note"><span id="heroMeta">Starting local tracker…</span> <span id="heroTokensContext"></span></p>
+              <p class="help hero-note"><span id="heroMeta">Starting…</span> <span id="heroTokensContext"></span></p>
             </div>
 
             <section class="pricing-explanation" id="pricingExplanation" aria-labelledby="pricingReason" hidden>

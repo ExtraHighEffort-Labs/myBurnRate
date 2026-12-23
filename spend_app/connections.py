@@ -483,6 +483,17 @@ _CURATED_AUTH_REJECTION_DETAIL = (
 )
 
 
+def _read_failed_detail(source: str) -> str:
+    spec = REGISTRY.get(source)
+    meta = spec.connection if spec else None
+    name = meta.name if meta else "this tool"
+    what = "key" if meta and meta.shape == "api" else "folder"
+    return (
+        f"Could not read {name} just now. It will try again by itself. "
+        f"If this stays, check the {what} below."
+    )
+
+
 def record_completion(store, source, revision, result, profile="default"):
     """Record a collection outcome only for the binding that was collected."""
     with store.transaction() as state:
@@ -505,10 +516,10 @@ def record_completion(store, source, revision, result, profile="default"):
                 detail = "Balance updated; usage events are a separate connection."
             elif seen:
                 current = "receiving_usage"
-                detail = "Import completed. Missing pricing and quota do not disconnect usage."
+                detail = "Reading usage."
             else:
                 current = "waiting_activity"
-                detail = "Readable; waiting for usage. No paid turn is required to finish setup."
+                detail = "Connected. Usage appears after you next use it."
             if result.get("issues"):
                 issues = "; ".join(
                     redact(str(issue)).replace("_", " ") for issue in sorted(set(result["issues"]))[:3]
@@ -531,8 +542,7 @@ def record_completion(store, source, revision, result, profile="default"):
         else:
             record.update(
                 state="needs_attention",
-                detail="Import unavailable. Recheck location, permissions or provider access; "
-                       "collection will retry on its normal cadence.",
+                detail=_read_failed_detail(source),
             )
         _set_profile_record(state, source, profile, record)
 
@@ -606,7 +616,7 @@ class Service:
                 "credentialHelp": meta.credential_help,
                 "externallyManaged": external(spec, self.settings),
                 "state": "already_monitored" if monitored else "not_connected",
-                "detail": "Existing collection settings." if monitored else "Choose a location or provider to verify and connect.",
+                "detail": "Reading usage from its usual folder." if monitored else "Choose a location or provider to verify and connect.",
                 "lastVerification": None,
                 "lastImport": None,
                 "importRevision": None,
@@ -617,7 +627,7 @@ class Service:
                     row["location"] = format_home_location(row["location"])
                 row["credentialConfigured"] = bool(binding.get("credentialRef"))
             if row["externallyManaged"]:
-                row.update(state="externally_managed", detail="Configured outside BURNRATE. Change that explicit setting before managing this source here.")
+                row.update(state="externally_managed", detail="Set up outside myBurnRate. Change that setting before managing this source here.")
             if binding and meta.location_env:
                 row["externallyManaged"] = False
                 row["externalSetting"] = meta.location_env if os.getenv(meta.location_env) else None
@@ -837,7 +847,7 @@ class Service:
             spec = source_spec(row["source"])
             if spec.connection.manual_only:
                 row["candidates"] = []
-                row["detail"] = "Select an already populated supported cache manually. BURNRATE does not run or enroll its producer."
+                row["detail"] = "Select an already populated supported cache manually. myBurnRate does not run or enroll its producer."
                 continue
             # Default and managed location may differ: expose both, never guess.
             candidates = list({identity(path): path for path in [default_location(spec, self.settings), row["location"]]}.values())
@@ -958,7 +968,7 @@ class Service:
             if (previous or {}).get("revision", 0) != revision:
                 raise Conflict("Connection changed. Reload before saving.")
             if external(spec, self.settings) and not spec.connection.location_env:
-                raise Conflict("This source has an external override. Change it outside BURNRATE first; no settings were rewritten.")
+                raise Conflict("This source has an external override. Change it outside myBurnRate first; no settings were rewritten.")
             if body.get("mode", "manual") not in {"auto", "manual", "api"}:
                 raise LocationError("Choose auto, manual or API mode.")
             if spec.connection.shape == "api" and body.get("mode") == "auto":
@@ -1391,7 +1401,7 @@ class Service:
 
             if target_profile == "default":
                 if external(spec, self.settings) and not spec.connection.location_env:
-                    raise Conflict("This source has an external override. Change it outside BURNRATE first; no settings were rewritten.")
+                    raise Conflict("This source has an external override. Change it outside myBurnRate first; no settings were rewritten.")
                 if previous is None:
                     default_loc = "" if spec.connection.shape == "api" else default_location(spec, self.settings)
                     record = {
@@ -1621,7 +1631,7 @@ def execute(settings, pricing, spec, ingest, window=None, profile="default"):
             if not binding and spec.connection and not external(spec, settings):
                 from spend_app.adapters.common import skipped_result
                 return skipped_result(database_path=settings.database_path, source=spec.key,
-                    reason="Default local source was not detected. Install or connect this optional harness when needed.")
+                    reason="Not found in its usual folder. Nothing to do if you do not use this tool.")
             if binding and service:
                 with lock_for(settings.database_path):
                     service.completion(

@@ -85,7 +85,7 @@ def build_report(settings, *, now: datetime | None = None, log_dir: Path | None 
             "ON latest.id = q.id ORDER BY q.provider_key, q.limit_key"
         ).fetchall()
 
-    out = ["BURNRATE diagnostics", f"Generated {now.astimezone(UTC).replace(microsecond=0).isoformat()}", ""]
+    out = ["myBurnRate diagnostics", f"Generated {now.astimezone(UTC).replace(microsecond=0).isoformat()}", ""]
     hub = fresh.get("hub") or {}
     sync = fresh.get("sync") or {}
     out += [

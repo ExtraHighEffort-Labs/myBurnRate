@@ -101,8 +101,8 @@ def test_scheduled_quota_polling_denies_native_lanes(poisoned, tmp_path, monkeyp
             "SELECT provider_key, label FROM quotas WHERE polled_at=?", (NOW,)
         ).fetchall()
     labels = {provider: label for provider, label in rows}
-    # Denial copy is actionable: names the consent variable, no class names.
-    assert "BURNRATE_ENABLE_ZAI_QUOTA" in labels.get("opencode", "")
+    # Denial copy is actionable: says where the switch is, no class names.
+    assert "Settings → Sources" in labels.get("opencode", "")
     assert "cursor" not in labels
     assert "Exception" not in " ".join(labels.values())
 

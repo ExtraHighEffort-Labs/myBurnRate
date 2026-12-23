@@ -165,8 +165,8 @@ THROTTLED_STATUS = 429
 FAILURE_BACKOFF_MIN_SECONDS = 30.0
 FAILURE_BACKOFF_MAX_SECONDS = 600.0
 QUOTA_LANE_TIMEOUT_SECONDS = 20.0
-QUOTA_LANE_TIMEOUT_REASON = "Quota poll timed out for this lane; it will retry after backoff."
-QUOTA_COLLECTION_FAILED_REASON = "Quota collection failed for this lane; it will retry on the next tick."
+QUOTA_LANE_TIMEOUT_REASON = "This limit check took too long. It will try again by itself."
+QUOTA_COLLECTION_FAILED_REASON = "Could not get this limit. It will try again by itself."
 # A poll whose readings could not be saved (database locked) is retried this
 # soon instead of waiting out the lane's whole interval.
 RETRY_AFTER_FAILED_SAVE_SECONDS = 60

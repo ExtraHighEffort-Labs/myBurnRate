@@ -133,7 +133,7 @@ def test_check_says_which_meters_are_current_held_or_missing(client: TestClient,
     lanes = {row["key"]: row for row in data["lanes"]}
     assert lanes["codex"]["meter"]["state"] == "ok" and lanes["codex"]["meter"]["text"].startswith("22%")
     assert lanes["antigravity"]["meter"]["state"] == "held"
-    assert "Open Antigravity" in lanes["antigravity"]["meter"]["fix"]
+    assert "Antigravity CLI (agy)" in lanes["antigravity"]["meter"]["fix"]
     assert lanes["muse"]["meter"]["state"] == "unavailable"
     assert lanes["muse"]["meter"]["detail"] == "No usage window was reported for this account."
     assert lanes["opencode"]["consent"] == "zai" and lanes["codex"]["consent"] is None
@@ -520,7 +520,7 @@ def test_copy_diagnostics_removes_keys_addresses_and_the_home_folder(client: Tes
     logs.mkdir()
     (logs / "dashboard.log").write_text("".join(f"line {n}\n" for n in range(100)) + "ERROR token=hunter2\n", encoding="utf-8")
     text = build_report(settings, log_dir=logs)
-    assert text.startswith("BURNRATE diagnostics") and "## Versions" in text and "## Needs attention" in text
+    assert text.startswith("myBurnRate diagnostics") and "## Versions" in text and "## Needs attention" in text
     assert "line 99" in text and "line 10\n" not in text and "hunter2" not in text
 
     refused = client.post("/api/setup/diagnostics")
@@ -540,7 +540,7 @@ def test_setup_switches_desktop_notifications_per_kind(client: TestClient, monke
     sent = []
     monkeypatch.setattr("spend_app.notify.show_toast", lambda title, body, tag: sent.append(title))
     assert client.post("/api/setup/notifications/test", headers=SETUP).json() == {"ok": True}
-    assert sent == ["BURNRATE notifications are on"]
+    assert sent == ["myBurnRate notifications are on"]
 
 
 def test_a_long_mac_host_name_still_finishes_setup(client: TestClient, monkeypatch) -> None:

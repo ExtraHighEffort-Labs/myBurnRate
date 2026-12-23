@@ -234,7 +234,7 @@ def normalize(raw, meta):
         _check_local_link_targets(path)
         path = path.resolve(strict=True)
     except PermissionError:
-        raise LocationError("Permission denied. Grant this user read access.") from None
+        raise LocationError("Access to this folder was blocked. Give your account read access, or choose another folder.") from None
     except FileNotFoundError:
         raise MissingLocation("Location is missing or moved. Choose its current location.") from None
     except OSError:
@@ -242,7 +242,7 @@ def normalize(raw, meta):
     if str(path).startswith(("\\\\", "//")):
         raise LocationError("Network locations are not supported.")
     if identity(path) in {identity(Path(path.anchor)), identity(Path.home())}:
-        raise LocationError("Select the harness folder, not a whole drive or user home.")
+        raise LocationError("Choose the tool's own folder, not a whole drive or your home folder.")
     if path.is_file():
         allowed = {"sqlite": {".db", ".sqlite"}, "grok": {".jsonl", ".json"}, "zcode": {".db", ".sqlite", ".jsonl"}, "opencode": {".db", ".sqlite", ".json"}, "jsonl": {".jsonl"}}[meta.shape]
         packed = meta.home_name == ".codex" and path.name.lower().endswith(".jsonl.zst")
@@ -853,6 +853,6 @@ class Inspector:
         except SampleLimit:
             return {"state": "readable", "usableSample": None, "sampleLimited": True, "detail": "The bounded sample was exhausted. History and full source shape remain unverified; collection will report its own result."}
         except PermissionError:
-            raise LocationError("Permission denied. Grant this user read access.") from None
+            raise LocationError("Access to this folder was blocked. Give your account read access, or choose another folder.") from None
         except (OSError, sqlite3.Error):
             raise LocationError("Source unavailable or incompatible. Check its location and permissions.") from None

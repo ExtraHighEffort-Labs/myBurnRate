@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import os
 import re
 import shutil
@@ -44,6 +45,7 @@ from spend_app.integration_policy import PolicyDenied, authorize, identity_heade
 from spend_app.platform_paths import app_support_dir, process_command_lines
 from spend_app.platform_paths import executable as platform_executable
 
+LOGGER = logging.getLogger(__name__)
 
 _CACHE: dict[str, tuple[float, dict]] = {}
 _CACHE_LOCK = threading.Lock()
@@ -806,9 +808,19 @@ def _openrouter_credits_uncached(api_key: str | None = None) -> dict:
             "OpenRouter rejected the key. The credits endpoint takes a management key "
             "(openrouter.ai/settings/management-keys), not an inference key."
             if _rejected(exc)
-            else f"OpenRouter credits lookup failed ({type(exc).__name__})."
+            else _lookup_failed("OpenRouter", exc)
         )
         return _limit_result("openrouter", "OpenRouter", "error", detail, plan="PAYG", exc=exc)
+
+
+def _lookup_failed(name: str, exc: BaseException) -> str:
+    """Why ``name`` gave no reading, for the person waiting for it."""
+    LOGGER.info("%s limit check failed (%s)", name, type(exc).__name__)
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"{name} answered with an error ({exc.response.status_code}). It will try again by itself."
+    if isinstance(exc, httpx.TransportError):
+        return f"Could not reach {name}. It will try again by itself."
+    return f"Could not read the answer from {name}. It will try again by itself."
 
 
 def _rejected(exc: BaseException) -> bool:
@@ -835,7 +847,7 @@ def _deepseek_balance_uncached(api_key: str | None = None) -> dict:
         by_currency = {str(info.get("currency") or "").upper(): info for info in infos if isinstance(info, dict)}
         info = by_currency.get("USD")
         if info is None:
-            detail = ("DeepSeek reported a CNY balance only; BURNRATE shows USD balances."
+            detail = ("DeepSeek reported a CNY balance only; myBurnRate shows USD balances."
                       if "CNY" in by_currency else "DeepSeek returned no balance.")
             return _limit_result("deepseek", "DeepSeek", "unavailable", detail, plan="PAYG")
         total = _amount(info.get("total_balance"))
@@ -849,8 +861,8 @@ def _deepseek_balance_uncached(api_key: str | None = None) -> dict:
                       "toppedUpUsd": _amount(info.get("topped_up_balance"))}],
         )
     except (httpx.HTTPError, KeyError, TypeError, ValueError, json.JSONDecodeError, RuntimeError) as exc:
-        detail = ("DeepSeek rejected the key. Replace it in Connections." if _rejected(exc)
-                  else f"DeepSeek balance lookup failed ({type(exc).__name__}).")
+        detail = ("DeepSeek did not accept the key. Replace it in Settings → Sources." if _rejected(exc)
+                  else _lookup_failed("DeepSeek", exc))
         return _limit_result("deepseek", "DeepSeek", "error", detail, plan="PAYG", exc=exc)
 
 
@@ -1033,7 +1045,7 @@ def _codex_limits(root: Path | None = None, key: str = "codex") -> dict:
             "plan": f"ChatGPT {str(limits.get('plan_type') or 'unknown').title()}",
             "scope": unresolved_scope(raw_root) if custom_root else scope(resolved_root), "observedAt": observed_at,
             "windows": windows,
-            "detail": "Main Codex pool from local telemetry; other pools excluded."}
+            "detail": "Read from Codex's own files on this PC. Shows your main Codex limit only."}
 
 
 def _claude_desktop_usage_path() -> Path | None:
@@ -1320,7 +1332,7 @@ def _muse_limits_uncached() -> dict:
             },
         )
     except Exception as exc:
-        return _limit_result("muse", "Muse Code", "error", f"Muse Code quota lookup failed ({type(exc).__name__}).", exc=exc)
+        return _limit_result("muse", "Muse Code", "error", _lookup_failed("Meta", exc), exc=exc)
     # The key mint answers account/subscription fields on every call but
     # carries subs_usage only while a 5-hour window is open, i.e. within a few
     # hours of using Muse Code (observed 2026-10-23: the last reading came 3
@@ -1413,7 +1425,7 @@ def _zai_limits_uncached() -> dict:
                 _ZAI_ACCEPTED_KEY["key"] = token
             break
     except Exception as exc:
-        return _limit_result("opencode", "Z.AI Coding Plan", "error", f"Z.AI quota lookup failed ({type(exc).__name__}).", exc=exc)
+        return _limit_result("opencode", "Z.AI Coding Plan", "error", _lookup_failed("Z.AI", exc), exc=exc)
     if payload is None:
         return _limit_result(
             "opencode", "Z.AI Coding Plan", "error",
@@ -1536,7 +1548,7 @@ def _opencode_go_limits_uncached(database: Path | None = None, *, provider_key: 
         response.raise_for_status()
         usage = (response.json() or {}).get("usage") or {}
     except Exception as exc:
-        return _limit_result(provider_key, "OpenCode Go", "error", f"OpenCode Go usage lookup failed ({type(exc).__name__}).", plan="Go", exc=exc)
+        return _limit_result(provider_key, "OpenCode Go", "error", _lookup_failed("OpenCode Go", exc), plan="Go", exc=exc)
     windows = [
         _pct_window(out_key, label, used, window.get("resetsAt") if isinstance(window.get("resetsAt"), str) else None, with_remaining=False)
         for out_key, label, source_key in (("5h", "5-hour window", "rolling"), ("weekly", "Weekly window", "weekly"), ("monthly", "Monthly window", "monthly"))

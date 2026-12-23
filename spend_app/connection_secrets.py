@@ -2069,6 +2069,14 @@ def clear_spoke_credentials(
     raise CodedError("APP-903", status_code=503)
 
 
+_KEY_REJECTED = {
+    "openai_admin": "OpenAI did not accept this key. Make sure it is an admin key, then paste it again.",
+    "anthropic_admin": "Anthropic did not accept this key. Make sure it is an admin key, then paste it again.",
+    "openrouter": "OpenRouter did not accept this key. Make sure it is a management key, then paste it again.",
+    "deepseek": "DeepSeek did not accept this key. Copy it from DeepSeek again, then paste it.",
+}
+
+
 def test_provider(source, key):
     end = datetime.now(UTC)
     start = end - timedelta(hours=1)
@@ -2110,11 +2118,11 @@ def test_provider(source, key):
                 with client.stream(method, endpoint, headers=headers, params=params, json=body) as response:
                     status = response.status_code
                     if status in {401, 403}:
-                        raise LocationError("Key rejected or missing required admin/read scope. Check the key type and permissions.")
+                        raise LocationError(_KEY_REJECTED[source])
                     if status == 429:
-                        raise LocationError("Provider rate limited the test. Wait before trying again.")
+                        raise LocationError("Too many tries for now. Wait a minute, then try again.")
                     if status != 200:
-                        raise LocationError("Provider test unavailable. Try again later; the previous connection is unchanged.")
+                        raise LocationError("The key could not be tested right now. Try again later. Nothing was changed.")
                     # Never consume or expose a potentially large response body.
     except httpx_mod.HTTPError:
-        raise LocationError("Provider could not be reached. Check connectivity and retry later.") from None
+        raise LocationError("Could not reach the provider. Check your internet connection and try again.") from None

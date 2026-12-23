@@ -144,7 +144,7 @@ def product_router(settings, pricing=None):
             trusted = False
         if not trusted or request.headers.get("x-burnrate-request") != "1":
             return JSONResponse(
-                {"error": "Write rejected: use the configured BURNRATE origin"},
+                {"error": "Write rejected: use the configured myBurnRate origin"},
                 status_code=403,
             )
         if (

@@ -157,7 +157,7 @@ def test_native_client_rejects_non_api_paths_without_network(tmp_path, monkeypat
         raise AssertionError("HTTP client must not be created")
 
     monkeypatch.setattr(desktop.httpx, "Client", unexpected)
-    with pytest.raises(ValueError, match="Only local BURNRATE API"):
+    with pytest.raises(ValueError, match="Only local myBurnRate API"):
         _client(tmp_path).request("https://example.invalid/api/spend/usage")
 
 
@@ -337,7 +337,7 @@ def test_service_health_refuses_another_process_without_spawning(tmp_path, monke
             "must not spawn over a foreign local service"
         ),
     )
-    with pytest.raises(DesktopError, match="Another service"):
+    with pytest.raises(DesktopError, match="Another program is using port"):
         _client(tmp_path).ensure_service()
     request = FakeHttpClient.instances[0]
     assert request.calls[0][1] == "http://127.0.0.1:17331/healthz?supervisor=1"
@@ -833,7 +833,7 @@ def test_wealthfront_bridge_hub_account_sign_in_and_spoke_sync(tmp_path, monkeyp
     from spend_app.wealthfront_window import DesktopBridge, load_ui_html
 
     html = load_ui_html()
-    assert "Hub account" in html
+    assert "Sync account" in html
     assert "submitHubAccount" in html
 
     demo_bridge = DesktopBridge(DemoClient(), demo=True)

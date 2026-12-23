@@ -591,6 +591,15 @@ def test_merge_provider_entries_sets_auth_error_and_source_key() -> None:
     assert no_conn_merged[0]["sourceKey"] == "deepseek"
 
 
+def test_every_refused_key_message_leads_to_the_key_fix() -> None:
+    from spend_app.connection_secrets import _KEY_REJECTED
+    from spend_app.wealthfront.providers import _text_indicates_auth_error
+
+    refused = [*_KEY_REJECTED.values(), "DeepSeek did not accept the key. Replace it in Settings → Sources."]
+    assert all(_text_indicates_auth_error(text) for text in refused)
+    assert not _text_indicates_auth_error("Could not reach DeepSeek. It will try again by itself.")
+
+
 def test_provider_auth_info_restricts_to_api_sources_and_catches_admin_credential_errors() -> None:
     report = {
         "tools": [
@@ -1056,6 +1065,7 @@ def _build_eight_tool_onboarding() -> dict:
         ],
         "apiSources": [],
         "hubConnected": False,
+        "cloudAvailable": True,
     }
 
 
@@ -1103,7 +1113,7 @@ def test_browser_onboarding_connect_all_more_tools_and_inline_plan_confirmation(
     await until(() => document.getElementById('obConnectAllBtn'));
     const out = {};
     out.connectAllLabel = document.getElementById('obConnectAllBtn').textContent.trim();
-    const more = document.querySelector('.ob-more-tools');
+    const more = document.querySelector('[data-ob-more="tools"]');
     out.moreCollapsed = !!more && !more.open;
     out.moreSummary = more ? more.querySelector('summary').textContent.trim() : '';
     const priceInput = document.querySelector('[data-ob-plan-price="codex"]');
@@ -1128,9 +1138,9 @@ def test_browser_onboarding_connect_all_more_tools_and_inline_plan_confirmation(
         extra_css=FAST,
     )
     res = probe(html, 420, tmp_path, height=900)
-    assert res["connectAllLabel"] == "Connect all detected (2)"
+    assert res["connectAllLabel"] == "Connect all (2)"
     assert res["moreCollapsed"] is True
-    assert "More supported tools (4)" in res["moreSummary"]
+    assert res["moreSummary"] == "Other tools it can read"
     assert res["hasPlanCard"] is True
     assert len(res["confirmed"]) == 1
     assert res["confirmed"][0]["amount_usd"] == 25
@@ -1277,7 +1287,7 @@ def test_browser_recovery_hotkey_health_repair_and_export_controls(
     out.errHiddenAfterRestart = document.getElementById('errorBanner').hidden;
 
     // 3b. APP-904 (a newer BURNRATE version upgraded the database) is a plain
-    // "restart to continue" state: no code chip, no stale note, no action button.
+    // "restart to continue" state: no code chip, no stale note, one button that quits.
     showLoadError({ code: 'APP-904', error: 'BURNRATE was updated — restart to continue. Error APP-904' }, 'Fallback');
     await wait(20);
     const upgradeBanner = document.getElementById('errorBanner');
@@ -1286,7 +1296,7 @@ def test_browser_recovery_hotkey_health_repair_and_export_controls(
     out.upgradeText = upgradeBanner.textContent;
     out.upgradeHasCode = !!upgradeBanner.querySelector('code');
     out.upgradeHasStale = !!upgradeBanner.querySelector('small');
-    out.upgradeHasAction = !!upgradeBanner.querySelector('button');
+    out.upgradeActions = [...upgradeBanner.querySelectorAll('button')].map(b => b.textContent);
     out.upgradeSectionStale = document.getElementById('sectionStack').classList.contains('is-stale');
     // The service exits right after the handoff: the next polls fail with no response
     // (or even APP-901) and must not replace the plain state.
@@ -1294,7 +1304,7 @@ def test_browser_recovery_hotkey_health_repair_and_export_controls(
     showLoadError({ code: 'APP-901', error: 'Service down' }, 'Fallback');
     clearLoadError();
     out.upgradeSticky = upgradeBanner.classList.contains('is-upgraded') && upgradeBanner.hidden === false;
-    out.upgradeStickyHasAction = !!upgradeBanner.querySelector('button');
+    out.upgradeStickyActions = [...upgradeBanner.querySelectorAll('button')].map(b => b.textContent);
     out.upgradeStickyText = upgradeBanner.textContent;
     clearUpgradeState();
     clearLoadError();
@@ -1357,10 +1367,10 @@ def test_browser_recovery_hotkey_health_repair_and_export_controls(
     assert "BURNRATE was updated" in res["upgradeText"]
     assert res["upgradeHasCode"] is False
     assert res["upgradeHasStale"] is False
-    assert res["upgradeHasAction"] is False
+    assert res["upgradeActions"] == ["Quit now"]
     assert res["upgradeSectionStale"] is False
     assert res["upgradeSticky"] is True
-    assert res["upgradeStickyHasAction"] is False
+    assert res["upgradeStickyActions"] == ["Quit now"]
     assert "BURNRATE was updated" in res["upgradeStickyText"]
     assert res["upgradeCleared"] is True
     assert res["hasProviderApiKeyBtn"] is True
@@ -1445,14 +1455,14 @@ def test_browser_onboarding_edge_cases_plan_validation_more_open_manual_only_and
     out.hasManualAntigravity = obText.includes('Antigravity') && obText.includes('import manually in Settings');
 
     // MED-8: opening .ob-more-tools persists across renderOnboarding() refresh ticks and rebuildOnboarding()
-    const more = document.querySelector('.ob-more-tools');
+    const more = document.querySelector('[data-ob-more="tools"]');
     more.open = true;
     more.dispatchEvent(new Event('toggle'));
     await wait(10);
     renderOnboarding();
-    out.moreOpenAfterRenderTick = !!document.querySelector('.ob-more-tools')?.open;
+    out.moreOpenAfterRenderTick = !!document.querySelector('[data-ob-more="tools"]')?.open;
     rebuildOnboarding();
-    out.moreOpenAfterRebuild = !!document.querySelector('.ob-more-tools')?.open;
+    out.moreOpenAfterRebuild = !!document.querySelector('[data-ob-more="tools"]')?.open;
 
     // HIGH-18: empty, 0.001, and >1000000 rejected without falling back to sug.amount_usd
     const priceInput = document.querySelector('[data-ob-plan-price="codex"]');
@@ -1504,7 +1514,7 @@ def test_browser_onboarding_edge_cases_plan_validation_more_open_manual_only_and
         extra_css=FAST,
     )
     res = probe(html, 420, tmp_path, height=900)
-    assert res["connectAllLabel"] == "Connect all detected (3)"
+    assert res["connectAllLabel"] == "Connect all (3)"
     assert res["hasManualAntigravity"] is True
     assert res["moreOpenAfterRenderTick"] is True
     assert res["moreOpenAfterRebuild"] is True
@@ -1880,7 +1890,7 @@ def test_round2_admin_api_401_403_end_to_end_and_expired_key_phrases(
         == "Connected provider rejected the credential or its read scope."
     )
     assert "sk-raw-secret-999" not in str(by_src["openrouter"]["detail"])
-    assert str(by_src["openrouter"]["detail"]).startswith("Import unavailable.")
+    assert str(by_src["openrouter"]["detail"]).startswith("Could not read OpenRouter balance just now.")
 
     report = {
         "tools": [
@@ -1979,6 +1989,9 @@ def test_browser_round2_onboarding_profile_connect_polling_deferral_and_summary_
         {"candidateId": "cand-grok", "folder": "~/.grok-work", "plan": None, "sameAccountAs": None},
         {"candidateId": "cand-dup", "folder": "~/.grok-dup", "plan": None, "sameAccountAs": "default"},
     ]
+    # zcode_local: a second tool, so there is something to connect all at once
+    onboarding["tools"][3]["detected"] = True
+    onboarding["tools"][3]["canConnect"] = True
 
     api_js = """
     window.__r2ob = { addProfileCalls: [], connectSourceCalls: [], scanTicks: 0, obVersion: 1 };
@@ -2039,9 +2052,11 @@ def test_browser_round2_onboarding_profile_connect_polling_deferral_and_summary_
     """
     probe_js = """
     await until(() => document.getElementById('obConnectAllBtn') && document.getElementById('obHubAccountUser'));
+    document.querySelector('[data-ob-more="sync"]').open = true;  // the account form is folded away
+    await wait(20);
     const out = {};
 
-    // Defect 1: connectAllCount is 1 (not double-counted as 2!), and grok_local renders a per-tool Connect button
+    // Defect 1: connectAllCount is 2 (grok_local is not counted twice!), and grok_local renders a per-tool Connect button
     out.connectAllLabel = document.getElementById('obConnectAllBtn').textContent.trim();
     const grokBtn = document.querySelector('[data-ob-connect-source="grok_local"]');
     out.hasGrokConnectBtn = !!grokBtn;
@@ -2071,12 +2086,12 @@ def test_browser_round2_onboarding_profile_connect_polling_deferral_and_summary_
     window.__r2ob.obVersion = 1;
     await loadOnboarding();
 
-    // Defect 8c: <summary data-ob-more-summary="1"> preserves keyboard focus across rebuildOnboarding()
-    const summaryEl = document.querySelector('[data-ob-more-summary="1"]');
+    // Defect 8c: <summary data-ob-more-summary="tools"> preserves keyboard focus across rebuildOnboarding()
+    const summaryEl = document.querySelector('[data-ob-more-summary="tools"]');
     out.hasSummaryAttr = !!summaryEl;
     summaryEl.focus();
     rebuildOnboarding();
-    out.summaryFocusPreserved = !!(document.activeElement && document.activeElement.getAttribute('data-ob-more-summary') === '1');
+    out.summaryFocusPreserved = !!(document.activeElement && document.activeElement.getAttribute('data-ob-more-summary') === 'tools');
 
     // Defect 7 (onboarding -> #hudQuickPlan sync): render #hudQuickPlan, then dismiss via onboarding -> #hudQuickPlan clears immediately
     await checkSuggestedPlan(true);
@@ -2111,7 +2126,7 @@ def test_browser_round2_onboarding_profile_connect_polling_deferral_and_summary_
         extra_css=FAST,
     )
     res = probe(html, 440, tmp_path, height=960)
-    assert res["connectAllLabel"] == "Connect all detected (1)"
+    assert res["connectAllLabel"] == "Connect all (2)"
     assert res["hasGrokConnectBtn"] is True
     assert res["sigUnchangedOnCheckedAtTick"] is True
     assert res["sameInputNodeOnCheckedAtTick"] is True
@@ -2120,7 +2135,7 @@ def test_browser_round2_onboarding_profile_connect_polling_deferral_and_summary_
     assert res["typedValuePreserved"] is True
     assert res["stillFocusedWhileTyping"] is True
     assert res["flushedAfterBlur"] is True
-    assert res["updatedCountAfterBlur"] == "Connect all detected (2)"
+    assert res["updatedCountAfterBlur"] == "Connect all (3)"
     assert res["hasSummaryAttr"] is True
     assert res["summaryFocusPreserved"] is True
     assert res["hudPlanVisibleBeforeDismiss"] is True
@@ -2153,6 +2168,7 @@ def test_browser_round2_reauth_sync_cards_signout_quickplan_repairs_and_diag_foc
         "ok": True,
         "hasOwnerSession": True,
         "hubMode": "self_hosted",
+        "hubHost": "sync.corp.local",
         "accountEmail": "ops@corp.local",
         "connections": [],
         "machines": [
@@ -2178,6 +2194,7 @@ def test_browser_round2_reauth_sync_cards_signout_quickplan_repairs_and_diag_foc
         ok: true,
         hasOwnerSession: true,
         hubMode: "self_hosted",
+        hubHost: "sync.corp.local",
         accountEmail: email,
         connections: [],
         machines: [
@@ -2296,8 +2313,8 @@ def test_browser_round2_reauth_sync_cards_signout_quickplan_repairs_and_diag_foc
     await wait(50);
     out.reauthSpokeErrCleared = !(state.settingsData.setup.spokeConfig && state.settingsData.setup.spokeConfig.lastSyncError);
     out.reauthDiagCleared = state.diagnosticsData === null;
-    out.reauthNoticeDropped = !document.getElementById('noticeSignInBtn') && !document.getElementById('noticeBanner').textContent.includes('Hub rejected');
-    out.reauthCardDropped = !document.getElementById('h5AccountCard').textContent.includes('Hub rejected');
+    out.reauthNoticeDropped = !document.getElementById('noticeSignInBtn') && !document.getElementById('noticeBanner').textContent.includes('signed out of sync');
+    out.reauthCardDropped = !document.getElementById('h5AccountCard').textContent.includes('signed out of sync');
 
     // Defect 4: applySyncResultToCachedState ignores empty setup {} and local-only machine placeholder [{"id":"local"}]
     applySyncResultToCachedState({
@@ -2334,7 +2351,7 @@ def test_browser_round2_reauth_sync_cards_signout_quickplan_repairs_and_diag_foc
     };
     renderReport(Object.assign({}, state.report, { warning: "", sync: null }), false);
     out.standaloneClearedDiagSync = state.diagnosticsData.freshness.sync === null;
-    out.standaloneNoGhostBanner = !document.getElementById('noticeSignInBtn') && !document.getElementById('noticeBanner').textContent.includes('Hub rejected');
+    out.standaloneNoGhostBanner = !document.getElementById('noticeSignInBtn') && !document.getElementById('noticeBanner').textContent.includes('signed out of sync');
 
     // Defect 6b: h5SignOut clears state.diagnosticsData, state.report.sync, and ghost banner
     state.diagnosticsData = { freshness: { sync: { failing: true, lastError: "hub_unreachable" } } };
@@ -2486,9 +2503,10 @@ def test_browser_round3_onboarding_focus_click_sig_pairing_otp_and_manual_only(
         t["active"] = False
         t["canConnect"] = False
         t["detectedProfiles"] = []
-    # codex_local (index 1): detectable + connectable -> count 1
-    onboarding["tools"][1]["detected"] = True
-    onboarding["tools"][1]["canConnect"] = True
+    # codex_local (index 1) and zcode_local (index 3): detectable + connectable -> count 2
+    for index in (1, 3):
+        onboarding["tools"][index]["detected"] = True
+        onboarding["tools"][index]["canConnect"] = True
     # antigravity_local (index 7): manualOnly=True with detectedProfiles -> MUST NOT be counted
     onboarding["tools"][7]["detected"] = True
     onboarding["tools"][7]["manualOnly"] = True
@@ -2574,9 +2592,11 @@ def test_browser_round3_onboarding_focus_click_sig_pairing_otp_and_manual_only(
 
     probe_js = """
     await until(() => document.getElementById('obConnectAllBtn') && document.getElementById('obHubAccountUser'));
+    document.querySelector('[data-ob-more="sync"]').open = true;  // the account form is folded away
+    await wait(20);
     const out = {};
 
-    // Defect 6: manualOnly tool's detectedProfiles excluded from eligibleProfileCount / Connect all detected
+    // Defect 6: manualOnly tool's detectedProfiles excluded from eligibleProfileCount / Connect all
     out.connectAllLabel = document.getElementById('obConnectAllBtn').textContent.trim();
 
     // Defect 3: changing scan.checkedAt AND scan.progress.heartbeat keeps onboardingSig identical and avoids DOM rebuild
@@ -2696,7 +2716,7 @@ def test_browser_round3_onboarding_focus_click_sig_pairing_otp_and_manual_only(
         extra_css=FAST,
     )
     res = probe(html, 440, tmp_path, height=960)
-    assert res["connectAllLabel"] == "Connect all detected (1)"
+    assert res["connectAllLabel"] == "Connect all (2)"
     assert res["sigUnchangedOnProgressTick"] is True
     assert res["sameNodeOnProgressTick"] is True
     assert res["pendingArmedForPair"] is True
@@ -2805,7 +2825,7 @@ def test_browser_round3_cloud_delete_onboarding_reset_and_standalone_sync_diag(
 
     closeSettings(false);
 
-    // Defect 5: spoke lastSyncAt updates cachedSync, and standalone role:"local" report.sync nulls freshness.sync and clears Diagnostics "Hub sync ... ago"
+    // Defect 5: spoke lastSyncAt updates cachedSync, and standalone role:"local" report.sync nulls freshness.sync and clears Diagnostics "Synced ... ago"
     state.diagnosticsData = {
       freshness: {
         status: "warn",
@@ -2819,7 +2839,7 @@ def test_browser_round3_cloud_delete_onboarding_reset_and_standalone_sync_diag(
     };
     state.diagnosticsOpen = true;
     renderDiagnosticsView();
-    out.diagHadHubSyncBefore = document.getElementById('diagFreshnessNote').textContent.includes('Hub sync');
+    out.diagHadHubSyncBefore = document.getElementById('diagFreshnessNote').textContent.includes('Sync failing');
 
     // Healthy spoke report.sync with lastSyncAt (production key) updates cachedSync.lastSyncAt and lastSuccessAt
     renderReport(Object.assign({}, state.report, {
@@ -2839,7 +2859,7 @@ def test_browser_round3_cloud_delete_onboarding_reset_and_standalone_sync_diag(
       && state.diagnosticsData.freshness.sync.lastSuccessAt === "2026-12-05T05:10:00Z"
       && state.diagnosticsData.freshness.sync.failing === false;
 
-    // Production standalone report.sync ({role:"local", ...}) nulls freshness.sync and removes "Hub sync ... ago" from Diagnostics
+    // Production standalone report.sync ({role:"local", ...}) nulls freshness.sync and removes "Synced ... ago" from Diagnostics
     state.diagnosticsData.freshness.issues = [
       { kind: "sync", key: "hub", short: "Hub sync", state: "stale", severity: "warn", detail: "Stale hub sync" }
     ];
@@ -2857,7 +2877,7 @@ def test_browser_round3_cloud_delete_onboarding_reset_and_standalone_sync_diag(
     }), false);
     out.standaloneNulledFreshnessSync = state.diagnosticsData.freshness.sync === null;
     out.standaloneClearedHubIssues = state.diagnosticsData.freshness.issues.length === 0;
-    out.diagNoHubSyncAfterStandalone = !document.getElementById('diagFreshnessNote').textContent.includes('Hub sync');
+    out.diagNoHubSyncAfterStandalone = !/sync/i.test(document.getElementById('diagFreshnessNote').textContent);
 
     report(out);
     """
@@ -2909,8 +2929,9 @@ def test_browser_round4_onboarding_pointer_click_expired_session_and_reset_busy(
         t["active"] = False
         t["canConnect"] = False
         t["detectedProfiles"] = []
-    onboarding["tools"][1]["detected"] = True
-    onboarding["tools"][1]["canConnect"] = True
+    for index in (1, 3):
+        onboarding["tools"][index]["detected"] = True
+        onboarding["tools"][index]["canConnect"] = True
 
     settings_payload = {
         "ok": True,
@@ -3005,6 +3026,8 @@ def test_browser_round4_onboarding_pointer_click_expired_session_and_reset_busy(
 
     probe_js = """
     await until(() => document.getElementById('obConnectAllBtn') && document.getElementById('obHubAccountUser'));
+    document.querySelector('[data-ob-more="sync"]').open = true;  // the account form is folded away
+    await wait(20);
     const out = {};
 
     // Defect 2a: Clicking #obConnectAllBtn OUTSIDE .h5-ob-account while focused in #obHubAccountUser
@@ -3635,7 +3658,6 @@ def test_browser_round5_right_click_pointer_guard_forced_actions_draft_preservat
     api_js = """
     window.__r5b = {
       scanCalls: 0,
-      deferCalls: 0,
       verifyResolve: null,
     };
     api.cloud_login = async function () { return { ok: true }; };
@@ -3648,10 +3670,6 @@ def test_browser_round5_right_click_pointer_guard_forced_actions_draft_preservat
     api.run_setup_scan = async function () {
       window.__r5b.scanCalls++;
       return { ok: true, started: "2026-12-05T06:40:00Z" };
-    };
-    api.defer_onboarding = async function () {
-      window.__r5b.deferCalls++;
-      return { ok: true };
     };
     api.get_setup_scan = async function () {
       return {
@@ -3680,6 +3698,8 @@ def test_browser_round5_right_click_pointer_guard_forced_actions_draft_preservat
 
     probe_js = """
     await until(() => document.querySelector('#providerList .h5-ob-account') && document.querySelector('[data-ob-toggle="openrouter"]'));
+    document.querySelector('[data-ob-more="sync"]').open = true;  // the account form is folded away
+    await wait(20);
     const out = {};
 
     // Defect 4 (LOW #1): On initial Onboarding boot before Settings is loaded (settingsData.setup.spokeConfig absent/empty),
@@ -3736,7 +3756,7 @@ def test_browser_round5_right_click_pointer_guard_forced_actions_draft_preservat
 
     // Defect 3 (MEDIUM #3): Type pairing code into dirty undrafted #ob_cloudPairCodeInput,
     // verify non-forced background rebuilds are STILL deferred, while explicit user actions
-    // ([data-ob-toggle], Escape, [data-ob-plan-dismiss], [data-ob-scan], [data-ob-defer])
+    // ([data-ob-toggle], Escape, [data-ob-plan-dismiss], [data-ob-scan])
     // execute visibly immediately AND preserve #ob_cloudPairCodeInput.value!
     setAccountAuthMode('pair');
     await until(() => document.getElementById('ob_cloudPairCodeInput'));
@@ -3778,15 +3798,10 @@ def test_browser_round5_right_click_pointer_guard_forced_actions_draft_preservat
       && pairAfterDismiss.value === 'K7M4-P9QX'
       && pairAfterDismiss.dataset.obDirty === '1';
 
-    // Explicit [data-ob-scan] and [data-ob-defer] also execute visibly AND preserve pair code
+    // Explicit [data-ob-scan] also executes visibly AND preserves pair code
     document.querySelector('[data-ob-scan]').click();
     await wait(30);
     out.scanRanWithDirtyPair = window.__r5b.scanCalls === 1
-      && document.getElementById('ob_cloudPairCodeInput').value === 'K7M4-P9QX';
-    document.querySelector('[data-ob-defer]').click();
-    await wait(30);
-    out.deferRanWithDirtyPair = window.__r5b.deferCalls === 1
-      && (document.getElementById('obScanStatus')?.textContent || '').includes('Setup paused')
       && document.getElementById('ob_cloudPairCodeInput').value === 'K7M4-P9QX';
 
     // Defect 5 (LOW #2): OTP "Back" button disabled during state.accountBusy & cloudCancelOtpStep() guarded
@@ -3847,7 +3862,6 @@ def test_browser_round5_right_click_pointer_guard_forced_actions_draft_preservat
     assert res["planDismissedWithDirtyPair"] is True
     assert res["pairPreservedAfterDismiss"] is True
     assert res["scanRanWithDirtyPair"] is True
-    assert res["deferRanWithDirtyPair"] is True
     assert res["otpBackDisabledWhileBusy"] is True
     assert res["cancelOtpGuardedWhileBusy"] is True
     assert res["otpBackReenabledAfterErr"] is True
@@ -3972,6 +3986,8 @@ def test_browser_round6_onboarding_connect_race_and_escape_guard(
 
     probe_js = """
     await until(() => document.querySelector('#providerList .h5-ob-account') && document.querySelector('[data-ob-toggle="openrouter"]'));
+    document.querySelector('[data-ob-more="sync"]').open = true;  // the account form is folded away
+    await wait(20);
     const out = {};
 
     // Track whether .ob-loading is EVER painted inside #providerList during our interactions

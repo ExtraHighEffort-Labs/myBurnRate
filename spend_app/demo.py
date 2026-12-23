@@ -265,7 +265,7 @@ def run(*, port: int = DEMO_PORT, data_root: Path | None = None, open_browser: b
 
     app = create_app(load_settings(), enable_scheduler=False)
     del open_browser
-    print(f"BURNRATE demo API listening on http://127.0.0.1:{port}/api/spend", flush=True)
+    print(f"myBurnRate demo API listening on http://127.0.0.1:{port}/api/spend", flush=True)
     print(f"Open the desktop app with: burnrate desktop --demo   Demo data: {root}   Stop: Ctrl+C", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
     return 0

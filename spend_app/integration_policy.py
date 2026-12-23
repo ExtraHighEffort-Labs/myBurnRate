@@ -105,7 +105,7 @@ LANES: dict[str, LanePolicy] = {
         "deepseek_balance",
         Lane.CONFIGURED,
         "Official DeepSeek balance endpoint with the key connected for it in "
-        "BURNRATE or DEEPSEEK_BALANCE_KEY (never a key another tool stores).",
+        "myBurnRate or DEEPSEEK_BALANCE_KEY (never a key another tool stores).",
         allowed_hosts=("api.deepseek.com",),
     ),
     "openai_admin": LanePolicy(
@@ -136,10 +136,8 @@ LANES: dict[str, LanePolicy] = {
     ),
 }
 
-_DISABLED_REASON = (
-    "{state} — {description} Enable with {env}=1 only if you accept the "
-    "provider-terms responsibility for reusing that credential."
-)
+# Every opt-in lane has its switch there (setup_checks.CONSENT_SWITCHES).
+_DISABLED_REASON = "Turned off. Switch it on in Settings → Sources."
 
 
 class PolicyDenied(PermissionError):
@@ -174,8 +172,7 @@ def authorize(lane_key: str, *, environ: dict[str, str] | None = None) -> tuple[
     consent = source.get(env, "1" if policy.default_enabled else "").strip().lower()
     if consent in {"1", "true", "yes", "on"}:
         return True, None
-    state = "disabled" if env in source or policy.default_enabled else "disabled by default"
-    return False, _DISABLED_REASON.format(state=state, description=policy.description, env=env)
+    return False, _DISABLED_REASON
 
 
 def require(lane_key: str, *, environ: dict[str, str] | None = None) -> None:

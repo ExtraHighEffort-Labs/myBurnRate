@@ -515,7 +515,7 @@ def brand(parent):
     mark.pack(side="left", padx=(0, 9))
     ttk.Label(
         row,
-        text="BURNRATE",
+        text="myBurnRate",
         font=(DISPLAY, 11, "bold"),
         foreground=TEXT,
     ).pack(side="left")

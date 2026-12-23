@@ -194,6 +194,15 @@ def cloud_hub_url() -> str:
     return DEFAULT_CLOUD_URL
 
 
+def cloud_offered() -> bool:
+    """Whether signing in to myBurnRate Cloud may be offered to someone who has no account.
+
+    The built-in address is not in service, so Cloud shows up only where its
+    address was set on purpose.
+    """
+    return bool(os.getenv(CLOUD_URL_ENV, "").strip())
+
+
 def resolve_hub_url() -> str:
     """Return the configured hub origin: ``BURNRATE_HUB_URL`` override, then built-in."""
     load_user_env()

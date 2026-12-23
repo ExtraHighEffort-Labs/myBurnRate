@@ -308,7 +308,7 @@ def _cmd_serve(host: str, port: int) -> int:
                 if mutex:
                     port_path = service.write_port(port)
                     pid_path = service.write_pid()
-            print(f"BURNRATE listening on http://{host}:{port}/", flush=True)
+            print(f"myBurnRate listening on http://{host}:{port}/", flush=True)
             config = uvicorn.Config("spend_app.api:app", **uvicorn_kwargs)
             try:
                 uvicorn.Server(config).run(sockets=sockets)
@@ -349,7 +349,7 @@ def _cmd_serve(host: str, port: int) -> int:
                     service.release_mutex(mutex)
         return 0
 
-    print(f"BURNRATE listening on http://{host}:{port}/", flush=True)
+    print(f"myBurnRate listening on http://{host}:{port}/", flush=True)
     uvicorn.run("spend_app.api:app", **uvicorn_kwargs)
     return 0
 
@@ -387,7 +387,7 @@ def _main() -> int:
     subparsers = parser.add_subparsers(dest="command", required=True)
     coverage = subparsers.add_parser("coverage", help="Preview local capture, price coverage and call corrections")
     coverage.add_argument("--days", type=int, default=7, help="Rolling days of recorded usage, 1 to 366")
-    coverage.add_argument("--database", type=Path, help="Existing BURNRATE database, opened read-only")
+    coverage.add_argument("--database", type=Path, help="Existing myBurnRate database, opened read-only")
     coverage.add_argument("--compare-source", choices=("copilot", "qoder", "codex", "claude"), help="Compare the selected default profile's local files with recorded history")
     coverage.add_argument("--location", help="Local source folder or file for --compare-source")
     subparsers.add_parser("init", aliases=["init-db"], help="Create the local database")
@@ -454,7 +454,7 @@ def _main() -> int:
     )
     sync_parser = subparsers.add_parser(
         "sync",
-        help="Stream local usage and agent activity from this computer to a BURNRATE hub",
+        help="Stream local usage and agent activity from this computer to a myBurnRate hub",
         allow_abbrev=False,
     )
     sync_parser.add_argument("--token-file", help="Read the machine bearer token from this file")
@@ -474,10 +474,10 @@ def _main() -> int:
     m_delete.add_argument("--keep-backup", action="store_true", help="Save a verified backup before deleting")
     wipe_parser = subparsers.add_parser(
         "wipe",
-        help="Remove BURNRATE OS credential-store secrets and/or local data",
+        help="Remove myBurnRate OS credential-store secrets and/or local data",
     )
     wipe_parser.add_argument("--credentials", action="store_true", help="Delete BURNRATE-owned OS keychain entries")
-    wipe_parser.add_argument("--data", action="store_true", help="Delete local BURNRATE database, auth key, logs, and temp WebView2 cache")
+    wipe_parser.add_argument("--data", action="store_true", help="Delete local myBurnRate database, auth key, logs, and temp WebView2 cache")
     wipe_parser.add_argument("--yes", action="store_true", help="Confirm destructive wipe")
     desktop_parser = subparsers.add_parser(
         "desktop",
@@ -677,7 +677,7 @@ def _main() -> int:
 
         if not args.yes or (not args.credentials and not args.data):
             print(
-                "Pass --yes with --credentials and/or --data to wipe BURNRATE state.",
+                "Pass --yes with --credentials and/or --data to wipe myBurnRate state.",
                 file=sys.stderr,
             )
             return 2

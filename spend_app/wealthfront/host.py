@@ -53,7 +53,7 @@ if TYPE_CHECKING:
 LOGGER = logging.getLogger("spend_app.wealthfront_window")
 
 TRAY_HINT_KEY = "trayHintShown"
-TAB_WINDOW_TITLE = "BURNRATE tab"
+TAB_WINDOW_TITLE = "myBurnRate tab"
 #: How long the tab stays opaque after the pointer leaves it (Auto-fade).
 TAB_FADE_DELAY = 1.5
 TAB_LIGHT_BACKGROUND = "#FFFFFF"
@@ -95,6 +95,43 @@ def _win32_kernel32():
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel32.CloseHandle.restype = wintypes.BOOL
     return kernel32
+
+
+#: The sample window's own title, so nobody takes its numbers for theirs.
+SAMPLE_WINDOW_TITLE = "myBurnRate · Sample data"
+
+
+def sample_window_command() -> list[str]:
+    """How this build starts itself with sample data (``--demo`` reads and saves nothing)."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--demo"]
+    python = Path(sys.executable)
+    windowless = python.with_name("pythonw.exe") if sys.platform == "win32" else python
+    return [
+        str(windowless if windowless.is_file() else python),
+        "-I",
+        "-m",
+        "spend_app",
+        "desktop",
+        "--demo",
+    ]
+
+
+def focus_sample_window() -> bool:
+    """Bring an open sample data window forward."""
+    if sys.platform != "win32":
+        return False
+    try:
+        user32 = _win32_user32()
+        hwnd = user32.FindWindowW(None, SAMPLE_WINDOW_TITLE)
+        if not hwnd:
+            return False
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        user32.SetForegroundWindow(hwnd)
+        return True
+    except (OSError, AttributeError):
+        return False
 
 
 def _focus_existing_window(title: str) -> bool:
@@ -385,7 +422,7 @@ class WindowHost:
             return
         self._store.update({TRAY_HINT_KEY: True})  # persist first: never repeats
         self.tray.notify(
-            "BURNRATE is still running",
+            "myBurnRate is still running",
             "It keeps tracking in the notification area. Right-click the icon to quit.",
         )
 
@@ -686,7 +723,7 @@ class WindowHost:
                 LOGGER.debug("Main WebView2 memory manager attach skipped", exc_info=True)
 
     def _create_tray(self, native) -> None:
-        tooltip = "BURNRATE" + (" · Sample data" if self.bridge.demo else "")
+        tooltip = "myBurnRate" + (" · Sample data" if self.bridge.demo else "")
         tray = _wf_attr("TrayController", TrayController)(
             native,
             self._icon_path,
@@ -786,7 +823,7 @@ class WindowHost:
     def _notify_update(self, version: str) -> None:
         if self.tray is not None:
             self.tray.notify(
-                f"BURNRATE {version} is available",
+                f"myBurnRate {version} is available",
                 "Open Settings to install it. Nothing installs until you choose to.",
                 on_click=lambda: self.open_settings("general"),
             )
@@ -975,7 +1012,9 @@ def run_webview(
 
     webview.settings["ALLOW_FILE_URLS"] = False
 
-    if not demo and not smoke_test and _wf_attr("_focus_existing_window", _focus_existing_window)("BURNRATE"):
+    # Builds before 0.6.43 called their window BURNRATE.
+    focus = _wf_attr("_focus_existing_window", _focus_existing_window)
+    if not demo and not smoke_test and (focus("myBurnRate") or focus("BURNRATE")):
         return 0
     if not demo and not smoke_test:
         _wf_attr("configure_desktop_logging", configure_desktop_logging)()
@@ -993,7 +1032,7 @@ def run_webview(
     html = _wf_attr("load_ui_html", load_ui_html)(
         bridge.theme, glass=_wf_attr("glass_for_first_paint", glass_for_first_paint)(bridge)
     )
-    title = "BURNRATE" + (" · Sample data" if demo else "")
+    title = SAMPLE_WINDOW_TITLE if demo else "myBurnRate"
     window = webview.create_window(
         title,
         html=html,

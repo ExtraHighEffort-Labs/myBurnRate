@@ -281,7 +281,7 @@ def test_source_toast_wording_once_per_episode_quiet_and_switch():
     [condition] = notify.source_conditions([stall], NOW)
     assert condition["titles"]["source"] == "Antigravity isn't being recorded"
     assert condition["body"] == (
-        "It was used at 3:40 PM, but BURNRATE has recorded "
+        "It was used at 3:40 PM, but myBurnRate has recorded "
         "nothing from it since 2:30 PM."
     )
     state = notify._blank()
@@ -424,7 +424,7 @@ def test_source_toast_multi_day_wording():
     }
     [condition] = notify.source_conditions([stall], at(16, 30))
     assert condition["body"] == (
-        "It was used at 3:40 PM yesterday, but BURNRATE has recorded "
+        "It was used at 3:40 PM yesterday, but myBurnRate has recorded "
         "nothing from it since Dec 9 at 2:30 PM."
     )
 

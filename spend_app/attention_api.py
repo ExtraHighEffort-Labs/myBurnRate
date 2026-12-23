@@ -42,7 +42,7 @@ def attention_router(settings, pricing, *, service=None, token=None):
             body = await payload(request)
             return JSONResponse(await run_in_threadpool(service.update, body), headers={"Cache-Control": "no-store"})
         except PermissionError:
-            return JSONResponse({"error": "Use the configured BURNRATE origin"}, status_code=403)
+            return JSONResponse({"error": "Use the configured myBurnRate origin"}, status_code=403)
         except Conflict as error:
             return JSONResponse({"error": str(error)}, status_code=409)
         except (ValueError, TypeError, KeyError, AttributeError):

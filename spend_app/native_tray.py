@@ -66,7 +66,7 @@ class TrayController:
         on_settings: Callable[[], None],
         on_quit: Callable[[], None],
         on_tab: Callable[[], None] | None = None,
-        tooltip: str = "BURNRATE",
+        tooltip: str = "myBurnRate",
     ) -> None:
         self._native = native
         self._icon_path = icon_path
@@ -106,7 +106,7 @@ class TrayController:
                 return False
 
             menu = WinForms.ContextMenuStrip()
-            show_item = WinForms.ToolStripMenuItem("Open BURNRATE")
+            show_item = WinForms.ToolStripMenuItem("Open myBurnRate")
             show_item.Font = System.Drawing.Font(
                 show_item.Font, System.Drawing.FontStyle.Bold
             )
@@ -188,7 +188,7 @@ class TrayController:
             )
             self._icon.ShowBalloonTip(
                 BALLOON_TIMEOUT_MS,
-                _clip(title, TITLE_LIMIT) or "BURNRATE",
+                _clip(title, TITLE_LIMIT) or "myBurnRate",
                 _clip(message, MESSAGE_LIMIT) or " ",
                 kind,
             )
