@@ -1,6 +1,6 @@
 # Native Desktop App
 
-The desktop window is a compact, frameless interface on Edge WebView2 (Tk/ttk fallback when WebView2 is unavailable) with offline-bundled **Inter**, **Manrope** and **JetBrains Mono** fonts; no CDN or font network calls.
+The desktop window is a compact, frameless interface on Edge WebView2 with offline-bundled **Inter**, **Manrope** and **JetBrains Mono** fonts; no CDN or font network calls. If WebView2 is missing on Windows, myBurnRate says so when it opens and offers Microsoft's download page or the basic Tk/ttk window.
 
 ## Opening & CLI flags
 

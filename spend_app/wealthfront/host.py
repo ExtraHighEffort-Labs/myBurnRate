@@ -18,6 +18,7 @@ from spend_app import (
     native_hotkey,
     native_memory,
     native_recovery,
+    webview2_runtime,
 )
 from spend_app.native_activation import ActivationListener, signal_running_instance
 from spend_app.native_alerts import QuotaWatcher
@@ -978,6 +979,9 @@ def run_webview(
         return 0
     if not demo and not smoke_test:
         _wf_attr("configure_desktop_logging", configure_desktop_logging)()
+    if not webview2_runtime.available():
+        LOGGER.warning("Microsoft Edge WebView2 is missing or too old; the full window cannot open")
+        raise webview2_runtime.WebView2Missing("Microsoft Edge WebView2 is missing or too old.")
 
     bridge_cls = _wf_attr("DesktopBridge", None)
     if bridge_cls is None:

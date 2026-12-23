@@ -10,12 +10,20 @@ import sys
 import threading
 import time
 import types
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
 import pytest
 
-from spend_app import connection_paths, native_desktop, service, tab_window, watchdog
+from spend_app import (
+    connection_paths,
+    native_desktop,
+    service,
+    tab_window,
+    watchdog,
+    webview2_runtime,
+)
 from spend_app.error_codes import HUB_PROTOCOL_VERSION
 from spend_app.native_desktop import (
     DemoClient,
@@ -493,6 +501,137 @@ def test_native_desktop_main_sets_allow_port_fallback_only_when_port_implicit(
     assert native_desktop.main(settings=settings, demo=False, port=None) == 0
     assert seen_clients[-1].port == 17401
     assert seen_clients[-1].allow_port_fallback is False
+
+
+class _FakeRegistry:
+    """Only the parts of ``winreg`` the check uses; ``values`` maps (hive, client id) to pv."""
+
+    HKEY_LOCAL_MACHINE = "HKLM"
+    HKEY_CURRENT_USER = "HKCU"
+    KEY_READ = 1
+    KEY_WOW64_32KEY = 2
+
+    def __init__(self, values):
+        self.values = values
+
+    @contextmanager
+    def OpenKey(self, hive, path, _reserved, access):
+        assert access == self.KEY_READ | self.KEY_WOW64_32KEY  # read only, 32-bit view
+        root, client = path.rsplit("\\", 1)
+        assert root == r"SOFTWARE\Microsoft\EdgeUpdate\Clients"
+        if (hive, client) not in self.values:
+            raise FileNotFoundError(path)
+        yield hive, client
+
+    def QueryValueEx(self, key, name):
+        assert name == "pv"
+        if self.values[key] is None:
+            raise FileNotFoundError(name)
+        return self.values[key], 1
+
+
+@pytest.mark.parametrize(
+    ("values", "version"),
+    [
+        ({}, None),
+        ({("HKLM", 0): "131.0.2903.86"}, "131.0.2903.86"),  # installed for everyone
+        ({("HKCU", 0): "131.0.2903.86"}, "131.0.2903.86"),  # installed for this person
+        ({("HKLM", 0): "0.0.0.0", ("HKCU", 0): "131.0.2903.86"}, "131.0.2903.86"),
+        ({("HKLM", 0): "0.0.0.0"}, None),  # left behind by an uninstall
+        ({("HKLM", 0): ""}, None),
+        ({("HKLM", 0): None}, None),
+        ({("HKLM", 0): "85.0.564.0"}, None),  # too old for pywebview
+        ({("HKCU", 3): "133.0.3000.0"}, "133.0.3000.0"),  # Edge Canary carries a runtime too
+    ],
+)
+def test_webview2_is_found_for_one_person_or_for_everyone(values, version) -> None:
+    registry = _FakeRegistry(
+        {(hive, webview2_runtime.CLIENT_IDS[client]): pv for (hive, client), pv in values.items()}
+    )
+    assert webview2_runtime.installed_version(registry) == version
+
+
+def test_the_internet_explorer_engine_is_never_accepted(monkeypatch) -> None:
+    platforms = types.ModuleType("webview.platforms")
+    platforms.winforms = types.SimpleNamespace(renderer="mshtml")
+    monkeypatch.setitem(sys.modules, "webview", types.ModuleType("webview"))
+    monkeypatch.setitem(sys.modules, "webview.platforms", platforms)
+    monkeypatch.setattr(webview2_runtime.sys, "platform", "win32")
+
+    monkeypatch.setattr(webview2_runtime, "installed_version", lambda: "131.0.2903.86")
+    assert webview2_runtime.available() is False
+    platforms.winforms.renderer = "edgechromium"
+    assert webview2_runtime.available() is True
+    monkeypatch.setattr(webview2_runtime, "installed_version", lambda: None)
+    assert webview2_runtime.available() is False
+
+
+@pytest.mark.parametrize(
+    ("choice", "smoke", "opens_download", "opens_basic", "result"),
+    [
+        (webview2_runtime.GET_WEBVIEW2, False, True, False, 0),
+        (webview2_runtime.BASIC_WINDOW, False, False, True, 0),
+        (webview2_runtime.CANCELLED, False, False, False, 0),
+        (None, True, False, False, 1),  # a smoke test fails without asking anybody
+    ],
+)
+def test_missing_webview2_is_explained_and_no_web_window_is_created(
+    monkeypatch, capsys, choice, smoke, opens_download, opens_basic, result
+) -> None:
+    import tkinter
+
+    from spend_app.wealthfront import theme
+
+    fake_webview = types.ModuleType("webview")
+    fake_webview.settings = {}
+    fake_webview.create_window = lambda *a, **k: pytest.fail("a web window was created")
+    fake_webview.start = lambda *a, **k: pytest.fail("the web engine was started")
+    fake_errors = types.ModuleType("webview.errors")
+    fake_errors.WebViewException = type("WebViewException", (Exception,), {})
+    monkeypatch.setitem(sys.modules, "webview", fake_webview)
+    monkeypatch.setitem(sys.modules, "webview.errors", fake_errors)
+    monkeypatch.delenv("BURNRATE_TK_FALLBACK", raising=False)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setattr(webview2_runtime, "available", lambda: False)
+    asked, opened, basic = [], [], []
+
+    def ask():
+        asked.append(True)
+        return choice
+
+    monkeypatch.setattr(webview2_runtime, "ask", ask)
+    monkeypatch.setattr(theme, "open_in_browser", lambda url: opened.append(url) or True)
+    root = types.SimpleNamespace(
+        withdraw=lambda: None, deiconify=lambda: None, mainloop=lambda: basic.append(True)
+    )
+    monkeypatch.setattr(tkinter, "Tk", lambda: root)
+    monkeypatch.setattr(native_desktop, "UsageWindow", lambda *a, **k: None)
+
+    assert native_desktop.main(demo=True, smoke_test=smoke) == result
+    assert asked == ([] if smoke else [True])
+    assert opened == ([webview2_runtime.DOWNLOAD_URL] if opens_download else [])
+    assert basic == ([True] if opens_basic else [])
+    if smoke:
+        assert "WebView2" in capsys.readouterr().err
+
+
+def test_the_missing_webview2_message_works_without_the_newer_dialog(monkeypatch) -> None:
+    shown = []
+
+    def no_dialog():
+        raise AttributeError("TaskDialogIndirect")
+
+    monkeypatch.setattr(webview2_runtime, "_task_dialog", no_dialog)
+    for pressed, choice in (
+        (6, webview2_runtime.GET_WEBVIEW2),
+        (7, webview2_runtime.BASIC_WINDOW),
+        (2, webview2_runtime.CANCELLED),
+    ):
+        monkeypatch.setattr(
+            webview2_runtime, "_message_box", lambda text, flags, p=pressed: shown.append(text) or p
+        )
+        assert webview2_runtime.ask() == choice
+    assert all(webview2_runtime.HEADING in text for text in shown)
 
 
 # ---------------------------------------------------------------------------
