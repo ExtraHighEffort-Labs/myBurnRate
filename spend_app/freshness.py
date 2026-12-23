@@ -588,8 +588,8 @@ def report(settings, now: datetime | None = None, *, background: bool = True,
         hub = {"version": remote, "build": remote_build, "matches": matches}
         if matches is False:
             # Informational: figures stay current, but the hub lacks this build's fixes.
-            issues.append({"kind": "version", "key": "hub", "name": "Hub version", "short": "Hub version", "state": "mismatch", "severity": "info",
-                           "ageSeconds": None, "detail": f"Hub runs {remote_build or remote + ' (an older build)'}; this computer runs {local_build}. "
+            issues.append({"kind": "version", "key": "hub", "name": "Sync server version", "short": "Sync server version", "state": "mismatch", "severity": "info",
+                           "ageSeconds": None, "detail": f"Your sync server runs {remote_build or remote + ' (an older build)'}; this computer runs {local_build}. "
                                                          "Update it with: burnrate hub update"})
     from spend_app.connection_secrets import has_revoke_retention_warning, pending_revoke_count
 
@@ -603,7 +603,7 @@ def report(settings, now: datetime | None = None, *, background: bool = True,
             "state": "warn",
             "severity": "warn",
             "ageSeconds": None,
-            "detail": "Revoked credential cleanup could not be saved to the keychain and remains queued in memory until the hub is reached (APP-903).",
+            "detail": "An old sign-in could not be removed yet. It is removed when your sync server can be reached. Leave myBurnRate open until then (APP-903).",
         })
     severities = {item["severity"] for item in issues}
     severity = "alarm" if "alarm" in severities else "warn" if "warn" in severities else "ok"

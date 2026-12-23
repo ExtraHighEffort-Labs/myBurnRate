@@ -57,7 +57,7 @@ ERROR_CATALOG: dict[str, dict[str, object]] = {
         "status": 401,
     },
     "AUTH-110": {
-        "message": "Enter the setup token from your hub's installation to create the first account.",
+        "message": "Enter the setup token from your sync server's installation to create the first account.",
         "status": 403,
     },
     "CLOUD-409": {

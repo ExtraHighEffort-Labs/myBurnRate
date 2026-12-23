@@ -585,7 +585,7 @@ def _apply_throttle(samples: list[QuotaSample], payload: dict) -> list[QuotaSamp
         throttled.append(
             replace(
                 sample,
-                reason=f"{reason} Provider rate-limited this lane (HTTP 429); polling backs off.",
+                reason=f"{reason} The provider asked to wait before the next check (HTTP 429). It will try again by itself.",
                 throttle_seconds=wait,
             )
         )

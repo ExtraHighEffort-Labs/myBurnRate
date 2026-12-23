@@ -929,7 +929,7 @@ def test_browser_diagnostics_view_sections_navigation_and_xss(tmp_path):
 
     // Refresh updates to second payload (variance null, status warn)
     document.getElementById('diagRefreshBtn').click();
-    await until(() => window.__diagCalls === 2 && document.getElementById('diagVarianceNote').textContent === 'Variance unavailable.');
+    await until(() => window.__diagCalls === 2 && document.getElementById('diagVarianceNote').textContent === 'Nothing to compare yet.');
     out.afterRefresh = {
       variance: document.getElementById('diagVarianceNote').textContent,
       hasWarn: diagBtn.classList.contains('has-warn'),
