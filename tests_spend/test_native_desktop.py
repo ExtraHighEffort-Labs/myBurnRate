@@ -590,6 +590,22 @@ def _headless_window():
     return app
 
 
+def test_basic_window_counts_one_computer_in_the_singular():
+    app = _headless_window()
+    app.compact = True
+    app.report = {
+        "total": {"tokens": 10},
+        "tools": [{"organization": False}],
+        "machines": [{"id": "laptop-a"}],
+    }
+    app._paint_summary()
+    assert app.count.text == "10 tokens · 1 tool · 1 computer"
+    app.report["machines"].append({"id": "laptop-b"})
+    app.report["tools"].clear()
+    app._paint_summary()
+    assert app.count.text == "10 tokens · 0 tools · 2 computers"
+
+
 def test_selected_machine_id_survives_rename_removal_and_duplicate_labels():
     app = _headless_window()
 

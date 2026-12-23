@@ -135,12 +135,16 @@ jobs:
           retention-days: 7
 
   unix:
-    name: macOS and Linux guide (${{ matrix.os }})
+    name: macOS and Linux guide (${{ matrix.os }}${{ matrix.with && format(', {0}', matrix.with) }})
     needs: build
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - { os: ubuntu-24.04 }
+          - { os: ubuntu-26.04, with: uv }
+          - { os: macos-latest }
+          - { os: macos-latest, with: uv }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -152,25 +156,31 @@ jobs:
           name: install-check-files
           path: new
       # What docs/install.md tells people to install first. xvfb and ImageMagick are the screen and the camera.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: matrix.with == 'uv'
+        with:
+          version: "0.11.30"
       - name: Install Python 3.12 with Tk
+        env:
+          PYTHON: ${{ matrix.with != 'uv' && 'python3.12-tk python3.12-venv' || '' }}
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq python3.12-tk python3.12-venv xvfb imagemagick >/dev/null
-          else
+            sudo apt-get update -qq && sudo apt-get install -y -qq $PYTHON xvfb imagemagick >/dev/null
+          elif [ -n "$PYTHON" ]; then
             brew install --quiet python-tk@3.12
           fi
       - name: Follow the guide
         run: |
           wheel=$(find new -name 'burnrate-*.whl')
           if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run -a -s "-screen 0 1440x900x24" bash .github/scripts/check_unix_install.sh "$wheel"
+            xvfb-run -a -s "-screen 0 1440x900x24" bash .github/scripts/check_unix_install.sh "$wheel" ${{ matrix.with }}
           else
-            bash .github/scripts/check_unix_install.sh "$wheel"
+            bash .github/scripts/check_unix_install.sh "$wheel" ${{ matrix.with }}
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: pictures ${{ matrix.os }}
+          name: pictures ${{ matrix.os }} ${{ matrix.with }}
           path: |
             install-check/
             window.log

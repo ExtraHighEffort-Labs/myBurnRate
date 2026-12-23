@@ -111,6 +111,12 @@ def text_of(handle) -> str:
     return buffer.value
 
 
+def kind_of(handle) -> str:
+    buffer = ctypes.create_unicode_buffer(64)
+    user32.GetClassNameW(wintypes.HWND(handle), buffer, 64)
+    return buffer.value
+
+
 def children(parent=None) -> list[int]:
     found: list[int] = []
     callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(lambda handle, _: found.append(handle) or True)
@@ -132,7 +138,8 @@ def visible_titles() -> list[str]:
 def button(parent, words: str, seconds: float = 90):
     def find():
         for handle in children(parent):
-            if text_of(handle).replace("&", "").lower().startswith(words.lower()) and user32.IsWindowVisible(wintypes.HWND(handle)) \
+            # The text beside a button can start with the same word: "Uninstalling removes …".
+            if kind_of(handle) == "Button" and text_of(handle).replace("&", "").lower().startswith(words.lower()) and user32.IsWindowVisible(wintypes.HWND(handle)) \
                     and user32.IsWindowEnabled(wintypes.HWND(handle)):
                 return handle
         return None
@@ -145,12 +152,13 @@ def click(handle) -> None:
 
 def picture(name: str) -> None:
     PICTURES.mkdir(exist_ok=True)
-    try:
-        from PIL import ImageGrab
-
-        ImageGrab.grab(all_screens=True).save(PICTURES / f"{name}.png")
-    except (ImportError, OSError) as exc:
-        print("      no picture:", exc)
+    command = ("Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.SystemInformation]::VirtualScreen;"
+               "$i=New-Object Drawing.Bitmap $b.Width,$b.Height; $g=[Drawing.Graphics]::FromImage($i);"
+               "$g.CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size); $i.Save($env:PICTURE)")
+    result = subprocess.run(["powershell", "-NoProfile", "-Command", command], env={**os.environ, "PICTURE": str((PICTURES / f"{name}.png").resolve())},
+                            capture_output=True, text=True, check=False)
+    if result.returncode or result.stderr:
+        print("      no picture:", result.stderr.strip()[:200])
 
 
 # --- installer -------------------------------------------------------------------------------
@@ -189,8 +197,8 @@ def by_hand(setup: Path) -> None:
     click(button(dialog, "Install"))
     finish = button(dialog, "Finish")
     picture("2-installer-finished")
-    ticked = [h for h in children(dialog) if text_of(h).startswith("Start myBurnRate")]
-    check("the last page offers to start the app", ticked and user32.SendMessageW(ticked[0], BM_GETCHECK, 0, 0) == 1)
+    start = button(dialog, "Start myBurnRate", 10)
+    check("the last page offers to start the app", start and user32.SendMessageW(start, BM_GETCHECK, 0, 0) == 1, [(kind_of(h), text_of(h)) for h in children(dialog)] if not start else "")
     click(finish)
     check("the installer ends by itself", process.wait(60) == 0)
 
@@ -223,15 +231,14 @@ def uninstall_everything() -> None:
     subprocess.Popen([str(PROGRAM / "uninstall.exe")])
     dialog = window("Uninstall", 40)
     check("the uninstaller window opens", dialog, text_of(dialog) if dialog else visible_titles())
-    first = button(dialog, "Next") or button(dialog, "Uninstall")
-    click(first)
-    box = until(lambda: next((h for h in children(dialog) if text_of(h).startswith("Also delete my myBurnRate data")), None), 20)
+    click(button(dialog, "Next", 20))
+    box = button(dialog, "Also delete my myBurnRate data", 20)
     check("deleting the data is a choice, and it is off", box and user32.SendMessageW(box, BM_GETCHECK, 0, 0) == 0)
     click(box)
     until(lambda: user32.SendMessageW(box, BM_GETCHECK, 0, 0) == 1, 5)
     picture("6-uninstaller")
     click(button(dialog, "Uninstall"))
-    done = button(dialog, "Close") or button(dialog, "Finish", 1)
+    done = button(dialog, "Close")
     picture("7-uninstalled")
     click(done)
     until(lambda: not PROGRAM.exists(), 30)
@@ -270,7 +277,14 @@ def main() -> int:
         words = " ".join(text_of(h) for h in children(message)) if message else ""
         check("a missing WebView2 is explained", message, (visible_titles(), words[:200]))
         basic = button(message, "Open the basic window", 5) if message else None
-        print("      button found by name:", bool(basic))
+        check("the message offers the basic window", basic)
+        if basic:
+            click(basic)
+        tk = until(lambda: next((h for h in children() if kind_of(h) == "TkTopLevel" and user32.IsWindowVisible(wintypes.HWND(h))), None), 60)
+        check("the basic window opens", tk, text_of(tk) if tk else visible_titles())
+        ok, detail = usage_is(calls, dollars)
+        check("every call is counted, to the cent", ok, detail)
+        picture("basic-window")
         return report()
 
     if old:

@@ -103,10 +103,18 @@ For now, macOS and Linux get a basic window. It shows tokens and API value by to
 > [!WARNING]
 > Do not run `pip install burnrate`. On PyPI that name belongs to another project. myBurnRate is only on GitHub Releases.
 
-You need Python 3.12 with Tk and a graphical desktop. Run `python3.12 -m tkinter`. If no small test window opens, install Tk for your Python first. On Ubuntu and Debian the package is usually `python3.12-tk` or `python3-tk`. With Homebrew it is `python-tk@3.12`.
+You need a graphical desktop and Python 3.12 with Tk. If you don't have that Python, use [uv](https://docs.astral.sh/uv/getting-started/installation/), which brings its own. Ubuntu 26.04 no longer offers Python 3.12.
 
 1. Download [burnrate-0.6.42-py3-none-any.whl](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.42/burnrate-0.6.42-py3-none-any.whl) and [check it](#verify-a-download).
-2. In the download folder, create an environment and install the file.
+2. Install the file from the download folder, in one of two ways.
+
+   With uv:
+
+   ```bash
+   uv tool install --python 3.12 ./burnrate-0.6.42-py3-none-any.whl
+   ```
+
+   With your own Python 3.12: run `python3.12 -m tkinter` first. If no small test window opens, install Tk. On Ubuntu 24.04 that is `python3.12-tk`, with Homebrew `python-tk@3.12`. Then create an environment.
 
    ```bash
    python3.12 -m venv ~/.venvs/myburnrate
@@ -121,7 +129,7 @@ You need Python 3.12 with Tk and a graphical desktop. Run `python3.12 -m tkinter
    burnrate desktop
    ```
 
-In a new terminal, run `~/.venvs/myburnrate/bin/burnrate desktop`. Your data is in `~/.local/share/BURNRATE`, or in `$XDG_DATA_HOME/BURNRATE` if you set that variable.
+With your own Python, a new terminal needs `~/.venvs/myburnrate/bin/burnrate desktop`. Your data is in `~/.local/share/BURNRATE`, or in `$XDG_DATA_HOME/BURNRATE` if you set that variable.
 
 The same file works in Python 3.12 on Windows. There it opens the full window and gives you the [`burnrate` command](configuration.md#command-line).
 
@@ -161,7 +169,7 @@ Your data stays when you update. A daily backup is kept in the `backups` folder 
 | --- | --- |
 | Windows installer | **Settings → General → Check for updates**, then **Install & restart**. The app also looks by itself once a day. |
 | Managed Python runtime (shown under **Settings → General**) | The same buttons. |
-| Python package | Close the app and [stop its background service](troubleshooting.md#stop-the-background-service). Then activate the environment and run `python -m pip install --upgrade ./burnrate-0.6.42-py3-none-any.whl` in the folder with the new file. |
+| Python package | Close the app and [stop its background service](troubleshooting.md#stop-the-background-service). Then activate the environment and run `python -m pip install --upgrade ./burnrate-0.6.42-py3-none-any.whl` in the folder with the new file. With uv, run the `uv tool install` line again with `--force`. |
 | Portable copy | Quit the app and [stop its background service](troubleshooting.md#stop-the-background-service). Then build the new version and replace the whole folder. |
 | Source checkout on Windows | Run `git pull`, then `.\install.ps1` again. |
 
@@ -182,7 +190,7 @@ The app will offer the newer version again. Set `BURNRATE_NO_UPDATE_CHECK=1` to 
 
 **Windows installer.** Open Windows **Settings → Apps → Installed apps**, find myBurnRate and choose **Uninstall**. Your data stays unless you tick **Also delete my myBurnRate data**.
 
-**Python package.** Close the app and [stop its background service](troubleshooting.md#stop-the-background-service). Activate the environment and run `python -m pip uninstall burnrate`, or delete the environment folder. Your data stays.
+**Python package.** Close the app and [stop its background service](troubleshooting.md#stop-the-background-service). Activate the environment and run `python -m pip uninstall burnrate`, or delete the environment folder. With uv, run `uv tool uninstall burnrate`. Your data stays.
 
 **Portable copy.** Quit the app, [stop its background service](troubleshooting.md#stop-the-background-service) and delete its folder. Your data stays.
 
@@ -201,7 +209,7 @@ Version 0.6.42 and older leave saved keys behind. [How to remove them, and what 
 
 **Python package**
 
-Close the app and [stop its background service](troubleshooting.md#stop-the-background-service). Then run these in the environment.
+Close the app and [stop its background service](troubleshooting.md#stop-the-background-service). Then run these in the environment. With uv, the second line is `uv tool uninstall burnrate`.
 
 ```bash
 burnrate wipe --credentials --data --yes
