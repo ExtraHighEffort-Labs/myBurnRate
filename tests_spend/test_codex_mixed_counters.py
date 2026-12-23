@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from spend_app.adapters.codex_records import reduce_records
+from spend_app.adapters.codex_records import RolloutState, reduce_records
 from spend_app.adapters.event_identity import reconcile
 from spend_app.pricing import PricingEngine
 from spend_app.source_health import SourceHealth
@@ -106,3 +106,86 @@ def test_full_replay_repairs_the_old_inflated_counter_interval(requests):
     save(db, reconcile(db, observations, issues))
     assert sum(row["input_tokens"] for row in db.events.values()) == 120_000
     assert not issues
+
+
+def reply(second, value, response, *, thread="synthetic-session", output=0):
+    used = {**counts(value), "output_tokens": output, "total_tokens": value + output}
+    return {"type": "token_usage_record", "timestamp": f"2026-11-09T00:00:{second:02}Z",
+            "payload": {"response_id": response, "thread_id": thread, "turn_id": "turn-1", "usage": used}}
+
+
+COMPACTED = {"type": "compacted", "timestamp": "2026-11-09T00:00:09Z", "payload": {"message": ""}}
+
+
+def compacted_thread():
+    """Codex writes the running total again after it compacts a thread, without that request in it."""
+    return [
+        reply(1, 100, "r1"), event(1, cumulative=100, last=100),
+        reply(5, 90, "r2", output=7), COMPACTED, event(9, cumulative=100, last=100),
+        reply(12, 20, "r3"), event(12, cumulative=120, last=20),
+    ]
+
+
+def test_the_request_that_compacts_a_thread_is_counted_once():
+    observations, health = reduce(compacted_thread())
+    assert [(o.row.input_tokens, o.row.output_tokens, o.row.model_key) for o in observations] == [
+        (100, 0, "gpt-6-astra"), (90, 7, "gpt-6-astra"), (20, 0, "gpt-6-astra")]
+    assert not health.partial
+    db = FakeEventDB()
+    save(db, reconcile(db, observations))
+    save(db, reconcile(db, reduce(compacted_thread())[0]))
+    assert sorted(row["input_tokens"] for row in db.events.values()) == [20, 90, 100]
+
+
+def test_a_thread_is_compacted_at_the_speed_of_its_turn():
+    def tier(name):
+        return {"type": "event_msg", "timestamp": "2026-11-09T00:00:00Z", "payload": {
+            "type": "thread_settings_applied", "thread_id": "synthetic-session", "thread_settings": {"service_tier": name}}}
+
+    turn = {"type": "turn_context", "payload": {"model": "gpt-6-astra", "turn_id": "turn-2"}}
+    thread = compacted_thread()
+    # Fast is picked while the thread is being compacted at Standard, and the other way round.
+    observations, _ = reduce([tier("priority"), turn, *thread[:3], tier("default"), *thread[3:]])
+    assert [o.row.model_key for o in observations] == ["gpt-6-astra-fast"] * 3
+    observations, _ = reduce([tier("default"), turn, *thread[:3], tier("priority"), *thread[3:]])
+    assert [o.row.model_key for o in observations] == ["gpt-6-astra"] * 3
+
+
+@pytest.mark.parametrize("cut", range(1, 7))
+def test_a_compaction_is_counted_once_when_the_file_is_read_in_two_parts(cut):
+    start = [
+        {"type": "session_meta", "timestamp": "2026-11-09T00:00:00Z",
+         "payload": {"id": "synthetic-session", "originator": "codex_cli_rs"}},
+        {"type": "turn_context", "payload": {"model": "gpt-6-astra"}},
+    ]
+    state, seen = RolloutState(), {}
+    for part in (start + compacted_thread()[:cut], compacted_thread()[cut:]):
+        state = replace(state)
+        for item in reduce_records(part, SourceHealth(), "fallback", checkpoint=state)[1]:
+            seen[item.row.raw_id] = item.row.input_tokens
+    assert sorted(seen.values()) == [20, 90, 100]
+
+
+def test_a_reply_the_counter_already_holds_is_not_counted_again():
+    # The limits are written again before the reply's own count, or the count comes before its record.
+    observations, _ = reduce([
+        reply(1, 100, "r1"), event(1, cumulative=100, last=100),
+        reply(2, 10, "r2"), event(2, cumulative=100, last=100), event(3, cumulative=110, last=10),
+        event(4, cumulative=115, last=5), reply(4, 5, "r3"), COMPACTED, event(9, cumulative=115, last=5),
+    ])
+    assert [o.row.input_tokens for o in observations] == [100, 10, 5]
+    # A total that grew by two replies holds them both.
+    observations, _ = reduce([
+        reply(1, 100, "r1"), event(1, cumulative=100, last=100),
+        reply(2, 10, "r2"), reply(3, 20, "r3"), event(3, cumulative=130, last=20),
+    ])
+    assert sum(o.row.input_tokens for o in observations) == 130
+
+
+def test_a_reply_without_a_count_and_a_copied_record():
+    observations, _ = reduce([
+        reply(1, 50, "p1", thread="parent-session"),
+        reply(2, 100, "r1"), event(2, cumulative=100, last=100),
+        reply(3, 10, "r2"), reply(4, 20, "r3"), event(4, cumulative=120, last=20),
+    ])
+    assert sorted(o.row.input_tokens for o in observations) == [10, 20, 100]

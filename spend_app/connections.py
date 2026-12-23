@@ -503,10 +503,12 @@ def record_completion(store, source, revision, result, profile="default"):
         status = result.get("status")
         if status in {"success", "partial"}:
             accepted = result.get("eventsAccepted", result.get("eventsSeen", 0))
-            if not accepted and result.get("issues"):
+            # Sessions left out on purpose are not damaged records. ``leftOut`` says how many and why.
+            problems = [issue for issue in result.get("issues") or [] if issue != "codex_unsupported_originator"]
+            if not accepted and problems:
                 detail = "Source metadata was read, but usage could not be accepted safely: "
                 record.update(state="needs_attention", detail=redact(
-                    detail + ", ".join(str(issue) for issue in result["issues"]), 1000
+                    detail + ", ".join(str(issue) for issue in problems), 1000
                 ))
                 _set_profile_record(state, source, profile, record)
                 return
@@ -520,14 +522,16 @@ def record_completion(store, source, revision, result, profile="default"):
             else:
                 current = "waiting_activity"
                 detail = "Connected. Usage appears after you next use it."
-            if result.get("issues"):
+            if problems:
                 issues = "; ".join(
-                    redact(str(issue)).replace("_", " ") for issue in sorted(set(result["issues"]))[:3]
+                    redact(str(issue)).replace("_", " ") for issue in sorted(set(problems))[:3]
                 )
                 detail = redact(
                     f"{detail} Some records need attention: {issues}. "
                     "Review the provider compatibility guidance before changing the source.", 1000
                 )
+            if result.get("leftOut"):
+                detail = redact(" ".join([detail, *result["leftOut"]]), 1000)
             record.update(lastImport=now(), importRevision=revision, state=current, detail=detail)
         elif result.get("reason") == "location_missing":
             record.update(

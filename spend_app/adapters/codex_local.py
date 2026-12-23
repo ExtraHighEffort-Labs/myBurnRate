@@ -9,7 +9,8 @@ Files read (read-only):
 Official vs observed:
   Official local Codex session logs. JSONL fields are observed from Codex.
   Known originators are ingested. ``traycer-agents`` stays out so Traycer's
-  own ledger is the authority for those sessions.
+  own ledger is the authority for those sessions. Without that ledger nothing
+  counts them, so the number left out is a standing fact in Settings.
 
 Not stored:
   Prompts, responses, tool calls, or full filesystem paths. Project is the
@@ -26,6 +27,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from spend_app import ingest_standing
 from spend_app.adapters.common import failed_result, public_error
 from spend_app.adapters.event_identity import Observation
 from spend_app.adapters.local_common import iter_jsonl_records
@@ -38,6 +40,13 @@ from spend_app.adapters.codex_records import ORIGINATORS, PARSER_VERSION
 SUPPORTED_ORIGINATORS = set(ORIGINATORS)
 _FILE_COUNTS = {}
 _FILE_SIGNATURES: dict[str, tuple[int, int]] = {}
+_FILE_REJECTED: dict[tuple, int] = {}
+# Why a session is left out: the number kept with its file, and what Settings calls it.
+_FROM_TRAYCER, _FROM_OTHER_APP = 1, 2
+_REJECTED_KINDS = {
+    _FROM_TRAYCER: ingest_standing.TRAYCER_SESSIONS,
+    _FROM_OTHER_APP: ingest_standing.OTHER_APP_SESSIONS,
+}
 
 
 def clear_cache(db_path: Path | str | None = None) -> None:
@@ -45,7 +54,7 @@ def clear_cache(db_path: Path | str | None = None) -> None:
     from spend_app.adapters import codex_append, file_cache
 
     codex_append.clear(db_path)
-    file_cache.evict_memory_caches(db_path, (_FILE_SIGNATURES, _FILE_COUNTS))
+    file_cache.evict_memory_caches(db_path, (_FILE_SIGNATURES, _FILE_COUNTS, _FILE_REJECTED))
 
 
 def reset_file_cache() -> None:
@@ -96,18 +105,30 @@ def ingest(
 
 def _ingest(*, database_path: Path, pricing: PricingEngine, session_glob: str) -> dict:
     from spend_app.adapters import file_cache
+    from spend_app.db import TOOL_KEY_OVERRIDES
 
     skipped_originator = 0
     originator_files: dict[str, int] = {}
+    left_out: list[str] = []
 
-    def reject_session(session: dict, issues: list[str]) -> bool:
+    def reject_session(session: dict, issues: list[str]) -> int:
         nonlocal skipped_originator
         if session.get("supported_origin", session.get("originator") in SUPPORTED_ORIGINATORS):
-            return False
+            return 0
         skipped_originator += 1
         issues.append("codex_unsupported_originator")
         originator_files["unsupported_originator"] = originator_files.get("unsupported_originator", 0) + 1
-        return True
+        return _FROM_TRAYCER if session.get("originator") == "traycer-agents" else _FROM_OTHER_APP
+
+    def note_rejected(connection, rejections: dict[int, int]) -> None:
+        left_out.clear()
+        for reason, kind in _REJECTED_KINDS.items():
+            count = rejections.get(reason, 0)
+            if count:
+                left_out.append(ingest_standing.describe({"kind": kind, "count": count}))
+            # Extra profiles share this source, so only the main folder writes its tally.
+            if not TOOL_KEY_OVERRIDES.get():
+                ingest_standing.note(connection, SOURCE, kind, count)
 
     return file_cache.ingest_jsonl(
         database_path=database_path,
@@ -127,9 +148,12 @@ def _ingest(*, database_path: Path, pricing: PricingEngine, session_glob: str) -
         use_reconcile=True,
         missing_session_issue="codex_session_metadata_missing",
         reject_session=reject_session,
+        rejected=_FILE_REJECTED,
+        note_rejected=note_rejected,
         extra_result=lambda: {
             "filesSkippedOriginator": skipped_originator,
             "filesByOriginator": originator_files,
             "unsupportedOriginators": sorted(key for key in originator_files if key not in SUPPORTED_ORIGINATORS),
+            "leftOut": left_out,
         },
     )

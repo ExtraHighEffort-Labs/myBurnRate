@@ -1,10 +1,12 @@
 import json
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
+from spend_app.adapters import codex_local, file_cache
 from spend_app.adapters.codex_local import ingest, parse_file, reset_file_cache
 from spend_app.adapters.codex_records import RolloutState, reduce_records
-from spend_app.db import connect
+from spend_app.db import TOOL_KEY_OVERRIDES, connect
 from spend_app.pricing import PricingEngine
 from spend_app.source_health import SourceHealth
 
@@ -293,3 +295,56 @@ def test_a_fast_turn_costs_twice_the_standard_price_across_an_append(tmp_path: P
             "SELECT model_key, round(computed_cost_usd, 9), is_exact FROM usage_events ORDER BY occurred_at")]
     # 100,000 * 2 + 10,000 * 10 per million = 0.30
     assert rows == [("gpt-6.2-sol", 0.3, 1), ("gpt-6.2-sol-fast", 0.6, 0), ("gpt-6.2-sol-fast", 0.6, 0)]
+
+
+def test_left_out_sessions_stay_counted_in_settings_after_the_first_read(tmp_path: Path) -> None:
+    from spend_app.diagnostics import source_reports
+
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    write_session(sessions / "own.jsonl")
+    text = (sessions / "own.jsonl").read_text(encoding="utf-8")
+    for name, app in (("a", "traycer-agents"), ("b", "traycer-agents"), ("c", "some-new-app")):
+        (sessions / f"{name}.jsonl").write_text(text.replace("Codex Desktop", app), encoding="utf-8")
+    database = tmp_path / "spend.db"
+    pricing = PricingEngine.load(ROOT / "pricing")
+    reset_file_cache()
+
+    def read(folder=sessions):
+        return ingest(database_path=database, pricing=pricing, session_glob=str(folder / "*.jsonl"))
+
+    def shown():
+        with connect(database) as connection:
+            row = next(r for r in source_reports(connection, datetime.now(UTC)) if r["source"] == "codex_local")
+            return [item["summary"] for item in row.get("standing", [])]
+
+    other = "1 session is left out, because myBurnRate does not know the app that started it."
+    traycer = (
+        "2 sessions started by Traycer are left out. "
+        "They count only from Traycer's own records, if they are on this computer."
+    )
+    assert read()["leftOut"] == [traycer, other]
+    assert shown() == [other, traycer]
+    # A pass that opens none of those files still knows them, and has no problem to report.
+    again = read()
+    assert (again["leftOut"], again["issues"], again["filesSkippedOriginator"]) == ([traycer, other], [], 0)
+    # So does the first pass after a restart.
+    file_cache.clear_cache(database)
+    codex_local.clear_cache()
+    assert read()["leftOut"] == [traycer, other]
+    assert shown() == [other, traycer]
+    # An extra profile reads another folder under the same source and leaves this count alone.
+    second = tmp_path / "second"
+    second.mkdir()
+    token = TOOL_KEY_OVERRIDES.set({"codex": "codex-work"})
+    try:
+        assert read(second)["leftOut"] == []
+    finally:
+        TOOL_KEY_OVERRIDES.reset(token)
+    assert shown() == [other, traycer]
+    # Files that are gone are no longer counted.
+    for name in "ab":
+        (sessions / f"{name}.jsonl").unlink()
+    read()
+    assert shown() == [other]
+    reset_file_cache()

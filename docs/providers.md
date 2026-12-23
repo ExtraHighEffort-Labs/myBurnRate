@@ -1,6 +1,6 @@
 # Supported tools and accounts
 
-myBurnRate reads files your AI tools already keep on your computer. It opens them read-only and never changes them. It never reads, uses or refreshes Claude's sign-in.
+myBurnRate reads files your AI tools already keep on your computer. It opens them read-only and never changes your records. Reading a database can leave [two small helper files](privacy.md#what-it-reads) beside it. The app never reads, uses or refreshes Claude's sign-in.
 
 `~` means your user folder, `%USERPROFILE%` on Windows. This page is about the Windows app. The [macOS and Linux window](install.md#macos-and-linux) reads the same files and shows less.
 
@@ -85,7 +85,7 @@ The app shows the limits it finds. A missing 5-hour limit is often correct.
 
 ### Apps that run Codex under their own name
 
-Each Codex session says which app started it. The app counts OpenAI's own clients and T3 Code. Runs started from Traycer come from Traycer's records, so they count once. Any other app is left out until it is added, because it may also be counted somewhere else. If yours is missing, [tell us its name](https://github.com/ExtraHighEffort/myBurnRate/issues/new?template=new_tool.yml).
+Each Codex session says which app started it. The app counts OpenAI's own clients and T3 Code. Runs started from Traycer come only from Traycer's records in `~/.traycer`, so they count once. If those records are not on this computer, the runs are not counted at all. Any other app is left out until it is added, because it may also be counted somewhere else. **Settings → Sources** shows under **Last read** how many sessions were left out and why. If your app is missing, [tell us its name](https://github.com/ExtraHighEffort/myBurnRate/issues/new?template=new_tool.yml).
 
 ### How old a Claude reading can be
 
@@ -130,7 +130,15 @@ It says `limited` when there were too many files to check them all. A run withou
 - OpenCode and ZCode share one Z.AI plan, so they share one limit card.
 - Reasoning tokens are added only when the tool lists them separately from output.
 - Reports from OpenAI Admin and Anthropic Admin stay apart from your own runs. They can cover the same usage, so do not add them together.
-- Codex runs started by an app the project does not know yet are left out. [Which ones are counted](#apps-that-run-codex-under-their-own-name)
+
+### Usage that is not counted
+
+Some requests are missing from the numbers. The app does not guess them.
+
+- **Claude Code:** the request that shortens a long thread. Claude Code does not save its usage. Codex and OpenCode do, so theirs is counted.
+- **Codex:** runs started by an app the project does not know yet, and runs started from Traycer when Traycer's records are not on this computer. [Which ones are counted](#apps-that-run-codex-under-their-own-name)
+- **ZCode:** everything from before ZCode began to keep its usage table, and calls through a provider other than Z.AI.
+- **Muse Code and Qoder:** the request that shortens a long thread, and Muse Code's small helper requests. Their records do not name a model.
 
 ## Optional Claude status-line snapshot
 

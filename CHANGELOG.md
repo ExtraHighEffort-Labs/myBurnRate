@@ -23,6 +23,8 @@ This project is licensed under Apache-2.0.
 - **The first window fits small screens.** On a screen 768 pixels high, the tabs at the bottom were hidden under the taskbar.
 - **The Linux guide works on Ubuntu 26.04,** which no longer offers Python 3.12. It shows how to install with uv.
 - **Codex in VS Code is counted.** The extension reports its own name, and myBurnRate skipped it, so none of that work was in your numbers. Codex's app server, MCP server and Python SDK were skipped too. The first start after this update reads your Codex files once more to add it.
+- **The request that shortens a long Codex thread is counted.** Codex sends one when a thread gets too long. Its tokens are in the session file but not in the thread's running total, which was all myBurnRate read. OpenCode 2 does the same, and that request is counted too. Claude Code does not save the usage of its own request of this kind, so that one is still missing. [What is not counted](docs/providers.md#usage-that-is-not-counted)
+- **Codex sessions that are left out are shown.** Sessions started by Traycer, or by an app myBurnRate does not know, are not read from Codex's files. **Settings → Sources** now says how many there are and why.
 - **A source you turn off stays off.** It came back on when the background service was restarted from the app or by an update.
 - **With several computers,** one where a plan check is off no longer hides the limit that another one reads. The server needs this version too.
 - **Check for updates is honest when it is off.** With update checks turned off it said that you were up to date.

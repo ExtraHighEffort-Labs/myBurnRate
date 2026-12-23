@@ -14,7 +14,7 @@ from spend_app.adapters.common import UsageRow, stable_id
 from spend_app.adapters.local_common import count, parse_millis, positive_cost, project_name
 from spend_app.opencode_providers import GO_PROVIDER, tool_key_for_provider
 
-PARSER_VERSION = "opencode-message-providers-v4"
+PARSER_VERSION = "opencode-message-providers-v5"
 # OpenCode Go is its own subscription (not the Z.AI plan the "opencode" tool
 # stands for). It bills reasoning on top of the reported output tokens: the
 # recorded cost reproduces exactly from published rates only that way.
@@ -74,7 +74,8 @@ def parse_message(data, *, row_id=None, session_id=None, role=None, format="json
     if not isinstance(data, dict):
         return None
     selected_role = role if format == "v2" else data.get("role")
-    if selected_role != "assistant":
+    # OpenCode 2 keeps the request that compacts a session as a message of its own type.
+    if selected_role != "assistant" and not (format == "v2" and selected_role == "compaction"):
         return None
     tokens = data.get("tokens")
     time = data.get("time")

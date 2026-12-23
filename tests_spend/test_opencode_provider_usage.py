@@ -57,6 +57,21 @@ def test_equal_message_ids_from_different_providers_remain_distinct():
     assert sum(r.row.input_tokens for r in rows) == 26
 
 
+def test_the_request_that_compacts_an_opencode_2_session_is_counted(tmp_path):
+    source, dest = tmp_path / "source.db", tmp_path / "usage.db"
+    with sqlite3.connect(source) as db:
+        db.execute("CREATE TABLE session_message(id TEXT, session_id TEXT, type TEXT, time_updated INTEGER, data TEXT)")
+        for kind in ("user", "assistant", "compaction"):
+            data = {k: v for k, v in message("isoquant", v2=True).items() if k not in ("id", "sessionID")}
+            db.execute("INSERT INTO session_message VALUES(?,?,?,?,?)", (kind, "session", kind, 1760000001000, json.dumps(data)))
+    initialize(dest)
+    ingest(database_path=dest, pricing=PricingEngine.load(ROOT / "pricing"), source_database=source)
+    with connect(dest) as db:
+        rows = db.execute("SELECT raw_id, input_tokens, output_tokens FROM unpriced_usage_events").fetchall()
+    assert sorted(tuple(row) for row in rows) == sorted(
+        (stable_id("opencode-message", "isoquant", kind), 13, 7) for kind in ("assistant", "compaction"))
+
+
 def write_messages(path):
     with sqlite3.connect(path) as db:
         db.execute("CREATE TABLE message(id TEXT, session_id TEXT, data TEXT)")

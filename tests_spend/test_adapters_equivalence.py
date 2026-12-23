@@ -247,13 +247,18 @@ def _write_preserving_stat(path: Path, data: bytes, orig_stat: os.stat_result | 
 
 
 def _baseline_codex_ingest(*, database_path: Path, pricing: PricingEngine, session_glob: str) -> dict:
-    """Exact baseline from git show 7c90b0d:spend_app/adapters/codex_local.py:_ingest."""
+    """Baseline from git show 7c90b0d:spend_app/adapters/codex_local.py:_ingest.
+
+    Added since: the standing count of Traycer sessions, the only kind left out in these tests.
+    """
+    from spend_app import ingest_standing
     from spend_app.adapters.codex_records import PARSER_VERSION
     from spend_app.adapters.event_identity import reconcile
     from spend_app.connection_paths import cache_identity, file_signature
 
     initialize(database_path)
-    file_cache.warm(database_path, codex_local.SOURCE, codex_local._FILE_SIGNATURES, codex_local._FILE_COUNTS)
+    file_cache.warm(database_path, codex_local.SOURCE, codex_local._FILE_SIGNATURES, codex_local._FILE_COUNTS, codex_local._FILE_REJECTED)
+    left_out = 0
     parsed_files = 0
     parsed_events = 0
     confirmed_events = 0
@@ -265,7 +270,7 @@ def _baseline_codex_ingest(*, database_path: Path, pricing: PricingEngine, sessi
     batch: dict[str, list] = {"usage_rows": [], "observations": [], "session_rows": [], "pending": [], "empty": []}
     results: list[dict] = []
 
-    def flush() -> None:
+    def flush(final: bool = False) -> None:
         usage_rows, observations, session_rows = batch["usage_rows"], batch["observations"], batch["session_rows"]
         pending, empty = batch["pending"], batch["empty"]
         for name in batch:
@@ -285,7 +290,9 @@ def _baseline_codex_ingest(*, database_path: Path, pricing: PricingEngine, sessi
                     ended_at=session["ended_at"],
                     model_key=session["model_key"],
                 )
-            file_cache.save(connection, codex_local.SOURCE, [*cacheable(), *((key, signature, 0, 0) for key, signature in empty)])
+            file_cache.save(connection, codex_local.SOURCE, [*cacheable(), *((key, signature, 0, reason) for key, signature, reason in empty)])
+            if final:
+                ingest_standing.note(connection, codex_local.SOURCE, ingest_standing.TRAYCER_SESSIONS, left_out)
 
         results.append(
             persist_rows(
@@ -332,6 +339,7 @@ def _baseline_codex_ingest(*, database_path: Path, pricing: PricingEngine, sessi
         if cached == signature:
             skipped_files += 1
             confirmed_events += codex_local._FILE_COUNTS.get(cache_key, 0)
+            left_out += cache_key in codex_local._FILE_REJECTED
             continue
         try:
             session, events, health = codex_local.parse_file_with_health(path)
@@ -344,7 +352,7 @@ def _baseline_codex_ingest(*, database_path: Path, pricing: PricingEngine, sessi
         if not session:
             issues.append("codex_session_metadata_missing")
             codex_local._FILE_SIGNATURES[cache_key] = signature
-            batch["empty"].append((cache_key, signature))
+            batch["empty"].append((cache_key, signature, 0))
             continue
         if not session.get("supported_origin", session.get("originator") in codex_local.SUPPORTED_ORIGINATORS):
             skipped_originator += 1
@@ -352,7 +360,9 @@ def _baseline_codex_ingest(*, database_path: Path, pricing: PricingEngine, sessi
             key = "unsupported_originator"
             originator_files[key] = originator_files.get(key, 0) + 1
             codex_local._FILE_SIGNATURES[cache_key] = signature
-            batch["empty"].append((cache_key, signature))
+            codex_local._FILE_REJECTED[cache_key] = 1
+            left_out += 1
+            batch["empty"].append((cache_key, signature, 1))
             continue
         parsed_files += 1
         parsed_events += len(events)
@@ -376,12 +386,13 @@ def _baseline_codex_ingest(*, database_path: Path, pricing: PricingEngine, sessi
         batch["pending"].append((cache_key, signature, len(events), not (health.partial or health.quarantined or health.skipped)))
         if len(batch["usage_rows"]) >= file_cache.BATCH_EVENTS:
             flush()
-    flush()
+    flush(final=True)
     result = file_cache.merge_results(results)
     result["files"] = parsed_files
     result["filesSkippedUnchanged"] = skipped_files
     result["filesSkippedOriginator"] = skipped_originator
     result["filesByOriginator"] = originator_files
+    result["leftOut"] = [ingest_standing.describe({"kind": ingest_standing.TRAYCER_SESSIONS, "count": left_out})] if left_out else []
     result["unsupportedOriginators"] = sorted(
         key for key in originator_files if key not in codex_local.SUPPORTED_ORIGINATORS
     )

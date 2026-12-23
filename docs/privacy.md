@@ -8,7 +8,7 @@ There is no myBurnRate account, no analytics and no crash reporting to us.
 
 ## What it reads
 
-The app only reads these files. It never writes to another tool's files. `~` is your user folder.
+The app only reads these files. It never changes another tool's records. `~` is your user folder.
 
 | Tool | Where it looks | What it takes |
 | --- | --- | --- |
@@ -38,6 +38,8 @@ The app only reads these files. It never writes to another tool's files. `~` is 
 - **Saved keys and sign-ins.** A new installation reads the ones of OpenCode, ZCode, glm-acp-agent and Muse Code only after you turn on their [plan check](#plan-checks).
 
 **Your prompts pass through memory.** Session files mix token counts with the conversation. The app has to open those files to find the counts. It keeps the counts and drops the rest. Every database is opened read-only.
+
+**Helper files beside a database.** SQLite, the format of these databases, can leave two small files beside a database the app has read. Their names end in `-shm` and `-wal`. They contain nothing from your conversations, and SQLite normally removes them the next time the tool uses the database.
 
 ## What it saves
 
