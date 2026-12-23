@@ -77,6 +77,9 @@ class Computer:
                     if not name.startswith(("BURNRATE_", "SPEND_", "PYTEST_", "XDG_", "OPENCODE", "Z_AI", "MUSE", "OPENAI_", "ANTHROPIC_"))}
         self.env |= dict.fromkeys(("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"), str(home))
         self.env |= {"PYTHONPATH": str(ROOT), "PYTHONIOENCODING": "utf-8", "SPEND_TIMEZONE": "UTC"}
+        # The commands of the computer that runs the tests are not this person's.
+        self.env["PATH"] = os.pathsep.join(folder for folder in os.environ["PATH"].split(os.pathsep)
+                                           if not any(shutil.which(tool, path=folder) for tool in ("agy", "traycer")))
 
     def start(self, *what: str, env: dict | None = None, **given: str) -> dict:
         done = subprocess.run([sys.executable, "-c", START, *what], env=(env or self.env) | given, capture_output=True,
@@ -382,8 +385,8 @@ def install_every_tool(pc: Computer) -> dict[str, str]:
     chat = home / ".traycer" / "host" / "epic-state" / "epic" / "chat" / "chat.db"
     chat.parent.mkdir(parents=True)
     with sqlite3.connect(chat) as store:
-        store.execute("CREATE TABLE chat_projection (chat_id TEXT, updated_at INTEGER)")
-        store.execute("INSERT INTO chat_projection VALUES('agent', 1)")
+        store.execute("CREATE TABLE chat_projection (chat_id TEXT, updated_at INTEGER, projection_json TEXT)")
+        store.execute("INSERT INTO chat_projection VALUES('agent', 1, '{}')")
     sessions = home / ".codex" / "sessions" / f"{now:%Y}" / f"{now:%m}" / f"{now:%d}"
     sessions.mkdir(parents=True)
     (sessions / "rollout-made-up.jsonl").write_text(json.dumps({
@@ -409,7 +412,7 @@ class Service:
         env = pc.env | {"SEEN": str(self.log), "SIGN_INS": json.dumps(install_every_tool(pc)), "PORT": str(self.port),
                         "SPEND_QUOTA_POLL_SECONDS": "1", "BURNRATE_NO_PRICE_FEED": "1"}  # the price list is another connection
         with self.out.open("wb") as out:
-            self.process = subprocess.Popen([sys.executable, "-c", SERVICE], env=env, cwd=pc.home, stdout=out, stderr=out,
+            self.process = subprocess.Popen([sys.executable, "-c", SERVICE], env=env, cwd=ROOT, stdout=out, stderr=out,
                                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
     def __enter__(self) -> Service:

@@ -119,6 +119,10 @@ def package_texts(dist: importlib.metadata.Distribution) -> list[tuple[str, str]
     return texts
 
 
+# Listed without a licence by cryptography's Linux package. The text is in the OpenSSL entry.
+COMPILED_IN = {"openssl": "Apache-2.0"}
+
+
 def _compiled_in(dist: importlib.metadata.Distribution) -> str:
     """Libraries compiled into the package, from the bill of materials it ships (Rust packages)."""
     lines = []
@@ -130,6 +134,8 @@ def _compiled_in(dist: importlib.metadata.Distribution) -> str:
                 row.get("expression") or row.get("license", {}).get("id") or row.get("license", {}).get("name", "")
                 for row in item.get("licenses", ())
             ]
+            if not any(licences) and item["name"] in COMPILED_IN:
+                licences = [COMPILED_IN[item["name"]]]
             if not any(licences):
                 raise LicenseError(f"{item['name']} inside {dist.metadata['Name']} names no licence")
             links = [ref["url"] for ref in item.get("externalReferences", ()) if ref.get("type") == "vcs"]
