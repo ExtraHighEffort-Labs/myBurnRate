@@ -296,11 +296,8 @@ def wait_for(handle: int, seconds: float) -> int | None:
 
 
 def standard_user(new: Path) -> int:
-    user, password = "Zoë de Test", "A1!" + secrets.token_urlsafe(20)
-    made = subprocess.run(["powershell", "-NoProfile", "-Command",
-                           ("$p=ConvertTo-SecureString $env:CHECK_WORD -AsPlainText -Force; New-LocalUser -Name $env:CHECK_USER -Password $p | Out-Null;"
-                           "Add-LocalGroupMember -SID S-1-5-32-545 -Member $env:CHECK_USER")],
-                          env={**os.environ, "CHECK_WORD": password, "CHECK_USER": user}, capture_output=True, text=True, check=False)
+    user, password = "Zoë de Test", "A1!" + secrets.token_hex(5)  # longer than 14 characters and "net user" asks a question
+    made = subprocess.run(["net", "user", user, password, "/add"], capture_output=True, text=True, check=False)
     check("a second Windows account without administrator rights", made.returncode == 0, made.stderr.strip()[:200])
     shared = Path("C:/Users/Public") / new.name
     shutil.copy(new, shared)
@@ -465,7 +462,7 @@ def main() -> int:
     from spend_app.connection_secrets import Vault
 
     vault = Vault(DATA / "spend.db")
-    reference = vault.put("made-up-key-for-this-test")
+    references = [vault.put(f"made-up-key-{number}") for number in (1, 2)]
     uninstall_quietly()
     silent(new)
     open_from_start_menu()
@@ -474,8 +471,8 @@ def main() -> int:
     check("the totals are the same after installing again", ok, detail)
     picture("5-app-again")
     uninstall_everything()
-    left = vault.backend().get_password(vault.service, reference)
-    check("everything is gone: saved keys", left is None)
+    left = [reference for reference in references if vault.backend().get_password(vault.service, reference) is not None]
+    check("everything is gone: saved keys", not left, f"{len(left)} of {len(references)} left")
     check("the tools' own files are untouched", len(list((HOME / ".claude/projects").rglob("*.jsonl"))) == 20 and len(list((HOME / ".codex/sessions").rglob("*.jsonl"))) == 20)
     return report()
 

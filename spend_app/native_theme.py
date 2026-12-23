@@ -538,8 +538,11 @@ def size_window(root, width, height, minimum_width, minimum_height):
     place = ""
     work = next((m.work for m in enum_monitors() if m.primary), None)
     if work is not None:
-        # Windows' own choice of place can put the footer under the taskbar.
-        place = f"+{work.left + max(0, (work.width - width_now) // 2)}+{work.top + max(0, (work.height - height_now) // 2)}"
+        # Windows' own choice of place can put the footer under the taskbar. The size leaves out the frame.
+        frame = round(40 * scale)
+        available_height = max(360, min(available_height, work.height - frame))
+        height_now = min(height_now, available_height)
+        place = f"+{work.left + max(0, (work.width - width_now) // 2)}+{work.top + max(0, (work.height - height_now - frame) // 2)}"
     root.geometry(f"{width_now}x{height_now}{place}")
     root.minsize(
         min(round(minimum_width * scale), available_width),

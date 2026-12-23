@@ -590,6 +590,31 @@ def _headless_window():
     return app
 
 
+def test_basic_window_and_its_frame_fit_the_free_screen_area(monkeypatch):
+    from types import SimpleNamespace
+
+    from spend_app import native_theme
+    from spend_app.native_geometry import Monitor, Rect
+
+    calls = []
+    root = SimpleNamespace(
+        tk=SimpleNamespace(call=lambda *_: 96 / 72),
+        winfo_screenwidth=lambda: 1024,
+        winfo_screenheight=lambda: 768,
+        geometry=calls.append,
+        minsize=lambda *size: calls.append(size),
+    )
+    work = Rect(0, 0, 1024, 720)
+    monkeypatch.setattr(native_theme, "enum_monitors", lambda: [Monitor(Rect(0, 0, 1024, 768), work, True)])
+    native_theme.size_window(root, 640, 800, 580, 620)
+    assert calls == ["640x678+192+1", (580, 620)]  # 678 and a 40 pixel frame end at 719
+
+    calls.clear()
+    monkeypatch.setattr(native_theme, "enum_monitors", lambda: [])  # macOS and Linux place it themselves
+    native_theme.size_window(root, 640, 800, 580, 620)
+    assert calls == ["640x678", (580, 620)]
+
+
 def test_basic_window_counts_one_computer_in_the_singular():
     app = _headless_window()
     app.compact = True

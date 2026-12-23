@@ -244,10 +244,14 @@ def _enumerate_windows_service_refs(service_name: str) -> list[str]:
     except Exception:
         return []
     found: list[str] = []
-    try:
-        creds = win32cred.CredEnumerate(f"*{service_name}*", 0) or []
-    except Exception:
-        return []
+    creds: list = []
+    # Windows compares the start of a name only. keyring names the newest entry after the
+    # service and the others "<reference>@<service>", so both beginnings are asked for.
+    for beginning in (service_name, "burnrate-"):
+        try:
+            creds += win32cred.CredEnumerate(beginning + "*", 0) or []
+        except Exception:  # noqa: BLE001 -- finding nothing is an error too
+            continue
     suffix = f"@{service_name}"
     for item in creds:
         if not isinstance(item, dict):
