@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.42/myBurnRate_0.6.42_x64-setup.exe"><img alt="Download for Windows x64" src="https://img.shields.io/badge/Download_for_Windows_x64-151412?style=for-the-badge"></a>
+  <a href="https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.43/myBurnRate_0.6.43_x64-setup.exe"><img alt="Download for Windows x64" src="https://img.shields.io/badge/Download_for_Windows_x64-151412?style=for-the-badge"></a>
   <a href="docs/install.md#macos-and-linux"><img alt="Basic window for macOS and Linux" src="https://img.shields.io/badge/macOS_%26_Linux_(basic)-6B5FB5?style=for-the-badge"></a>
 </p>
 
@@ -52,7 +52,7 @@ The **mini monitor** sits in a corner of your screen and shows the time left. Po
 
 ## Install
 
-**Windows 10 or 11, x64.** [Download the installer](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.42/myBurnRate_0.6.42_x64-setup.exe) ([v0.6.42](https://github.com/ExtraHighEffort/myBurnRate/releases/tag/v0.6.42), [release notes](docs/releases/RELEASE-0.6.42.md)). It needs no administrator rights.
+**Windows 10 or 11, x64.** [Download the installer](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.43/myBurnRate_0.6.43_x64-setup.exe) ([v0.6.43](https://github.com/ExtraHighEffort/myBurnRate/releases/tag/v0.6.43), [release notes](docs/releases/RELEASE-0.6.43.md)). It needs no administrator rights.
 
 > [!NOTE]
 > The installer is not signed yet, so Windows may say **Windows protected your PC**. [Check the download](docs/install.md#verify-a-download) first, then choose **More info → Run anyway**. If Smart App Control is on, Windows blocks unsigned apps and has no exception for a single app. [More about Windows warnings](docs/install.md#windows-warnings)
@@ -98,7 +98,7 @@ There is no myBurnRate account to create, and the app has no analytics or teleme
 | Balances, organization usage and sync | Only after you set them up | Disconnect or sign out in **Settings** |
 | Diagnostic data, to Microsoft | While the window is open. It comes from WebView2, the Windows part that draws the window | [Partly, in Windows](docs/privacy.md#the-window) |
 
-The names starting with `BURNRATE_` go in the app's settings file: [how to set one](docs/configuration.md#set-a-variable). If you updated from 0.6.42 or earlier, the limit requests you had [stay on](docs/privacy.md#plan-checks).
+The names starting with `BURNRATE_` go in the app's settings file: [how to set one](docs/configuration.md#set-a-variable). If you updated from 0.6.43 or earlier, the limit requests you had [stay on](docs/privacy.md#plan-checks).
 
 For Claude Code and Codex it reads limits those tools already save. It never reads your Claude sign-in. [Everything it reads and sends](docs/privacy.md) · [Security policy](SECURITY.md)
 
@@ -132,14 +132,14 @@ On Windows, the [PowerShell installer](https://github.com/ExtraHighEffort/myBurn
 In a Python 3.12 virtual environment, install the wheel and open the sample data. No Python 3.12? [Use uv](docs/install.md#macos-and-linux).
 
 ```bash
-python -m pip install "https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.42/burnrate-0.6.42-py3-none-any.whl"
+python -m pip install "https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.43/burnrate-0.6.43-py3-none-any.whl"
 burnrate desktop --demo
 ```
 
 To check a wheel, run these where the wheel and its `SHA256SUMS` are. The first uses GitHub CLI, the second GNU coreutils.
 
 ```bash
-gh attestation verify burnrate-0.6.42-py3-none-any.whl --repo ExtraHighEffort/myBurnRate --source-ref refs/tags/v0.6.42
+gh attestation verify burnrate-0.6.43-py3-none-any.whl --repo ExtraHighEffort/myBurnRate --source-ref refs/tags/v0.6.43
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
