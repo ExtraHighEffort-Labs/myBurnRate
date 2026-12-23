@@ -730,7 +730,7 @@ def test_onboarding_separates_detected_from_active_and_lists_api_sources(tmp_pat
         True,
         False,
     )
-    assert tools["codex_local"]["detail"] == "Found on this PC, not connected yet"
+    assert tools["codex_local"]["detail"] == "Found. Not connected yet."
     assert (tools["opencode_local"]["detected"], tools["opencode_local"]["active"]) == (
         False,
         False,
@@ -780,7 +780,8 @@ def test_onboarding_probe_uses_existence_only_and_honours_env_overrides(
     }
 
 
-def test_onboarding_reports_hub_only_when_enabled_with_a_url():
+def test_onboarding_reports_hub_only_when_enabled_with_a_url(tmp_path):
+    (tmp_path / ".claude").mkdir()
     base = [row("claude_local", "Claude Code", "jsonl", "already_monitored")]
     for setup, expected in (
         ({"spokeConfig": {"enabled": True, "hubUrl": ""}}, False),
@@ -791,10 +792,68 @@ def test_onboarding_reports_hub_only_when_enabled_with_a_url():
             ConnectionsClient(base, setup),
             which=lambda _n: None,
             env={},
-            home=Path("nope"),
+            home=tmp_path,
         )
         assert data["hubConnected"] is expected
         assert data["tools"][0]["active"] is True  # already_monitored counts as active
+        assert data["tools"][0]["detail"] == "Reading usage"
+
+
+def test_onboarding_finds_nothing_on_a_pc_without_supported_tools(tmp_path):
+    """Every tool starts as "already_monitored"; that alone must not claim it is installed."""
+    rows = [
+        row(source, name, "jsonl", "already_monitored", location=f"~/{source}", profiles=[
+            {"key": "default", "location": f"~/{source}", "state": "not_found", "revision": 0}
+        ])
+        for source, name, *_rest in native_onboarding.LOCAL_TOOLS
+    ]
+    data = native_onboarding.build_onboarding_data(
+        ConnectionsClient(rows, {}), which=lambda _n: None, env={}, home=tmp_path
+    )
+    assert [t["source"] for t in data["tools"] if t["detected"] or t["active"]] == []
+    assert {t["detail"] for t in data["tools"]} == {"Not found on this PC"}
+
+
+def test_onboarding_says_when_a_tool_was_found_but_never_used(tmp_path):
+    rows = [row("codex_local", "Codex", "jsonl", "already_monitored", location="~/.codex/sessions")]
+    data = native_onboarding.build_onboarding_data(
+        ConnectionsClient(rows, {}), which={"codex": "C:/bin/codex.exe"}.get, env={}, home=tmp_path
+    )
+    codex = next(t for t in data["tools"] if t["source"] == "codex_local")
+    assert codex["detected"] is True and codex["canConnect"] is False
+    assert codex["detail"] == "Found. Usage appears after you first use it."
+
+
+def test_onboarding_reports_a_blocked_folder_as_found(tmp_path, monkeypatch):
+    blocked = tmp_path / ".codex"
+    real_stat = Path.stat
+
+    def stat(self, **kwargs):
+        if self == blocked:
+            raise PermissionError(5, "Access is denied")
+        return real_stat(self, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", stat)
+    rows = [row("codex_local", "Codex", "jsonl", "already_monitored")]
+    data = native_onboarding.build_onboarding_data(
+        ConnectionsClient(rows, {}), which=lambda _n: None, env={}, home=tmp_path
+    )
+    codex = next(t for t in data["tools"] if t["source"] == "codex_local")
+    assert (codex["detected"], codex["active"], codex["canConnect"]) == (True, False, False)
+    assert codex["detail"] == "Found, but Windows blocked access to its folder."
+
+
+def test_onboarding_reports_whether_setup_was_finished(tmp_path):
+    for setup, expected in (({"completed": True}, True), ({}, False)):
+        data = native_onboarding.build_onboarding_data(
+            ConnectionsClient([], setup), which=lambda _n: None, env={}, home=tmp_path
+        )
+        assert data["setupCompleted"] is expected
+    failing = ConnectionsClient([], fail=DesktopError("The background service did not answer."))
+    data = native_onboarding.build_onboarding_data(
+        failing, which=lambda _n: None, env={}, home=tmp_path
+    )
+    assert data["setupCompleted"] is None
 
 
 def test_onboarding_error_path_still_returns_the_local_probe_and_never_raises(tmp_path):

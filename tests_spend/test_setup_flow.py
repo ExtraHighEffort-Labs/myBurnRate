@@ -123,7 +123,7 @@ def test_check_says_which_meters_are_current_held_or_missing(client: TestClient,
     lanes = {row["key"]: row for row in data["lanes"]}
     assert lanes["codex"]["meter"]["state"] == "ok" and lanes["codex"]["meter"]["text"].startswith("22%")
     assert lanes["antigravity"]["meter"]["state"] == "held"
-    assert "Open Antigravity" in lanes["antigravity"]["meter"]["fix"]
+    assert "Antigravity CLI (agy)" in lanes["antigravity"]["meter"]["fix"]
     assert lanes["muse"]["meter"]["state"] == "unavailable"
     assert lanes["muse"]["meter"]["detail"] == "No usage window was reported for this account."
     assert lanes["opencode"]["consent"] == "zai" and lanes["codex"]["consent"] is None

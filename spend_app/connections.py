@@ -483,6 +483,17 @@ _CURATED_AUTH_REJECTION_DETAIL = (
 )
 
 
+def _read_failed_detail(source: str) -> str:
+    spec = REGISTRY.get(source)
+    meta = spec.connection if spec else None
+    name = meta.name if meta else "this tool"
+    what = "key" if meta and meta.shape == "api" else "folder"
+    return (
+        f"Could not read {name} just now. It will try again by itself. "
+        f"If this stays, check the {what} below."
+    )
+
+
 def record_completion(store, source, revision, result, profile="default"):
     """Record a collection outcome only for the binding that was collected."""
     with store.transaction() as state:
@@ -505,10 +516,10 @@ def record_completion(store, source, revision, result, profile="default"):
                 detail = "Balance updated; usage events are a separate connection."
             elif seen:
                 current = "receiving_usage"
-                detail = "Import completed. Missing pricing and quota do not disconnect usage."
+                detail = "Reading usage."
             else:
                 current = "waiting_activity"
-                detail = "Readable; waiting for usage. No paid turn is required to finish setup."
+                detail = "Connected. Usage appears after you next use it."
             if result.get("issues"):
                 issues = "; ".join(
                     redact(str(issue)).replace("_", " ") for issue in sorted(set(result["issues"]))[:3]
@@ -531,8 +542,7 @@ def record_completion(store, source, revision, result, profile="default"):
         else:
             record.update(
                 state="needs_attention",
-                detail="Import unavailable. Recheck location, permissions or provider access; "
-                       "collection will retry on its normal cadence.",
+                detail=_read_failed_detail(source),
             )
         _set_profile_record(state, source, profile, record)
 
@@ -606,7 +616,7 @@ class Service:
                 "credentialHelp": meta.credential_help,
                 "externallyManaged": external(spec, self.settings),
                 "state": "already_monitored" if monitored else "not_connected",
-                "detail": "Existing collection settings." if monitored else "Choose a location or provider to verify and connect.",
+                "detail": "Reading usage from its usual folder." if monitored else "Choose a location or provider to verify and connect.",
                 "lastVerification": None,
                 "lastImport": None,
                 "importRevision": None,
@@ -617,7 +627,7 @@ class Service:
                     row["location"] = format_home_location(row["location"])
                 row["credentialConfigured"] = bool(binding.get("credentialRef"))
             if row["externallyManaged"]:
-                row.update(state="externally_managed", detail="Configured outside BURNRATE. Change that explicit setting before managing this source here.")
+                row.update(state="externally_managed", detail="Set up outside myBurnRate. Change that setting before managing this source here.")
             if binding and meta.location_env:
                 row["externallyManaged"] = False
                 row["externalSetting"] = meta.location_env if os.getenv(meta.location_env) else None

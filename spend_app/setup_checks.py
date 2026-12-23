@@ -72,12 +72,12 @@ LANE_NAMES = {
     "muse": "Muse",
 }
 
-# What to do when a meter has no current reading.
+# What to do when a limit has no current reading.
 FIX_HINTS = {
-    "antigravity": "Open Antigravity. Its meter is read from the app while it runs.",
-    "codex": "Finish a Codex turn. The meter comes from Codex's own session log.",
-    "grok": "Run Grok CLI or Traycer once. The meter comes from their local snapshot.",
-    "muse": "Sign in to Muse Code. The meter uses its saved session.",
+    "antigravity": "Install or update the Antigravity CLI (agy) and sign in to it.",
+    "codex": "Use Codex once. Its limit is read from the session it saves.",
+    "grok": "Use Grok Build or Traycer once. The limit is read from what they save.",
+    "muse": "Sign in to Muse Code. The limit is read with its saved sign-in.",
     "opencode": "Check the Z.AI Coding Plan key that OpenCode or ZCode uses.",
     "opencode-go": "Sign in to OpenCode with your Console account.",
     "claude-code": "Use Claude Code once so it records a fresh reading.",
@@ -247,7 +247,7 @@ def _meter(lane: str, rows: list[dict], now: datetime, consent_on: bool | None) 
     base = next((key for key in ("claude-code", "opencode-go") if lane.startswith(key + "-")), lane)
     hint = FIX_HINTS.get(base)
     if consent_on is False:
-        hint = "Turn on the switch below to read this meter."
+        hint = "Turn on the switch below to read this limit."
     if readings:
         newest = max((_parse(row["polled_at"]) for row in readings if row["polled_at"]), default=None)
         top = max(readings, key=lambda row: row["pct"] if row["pct"] is not None else -1)
@@ -257,7 +257,7 @@ def _meter(lane: str, rows: list[dict], now: datetime, consent_on: bool | None) 
             reason = next((str(row["label"]).split(REASON_SEPARATOR, 1)[1] for row in rows
                            if row["unit"] == "unavailable" and REASON_SEPARATOR in str(row["label"])), None)
             return {"state": "held", "text": f"{value} · last reading {_ago(age)}",
-                    "detail": reason or "Newer polls returned no value, so the last reading is shown.", "fix": hint}
+                    "detail": reason or "No newer value has arrived, so the last reading is shown.", "fix": hint}
         return {"state": "ok", "text": value, "detail": None, "fix": None}
     reason = next((str(row["label"]).split(REASON_SEPARATOR, 1)[1] for row in rows
                    if row["unit"] == "unavailable" and REASON_SEPARATOR in str(row["label"])), None)
@@ -317,6 +317,9 @@ def lane_rows(settings, harnesses: list[dict], *, now: datetime | None = None) -
             usage = {"state": "shared", "text": "Usage is counted with the default profile"}
         rows.append({
             "key": lane,
+            "source": source or next(
+                (LANE_USAGE_SOURCES[key] for key in ("opencode-go", "claude-code") if lane.startswith(key + "-")), None
+            ),
             "name": lane_name(lane),
             "plan": meta.get("plan"),
             "tool": meta.get("toolKey") or lane,
