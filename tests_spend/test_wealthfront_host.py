@@ -859,12 +859,13 @@ def test_onboarding_reports_whether_setup_was_finished(tmp_path):
 def test_onboarding_error_path_still_returns_the_local_probe_and_never_raises(tmp_path):
     (tmp_path / ".claude").mkdir()
     client = ConnectionsClient(
-        [], fail=DesktopError("The local tracker is unavailable.")
+        [], fail=DesktopError("The local tracker is unavailable.", 503, code="APP-901")
     )
     data = native_onboarding.build_onboarding_data(
         client, which=lambda _n: None, env={}, home=tmp_path
     )
     assert data["ok"] is False and "unavailable" in data["error"]
+    assert data["code"] == "APP-901"  # the page offers Restart for it
     assert data["apiSources"] == [] and data["hubConnected"] is False
     assert [t["detected"] for t in data["tools"]] == [
         True,

@@ -1631,7 +1631,7 @@ def execute(settings, pricing, spec, ingest, window=None, profile="default"):
             if not binding and spec.connection and not external(spec, settings):
                 from spend_app.adapters.common import skipped_result
                 return skipped_result(database_path=settings.database_path, source=spec.key,
-                    reason="Default local source was not detected. Install or connect this optional harness when needed.")
+                    reason="Not found in its usual folder. Nothing to do if you do not use this tool.")
             if binding and service:
                 with lock_for(settings.database_path):
                     service.completion(

@@ -467,29 +467,29 @@ def _sync_state(
         sync["usageLegacyConflicts"] = conflicts
         issues.append({"kind": "sync", "key": "hub-recovery", "name": "Usage recovery", "short": "Usage recovery",
                        "state": "stale", "severity": "warn", "ageSeconds": age,
-                       "detail": "The hub kept its accepted usage and retained conflicting legacy changes for recovery."})
+                       "detail": "Some older changes did not match your sync server. It kept its own numbers and saved the others."})
     elif sync["usageChangesPending"] and not refused:
-        issues.append({"kind": "sync", "key": "hub-upgrade", "name": "Hub update", "short": "Hub update",
+        issues.append({"kind": "sync", "key": "hub-upgrade", "name": "Sync server update", "short": "Sync server update",
                        "state": "stale", "severity": "warn", "ageSeconds": age,
-                       "detail": "Update the hub to receive usage corrections and deletions. They remain queued on this computer."})
+                       "detail": "Update your sync server so it can take corrections and deletions. They wait on this computer until then."})
     # Sync runs after each ingest pass; judge its age only once a pass could have run.
     settled = heartbeat_state["uptimeSeconds"] > SYNC_STALE_AFTER_SECONDS
     if error or (settled and (age is None or age > SYNC_STALE_AFTER_SECONDS)):
         if last_error == "hub_rejected":
-            detail = "This computer's sync session was rejected by its hub. Sign in again to reconnect."
+            detail = "This computer was signed out of sync. Sign in again to continue."
         elif refused:
-            detail = ("The hub did not accept this computer's usage: its record of this computer is out of step, "
-                      "for example after the hub was restored from a backup. Figures from here are not reaching "
-                      "the dashboard. If this stays, sign out of the hub on this computer, then sign back in.")
+            detail = ("Your sync server did not accept this computer's usage. This can happen after the server was "
+                      "restored from a backup. Your usage is saved here, but other computers do not see it. "
+                      "If this stays, sign out of sync on this computer, then sign in again.")
         elif error:
-            detail = "This computer could not reach its hub; figures from here are not reaching the dashboard."
+            detail = "This computer could not reach your sync server. Your usage is saved here and will sync later."
         else:
-            detail = "This computer has not synced with its hub recently."
+            detail = "This computer has not synced recently."
         issues.append({
             "kind": "sync",
             "key": "hub",
-            "name": "Hub sync",
-            "short": "Hub sync",
+            "name": "Sync",
+            "short": "Sync",
             "state": "failed" if error else "stale",
             "severity": "alarm" if (last_error == "hub_rejected" or age is None or age > SYNC_STALE_AFTER_SECONDS) else "warn",
             "ageSeconds": age,

@@ -203,7 +203,7 @@ def health_conditions(freshness: dict) -> list[dict]:
                                "body": f"{detail} Open BURNRATE to see the fix.", "urgent": False})
         elif issue.get("kind") == "sync" and issue.get("state") == "failed" and (age is None or age > SYNC_FAILING_AFTER_SECONDS):
             since = f" Last sync {_span(age)} ago." if age is not None else ""
-            conditions.append({"kinds": ["sync"], "keys": ["sync|hub"], "titles": {"sync": "Hub sync is failing"},
+            conditions.append({"kinds": ["sync"], "keys": ["sync|hub"], "titles": {"sync": "Sync is failing"},
                                "body": detail + since, "urgent": False})
     return conditions
 

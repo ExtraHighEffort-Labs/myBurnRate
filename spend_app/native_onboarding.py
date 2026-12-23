@@ -428,6 +428,7 @@ def build_onboarding_data(
 
     rows: list[dict] = []
     error = ""
+    error_code = None
     hub_connected = False
     # None means "could not be read": the page then neither reopens nor closes setup.
     setup_completed: bool | None = None
@@ -436,6 +437,7 @@ def build_onboarding_data(
         rows = [r for r in (data.get("connections") or []) if isinstance(r, dict)]
     except Exception as exc:  # noqa: BLE001 -- surfaced to the page as text
         error = str(exc) or "The background service did not answer."
+        error_code = getattr(exc, "code", None)
     if not error:
         try:
             setup = client.request("/api/setup/state").get("setup") or {}
@@ -574,6 +576,8 @@ def build_onboarding_data(
     }
     if error:
         payload["error"] = error
+        if error_code:
+            payload["code"] = error_code
     return payload
 
 # H11 settings
