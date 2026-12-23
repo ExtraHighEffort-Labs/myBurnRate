@@ -55,7 +55,7 @@ Keys are kept in the password store of your system, such as Windows Credential M
 
 | Source | Usage comes from | Limits or balance | Contacts |
 | --- | --- | --- | --- |
-| **Codex** | `~/.codex/sessions` and `archived_sessions` | Read from the same files every 15 seconds | Nothing |
+| **Codex** | `~/.codex/sessions` and `archived_sessions`, from the app, the CLI, the VS Code extension and OpenAI's SDKs | Read from the same files every 15 seconds | Nothing |
 | **Claude Code** | `~/.claude/projects` | The last limits saved by Claude Code or Claude Desktop, or the Traycer command (switch). Every 90 seconds in use, otherwise every 5 minutes | Nothing |
 | **OpenCode** | `~/.local/share/opencode` | Z.AI Coding Plan credits (switch). Every 30 seconds in use, otherwise every 5 minutes | `api.z.ai` |
 | **ZCode** | `~/.zcode/cli/db/db.sqlite` | The same Z.AI card as OpenCode | `api.z.ai` |
@@ -82,6 +82,10 @@ The app shows the limits it finds. A missing 5-hour limit is often correct.
 
 - **Codex:** Plus and Business Standard have a 5-hour and a weekly limit. Pro and Business Premium have only the weekly one. [OpenAI's plan page](https://learn.chatgpt.com/docs/pricing)
 - **Claude:** Ultra has no 5-hour limit.
+
+### Apps that run Codex under their own name
+
+Each Codex session says which app started it. The app counts OpenAI's own clients and T3 Code. Runs started from Traycer come from Traycer's records, so they count once. Any other app is left out until it is added, because it may also be counted somewhere else. If yours is missing, [tell us its name](https://github.com/ExtraHighEffort/myBurnRate/issues/new?template=new_tool.yml).
 
 ### How old a Claude reading can be
 
@@ -126,7 +130,7 @@ It says `limited` when there were too many files to check them all. A run withou
 - OpenCode and ZCode share one Z.AI plan, so they share one limit card.
 - Reasoning tokens are added only when the tool lists them separately from output.
 - Reports from OpenAI Admin and Anthropic Admin stay apart from your own runs. They can cover the same usage, so do not add them together.
-- A Codex run is counted only when Codex itself (desktop app, command line, editor extension or SDK) or T3 Code started it. Runs started by another app are skipped.
+- Codex runs started by an app the project does not know yet are left out. [Which ones are counted](#apps-that-run-codex-under-their-own-name)
 
 ## Optional Claude status-line snapshot
 

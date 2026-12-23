@@ -63,7 +63,7 @@ If SignPath is set up, someone also has to approve the signing request. See [cod
     | `icon.ico` | App icon |
     | `SHA256SUMS` | Hashes of the files above |
 
-16. Change the title to `myBurnRate <version>`. The workflow still writes the old name.
+16. Read the draft's title and text as a new visitor would.
 17. Download the installer from the draft and [check it](#check-a-download). Update an older copy on a test computer, and confirm that its history and settings are still there.
 
 ### Publish

@@ -66,7 +66,7 @@ PROCEDURES: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
     },
     "update": {
         "README.md": (
-            ("Upgrade, uninstall & build from source",),
+            ("Update or remove",),
             ("Install & restart",),
         ),
         "docs/native-app.md": (
@@ -88,7 +88,6 @@ PROCEDURES: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             ("How to wipe",),
             ("burnrate wipe --credentials --data --yes",),
         ),
-        "README.md": ((), ("burnrate wipe --credentials --data --yes",)),
     },
     "troubleshooting recovery": {
         "docs/troubleshooting.md": (

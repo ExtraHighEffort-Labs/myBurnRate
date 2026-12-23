@@ -62,7 +62,7 @@ The database holds:
 
 - **Usage.** Tool, model, time, token counts, cost, a session ID and the project's name. The project's name is the repository or folder name, not its path.
 - **Limits.** Percentages, amounts and reset times. Readings are kept for 30 days and prepaid balances for 90.
-- **Running sessions.** Model, state, start time and a name. The name is a fixed label such as "Claude Code". Grok Build sessions also show the project folder. A name you typed yourself with `/rename` in Grok Build, or in Traycer, is kept. Names a tool made from your prompt are not. The row goes away soon after the session ends, and within 24 hours at the latest. Set `BURNRATE_HIDE_LOCAL_TITLES=1` to save the fixed label only.
+- **Running sessions.** Model, state, start time and a name. The name is a fixed label such as "Claude Code". A name you typed yourself with `/rename` in Grok Build, or in Traycer, is kept. Names a tool made from your prompt are not. The row goes away soon after the session ends, and within 24 hours at the latest. Set `BURNRATE_HIDE_LOCAL_TITLES=1` to save the fixed label only.
 - **Your plans.** Names, prices and dates.
 - **File locations.** The full path of each session file it has read, so it can skip unchanged files, and the folders you chose.
 - **Accounts.** A hash of each provider account ID or key, to tell accounts apart. If you sign in to a sync server, your email address and this computer's name.
@@ -168,17 +168,17 @@ Wiping myBurnRate does not touch the history kept by Codex, Claude Code or your 
 
 ### Windows installer
 
-1. In **Settings → Sources**, disconnect each provider key you added. If you sync, sign out in **Settings → Computers**. Do this first, because the uninstaller does not remove saved keys.
-2. Uninstall from Windows Settings and tick **Also delete my myBurnRate data**. Without the tick, your data stays.
-3. Delete what is left: `%LOCALAPPDATA%\BURNRATE` and `%APPDATA%\antigravity-cli`.
+1. If you sync, sign out in **Settings → Computers**, so the server forgets this computer's sign-in.
+2. Uninstall from Windows Settings and tick **Also delete my myBurnRate data**. This removes the data folder and the keys you saved in the app. Without the tick, both stay.
+3. If `%LOCALAPPDATA%\BURNRATE` is still there, it holds files the app did not make or could not remove. Look inside, then delete it.
 
-Already uninstalled? Open Credential Manager in Windows, choose **Windows Credentials** and remove the entries whose name contains `BURNRATE/connections`.
+The uninstaller of version 0.6.42 and older leaves saved keys behind. Open Credential Manager in Windows, choose **Windows Credentials** and remove the entries whose name contains `BURNRATE/connections`.
 
 ### Python package
 
 1. Close the app and stop any `burnrate` process.
 2. Run `burnrate wipe --credentials --data --yes`. It removes saved keys, the database, settings, logs, backups, update files and the window's browser profile.
-3. Delete what is left in the data folder, such as `price-feed.json`, and `%APPDATA%\antigravity-cli` on Windows.
+3. Delete what is left in the data folder, and `%APPDATA%\antigravity-cli` on Windows.
 
 If you installed from source on Windows, `scripts/uninstall-burnrate.ps1 -PurgeData` does steps 1 and 2 and removes the whole data folder.
 

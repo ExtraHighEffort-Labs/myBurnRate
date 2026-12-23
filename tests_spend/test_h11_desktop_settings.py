@@ -954,7 +954,7 @@ def test_bridge_send_test_notification_and_502_guidance(tmp_path):
     )
     assert guidance_bridge.send_test_notification() == {
         "ok": False,
-        "error": "Windows did not show the test notification. Check Windows notification settings for BURNRATE.",
+        "error": "Windows did not show the test notification. Check Windows notification settings for myBurnRate.",
     }
 
     # Non-502 HUB-501 or other DesktopError falls through to _h11_error
@@ -1655,7 +1655,7 @@ def test_h11_general_notifications_and_diagnostics_clipboard_success(tmp_path: P
         "isErr": True,
     }
     assert r["testOk"] == {
-        "text": "Sent. If nothing appeared, check Windows notification settings for BURNRATE.",
+        "text": "Sent. If nothing appeared, check Windows notification settings for myBurnRate.",
         "isOk": True,
         "isErr": False,
     }

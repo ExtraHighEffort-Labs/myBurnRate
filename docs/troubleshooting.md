@@ -165,7 +165,7 @@ Your usage is safe on this computer and is sent when sync works again.
 ### No notifications appear
 
 1. Open **Settings → General → Windows notifications** and choose **Send a test**.
-2. If nothing appears, open Windows **Settings → System → Notifications**. Check that notifications are on and that Do not disturb is off. The app can be listed there as **Windows PowerShell**.
+2. If nothing appears, open Windows **Settings → System → Notifications**. Check that notifications are on and that Do not disturb is off. The app is listed there as **myBurnRate**. The Python package, and versions before 0.6.43, are listed as **Windows PowerShell**.
 3. Between 22:00 and 07:00 only a run-out within 2 hours is announced.
 
 ### Python version or pricing YAML load failure

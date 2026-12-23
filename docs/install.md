@@ -194,10 +194,10 @@ This deletes your history for good. If you may want it later, [make a backup](tr
 
 **Windows installer**
 
-1. In myBurnRate, open **Settings → Sources** and choose **Disconnect** for every API key you added. If you sync, open **Settings → Computers** and choose **Sign out**.
-2. Uninstall the app and tick **Also delete my myBurnRate data**.
-3. Delete `%LOCALAPPDATA%\BURNRATE` if it is still there. A copy of the public price list can remain in it. [What else can remain](privacy.md#how-to-wipe)
-4. Open **Credential Manager → Windows Credentials** in Windows. Remove any entry with `BURNRATE/connections` in its name.
+1. If you sync, open **Settings → Computers** in myBurnRate and choose **Sign out**.
+2. Uninstall the app and tick **Also delete my myBurnRate data**. This removes your history, your settings and the keys you saved in the app.
+
+Version 0.6.42 and older leave saved keys behind. [How to remove them, and what else can remain](privacy.md#how-to-wipe)
 
 **Python package**
 

@@ -201,6 +201,7 @@
   "tests_spend/test_s01_admin_fixtures.py": 1.54,
   "tests_spend/test_s01_data_truth.py": 18.34,
   "tests_spend/test_s03_aggregation.py": 15.33,
+  "tests_spend/test_saved_environment.py": 9.0,
   "tests_spend/test_scheduler.py": 2.16,
   "tests_spend/test_security_hardening.py": 7.24,
   "tests_spend/test_security_runtime.py": 4.12,
