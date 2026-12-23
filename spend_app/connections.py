@@ -828,7 +828,7 @@ class Service:
         return {
             "connections": rows,
             "vaultAvailable": self.vault.available(),
-            "computerScope": "Locations are on the computer running BURNRATE.",
+            "computerScope": "Locations are on the computer running myBurnRate.",
         }
 
     def verify(self, body):

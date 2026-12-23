@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from spend_app.child_environment import child_environment
+from spend_app.config import saved_environment
 from typing import Any, BinaryIO, Protocol
 from urllib.parse import urljoin, urlsplit
 
@@ -816,6 +817,7 @@ def _launch_detached(path: Path, args: list[str]) -> None:
         flags = 0x08000000 | 0x00000200  # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
     subprocess.Popen(
         [str(path), *args],
+        env=saved_environment(),  # the updated app starts from here
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

@@ -313,7 +313,7 @@ def test_live_session_omits_model_when_current_model_id_is_missing(tmp_path: Pat
     assert live == [
         {
             "sessionId": SID,
-            "title": "Grok Build · ExampleProject",
+            "title": "Grok Build",
             "model": None,
             "startedAt": "2026-09-02T01:16:49.909310900Z",
         }

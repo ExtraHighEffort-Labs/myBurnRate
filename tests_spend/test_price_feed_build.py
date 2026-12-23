@@ -401,3 +401,36 @@ def test_the_app_accepts_the_feed_built_from_the_packaged_cards() -> None:
     )
     engine = price_feed.parse(json.loads(json.dumps(built)), PricingEngine.load(ROOT / "pricing"))
     assert engine.resolve("claude-opus-6", NOW).output_per_mtok == 15
+
+
+def test_a_card_that_gains_a_long_prompt_tier_also_takes_how_the_prompt_is_counted() -> None:
+    """Without the rule, a prompt whose cache writes carried it over the edge was billed at the short price."""
+    page = anthropic_page().replace("| Claude Opus 5.5 |", "| Claude Opus 5.5 (for prompts up to 200,000 tokens) |", 1).replace(
+        "| Claude Opus 4.1", "| Claude Opus 5.5 (for prompts over 200,000 tokens) | $8 / MTok | $10 / MTok | $16 / MTok | $0.40 / MTok | $40 / MTok |\n"
+        "| Claude Opus 4.1", 1)
+    _, state, _ = run(cards(), {}, page)
+    built, state, _ = run(cards(), state, page, now=LATER)
+    (row,) = [row for row in state["automatic"]["claude-opus-5-5"]["rows"]]
+    assert row["long_context_threshold"] == 200000 and row["long_context_includes_cache_writes"] is True
+    # 150,000 tokens read and 100,000 written: over the edge, by hand 150,000 x $8 + 100,000 x $10 per million.
+    cost = engine(built).compute(model_key="claude-opus-5-5", occurred_at=LATER + timedelta(minutes=1), input_tokens=150_000,
+                                 cached_input_tokens=0, cache_write_tokens=100_000, output_tokens=0)
+    assert Decimal(str(cost)) == Decimal("2.2")
+    # A card that has its tier keeps the rule a person wrote (Haiku's says nothing here).
+    assert "claude-haiku-5-5" not in state["automatic"]
+
+
+def test_writing_cards_does_not_wait_a_day_for_openrouter(tmp_path: Path, monkeypatch, capsys) -> None:
+    pricing, pages = tmp_path / "pricing", tmp_path / "pages"
+    pricing.mkdir()
+    pages.mkdir()
+    for document in openrouter_cards():
+        (pricing / document["file"]).write_text(
+            f"provider: {document['provider']}\nexactness: {document['exactness']}\nprices:\n"
+            + "".join(feed._yaml_row(row) for row in document["prices"]), encoding="utf-8")
+    (pages / "openrouter.txt").write_text(openrouter_page(
+        {"id": "a/one", "pricing": {"prompt": "0.0000012", "completion": "0.000002", "input_cache_read": "0.0000001"}}), encoding="utf-8")
+    assert feed.main(["--pricing", str(pricing), "--pages", str(pages), "--write-cards"]) == 0
+    assert "openrouter.yaml" in capsys.readouterr().out
+    rows = [row for document in feed.packaged(pricing) for row in document["prices"] if row["model_key"] == "openrouter:a/one"]
+    assert [str(row["input_per_mtok"]) for row in rows] == ["1", "1.2"]

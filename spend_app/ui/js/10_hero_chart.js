@@ -547,7 +547,7 @@ function heroMetaText(data) {
     `${count} ${count === 1 ? "computer" : "computers"}${offline ? ` (${offline} offline)` : ""}`;
   let freshness = "Updated just now";
   if (state.demo) {
-    freshness = "Sample data";
+    freshness = "Sample";
   } else if (data.generatedAt) {
     const ageSec = Math.max(0, Math.round((Date.now() - Date.parse(data.generatedAt)) / 1000));
     if (!Number.isFinite(ageSec)) freshness = "Update time unknown";
@@ -594,7 +594,7 @@ function paintHeroText(data, animate = true) {
   const limited = data.quotaStatus === "stale" || data.quotaStatus === "unavailable";
   const warn = !!(cached || limited || data.scope === "unavailable" || data.scope === "local-fallback");
   const nothing = !warn && reportIsEmpty(data) && !getNormalizedProviders(data).length;
-  paintStatus(state.demo ? "Sample data" :
+  paintStatus(state.demo ? "Sample" :
     nothing ? "No data yet" :
     data.scope === "unavailable" ? "Offline" :
     data.scope === "local-fallback" ? "Local copy" :

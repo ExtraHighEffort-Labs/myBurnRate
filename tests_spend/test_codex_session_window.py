@@ -151,6 +151,28 @@ def test_changing_to_a_plan_without_the_window_removes_it(world):
     assert {key: row["pct"] for key, row in world.rows().items()} == {"weekly": 9, "5h": 4}
 
 
+def test_nothing_waits_for_the_window_the_plan_no_longer_has(world):
+    """Settings and the health view once reported its last reading as stuck for as long as the row existed."""
+    from spend_app import freshness, setup_checks
+
+    # A finished window has no reset time any more, so nothing else would drop the old row.
+    world.write(reading(weekly=30, session={"used_percent": 97}))
+    world.poll()
+    world.poll(at=NOW + timedelta(hours=3))
+    moved = NOW + timedelta(hours=4)
+    world.write(reading(weekly=8, at=moved), name="after-upgrade")
+    world.poll(at=moved)
+    later = NOW + timedelta(days=2)
+    world.write(reading(weekly=10, at=later), name="later")
+    world.poll(at=later)
+    with connect(world.path) as connection:
+        assert {row[0] for row in connection.execute("SELECT DISTINCT limit_key FROM quotas WHERE provider_key='codex'")} == {"weekly", "5h"}
+        assert [item for item in freshness._lane_issues(connection, later) if item["key"].startswith("codex")] == []
+        assert [row["limit_key"] for row in setup_checks._latest_local_quotas(connection)["codex"]] == ["weekly"]
+        # Claude has a five-hour limit of its own and no Codex record.
+        assert cq.without_session_limit(connection, ["codex", "claude-code"]) == {"codex"}
+
+
 def test_a_changed_five_hour_row_is_not_trusted(world):
     world.write(reading(weekly=30, session={"used_percent": 100}))
     world.poll()

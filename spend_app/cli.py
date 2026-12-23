@@ -693,6 +693,7 @@ def _main() -> int:
                 *database_files(db_path),
                 data_dir / ".env",
                 data_dir / "native-window.json",
+                data_dir / "price-feed.json",
             ):
                 try:
                     if target_file.name.endswith(OWN_SIDECAR_SUFFIXES):

@@ -1310,6 +1310,15 @@ def test_second_launch_unhides_a_tray_hidden_window(monkeypatch):
     assert host_module._focus_existing_window("BURNRATE") is False
     assert shown == []
 
+    # A folder window called BURNRATE, open while the program is started from it, is not the app.
+    def folder_class(_h, buffer, _size):
+        buffer.value = "CabinetWClass"
+        return len(buffer.value)
+
+    monkeypatch.setattr(User32, "GetClassNameW", staticmethod(folder_class))
+    assert host_module._focus_existing_window("BURNRATE") is False
+    assert shown == []
+
 
 # --- automatic update checks -------------------------------------------------
 

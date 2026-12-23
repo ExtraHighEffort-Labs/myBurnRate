@@ -784,7 +784,7 @@ function paintSettingsBody() {
         <div class="toggle-row">
           <div>
             <div class="source-name">Quit myBurnRate</div>
-            <div class="source-meta">Exit completely, including the tray icon</div>
+            <div class="source-meta">Close the window and the tray icon. Usage and alerts keep running in the background.</div>
           </div>
           <button class="btn-danger-quiet" id="quitBtn" type="button" onclick="quitApp()">Quit</button>
         </div>

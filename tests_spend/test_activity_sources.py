@@ -264,8 +264,8 @@ def _write_sqlite(path, script: str, rows: dict[str, list[tuple]]) -> None:
 
 
 def test_no_prompt_or_generated_title_reaches_the_database(tmp_path, monkeypatch) -> None:
-    """Every field a tool fills from the conversation holds SECRET; SQLite must never see it."""
-    secret = "SYNTHETIC-PROMPT move the invoice table for Example Ltd"
+    """Every field a tool fills from the conversation holds the prompt; SQLite must never see it."""
+    prompt = "SYNTHETIC-PROMPT move the invoice table for Example Ltd"
     now = datetime.now(UTC)
     seconds = int(now.timestamp())
     millis = seconds * 1000
@@ -277,7 +277,7 @@ def test_no_prompt_or_generated_title_reaches_the_database(tmp_path, monkeypatch
     _write_sqlite(
         tmp_path / "state.sqlite",
         "CREATE TABLE threads(id TEXT PRIMARY KEY,name TEXT,title TEXT,model TEXT,updated_at INTEGER,archived INTEGER)",
-        {"threads": [("unnamed", None, secret, "gpt-5.6-sol", seconds, 0), ("auto", secret[:59], secret, "gpt-5.6-sol", seconds, 0)]},
+        {"threads": [("unnamed", None, prompt, "gpt-5.6-sol", seconds, 0), ("auto", prompt[:59], prompt, "gpt-5.6-sol", seconds, 0)]},
     )
     _write_sqlite(
         tmp_path / "history.sqlite",
@@ -292,45 +292,45 @@ def test_no_prompt_or_generated_title_reaches_the_database(tmp_path, monkeypatch
         CREATE TABLE turn_usage(session_id TEXT,turn_id TEXT,status TEXT,started_at INTEGER,completed_at INTEGER);
         CREATE TABLE model_usage(session_id TEXT,turn_id TEXT,model_id TEXT,status TEXT,started_at INTEGER);
         """,
-        {"session": [("z1", secret, "first_input", millis, None), ("z2", secret, "custom", millis, None)],
+        {"session": [("z1", prompt, "first_input", millis, None), ("z2", prompt, "custom", millis, None)],
          "turn_usage": [("z1", "t", "running", millis, None), ("z2", "t", "running", millis, None)]},
     )
     # Claude: a branch is named after the first prompt, a plan slug after its text.
     (tmp_path / "projects" / "p").mkdir(parents=True)
     (tmp_path / "projects" / "p" / "c1.jsonl").write_text("\n".join(json.dumps(event) for event in (
-        {"type": "custom-title", "customTitle": secret, "sessionId": "c1"},
-        {"type": "ai-title", "aiTitle": secret, "sessionId": "c1"},
-        {"type": "summary", "summary": secret},
-        {"type": "user", "timestamp": stamp, "sessionId": "c1", "slug": secret, "message": {"role": "user", "content": secret}},
+        {"type": "custom-title", "customTitle": prompt, "sessionId": "c1"},
+        {"type": "ai-title", "aiTitle": prompt, "sessionId": "c1"},
+        {"type": "summary", "summary": prompt},
+        {"type": "user", "timestamp": stamp, "sessionId": "c1", "slug": prompt, "message": {"role": "user", "content": prompt}},
     )) + "\n", encoding="utf-8")
     # Grok: both titles come from the conversation until the person runs /rename.
     grok = tmp_path / "grok" / "project"
     for session_id, extra in (
-        ("g1", {"generated_title": secret}),
+        ("g1", {"generated_title": prompt}),
         ("g2", {"generated_title": "Invoice work", "title_is_manual": True}),
     ):
         (grok / session_id).mkdir(parents=True)
         (grok / session_id / "summary.json").write_text(json.dumps(
-            {"session_summary": secret, "last_recap": secret, "current_model_id": "grok-4.6", **extra}), encoding="utf-8")
+            {"session_summary": prompt, "last_recap": prompt, "current_model_id": "grok-4.6", **extra}), encoding="utf-8")
     active = tmp_path / "active_sessions.json"
     active.write_text(json.dumps([
         {"session_id": session_id, "pid": 1, "cwd": "C:/Dev/example", "opened_at": stamp} for session_id in ("g1", "g2")
     ]), encoding="utf-8")
     # Traycer: the title comes from the first message until the person edits it.
-    turn = [{"body": {"type": "turn.started", "timestamp": millis, "metadata": {"text": secret}}}]
+    turn = [{"body": {"type": "turn.started", "timestamp": millis, "metadata": {"text": prompt}}}]
     _write_sqlite(
         tmp_path / ".traycer" / "host" / "epic-state" / "epic" / "chat" / "chat.db",
         "CREATE TABLE chat_projection(chat_id TEXT PRIMARY KEY, through_seq INTEGER, projection_json TEXT, created_at INTEGER, updated_at INTEGER)",
         {"chat_projection": [
             (chat_id, 1, json.dumps({"title": title, "isTitleEditedByUser": edited, "lifecycle": {"state": "active"},
                                      "settings": {"harnessId": "codex", "model": "gpt-5.6"}, "events": turn}), millis, millis)
-            for chat_id, title, edited in (("t1", secret, False), ("t2", "Billing agent", True))
+            for chat_id, title, edited in (("t1", prompt, False), ("t2", "Billing agent", True))
         ]},
     )
     monkeypatch.setattr("spend_app.limits.Path.home", lambda: tmp_path)
     monkeypatch.setattr(limits, "_traycer_active_agent_ids", lambda *_args, **_kwargs: {"t1", "t2"})
     monkeypatch.setattr(limits, "_antigravity_rpc_json", lambda method, _payload, **_kwargs: {
-        "trajectorySummaries": {"a1": {"status": "CASCADE_RUN_STATUS_BUSY", "summary": secret, "lastModifiedTime": stamp}}
+        "trajectorySummaries": {"a1": {"status": "CASCADE_RUN_STATUS_BUSY", "summary": prompt, "lastModifiedTime": stamp}}
     } if method == "GetAllCascadeTrajectories" else {})
     monkeypatch.delenv("BURNRATE_HIDE_LOCAL_TITLES", raising=False)
 
@@ -348,12 +348,12 @@ def test_no_prompt_or_generated_title_reaches_the_database(tmp_path, monkeypatch
         with connect(database) as connection:
             names = dict(connection.execute("SELECT id,name FROM agent_runs"))
             connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
-        assert secret[:20].encode() not in database.read_bytes()
+        assert prompt[:20].encode() not in database.read_bytes()
         return names
 
     labels = {
         "codex:unnamed": "Codex", "codex:auto": "Codex", "zcode:z1:t": "ZCode", "zcode:z2:t": "ZCode",
-        "claude:c1": "Claude Code", "grok:g1": "Grok Build · example", "traycer:t1": "Traycer", "antigravity:a1": "Antigravity",
+        "claude:c1": "Claude Code", "grok:g1": "Grok Build", "traycer:t1": "Traycer", "antigravity:a1": "Antigravity",
     }
     database = tmp_path / "data" / "spend.db"
     poll_activity(database, collector=collect)

@@ -42,7 +42,10 @@ HELD_AFTER_SECONDS = 3600
 SYNC_FAILING_AFTER_SECONDS = 15 * 60
 DRY_MIN_PCT = 50
 URGENT_HOURS = 2
-APP_ID = "dev.burnrate.desktop"
+# The installer registers this id with the app's name and icon (packaging/burnrate-native.nsi).
+APP_ID = "ExtraHighEffort.myBurnRate"
+# The older Tauri app's id, which its own shortcut carries.
+OLD_APP_ID = "dev.burnrate.desktop"
 # Windows PowerShell's own id, for a computer without BURNRATE's shortcut.
 FALLBACK_APP_ID = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"
 # Meters that stop updating for an ordinary reason say so; they are not stuck.
@@ -361,7 +364,19 @@ $toast.Group = 'burnrate'
 
 def _app_id() -> str:
     shortcut = Path(os.getenv("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "BURNRATE.lnk"
-    return APP_ID if shortcut.is_file() else FALLBACK_APP_ID
+    if _registered(APP_ID):
+        return APP_ID
+    return OLD_APP_ID if shortcut.is_file() else FALLBACK_APP_ID
+
+
+def _registered(app_id: str) -> bool:
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, rf"Software\Classes\AppUserModelId\{app_id}") as key:
+            return bool(winreg.QueryValueEx(key, "DisplayName")[0])
+    except (ImportError, OSError):
+        return False
 
 
 def toasts_supported() -> bool:

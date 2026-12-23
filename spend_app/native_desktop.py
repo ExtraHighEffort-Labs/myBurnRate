@@ -29,7 +29,7 @@ _DEFAULT_HTTPX_CLIENT = httpx.Client
 
 from spend_app import native_theme as theme
 from spend_app import schema_handoff, webview2_runtime
-from spend_app.config import Settings, load_settings, load_user_env
+from spend_app.config import Settings, load_settings, load_user_env, saved_environment
 from spend_app.error_codes import HUB_PROTOCOL_VERSION, format_error, map_http_error
 from spend_app.native_frame import NativeFrame
 from spend_app.native_prefs import store_for
@@ -1134,7 +1134,7 @@ class NativeClient:
                 )
             raise DesktopError(
                 "An older myBurnRate background service is still running. "
-                "Quit the old app and stop the old service, then reopen BURNRATE.",
+                "Quit the old app and stop the old service, then reopen myBurnRate.",
                 code="APP-901",
             )
 
@@ -1511,7 +1511,8 @@ class NativeClient:
             # The start code below tells "ours, but wrong" (coded) from "not ours, try the
             # next port" (no code). Whoever is waiting for the service only needs to know
             # that it is not running, which is what offers Restart and the logs folder.
-            if exc.code is None:
+            # One that is still starting is running, so it keeps its own words and no code.
+            if exc.code is None and str(exc) != SERVICE_STARTING:
                 exc.code = "APP-901"
             raise
 
@@ -1560,7 +1561,7 @@ class NativeClient:
             while True:
                 tried_ports.add(self.port)
                 env = dict(
-                    os.environ,
+                    saved_environment(),
                     BURNRATE_PORT=str(self.port),
                     BURNRATE_DATA_ROOT=str(self.settings.database_path.parent),
                     SPEND_DATABASE_PATH=str(self.settings.database_path),

@@ -302,6 +302,10 @@ def _latest_local_quotas(connection) -> dict[str, list[dict]]:
         """
     ):
         grouped.setdefault(row["provider_key"], []).append(dict(row))
+    from spend_app.codex_quota import SESSION, without_session_limit
+
+    for key in without_session_limit(connection, grouped):
+        grouped[key] = [row for row in grouped[key] if row["limit_key"] != SESSION]
     return grouped
 
 

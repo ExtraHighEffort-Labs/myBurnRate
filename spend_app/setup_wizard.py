@@ -54,6 +54,7 @@ from spend_app.sync import (
     expire_hub_proxy_cache,
     list_machines,
     post_to_configured_hub,
+    local_machine_renamed,
     rename_machine,
     sync_once,
 )
@@ -2392,7 +2393,7 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
             if not isinstance(body, dict):
                 raise ValueError("Expected a JSON object.")
             initialize(settings.database_path)
-            computer_name = str(body.get("computerName") or "").strip() or _default_computer_name()
+            sent_name = str(body.get("computerName") or "").strip()
             requested_role = body.get("role")
             preset_keys = [str(k) for k in (body.get("presetKeys") or []) if k]
             custom_plans = body.get("customPlans") if isinstance(body.get("customPlans"), list) else []
@@ -2400,6 +2401,8 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
 
             with connect(settings.database_path) as connection:
                 state = read_setup_state(connection)
+                # Done sends no name: the one chosen at sign-in stays.
+                computer_name = sent_name or str(state.get("computerName") or "").strip() or _default_computer_name()
                 if requested_role is not None:
                     role = str(requested_role).strip().lower()
                 elif state.get("spokeConfig", {}).get("enabled"):
@@ -2444,7 +2447,8 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
             if role == "spoke":
                 maybe_run_configured_spoke_sync(settings, pricing, reset_backoff=True)
 
-            rename_machine(settings.database_path, machine_id="local", name=computer_name)
+            if sent_name or not local_machine_renamed(settings.database_path):
+                rename_machine(settings.database_path, machine_id="local", name=computer_name)
             clear_hub_proxy_cache()
             aggregate.reset_memo()
             STREAM_BROKER.publish({"type": "setup_complete", "role": role})

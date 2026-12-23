@@ -521,7 +521,19 @@ function onboardingFailedHtml() {
 }
 
 /* Sign-ins that limits are read with. Only those of a tool that is here. */
-const OB_CONSENT_SOURCES = { zai: ["opencode_local", "zcode_local"], opencode_go: ["opencode_local"], muse: ["muse_local"] };
+const OB_CONSENT_SOURCES = {
+  zai: ["opencode_local", "zcode_local"], opencode_go: ["opencode_local"], muse: ["muse_local"],
+  agy: ["antigravity_local"], traycer: ["traycer_local"]
+};
+
+/* What Setup says under its title. "Nothing else to set up" only when every tool is being read. */
+function onboardingReadingText(tools, scan) {
+  const read = tools.filter(t => t.active && !["failed", "stalled", "store_gone"].includes(scan?.sourceDetails?.[t.source]?.state)).length;
+  if (read === tools.length) return `myBurnRate reads ${read === 1 ? "its" : "their"} usage from files on this PC. There is nothing else to set up.`;
+  if (!read) return `myBurnRate is not reading ${tools.length === 1 ? "it" : "them"} yet. See below what to do.`;
+  const left = tools.length - read;
+  return `myBurnRate reads usage from files on this PC. ${left} of these tools ${left === 1 ? "is" : "are"} not being read yet. See below what to do.`;
+}
 
 function onboardingHtml() {
   const ob = state.onboarding;
@@ -578,7 +590,7 @@ function onboardingHtml() {
     <div class="ob" data-ob-view="setup">
       ${onboardingHeroHtml(
         count ? `${count} AI ${count === 1 ? "tool" : "tools"} found on this PC` : "Your account is connected",
-        count ? `myBurnRate reads ${count === 1 ? "its" : "their"} usage from files on this PC. There is nothing else to set up.` : "",
+        count ? onboardingReadingText(tools, scan) : "",
         "check"
       )}
       ${found}

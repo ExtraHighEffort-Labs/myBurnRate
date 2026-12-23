@@ -13,8 +13,13 @@ from spend_app.adapters.local_common import count, project_name
 from spend_app.source_health import quarantine
 from spend_app.timeutil import parse_utc
 
-PARSER_VERSION = "codex-rollout-6"
-ORIGINATORS = frozenset({"Codex Desktop", "codex_cli_rs", "codex-tui", "codex_exec", "T3 Code", "codex_sdk_ts"})
+PARSER_VERSION = "codex-rollout-7"
+# The names OpenAI's own clients write (openai/codex otel/src/metrics/tags.rs and sdk/python client.py
+# at 254fb6369c0ee81c68cdcf0c996116e7156410a4), and T3 Code. A client missing here is not counted at all.
+ORIGINATORS = frozenset({
+    "Codex Desktop", "codex_cli_rs", "codex-cli", "codex-tui", "codex_exec", "codex_vscode",
+    "codex_mcp_server", "codex-app-server", "codex-app-server-sdk", "codex_sdk_ts", "codex_python_sdk", "T3 Code",
+})
 KINDS = frozenset({"cli", "exec", "vscode"})
 
 
@@ -22,7 +27,8 @@ def known_source(payload):
     origin = payload.get("originator")
     source = payload.get("source")
     if origin:
-        return origin in ORIGINATORS
+        # OpenAI treats every name that starts with "Codex " as its own.
+        return isinstance(origin, str) and (origin in ORIGINATORS or origin.startswith("Codex "))
     if isinstance(source, str):
         return source in KINDS
     spawn = source.get("subagent", {}).get("thread_spawn") if isinstance(source, dict) and isinstance(source.get("subagent"), dict) else None

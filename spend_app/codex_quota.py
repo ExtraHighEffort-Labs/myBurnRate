@@ -356,6 +356,27 @@ def latest_raw_rows(connection):
     return rows
 
 
+def without_session_limit(connection, provider_keys) -> set[str]:
+    """Which of these Codex profiles had no five-hour window in their newest reading.
+
+    The row of the plan before stays in the table (``read_rows`` hides it); nothing should wait for it.
+    """
+    names = {key: (meta_key(key, SESSION), meta_key(key, "weekly")) for key in provider_keys}
+    wanted = [name for pair in names.values() for name in pair]
+    if not wanted:
+        return set()
+    found = {}
+    for name, value in connection.execute(
+        f"SELECT key,value FROM app_meta WHERE key IN ({','.join('?' for _ in wanted)})", tuple(wanted)
+    ):
+        try:
+            record = json.loads(value)
+        except ValueError:
+            continue
+        found[name] = record.get("observedAt") if isinstance(record, dict) else None
+    return {key for key, (session, weekly) in names.items() if found.get(weekly) and found.get(session) != found[weekly]}
+
+
 def read_rows(connection, *, now=None, rows=None, latest_only=False):
     """Mask unproven/expired Codex rows and expired synced rows at read time, including pre-fix rows."""
     if rows is None:

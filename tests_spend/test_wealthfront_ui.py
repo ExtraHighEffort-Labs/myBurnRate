@@ -896,6 +896,38 @@ def test_first_run_with_no_tool_says_so_and_offers_three_ways_on(tmp_path):
     assert r["folder"] == "sources"
 
 
+READING_PROBE = """
+await until(() => document.querySelector('[data-ob-view=setup]'));
+const tool = (source, active) => ({ source, name: source, detected: true, active });
+const [a, b] = [tool('codex_local', true), tool('claude_local', true)];
+const off = tool('grok_local', false);
+const failed = { sourceDetails: { codex_local: { state: 'failed' } } };
+report({
+  one: onboardingReadingText([a], null), two: onboardingReadingText([a, b], null),
+  some: onboardingReadingText([a, off], null), none: onboardingReadingText([off], null), failed: onboardingReadingText([a], failed),
+  hero: document.querySelector('.ob-hero, .ob').textContent.replace(/\\s+/g, ' ').trim(),
+  mapped: Object.keys(OB_CONSENT_SOURCES),
+});
+"""
+
+
+@needs_chrome
+@browser
+def test_setup_claims_to_be_finished_only_when_every_tool_is_read(tmp_path):
+    from spend_app.setup_checks import CONSENT_SWITCHES
+
+    html = build_page(pref="light", report=empty_report(), init={"demo": False}, onboarding=DEFAULT_ONBOARDING,
+                      settings=SETTINGS_FIXTURE, api_js=FIRST_RUN_API, probe=READING_PROBE, extra_css=FAST)
+    r = probe(html, 380, tmp_path, height=700)
+    assert r["one"] == "myBurnRate reads its usage from files on this PC. There is nothing else to set up."
+    assert r["two"] == "myBurnRate reads their usage from files on this PC. There is nothing else to set up."
+    assert r["some"].endswith("1 of these tools is not being read yet. See below what to do.")
+    assert r["none"] == r["failed"] == "myBurnRate is not reading it yet. See below what to do."
+    assert "nothing else to set up" not in r["hero"]  # Codex was found but is not connected
+    # A switch without an entry shows on every first run, whether or not its tool is here.
+    assert set(r["mapped"]) == {switch["key"] for switch in CONSENT_SWITCHES}
+
+
 DONE_PROBE = """
 await until(() => document.querySelector('[data-ob-complete]'));
 const list = document.getElementById('providerList');

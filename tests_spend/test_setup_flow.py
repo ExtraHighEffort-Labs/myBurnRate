@@ -552,3 +552,22 @@ def test_a_long_mac_host_name_still_finishes_setup(client: TestClient, monkeypat
     assert finished.status_code == 200, finished.text
     name = finished.json()["setup"]["computerName"]
     assert len(host) > 64 and name == host.split(".")[0][:64] and len(name) == 64
+
+
+def test_done_keeps_the_name_chosen_at_sign_in(client: TestClient, settings: Settings) -> None:
+    """Done sends no name. It used to put the Windows computer name back, here and on the sync server."""
+    from spend_app.setup_wizard import read_setup_state, write_setup_state
+    from spend_app.sync import list_machines, rename_machine
+
+    with connect(settings.database_path) as connection:
+        write_setup_state(connection, read_setup_state(connection) | {"computerName": "Studio PC"})
+    rename_machine(settings.database_path, machine_id="local", name="Studio PC")
+
+    def names() -> tuple:
+        with connect(settings.database_path) as connection:
+            return read_setup_state(connection)["computerName"], next(m["name"] for m in list_machines(connection) if m["id"] == "local")
+
+    assert client.post("/api/setup/complete", json={}, headers=SETUP).status_code == 200
+    assert names() == ("Studio PC", "Studio PC")
+    assert client.post("/api/setup/complete", json={"computerName": "Desk"}, headers=SETUP).status_code == 200
+    assert names() == ("Desk", "Desk")

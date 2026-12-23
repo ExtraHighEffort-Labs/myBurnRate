@@ -12,17 +12,24 @@ This project is licensed under Apache-2.0.
 ### Added
 
 - **A calmer first start.** Setup lists only the tools it found, reads each limit, and stays until you choose Done. If it finds none, you can check again, choose a folder or open sample data.
-- **Sample data** opens from setup and from **myBurnRate (sample data)** in the Start menu.
+- **Sample data** opens from setup. The installer also adds **myBurnRate (sample data)** to the Start menu. An update inside the app does not add it.
 - **Switches** in **Settings → Sources** for the `agy` and Traycer commands. myBurnRate starts them when they are installed, and there was no way to turn that off.
 - **A clear message when Microsoft Edge WebView2 is missing**, with a link to get it and a button for the basic window. An empty window opened before.
 - The Windows app includes the licences of everything it contains, in `THIRD_PARTY_LICENSES.txt`.
 
 ### Fixed
 
-- **Session names are no longer stored.** Codex, Claude Code, ZCode and Antigravity can name a session after your first prompt, and myBurnRate saved that name in its database on your computer. It now saves the tool's name, or a name you typed yourself in Grok Build or Traycer. The first check after this update clears the saved names.
+- **Codex in VS Code is counted.** The extension reports its own name, and myBurnRate skipped it, so none of that work was in your numbers. Codex's app server, MCP server and Python SDK were skipped too. The first start after this update reads your Codex files once more to add it.
+- **A source you turn off stays off.** It came back on when the background service was restarted from the app or by an update.
+- **Uninstalling with "Also delete my data" removes your saved keys and sign-ins.** It left them in Windows Credential Manager.
+- **Session names are no longer stored.** Codex, Claude Code, ZCode and Antigravity can name a session after your first prompt, and myBurnRate saved that name in its database on your computer. It now saves the tool's name, or a name you typed yourself in Grok Build or Traycer. The first check after this update clears the saved names. The five newest automatic backups can still hold them until newer ones replace them.
 - **Errors say what happened and what to do.** A setup check that fails gives its reason and a way to try again. If the background service cannot start, you get Restart and Open logs folder. If a damaged database had to be replaced, the app says so once.
 - **Nothing is shown before it is measured.** `$0.00`, "Live" and "1.0x" no longer appear while there is no usage.
 - **A download that is cut off** says that the connection was lost. It was reported as a file that failed its check.
+- **Notifications** carry the name and icon of myBurnRate. Windows showed them as Windows PowerShell.
+- **Done in setup** keeps the computer name you chose when you signed in. It put the Windows name back.
+- **Changing your plan** ends the old plan's 5-hour limit at once. A Claude limit stayed for up to five hours after a move to Ultra, and Codex reported a limit it no longer had as stuck.
+- **The app opens** even when another window is called BURNRATE or myBurnRate, such as an open folder.
 - **Codex's 5-hour limit** is read on plans that have one, such as ChatGPT Plus. Only the weekly limit was read, so Codex could be suggested as the backup while its 5-hour window was full. Plans with only a weekly limit look the same as before.
 - **Claude Ultra accounts without a 5-hour limit** get a full forecast. The missing window was treated as one that could not be read, so Claude's forecast stayed unknown.
 - **Plan names** come from the plan you recorded or from what the tool reports. Cards said "Claude Max", "ChatGPT Pro" and "SuperGrok Heavy" for everyone. If neither is known, no plan is named.
@@ -42,6 +49,7 @@ This project is licensed under Apache-2.0.
 - **Hub owners:** the maintainer's own server check is no longer built in. If you run a check before a hub restarts, set `BURNRATE_HUB_PREFLIGHT` to its path or pass `--preflight`. `scripts/deploy-prod.ps1 -DeployHub` now needs `-HubHost`.
 - myBurnRate Cloud is offered only when its address is set or an account already exists. Self-hosted sync has not changed.
 - The live feed waits a day before it applies a changed OpenRouter price, so a host that comes and goes no longer moves it. It also checks Isoquant and OpenCode Zen.
+- **Quit** says what it does: it closes the window and the tray icon, and usage and alerts keep running in the background. [How to stop them](docs/troubleshooting.md#stop-the-background-service)
 - [Pricing](docs/pricing.md#what-the-value-leaves-out) lists what the value leaves out, such as Fast mode and batch discounts.
 
 ## [0.6.42] - 2026-12-22

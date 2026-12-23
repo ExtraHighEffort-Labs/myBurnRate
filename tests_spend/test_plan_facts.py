@@ -100,6 +100,34 @@ def test_a_max_reading_does_not_outlive_the_move_to_ultra(tmp_path):
     assert [row["limitKey"] for row in claude_card(db, later)["rows"]] == ["weekly", "weekly-fable"]
 
 
+def test_the_collectors_own_guard_lets_the_missing_limit_through(tmp_path, monkeypatch):
+    """The app's own poll keeps a reading whose window is still open when a check fails. This is no failure."""
+    db = tmp_path / "spend.sqlite3"
+    initialize(db)
+    current = {}
+    monkeypatch.setattr(q, "default_quota_collectors", lambda *_a, **_k: {"claude-code": lambda: list(current["samples"].values())})
+
+    def poll(at):
+        with limits._CACHE_LOCK:
+            limits._CACHE.clear()
+        q.poll_quotas(db, now=lambda: at.isoformat(), lanes=q.QuotaLaneScheduler())
+
+    reset = NOW + timedelta(hours=4)
+    current["samples"] = claude_samples(claude_profile(tmp_path, five_hour={"utilization": 97, "resets_at": reset.isoformat()}))
+    poll(NOW)
+    assert claude_card(db)["primaryPct"] == 97
+    later = NOW + timedelta(minutes=5)
+    # A check that failed keeps the reading ...
+    failed = {**current["samples"], "5h": q._unavailable("claude-code", "5h", "Claude 5-hour window", "x", "No answer.")}
+    current["samples"] = failed
+    poll(later)
+    assert claude_card(db, later)["primaryPct"] == 97
+    # ... and a plan without the limit ends it.
+    current["samples"] = claude_samples(claude_profile(tmp_path))
+    poll(later + timedelta(minutes=5))
+    assert [row["limitKey"] for row in claude_card(db, later + timedelta(minutes=5))["rows"]] == ["weekly", "weekly-fable"]
+
+
 def test_claude_desktops_history_without_a_five_hour_value_is_the_same(tmp_path):
     path = tmp_path / "plan-usage-history.json"
     path.write_text(json.dumps({"samples": [{"t": int(NOW.timestamp() * 1000), "u": {"fh": None, "sd": 20}}]}), encoding="utf-8")

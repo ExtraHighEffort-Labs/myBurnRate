@@ -488,3 +488,34 @@ def test_the_update_feed_points_each_platform_at_its_signed_bundle(tmp_path: Pat
     (tmp_path / (name + ".sig")).unlink()
     with pytest.raises(SystemExit, match="no update signature"):
         module.build_native_feed(tmp_path, tag="v0.5.0", repo="owner/repo")
+
+
+def test_the_installed_program_accepts_the_uninstallers_wipe_command(monkeypatch) -> None:
+    """The uninstaller removes saved keys with `BURNRATE.exe wipe`; it used to become `burnrate desktop wipe`, an error."""
+    import runpy
+
+    seen = []
+    monkeypatch.setattr("spend_app.cli.main", lambda: seen.append(sys.argv[1:]) or 0)
+    entry = runpy.run_path(str(ROOT / "packaging" / "burnrate_native.py"))["main"]
+    installer = (ROOT / "packaging" / "burnrate-native.nsi").read_text(encoding="utf-8")
+    (command,) = re.findall(r"""nsExec::Exec '"\$INSTDIR\\\$\{EXE_NAME\}" ([^']+)'""", installer)
+    for arguments in (command.split(), ["--demo"], []):
+        monkeypatch.setattr(sys, "argv", ["BURNRATE.exe", *arguments])
+        assert entry() == 0
+    assert seen == [["wipe", "--credentials", "--yes"], ["desktop", "--demo"], ["desktop"]]
+
+
+def test_notifications_carry_the_apps_name_when_the_installer_registered_it(monkeypatch) -> None:
+    from spend_app import notify
+
+    installer = (ROOT / "packaging" / "burnrate-native.nsi").read_text(encoding="utf-8")
+    (key,) = re.findall(r'!define TOAST_KEY "([^"]+)"', installer)
+    assert key == "Software\\Classes\\AppUserModelId\\" + notify.APP_ID
+    assert installer.count('WriteRegStr HKCU "${TOAST_KEY}"') == 2 and 'DeleteRegKey HKCU "${TOAST_KEY}"' in installer
+    icon = re.search(r'"IconUri" "\$INSTDIR\\_internal\\([^"]+)"', installer)[1]
+    assert f'"{icon}"' in (ROOT / "packaging" / "burnrate-native.spec").read_text(encoding="utf-8")
+    monkeypatch.setenv("APPDATA", str(ROOT / "no-such-folder"))
+    monkeypatch.setattr(notify, "_registered", lambda app_id: app_id == notify.APP_ID)
+    assert notify._app_id() == notify.APP_ID
+    monkeypatch.setattr(notify, "_registered", lambda app_id: False)
+    assert notify._app_id() == notify.FALLBACK_APP_ID

@@ -539,6 +539,12 @@ def revoke_machine(
     return {"machines": machines}
 
 
+def local_machine_renamed(database_path: Path) -> bool:
+    """Whether someone gave this computer a name other than the one it starts with."""
+    with connect(database_path) as connection:
+        return _read_state(connection).get("hub_name") != _default_hub_name()
+
+
 def rename_machine(
     database_path: Path, *, machine_id: str, name: str, now: datetime | None = None, actor=None, source: str | None = None
 ) -> dict:

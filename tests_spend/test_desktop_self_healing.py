@@ -3088,8 +3088,9 @@ def test_ensure_service_contested_port_stops_at_overall_deadline_without_orphan_
         ),
     )
 
-    with pytest.raises(DesktopError, match="Still starting"):
+    with pytest.raises(DesktopError, match="Still starting") as caught:
         client.ensure_service()
+    assert caught.value.code is None  # APP-901 would say that it is not running, and offer Restart
 
     # Must terminate the first contested child and NOT spawn an orphaned second child on 17333.
     assert spawns == [17332]

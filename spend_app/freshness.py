@@ -292,6 +292,7 @@ def _source_issues(connection, now: datetime) -> list[dict]:
 
 def _lane_issues(connection, now: datetime) -> list[dict]:
     from spend_app import reading_age
+    from spend_app.codex_quota import SESSION, without_session_limit
 
     issues = []
     rows = connection.execute(
@@ -301,6 +302,7 @@ def _lane_issues(connection, now: datetime) -> list[dict]:
         "ON latest.provider_key=q.provider_key AND latest.limit_key=q.limit_key AND latest.polled=q.polled_at "
         "WHERE q.source NOT LIKE 'sync:%'"
     ).fetchall()
+    gone = without_session_limit(connection, {row[0] for row in rows if row[1] == SESSION})
     seen = set()
     used_here: set[str] | None = None
     for provider, limit, label, unit, resets_at, polled_at, observed_at in rows:
@@ -308,6 +310,8 @@ def _lane_issues(connection, now: datetime) -> list[dict]:
         if (provider, limit) in seen or unit == "unavailable" or provider == "cursor":
             continue
         seen.add((provider, limit))
+        if limit == SESSION and provider in gone:
+            continue  # the plan no longer has this limit
         polled = _parse(polled_at)
         reset = _parse(resets_at)
         if polled is None or (reset is not None and reset <= now):
@@ -563,7 +567,7 @@ def report(settings, now: datetime | None = None, *, background: bool = True,
         age = beat["lastPassAgeSeconds"]
         issues.append({"kind": "ingest", "key": "local-ingest", "name": "Collection", "short": "Collection", "state": "stalled",
                        "severity": "alarm", "ageSeconds": age,
-                       "detail": "No local collection pass has finished recently; the watchdog restarts the service."})
+                       "detail": "No local collection pass has finished recently. If this stays, restart the service."})
     if include_history and beat["passes"] < 2 and not beat["stalled"]:
         # The first pass after a start re-reads every store and can take
         # minutes, so sources it reached early, or has not reached yet, look

@@ -739,7 +739,7 @@ window.h11SendTestNotification = async function() {
   }
   nf.testing = false;
   if (res && res.ok) {
-    nf.testStatus = "Sent. If nothing appeared, check Windows notification settings for BURNRATE.";
+    nf.testStatus = "Sent. If nothing appeared, check Windows notification settings for myBurnRate.";
     nf.testError = false;
   } else {
     nf.testStatus = (res && res.error) || "Could not send test notification.";

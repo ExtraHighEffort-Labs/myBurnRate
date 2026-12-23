@@ -134,6 +134,10 @@ def focus_sample_window() -> bool:
         return False
 
 
+#: The window class names of WinForms (the full window) and Tk (the basic one).
+OWN_WINDOW_CLASSES = ("WindowsForms10.", "TkTopLevel")
+
+
 def _focus_existing_window(title: str) -> bool:
     """Bring a running BURNRATE window forward, un-hiding it from the tray.
 
@@ -153,8 +157,8 @@ def _focus_existing_window(title: str) -> bool:
         if hwnd:
             cls = ctypes.create_unicode_buffer(128)
             user32.GetClassNameW(hwnd, cls, len(cls))
-            if cls.value == "Windows.Internal.Shell.TabProxyWindow":
-                return False
+            if not cls.value.startswith(OWN_WINDOW_CLASSES):
+                return False  # a folder window, or its taskbar preview, that happens to have our title
             tab_hwnd = user32.FindWindowW(None, _wf_attr("TAB_WINDOW_TITLE", TAB_WINDOW_TITLE))
             if tab_hwnd:
                 user32.GetClassNameW(tab_hwnd, cls, len(cls))

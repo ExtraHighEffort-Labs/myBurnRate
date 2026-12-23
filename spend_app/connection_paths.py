@@ -219,7 +219,7 @@ def _check_local_link_targets(path: Path) -> None:
 
 def normalize(raw, meta):
     if not isinstance(raw, str) or not raw.strip() or len(raw) > 2048:
-        raise LocationError("Enter a local folder or file on the computer running BURNRATE.")
+        raise LocationError("Enter a local folder or file on the computer running myBurnRate.")
     raw = raw.strip()
     if (raw.startswith(("\\\\", "//")) or "://" in raw or
             re.search(r'[\x00-\x1f*?\[\]<>|]', raw) or "fakepath" in raw.lower() or

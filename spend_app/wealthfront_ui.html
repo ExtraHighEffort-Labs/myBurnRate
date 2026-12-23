@@ -6114,7 +6114,7 @@ function heroMetaText(data) {
     `${count} ${count === 1 ? "computer" : "computers"}${offline ? ` (${offline} offline)` : ""}`;
   let freshness = "Updated just now";
   if (state.demo) {
-    freshness = "Sample data";
+    freshness = "Sample";
   } else if (data.generatedAt) {
     const ageSec = Math.max(0, Math.round((Date.now() - Date.parse(data.generatedAt)) / 1000));
     if (!Number.isFinite(ageSec)) freshness = "Update time unknown";
@@ -6161,7 +6161,7 @@ function paintHeroText(data, animate = true) {
   const limited = data.quotaStatus === "stale" || data.quotaStatus === "unavailable";
   const warn = !!(cached || limited || data.scope === "unavailable" || data.scope === "local-fallback");
   const nothing = !warn && reportIsEmpty(data) && !getNormalizedProviders(data).length;
-  paintStatus(state.demo ? "Sample data" :
+  paintStatus(state.demo ? "Sample" :
     nothing ? "No data yet" :
     data.scope === "unavailable" ? "Offline" :
     data.scope === "local-fallback" ? "Local copy" :
@@ -9807,7 +9807,19 @@ function onboardingFailedHtml() {
 }
 
 /* Sign-ins that limits are read with. Only those of a tool that is here. */
-const OB_CONSENT_SOURCES = { zai: ["opencode_local", "zcode_local"], opencode_go: ["opencode_local"], muse: ["muse_local"] };
+const OB_CONSENT_SOURCES = {
+  zai: ["opencode_local", "zcode_local"], opencode_go: ["opencode_local"], muse: ["muse_local"],
+  agy: ["antigravity_local"], traycer: ["traycer_local"]
+};
+
+/* What Setup says under its title. "Nothing else to set up" only when every tool is being read. */
+function onboardingReadingText(tools, scan) {
+  const read = tools.filter(t => t.active && !["failed", "stalled", "store_gone"].includes(scan?.sourceDetails?.[t.source]?.state)).length;
+  if (read === tools.length) return `myBurnRate reads ${read === 1 ? "its" : "their"} usage from files on this PC. There is nothing else to set up.`;
+  if (!read) return `myBurnRate is not reading ${tools.length === 1 ? "it" : "them"} yet. See below what to do.`;
+  const left = tools.length - read;
+  return `myBurnRate reads usage from files on this PC. ${left} of these tools ${left === 1 ? "is" : "are"} not being read yet. See below what to do.`;
+}
 
 function onboardingHtml() {
   const ob = state.onboarding;
@@ -9864,7 +9876,7 @@ function onboardingHtml() {
     <div class="ob" data-ob-view="setup">
       ${onboardingHeroHtml(
         count ? `${count} AI ${count === 1 ? "tool" : "tools"} found on this PC` : "Your account is connected",
-        count ? `myBurnRate reads ${count === 1 ? "its" : "their"} usage from files on this PC. There is nothing else to set up.` : "",
+        count ? onboardingReadingText(tools, scan) : "",
         "check"
       )}
       ${found}
@@ -11765,7 +11777,7 @@ function paintSettingsBody() {
         <div class="toggle-row">
           <div>
             <div class="source-name">Quit myBurnRate</div>
-            <div class="source-meta">Exit completely, including the tray icon</div>
+            <div class="source-meta">Close the window and the tray icon. Usage and alerts keep running in the background.</div>
           </div>
           <button class="btn-danger-quiet" id="quitBtn" type="button" onclick="quitApp()">Quit</button>
         </div>
@@ -15457,7 +15469,7 @@ window.h11SendTestNotification = async function() {
   }
   nf.testing = false;
   if (res && res.ok) {
-    nf.testStatus = "Sent. If nothing appeared, check Windows notification settings for BURNRATE.";
+    nf.testStatus = "Sent. If nothing appeared, check Windows notification settings for myBurnRate.";
     nf.testError = false;
   } else {
     nf.testStatus = (res && res.error) || "Could not send test notification.";

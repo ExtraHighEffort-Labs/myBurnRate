@@ -1646,6 +1646,7 @@ def _persist_quota_sample(
         paced.append(sample)
     if (
         sample.unit == "unavailable"
+        and sample.reason != NO_SESSION_LIMIT  # a fact about the plan, not a failed poll
         and latest is not None
         and latest["unit"] != "unavailable"
         and (

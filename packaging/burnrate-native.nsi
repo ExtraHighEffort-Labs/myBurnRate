@@ -42,6 +42,7 @@ Unicode true
 ; The older Tauri desktop app has its own entry ("BURNRATE"); this one must never touch it.
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\BURNRATENative"
 !define SETTINGS_KEY "Software\BURNRATE Native"
+!define TOAST_KEY "Software\Classes\AppUserModelId\ExtraHighEffort.myBurnRate"
 !define SHORTCUT_NAME "myBurnRate"
 ; Opens the built-in sample data, for a look before connecting anything.
 !define DEMO_SHORTCUT_NAME "myBurnRate (sample data)"
@@ -190,6 +191,10 @@ Section "Install"
     CreateShortCut "$SMPROGRAMS\${DEMO_SHORTCUT_NAME}.lnk" "$INSTDIR\${EXE_NAME}" "--demo" "$INSTDIR\${EXE_NAME}" 0
   ${EndIf}
 
+  ; Windows shows notifications under this name and icon (spend_app/notify.py).
+  WriteRegStr HKCU "${TOAST_KEY}" "DisplayName" "${APP_NAME}"
+  WriteRegStr HKCU "${TOAST_KEY}" "IconUri" "$INSTDIR\_internal\32x32.png"
+
   WriteRegStr HKCU "${SETTINGS_KEY}" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "${SETTINGS_KEY}" "Version" "${VERSION}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP_NAME}"
@@ -261,6 +266,7 @@ Section "Uninstall"
     Delete "$LOCALAPPDATA\BURNRATE\spend.db.init.lock"
     Delete "$LOCALAPPDATA\BURNRATE\.env"
     Delete "$LOCALAPPDATA\BURNRATE\native-window.json"
+    Delete "$LOCALAPPDATA\BURNRATE\price-feed.json"
     RMDir /r "$LOCALAPPDATA\BURNRATE\.burnrate-auth"
     RMDir /r "$LOCALAPPDATA\BURNRATE\native-python"
     RMDir /r "$LOCALAPPDATA\BURNRATE\logs"
@@ -270,6 +276,7 @@ Section "Uninstall"
     RMDir /r "$LOCALAPPDATA\BURNRATE\updates"
     RMDir /r "$TEMP\burnrate-wv2-sessions"
     RMDir "$LOCALAPPDATA\BURNRATE"
+    RMDir "$APPDATA\antigravity-cli" ; the empty folder agy is started in
   ${EndIf}
 
   Delete "$SMPROGRAMS\${SHORTCUT_NAME}.lnk"
@@ -290,4 +297,5 @@ Section "Uninstall"
 
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   DeleteRegKey HKCU "${SETTINGS_KEY}"
+  DeleteRegKey HKCU "${TOAST_KEY}"
 SectionEnd

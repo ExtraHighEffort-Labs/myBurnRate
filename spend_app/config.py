@@ -123,6 +123,10 @@ class Settings:
     logs_path: Path = field(default_factory=default_logs_path)
 
 
+# Names whose value came from the settings file, not from the environment this process was started with.
+_FROM_SETTINGS_FILE: set[str] = set()
+
+
 def load_user_env() -> None:
     """Load per-user settings from the data root; called by the service and CLI entrypoints."""
     if "PYTEST_CURRENT_TEST" in os.environ:
@@ -145,6 +149,7 @@ def load_user_env() -> None:
             os.chmod(env_file, 0o600)
         except OSError:
             pass
+    given = set(os.environ)
     load_dotenv(env_file, override=False)
     for key in (
         "BURNRATE_ENABLE_ZAI_QUOTA",
@@ -152,6 +157,22 @@ def load_user_env() -> None:
         "BURNRATE_ENABLE_MUSE_QUOTA",
     ):
         os.environ.setdefault(key, "1")
+    _FROM_SETTINGS_FILE.update(set(os.environ) - given)
+
+
+def saved_environment() -> dict[str, str]:
+    """This process's environment for a program it starts, with the settings file as it is now.
+
+    The service saves a switch in the file. An inherited value wins over the file, so handing on
+    the one read at start would turn a source back on that was switched off since.
+    """
+    environment = {name: value for name, value in os.environ.items() if name not in _FROM_SETTINGS_FILE}
+    if _FROM_SETTINGS_FILE:
+        environment.update({
+            name: value for name, value in dotenv_values(default_app_dir() / ".env").items()
+            if name in _FROM_SETTINGS_FILE and value is not None
+        })
+    return environment
 
 
 def builtin_hub_url() -> str:

@@ -392,7 +392,7 @@ class _OpsBridgeMixin:
             if exc.status_code == 502 and getattr(exc, "code", None) == "HUB-501":
                 return {
                     "ok": False,
-                    "error": "Windows did not show the test notification. Check Windows notification settings for BURNRATE.",
+                    "error": "Windows did not show the test notification. Check Windows notification settings for myBurnRate.",
                 }
             return self._h11_error(exc)
         except (OSError, RuntimeError, ValueError, KeyError, TypeError):

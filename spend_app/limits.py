@@ -2080,7 +2080,7 @@ def _grok_active_sessions(
                 session_id,
                 f"supergrok:{model.strip().lower()}" if model else None,
                 str(opened_at),
-                title=title or f"Grok Build · {folder_name(cwd) or 'session'}",
+                title=title or "Grok Build",
             )
         )
     return sessions

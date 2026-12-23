@@ -228,6 +228,9 @@ def differences(listed: Listed, card: dict, *, whole_tier: bool) -> dict:
             continue
         if not _same(name, value, card.get(name, _DEFAULTS.get(name))):
             found[name] = plain(value)
+    if "long_context_threshold" in found or ("context_tiers" in found and not card.get("context_tiers")):
+        # A new edge takes the page's rule for counting the prompt with it.
+        found |= {name: bool(stated.get(name)) for name in _EDGES if bool(stated.get(name)) != bool(card.get(name))}
     return found
 
 
@@ -296,7 +299,8 @@ def changed_row(source: Source, card: dict, changes: dict, listed: Listed, start
                   "observed_at": stamp(now)}
 
 
-def compare(source: Source, page: Page, catalog: Catalog, state: dict, now: datetime) -> tuple[dict, list[str]]:
+def compare(source: Source, page: Page, catalog: Catalog, state: dict, now: datetime,
+            hold: timedelta = OPENROUTER_HOLD) -> tuple[dict, list[str]]:
     """({card key: automatic row}, review lines) for one successful read; updates ``state``."""
     seen = state.setdefault("sources", {}).setdefault(source.provider, {})
     pending = seen.setdefault("pending", {})
@@ -344,7 +348,7 @@ def compare(source: Source, page: Page, catalog: Catalog, state: dict, now: date
         why = suspicious(card | changes, card, entry)
         if why:
             review.append(f"`{key}` was not changed: {why}")
-        elif since < now and (source.provider != "openrouter" or now - since >= OPENROUTER_HOLD):
+        elif since < now and (source.provider != "openrouter" or now - since >= hold):
             ready[key] = changed_row(source, card, changes, entry, since, now)
     changing = [key for key in ready if key in waiting]
     if len(changing) > max(5, MAX_CHANGES * len(listed)):
@@ -426,7 +430,8 @@ def ending(catalog: Catalog, now: datetime) -> list[str]:
     return lines
 
 
-def build(documents: list[dict], state: dict, texts: dict[str, str | Exception], now: datetime, *, version: str) -> tuple[dict, dict, str]:
+def build(documents: list[dict], state: dict, texts: dict[str, str | Exception], now: datetime, *, version: str,
+          hold: timedelta = OPENROUTER_HOLD) -> tuple[dict, dict, str]:
     """(feed, next state, review text) from the cards, the last state and this run's pages."""
     state = json.loads(json.dumps(state)) if state.get("schema") == SCHEMA else {"schema": SCHEMA}
     automatic = state.setdefault("automatic", {})
@@ -447,7 +452,7 @@ def build(documents: list[dict], state: dict, texts: dict[str, str | Exception],
             seen.setdefault("failing_since", stamp(now))
             seen["error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
             continue
-        ready, lines = compare(source, page, catalog, state, now)
+        ready, lines = compare(source, page, catalog, state, now, hold)
         review += lines
         for key, row in ready.items():
             base = catalog.packaged_digest.get(key)
@@ -639,9 +644,9 @@ def main(argv: list[str] | None = None) -> int:
     documents = packaged(args.pricing)
     feed, new_state, review = build(documents, state, texts, now, version=__version__)
     if args.write_cards:
-        # One read is enough here: a person reviews the diff before it is committed.
-        if not state:
-            feed, new_state, review = build(documents, new_state, texts, now + timedelta(seconds=1), version=__version__)
+        # One read is enough here, OpenRouter's too: a person reviews the diff before it is committed.
+        feed, new_state, review = build(documents, new_state, texts, now + timedelta(seconds=1), version=__version__,
+                                        hold=timedelta(0))
         print("\n".join(write_cards(args.pricing, documents, new_state["automatic"], f"{now:%Y-%m-%d}")))
         print(review)
         return 0
