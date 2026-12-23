@@ -1,94 +1,284 @@
-# Troubleshooting & Diagnostics
+# Troubleshooting
 
-Start with **Diagnostics → Freshness** in the desktop app (or `burnrate doctor`) whenever a card looks stale, dimmed or empty.
+Find what you see on screen, then follow the steps. If nothing here fits, go to [Diagnosing stale or missing data](#diagnosing-stale-or-missing-data).
 
-## Diagnosing stale or missing data
+The word beside the refresh button in the title bar is a quick check. Select it to read everything again.
 
-### 1. Check the status pill & Diagnostics → Freshness
-
-- **Amber pill** (`MUSE WEEKLY HELD`, `TRAYCER FAILED`, `Local copy`): a source, quota meter or hub sync on *this* computer needs attention. Click it, or open **Sources & diagnostics** in the **…** menu.
-- **Diagnostics → Freshness** lists every collector, quota lane and hub sync target with last success, age, redacted error and one-click recovery (**Retry now**, **Open Sources**, **Restart service**). The same report is `GET http://127.0.0.1:17331/api/spend/freshness`, never proxied to a hub.
-- **Export safely:** **Copy diagnostics** or a redacted `.zip` support bundle; keys, emails, hub URLs and home paths are stripped and nothing is sent.
-- **Logs** in `%LOCALAPPDATA%\BURNRATE\logs\`: `dashboard.log` (API/scheduler, rotates at 5 MB × 3), `collector.log`, `watchdog.log`.
-
-### 2. Run `burnrate doctor`
-
-```powershell
-burnrate doctor
-```
-
-Read-only: it never creates or migrates `spend.db`, ingests, contacts providers or prints secrets. Run `burnrate init` first on a brand-new install. Redact local paths before pasting its output into an issue.
-
-| Check | Pass means |
+| It says | Meaning |
 | --- | --- |
-| Python | CPython 3.12 |
-| Imports | Runtime packages (`fastapi`, `uvicorn`, `yaml`, …) import |
-| tzdata | IANA data loads for `SPEND_TIMEZONE` |
-| Database | `spend.db` exists and read-only `PRAGMA integrity_check` returns `ok` |
-| Pricing | Packaged `pricing/*.yaml` cards load and validate |
-| Desktop assets | `wealthfront_ui.html` and bundled fonts exist |
-| Bind | Listener is `127.0.0.1:17331` (loopback only) |
-
-## Status legend
-
-| Status | Meaning | What to do |
-| --- | --- | --- |
-| `skipped` | Source did not run for a named reason (not installed, empty optional key) | Connect it in **Settings → Sources**, or ignore |
-| `failed` | Source ran and errored (message redacted) | Check path/permissions, network, or key type (OpenRouter needs a *management* key) |
-| `unavailable` | No trustworthy reading (missing file, expired/idle quota, experimental interface down) | Wait for the next completed turn or check the tool; the UI shows `—`, never `$0` |
-| `partial` | Some events priced, others unpriced or incomplete | Expand the card or run `python -m spend_app.pricing_audit` |
-| `success` | Events written or quota stored | — |
+| **Live** | The numbers are current. |
+| **Partial** | At least one limit has no current reading. |
+| **No data yet** | No usage has been recorded. |
+| **Cached** | Sync has a problem. You see the last numbers from your sync server. |
+| **Local copy** | Your sync server cannot be reached. You see only this computer. |
+| **Offline** or **Unavailable** | The numbers could not be loaded. |
+| **Sample data** | This window shows made-up numbers. |
 
 ## Common situations
 
 ### Empty HUD right after install
 
-Expected until a supported tool records a completed turn; opening an editor creates no events. Finish a turn, wait ~15 seconds while the tool is in use (up to 5 minutes after a day without use; Refresh reads every source at once), and confirm detection in **Settings → Sources**.
+**You see "No supported AI tool found on this PC".**
 
-### A meter is dimmed, held, or shows `—`
+1. Use your AI tool once on this PC and let it finish an answer. Opening it is not enough.
+2. Choose **Check again**.
+3. If the tool keeps its files in another folder, choose **Choose a folder**. [Where each tool keeps its files](providers.md#supported-sources-matrix)
+4. If the tool runs inside WSL, read [Tools inside WSL](#tools-inside-wsl-are-missing).
 
-- **Dimmed:** the newest poll returned no value, so the card holds its last valid reading (hover for the timestamp) until a fresh sample arrives, and flips to `—` once the window's reset passes.
-- **Claude Code missing:** meters read cached local plan usage (or Claude Desktop history / Traycer), never Claude's sign-in. Use Claude Code once to refresh its cache; a second profile (`~/.claude-work`) must be signed in and listed in **Settings → Sources**.
-- **Experimental lane down** (Antigravity RPC, Traycer CLI, Grok logs, Muse Code, OpenCode Go): each fails alone; the rest keeps running.
-- **Paired spoke shows `Local copy`:** the hub is slow or unreachable, so the spoke shows its cached hub snapshot (up to 5 minutes) while renewing, then local data, never another computer as `$0`.
+**The tools were found, but there are no numbers.** The first read takes about a minute, or longer with a lot of history. After that, a tool you are using is read every 15 seconds. A tool that was quiet for a day is read every 5 minutes. **Refresh** reads all of them at once.
 
-### Missing OpenRouter / OpenAI / Anthropic / DeepSeek data
+**A tool has numbers but no forecast.** See [How a forecast is made](native-app.md#pace-forecasts--desktop-notifications). It needs at least two readings of a limit that has a reset time.
 
-- **OpenRouter:** usage comes from Traycer `chat.db` without a key; the balance card needs a dedicated `OPENROUTER_MANAGEMENT_KEY`, not an inference key.
-- **DeepSeek:** needs an API key in **Settings → Sources** (balance only, USD; CNY-only is unavailable).
-- **OpenAI / Anthropic Admin:** optional org keys; an empty key records `skipped`, not an error.
-- **Cursor / Direct xAI / Requesty:** Cursor is retired (old rows backed up to `backups/pre-cursor-removal-*.db`, then removed); the others are not connected.
+### A tool is missing
+
+1. Open **Settings → Sources** and choose **Check again** under **Tools on this PC**.
+2. Read the badge beside the tool.
+
+| Badge | What to do |
+| --- | --- |
+| **Not found** or **Not installed** | Use the tool once on this PC. If its files are elsewhere, choose **Choose folder**. |
+| **No usage yet** | The folder exists, but no finished answer is in it. Use the tool once. |
+| **Folder gone** | The folder was moved or deleted. Choose **Configure** and pick the new one. |
+| **Failed** | The files could not be read. The row says why. Check that your account may read the folder. |
+| **Off** | It is not turned on, or you stopped tracking it. Choose **Configure** under **Usage & balance sources**, then **Check and use this folder**. |
+
+A folder on a network drive or a `\\server\share` path is refused. Choose the tool's own folder, not a whole drive or your home folder.
+
+A second account or profile is offered as a detected profile under its tool. Choose **Add**. [More about profiles](providers.md#more-than-one-account)
+
+### A limit is unknown, old or missing
+
+Limits come from the tool or its provider. If neither gives a current number, myBurnRate shows the last one with its age, or `—`. It does not guess.
+
+| Tool | What gives a fresh reading |
+| --- | --- |
+| Claude Code | Use Claude Code. The app reads the limit that Claude Code or Claude Desktop last saved, and never your Claude sign-in. Claude Code can go 30 minutes or more without saving a new one. |
+| Codex | Use Codex once. Its limit is in the session it saves. |
+| Grok Build | Use Grok Build once. A reading counts for 15 minutes. |
+| Z.AI | Check the Coding Plan key in OpenCode or ZCode. |
+| OpenCode Go | Sign in to OpenCode with the Console account that has Go. |
+| Muse Code | Sign in to Muse Code and use it. Meta reports the limits only for a few hours after you use it. |
+| Antigravity | Install or update the `agy` command and sign in to it. An `agy` without `usage --json` is too old. |
+
+Then check **Settings → Sources → Read limits with a saved sign-in**. The switch for that tool must be on.
+
+- **"Could not refresh limits. Showing the last known readings."** The app tries again by itself. Check your internet connection if it stays.
+- **"X is on an old reading."** The source has not given a new number for a while. The next use of the tool usually fixes it.
+- **A folder you chose yourself** gives usage only. A limit is read only from the tool's default folder or from an added profile.
+- **A limit your plan does not have** is not shown. Codex Pro and Business Premium have a weekly limit only. Claude Ultra has no 5-hour limit.
+
+### A price shows `—`
+
+**Unpriced** or `—` means the app has no price for that model, or the tool did not record enough about the tokens. It is never shown as zero.
+
+1. Select **Subtotal** beside the amount in **Spend**. It names the models.
+2. Choose **Refresh pricing**. The price list is updated a few times a day, and usage that waited for a price is then valued too.
+3. Still missing? [Report the model name](https://github.com/ExtraHighEffort/myBurnRate/issues). [What the value leaves out](pricing.md#what-the-value-leaves-out)
+
+A `+` after an amount means part of the usage has no price, so the real value is higher.
+
+### The background service will not start
+
+A small background service reads your tools. The window only shows what it finds.
+
+1. Choose **Restart service** in the red message.
+2. On the first start, or the first start after an update, wait. A large history can need several minutes. The window says **Updating your data** while it works.
+3. Restart the PC. This also ends an older copy of the service.
+4. Choose **Open logs folder**. On Windows it is `%LOCALAPPDATA%\BURNRATE\logs`. `desktop.log` is from the window. `dashboard.log` is from the service.
+5. [Get help](#get-help) and attach a support bundle.
+
+If it says **myBurnRate was updated — restart to continue**, choose **Quit now** and open the app again. If the message returns, an older copy of the app is being opened. [Going back to an older version](install.md#go-back-to-an-older-version) explains this.
+
+### The usage database was damaged
+
+The app checks its database when it starts. If the file is damaged, it repairs this by itself and tells you once.
+
+- **"myBurnRate restored the backup from …"** Your history is back up to that date, and newer usage is read again from your tools' files. Check your plans and prices in **Settings → Plans**.
+- **"There was no usable backup, so myBurnRate started a new one."** Your tools' files are read again, so history they still keep comes back. Enter your plans and prices again.
+
+The damaged file is kept in `backups\corrupt-<date>` in your data folder. **Show the file** opens that folder. Delete that folder when you no longer need it.
+
+If a restore was interrupted, for example by a power cut, start the same version again. Do not delete the `.restoring` or `.init.lock` files or anything in `backups`. The app uses them to finish the restore. If it cannot, keep the whole folder as it is and [get help](#get-help).
+
+### myBurnRate needs Microsoft Edge WebView2
+
+A Windows component is missing or too old. Choose **Get WebView2**, install it and open myBurnRate again. **Open the basic window** works without it, but shows no limits or forecasts. [More about WebView2](install.md#webview2)
+
+### Windows blocked the installer
+
+The installer is not code-signed yet. [Windows warnings](install.md#windows-warnings) explains SmartScreen and Smart App Control.
+
+### An update failed
+
+Nothing is installed unless every check passes. The version you have keeps working.
+
+| Message | What to do |
+| --- | --- |
+| **Could not reach GitHub** or **GitHub did not answer in time** | Check your connection and try again. |
+| **GitHub answered with HTTP status …** | Try again later. |
+| **The download was redirected somewhere unexpected** | Your version is too old to follow a new download address. Download the [latest installer](https://github.com/ExtraHighEffort/myBurnRate/releases/latest) once and run it. |
+| **not the expected size**, **checksum does not match** or **not signed by the same publisher** | The file was deleted and not run. Try once more. If it happens again, [report it](https://github.com/ExtraHighEffort/myBurnRate/issues). |
+| **Update checks are turned off on this computer** | `BURNRATE_NO_UPDATE_CHECK=1` is set. Remove it, or update by hand. |
+| **This copy updates through pip or git** | See [how to update your kind of installation](install.md#update-an-existing-installation). |
+| **Could not replace myBurnRate files because another process is using them** | Quit myBurnRate, [stop its background service](#stop-the-background-service) and try again. |
+
+Running a newer installer yourself always works as a second way.
 
 ### Port `17331` already in use
 
-Another myBurnRate process owns `127.0.0.1:17331`. Check:
+The service listens on `127.0.0.1:17331`. If another program has that port, the app uses a free one between 17332 and 17350. You do not have to do anything.
+
+You see **Another program is using port …** only if no port is free, or if you set the port yourself with `BURNRATE_PORT` or `--port`. A port you set is never changed for you. Close the other program or choose another port.
+
+To see which program has the port, run this in PowerShell.
 
 ```powershell
-Invoke-RestMethod http://127.0.0.1:17331/healthz
+Get-Process -Id (Get-NetTCPConnection -LocalPort 17331 -State Listen).OwningProcess
 ```
 
-`status: ok` means it is running (non-API paths return `404` JSON `REQ-404`). With the Windows scripts use `.\scripts\status-burnrate.ps1` and `.\scripts\stop-burnrate.ps1`, or stop the `BURNRATE Dashboard` scheduled task before restarting.
+To see whether it is myBurnRate, run `Invoke-RestMethod http://127.0.0.1:17331/healthz`. A `status` of `ok` means the service is running. The address has no web page, so a browser shows an error there.
+
+### Tools inside WSL are missing
+
+The Windows app reads the folders of your Windows account. It does not look inside WSL, and it refuses `\\wsl$` and `\\wsl.localhost` paths.
+
+- To see the usage by itself, install the [Python package](install.md#macos-and-linux) inside WSL. You get the basic window if your WSL can show graphical apps.
+- To see it together with your Windows usage, treat WSL as a second computer. Both then sync to [a server you run](self-hosting.md).
+
+### OpenRouter, DeepSeek, OpenAI or Anthropic data is missing
+
+- **OpenRouter balance** needs a *management* key. A normal API key is rejected.
+- **OpenRouter usage** comes from Traycer or OpenCode. The balance key does not add usage.
+- **DeepSeek balance** needs an API key and is shown only in US dollars. An account that reports only CNY shows no balance.
+- **OpenAI and Anthropic organization data** needs an organization *admin* key, which an owner creates. A ChatGPT or Claude subscription does not have one.
+- **"X rejected its API key"** means the key was changed or deleted. Choose **Update API key**.
+- **Cursor** is no longer read. **Direct xAI API** and **Requesty** usage is not supported.
+
+### Sync shows Local copy or keeps failing
+
+Your usage is safe on this computer and is sent when sync works again.
+
+- **"This computer was signed out of sync."** Choose **Sign in again**.
+- **"Could not reach …"** Check that the server and your VPN are running, then choose **Retry sync now**.
+- **Your sync server needs an update.** Update the server first. [Self-hosting](self-hosting.md)
+
+### No notifications appear
+
+1. Open **Settings → General → Windows notifications** and choose **Send a test**.
+2. If nothing appears, open Windows **Settings → System → Notifications**. Check that notifications are on and that Do not disturb is off. The app can be listed there as **Windows PowerShell**.
+3. Between 22:00 and 07:00 only a run-out within 2 hours is announced.
 
 ### Python version or pricing YAML load failure
 
-- **Python:** CPython **3.12** is required; recreate the venv with `py -3.12 -m venv .venv` and reinstall.
-- **Pricing YAML:** missing cards, non-HTTPS `source_url` or invalid `exactness` fail closed so spend is never invented. Reinstall or check `SPEND_PRICING_PATH`.
+This is about the Python package and source copies.
 
-## Advanced backfill (CLI-only)
+- **Python.** Version 3.12 is required. On Windows, create a new environment with `py -3.12 -m venv .venv` and install again. On macOS and Linux use `python3.12 -m venv`.
+- **Pricing YAML.** A price file that is missing or not valid stops the load, so that no price is invented. Install again, or check the folder in `SPEND_PRICING_PATH`.
 
-`burnrate backfill <source>` is a historical import, not needed for normal setup. Sources: `codex-local`, `claude-local`, `traycer-local`, `opencode-local`, `openai-admin`, `anthropic-admin`. A `failed` source writes a redacted reason and uses exit `2`; `partial` writes a reason and exits `0`; a missing key is a skip (exit `0`).
+## Diagnosing stale or missing data
+
+### In the app
+
+Open the **…** menu and choose **Sources & diagnostics**.
+
+- **Freshness** lists what is late, failed or old, with the reason and a button when there is a fix.
+- **Reading your tools** shows when each tool was last read and how many events came in during the last 24 hours.
+- **Limit checks** shows the last check of each limit and why it failed.
+- **What was counted?** shows seven days of usage on this computer. **Needs review** keeps only the sources with missing prices, incomplete usage or failed reads.
+- **Run health check & repair** checks the database, price list, service and backups.
+- **Export support bundle (.zip)** saves a file you can attach to a report. **Copy diagnostics**, in **Settings → General**, copies a short text version. Both leave out keys, email addresses, server addresses and your home path. Nothing is sent. Read them before you share them.
+
+### Run `burnrate doctor`
+
+This needs the Python package. The Windows installer does not add a `burnrate` command.
+
+```powershell
+burnrate doctor
+```
+
+It only reads. It does not contact a provider or print secrets. Remove local paths from its output before you post it.
+
+| Check | Pass means |
+| --- | --- |
+| Python | The version is 3.12 |
+| Imports | The required packages load |
+| tzdata | Time zone data loads |
+| Database | `spend.db` exists and passes its integrity check |
+| Pricing | The price files load |
+| Desktop assets | The window's files are there |
+| Bind | The service uses `127.0.0.1`, which only this computer can reach |
+
+### The logs
+
+They are in `%LOCALAPPDATA%\BURNRATE\logs` on Windows and `~/.local/share/BURNRATE/logs` on macOS and Linux.
+
+| File | From |
+| --- | --- |
+| `desktop.log` | The window |
+| `dashboard.log` | The background service |
+| `collector.log` | The part that reads your tools |
+| `watchdog.log` | The scheduled check that `install.ps1` adds to a source copy |
+
+## Status legend
+
+**Diagnostics** uses these words for each source.
+
+| Status | Meaning | What to do |
+| --- | --- | --- |
+| `success` | The last read worked | Nothing |
+| `partial` | Some usage has no price or is incomplete | Look under **Unpriced models** |
+| `skipped` | The source did not run, for example because the tool is not installed or no key is set | Nothing, unless you want that source |
+| `unavailable` | There was no reading you can trust | Use the tool once, then refresh |
+| `failed` | The read stopped with an error | Read the reason. Check the folder, the network or the key |
+
+## Stop the background service
+
+Closing the window, or choosing **Quit**, leaves the background service running so it can keep recording. Stop it before you copy or restore the database by hand.
+
+**Windows.** Choose **Quit** in the tray menu. Then open Task Manager, select **Details** and end every `BURNRATE.exe`. This PowerShell line does the same for every kind of installation.
+
+```powershell
+Stop-Process -Id (Get-Content "$env:LOCALAPPDATA\BURNRATE\run\burnrate.pid")
+```
+
+If you used `install.ps1` from a source copy, run `.\scripts\stop-burnrate.ps1` instead. Otherwise its scheduled task starts the service again.
+
+**macOS and Linux.** Close the window, then run this.
+
+```bash
+kill "$(cat ~/.local/share/BURNRATE/run/burnrate.pid)"
+```
+
+The service starts again when you open myBurnRate.
 
 ## Backup and restore
 
-If the tracker stopped during an automatic restore, leave the database, its `.restoring` and `.init.lock` files, and the `backups` folder together. Close any external SQLite viewer and start the same version again. The tracker checks the interrupted operation before opening the database for writes. If it cannot verify the files or find a required backup, keep the entire folder intact for recovery. Do not delete the marker or initialize a blank database in its place.
+The app makes a checked backup about once a day while it runs. It keeps the newest five in `%LOCALAPPDATA%\BURNRATE\backups`, or `~/.local/share/BURNRATE/backups` on macOS and Linux. Their names start with `auto-verified-`.
 
-- **Live online backup (recommended):** SQLite's online backup API (`spend_app.db.backup_database`) captures committed WAL writes without stopping the service. Docker hub: [self-hosting.md](self-hosting.md#back-up-the-running-hub).
-- **Manual copy:** stop myBurnRate completely, then copy `spend.db` with any `spend.db-wal` and `spend.db-shm` from `%LOCALAPPDATA%\BURNRATE`.
-- **Restore:** stop myBurnRate, replace those files, run `burnrate doctor`, restart.
+**Make your own backup**
 
-## What not to do
+1. [Stop the background service](#stop-the-background-service).
+2. Copy the whole `BURNRATE` data folder somewhere else. If you copy only the database, take `spend.db` together with `spend.db-wal` and `spend.db-shm` if they exist.
 
-- Do not curl Grafana, Prometheus or a tailnet hostname as a local health check.
-- Do not paste `.env`, API keys, raw provider JSON or prompts into public issues.
-- Do not enable Tailscale Funnel on myBurnRate ([self-hosting.md](self-hosting.md#with-tailscale-serve-instead-of-caddy)).
-- Do not read `≈` as a provider invoice, or `—` as `$0`.
+A key you typed into the app is in the Windows Credential Manager or your system's keychain. It is not in the backup.
+
+**Restore a backup**
+
+1. [Stop the background service](#stop-the-background-service).
+2. Move `spend.db`, `spend.db-wal` and `spend.db-shm` out of the data folder. Keep them until you are done. An old `-wal` file beside a restored database can damage it.
+3. Copy the backup into the data folder and name it `spend.db`.
+4. Open myBurnRate. It reads your tools' files again and adds what is missing.
+
+For a server you run, see [Back up the running hub](self-hosting.md#back-up-the-running-hub).
+
+## Advanced backfill (CLI-only)
+
+You do not need this for normal use. The app reads your existing history by itself. `burnrate backfill <source>` reads one source again from the command line.
+
+The sources are `codex-local`, `claude-local`, `traycer-local`, `opencode-local`, `openai-admin` and `anthropic-admin`. The exit code tells you how it went. A failed source prints its reason: exit `2`. A partial one prints a reason: exit `0`. A source without a key is skipped: exit `0`.
+
+## Get help
+
+[Open an issue](https://github.com/ExtraHighEffort/myBurnRate/issues) and say what you saw, your myBurnRate version and your Windows version. A support bundle helps.
+
+Do not post `.env` files, API keys, prompts or raw files from your tools. Report a security problem [privately](https://github.com/ExtraHighEffort/myBurnRate/security/advisories/new).
