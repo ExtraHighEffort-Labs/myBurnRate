@@ -184,12 +184,17 @@ report({ asks: asks(), rows: !!document.querySelector('.provider-row'), saves: s
     assert r == {"asks": False, "rows": True, "saves": []}
 
 
-def test_settings_and_overview_say_not_turned_on_instead_of_failed(tmp_path):
+@pytest.mark.parametrize(("why", "meter", "badge", "detail"), [
+    (WAITING, {"state": "waiting", "text": "Waiting for your OK", "detail": None, "fix": "Turn on the switch below to read this limit."},
+     "Not turned on", "Not turned on yet. Uses the saved Muse Code session"),
+    ("Turned off. Switch it on in Settings → Sources.", {"state": "off", "text": "Turned off", "detail": None, "fix": None},
+     "Turned off", "Uses the saved Muse Code session"),
+], ids=["no-answer-yet", "said-no"])
+def test_settings_and_overview_say_not_turned_on_instead_of_failed(tmp_path, why, meter, badge, detail):
     usage = demo_report()
-    shown = {**usage["providers"][0], "key": "muse", "name": "Muse Code", "windows": [], "urgency": None, "quotaNote": WAITING}
+    shown = {**usage["providers"][0], "key": "muse", "name": "Muse Code", "windows": [], "urgency": None, "quotaNote": why}
     usage["providers"] = [shown]
-    lane = {"key": "muse", "name": "Muse Code", "tool": "muse", "usage": {"state": "ok", "text": "Read today"}, "consent": "muse",
-            "meter": {"state": "waiting", "text": "Waiting for your OK", "detail": None, "fix": "Turn on the switch below to read this limit."}}
+    lane = {"key": "muse", "name": "Muse Code", "tool": "muse", "usage": {"state": "ok", "text": "Read today"}, "consent": "muse", "meter": meter}
     r = show(tmp_path, """
 await until(() => document.querySelector('.provider-row'));
 const row = document.querySelector('.provider-row');
@@ -207,10 +212,24 @@ out.detail = lane.querySelector('.h11-consent-detail').textContent;
 lane.querySelector('[data-consent-key]').click();
 await wait(80);
 report({ ...out, saves: saves(), on: document.querySelector('.h11-scan-row [data-consent-key]').getAttribute('aria-checked') });
-""", scan(found=("muse",), lanes=[lane]), usage=usage, completed=True)
+""", scan(found=("muse",), off=() if why == WAITING else ("muse",), lanes=[lane]), usage=usage, completed=True)
     assert r["reading"] == "Not on" and r["fits"] is True
     assert r["spoken"].startswith("Muse Code, Not turned on")
     assert r["overview"] == "No limits to show yet Muse Code is not turned on. Open Sources"
-    assert r["tab"] == "sources" and r["badge"] == "Not turned on" and r["attention"] is False
-    assert r["limit"] == "Waiting for your OK" and r["detail"].startswith("Not turned on yet. Uses the saved Muse Code session")
+    assert r["tab"] == "sources" and r["badge"] == badge and r["attention"] is False
+    assert r["limit"] == meter["text"] and r["detail"].startswith(detail)
     assert r["saves"] == [{"muse": True}] and r["on"] == "true"
+
+
+def test_overview_waits_only_for_tools_that_can_report(tmp_path):
+    usage = demo_report()
+    first = {**usage["providers"][0], "windows": [], "urgency": None}
+    usage["providers"] = [{**first, "key": "muse", "name": "Muse Code", "quotaNote": "Turned off. Switch it on in Settings → Sources."},
+                          {**first, "key": "antigravity", "name": "Antigravity", "quotaNote": WAITING},
+                          {**first, "key": "grok", "name": "Grok Build", "quotaNote": "No reading yet."}]
+    r = show(tmp_path, """
+await until(() => document.querySelectorAll('.provider-row').length === 3);
+report({ then: document.getElementById('ovThen').textContent, readings: [...document.querySelectorAll('.provider-row .reading')].map(el => el.textContent) });
+""", scan(off=("muse",)), usage=usage, completed=True)
+    assert r["then"] == "They appear after Grok Build reports one. Add a source"
+    assert sorted(r["readings"]) == ["Not on", "Not on", "—"]

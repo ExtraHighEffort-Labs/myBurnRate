@@ -325,7 +325,7 @@ function onboardingToolRowHtml(t) {
   const limits = t.active ? (scan?.lanes || []).filter(showsUsage) : [];
   const limitLines = limits.map(row => {
     const meter = row.meter || {};
-    const text = ["ok", "held"].includes(meter.state) ? meter.text : meter.fix || meter.detail || "No reading yet";
+    const text = ["ok", "held", "off"].includes(meter.state) ? meter.text : meter.fix || meter.detail || "No reading yet";
     return `<div class="source-meta">${esc(limits.length > 1 ? `${row.name} limit` : "Limit")}: ${esc(text)}</div>`;
   }).join("");
   return `

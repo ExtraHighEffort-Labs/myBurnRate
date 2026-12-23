@@ -4,6 +4,7 @@ const H11_METER_BADGES = {
   held: ["Old reading", "warn"],
   unavailable: ["No limit reading", "warn"],
   waiting: ["Not turned on", ""],
+  off: ["Turned off", ""],
   reading: ["Reading now", ""],
   idle: ["Not used recently", ""]
 };
@@ -75,7 +76,7 @@ function h11ScanBodyHtml(scan, prefix) {
     const meter = row.meter || {};
     const usage = row.usage || {};
     const badge = H11_METER_BADGES[meter.state] || [String(meter.state || "Unknown"), ""];
-    const attention = meter.state && !["ok", "idle", "waiting", "reading"].includes(meter.state);
+    const attention = meter.state && !["ok", "idle", "waiting", "off", "reading"].includes(meter.state);
     const consentInfo = row.consent ? consentList.find(item => item.key === row.consent) : null;
     if (consentInfo && consentInfo.key) renderedConsent.add(consentInfo.key);
     return `

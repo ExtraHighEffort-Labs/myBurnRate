@@ -658,6 +658,25 @@ def test_an_updated_installation_has_no_go_card_when_go_is_off(settings, monkeyp
         assert connection.execute("SELECT COUNT(*) FROM quotas").fetchone()[0] == 0
 
 
+def test_a_no_is_an_answer_and_not_a_fault(new_installation, settings, monkeypatch, tmp_path):
+    lanes = ("opencode", "opencode-go", "muse", "antigravity")
+    (tmp_path / "opencode").mkdir()
+    (tmp_path / "opencode" / "opencode.db").touch()
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    for name in SOURCE_SWITCHES:
+        monkeypatch.setenv(name, "0")
+    poll(settings, *lanes)
+
+    def meters() -> list[dict]:
+        return [row["meter"] for row in setup_checks.lane_rows(settings, [])["lanes"] if row["key"] in lanes]
+
+    assert meters() == [{"state": "off", "text": "Turned off", "detail": None, "fix": None}] * 4
+    # Turned on again, the old answer does not stay until the next check.
+    for name in SOURCE_SWITCHES:
+        monkeypatch.setenv(name, "1")
+    assert [meter["state"] for meter in meters()] == ["reading"] * 4
+
+
 # ---------------------------------------------------------------- several computers
 
 READ_BY_A = {"opencode": "5h", "opencode-go": "weekly", "muse": "5h", "antigravity": "gemini-5h"}

@@ -62,7 +62,7 @@ Limits come from the tool or its provider. If neither gives a current number, my
 
 Then look at the tool's switch in **Settings → Sources**. It must be on for Z.AI, OpenCode Go, Muse Code and Antigravity.
 
-- **"Not on"**, **"Not turned on"** or **"Waiting for your OK"** is not a fault. This limit needs a sign-in or command of another tool, and nobody has said yes yet. Turn on the switch if you want it. On macOS and Linux, set [the variable](configuration.md#limits-and-accounts) to `1`.
+- **"Not on"**, **"Not turned on"**, **"Turned off"** or **"Waiting for your OK"** is not a fault. This limit needs a sign-in or command of another tool, and nobody has said yes yet or someone said no. Turn on the switch if you want it. On macOS and Linux, set [the variable](configuration.md#limits-and-accounts) to `1`.
 - **"Could not refresh limits. Showing the last known readings."** The app tries again by itself. Check your internet connection if it stays.
 - **"X is on an old reading."** The source has not given a new number for a while. The next use of the tool usually fixes it.
 - **A folder you chose yourself** gives usage only. A limit is read only from the tool's default folder or from an added profile.

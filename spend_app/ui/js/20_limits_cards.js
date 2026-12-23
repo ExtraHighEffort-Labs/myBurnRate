@@ -104,9 +104,9 @@ function headlineLimit(infos, prov) {
   return named || measured.reduce((a, b) => (b.rem < a.rem ? b : a));
 }
 
-/* A plan check nobody has said yes to has not failed. The service's own line says where to turn it on. */
+/* A plan check nobody has said yes to, or somebody has said no to, has not failed. The service's own line says where to turn it on. */
 const NOT_ON = "Not on";
-const unreadHead = why => /^Waiting for your OK\b/.test(String(why || "")) ? NOT_ON : "—";
+const unreadHead = why => /^(Waiting for your OK|Turned off)\b/.test(String(why || "")) ? NOT_ON : "—";
 
 /* What a tool has left in a few words, and for a tool without limits the line that explains it. */
 function cardSummary(prov, windows) {

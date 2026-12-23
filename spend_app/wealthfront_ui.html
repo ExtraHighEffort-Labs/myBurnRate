@@ -6289,9 +6289,9 @@ function headlineLimit(infos, prov) {
   return named || measured.reduce((a, b) => (b.rem < a.rem ? b : a));
 }
 
-/* A plan check nobody has said yes to has not failed. The service's own line says where to turn it on. */
+/* A plan check nobody has said yes to, or somebody has said no to, has not failed. The service's own line says where to turn it on. */
 const NOT_ON = "Not on";
-const unreadHead = why => /^Waiting for your OK\b/.test(String(why || "")) ? NOT_ON : "—";
+const unreadHead = why => /^(Waiting for your OK|Turned off)\b/.test(String(why || "")) ? NOT_ON : "—";
 
 /* What a tool has left in a few words, and for a tool without limits the line that explains it. */
 function cardSummary(prov, windows) {
@@ -7423,9 +7423,11 @@ function paintOverview() {
     if (forecast.tools.some(t => t.readable)) sayOverview("No plan limits to forecast", "Balances and usage are listed below.", "list");
     else if (state.report?.quotaStatus === "unavailable") sayOverview("No limits right now", "Your usage is still being recorded.", "list");
     else {
-      const names = forecast.tools.slice(0, 2).map(t => t.label);
-      if (names.length && forecast.tools.every(t => t.left === NOT_ON)) sayOverview("No limits to show yet", `${esc(forecast.tools.length > 2 ? "These plan checks are" : names.join(" and ") + (names.length > 1 ? " are" : " is"))} not turned on. <button type="button" class="link-btn" data-do="add-source">Open Sources</button>`, "list");
-      else sayOverview("No limits to show yet", `They appear after ${esc(forecast.tools.length > 2 ? "a tool" : names.join(" or "))} reports one. <button type="button" class="link-btn" data-do="add-source">Add a source</button>`, "list");
+      // One that is not turned on will not report a limit, so only the others are worth waiting for.
+      const due = forecast.tools.filter(t => t.left !== NOT_ON);
+      const names = (due.length ? due : forecast.tools).map(t => t.label);
+      if (names.length && !due.length) sayOverview("No limits to show yet", `${esc(names.length > 2 ? "These plan checks are" : names.join(" and ") + (names.length > 1 ? " are" : " is"))} not turned on. <button type="button" class="link-btn" data-do="add-source">Open Sources</button>`, "list");
+      else sayOverview("No limits to show yet", `They appear after ${esc(names.length > 2 ? "a tool" : names.join(" or "))} reports one. <button type="button" class="link-btn" data-do="add-source">Add a source</button>`, "list");
     }
   }
   paintAlerts();
@@ -9632,7 +9634,7 @@ function onboardingToolRowHtml(t) {
   const limits = t.active ? (scan?.lanes || []).filter(showsUsage) : [];
   const limitLines = limits.map(row => {
     const meter = row.meter || {};
-    const text = ["ok", "held"].includes(meter.state) ? meter.text : meter.fix || meter.detail || "No reading yet";
+    const text = ["ok", "held", "off"].includes(meter.state) ? meter.text : meter.fix || meter.detail || "No reading yet";
     return `<div class="source-meta">${esc(limits.length > 1 ? `${row.name} limit` : "Limit")}: ${esc(text)}</div>`;
   }).join("");
   return `
@@ -14805,6 +14807,7 @@ const H11_METER_BADGES = {
   held: ["Old reading", "warn"],
   unavailable: ["No limit reading", "warn"],
   waiting: ["Not turned on", ""],
+  off: ["Turned off", ""],
   reading: ["Reading now", ""],
   idle: ["Not used recently", ""]
 };
@@ -14876,7 +14879,7 @@ function h11ScanBodyHtml(scan, prefix) {
     const meter = row.meter || {};
     const usage = row.usage || {};
     const badge = H11_METER_BADGES[meter.state] || [String(meter.state || "Unknown"), ""];
-    const attention = meter.state && !["ok", "idle", "waiting", "reading"].includes(meter.state);
+    const attention = meter.state && !["ok", "idle", "waiting", "off", "reading"].includes(meter.state);
     const consentInfo = row.consent ? consentList.find(item => item.key === row.consent) : null;
     if (consentInfo && consentInfo.key) renderedConsent.add(consentInfo.key);
     return `

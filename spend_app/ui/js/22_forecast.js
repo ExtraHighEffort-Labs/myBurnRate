@@ -557,9 +557,11 @@ function paintOverview() {
     if (forecast.tools.some(t => t.readable)) sayOverview("No plan limits to forecast", "Balances and usage are listed below.", "list");
     else if (state.report?.quotaStatus === "unavailable") sayOverview("No limits right now", "Your usage is still being recorded.", "list");
     else {
-      const names = forecast.tools.slice(0, 2).map(t => t.label);
-      if (names.length && forecast.tools.every(t => t.left === NOT_ON)) sayOverview("No limits to show yet", `${esc(forecast.tools.length > 2 ? "These plan checks are" : names.join(" and ") + (names.length > 1 ? " are" : " is"))} not turned on. <button type="button" class="link-btn" data-do="add-source">Open Sources</button>`, "list");
-      else sayOverview("No limits to show yet", `They appear after ${esc(forecast.tools.length > 2 ? "a tool" : names.join(" or "))} reports one. <button type="button" class="link-btn" data-do="add-source">Add a source</button>`, "list");
+      // One that is not turned on will not report a limit, so only the others are worth waiting for.
+      const due = forecast.tools.filter(t => t.left !== NOT_ON);
+      const names = (due.length ? due : forecast.tools).map(t => t.label);
+      if (names.length && !due.length) sayOverview("No limits to show yet", `${esc(names.length > 2 ? "These plan checks are" : names.join(" and ") + (names.length > 1 ? " are" : " is"))} not turned on. <button type="button" class="link-btn" data-do="add-source">Open Sources</button>`, "list");
+      else sayOverview("No limits to show yet", `They appear after ${esc(names.length > 2 ? "a tool" : names.join(" or "))} reports one. <button type="button" class="link-btn" data-do="add-source">Add a source</button>`, "list");
     }
   }
   paintAlerts();

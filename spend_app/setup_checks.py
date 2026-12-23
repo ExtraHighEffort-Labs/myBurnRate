@@ -330,6 +330,9 @@ def _meter(lane: str, rows: list[dict], now: datetime, consent_on: bool | None, 
         return {"state": "ok", "text": value, "detail": None, "fix": None}
     if waiting:
         return {"state": "waiting", "text": "Waiting for your OK", "detail": None, "fix": hint}
+    if consent_on is False:
+        # The person's own answer, so there is nothing to put right.
+        return {"state": "off", "text": "Turned off", "detail": None, "fix": None}
     reason = next((str(row["label"]).split(REASON_SEPARATOR, 1)[1] for row in rows
                    if row["unit"] == "unavailable" and REASON_SEPARATOR in str(row["label"])), None)
     if consent_on and any(not_turned_on(row) for row in rows):
