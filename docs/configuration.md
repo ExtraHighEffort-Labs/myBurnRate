@@ -15,7 +15,7 @@ burnrate sync --token-file <path> [--once]           # Push local usage (or set 
 burnrate machines list
 burnrate machines revoke --id <machine_id>
 burnrate machines delete-data --id <id> --confirm <id> [--keep-backup]
-burnrate hub update --ssh <host> --tag vX.Y.Z [--require-host-preflight] [--dry-run]
+burnrate hub update --ssh <host> --tag vX.Y.Z [--preflight <path>] [--require-host-preflight] [--dry-run]
 burnrate hub create-owner <email>
 burnrate hub reset-password <email>
 burnrate hub delete-owner <email> --yes
@@ -44,10 +44,11 @@ All optional keys are empty by default (copy `.env.example` to `.env` if needed;
 | `ANTHROPIC_ADMIN_KEY` | Anthropic organization usage & cost reporting |
 | `OPENROUTER_MANAGEMENT_KEY` | OpenRouter credits balance (dedicated management key, not inference key) |
 | `DEEPSEEK_BALANCE_KEY` | DeepSeek USD balance key (prefer connecting in **Settings → Sources**) |
-| `BURNRATE_ENABLE_ZAI_QUOTA` | Default-on Z.AI quota meter (`0` disables in desktop & CLI) |
+| `BURNRATE_ENABLE_ZAI_QUOTA` | Default-on Z.AI quota meter (`0` disables in desktop & CLI). Turning ZCode off in Sources does not stop it; this switch does |
 | `BURNRATE_ENABLE_OPENCODE_GO_QUOTA` | Default-on OpenCode Go quota meter (`0` disables) |
 | `BURNRATE_ENABLE_MUSE_QUOTA` | Default-on Muse Code quota meter (`0` disables) |
-| `BURNRATE_ENABLE_TRAYCER_CLI` | Set `0` to disable local `traycer.exe` spawns |
+| `BURNRATE_ENABLE_AGY_QUOTA` | Default-on Antigravity limits from `agy usage`, run about every 5 minutes (`0` never starts `agy`; the limits then come from the Antigravity app while it is open) |
+| `BURNRATE_ENABLE_TRAYCER_CLI` | Default-on Traycer command for Claude and Grok limits and running agents (`0` never starts it) |
 | `BURNRATE_ENABLE_CLAUDE_STATUSLINE` | Set `1` to read Claude Code status-line snapshots instead of cached plan files |
 | `BURNRATE_CLAUDE_ACCOUNT_DIRS` / `BURNRATE_CLAUDE_HARNESS_DIRS` | Extra Claude profile / harness roots (`;`-separated on Windows) |
 | `BURNRATE_OPENCODE_PROFILE_DIRS` | Extra OpenCode profile roots (`;`-separated on Windows) |
@@ -55,7 +56,7 @@ All optional keys are empty by default (copy `.env.example` to `.env` if needed;
 | `BURNRATE_NO_UPDATE_CHECK` | Set `1` to disable automatic and manual GitHub update checks |
 | `BURNRATE_WEBVIEW_LOW_MEMORY` | Set `0` to opt out of WebView2 low-memory browser flags and native memory management for hidden windows |
 | `BURNRATE_WEBVIEW_GPU` | Set `1` before opening the desktop to keep WebView2’s graphics acceleration defaults. The standard low-memory mode uses software rendering to save RAM. Existing graphics switches take precedence. |
-| `BURNRATE_HIDE_LOCAL_TITLES` | Set `1` to store fixed tool labels instead of session titles in local `agent_runs` |
+| `BURNRATE_HIDE_LOCAL_TITLES` | Set `1` to store only fixed tool labels in local `agent_runs`. By default a session keeps its name only when you typed it yourself in Grok Build (`/rename`) or Traycer |
 | `BURNRATE_HUB_URL` | Hub origin override (takes precedence over build-time `spend_app/_build_config.py`) |
 | `BURNRATE_CENTRAL_SERVER` | Set `1` to run as a self-hosted central hub |
 | `BURNRATE_SETUP_TOKEN` | One-time token authorizing first-owner registration on a self-hosted hub |
@@ -64,6 +65,7 @@ All optional keys are empty by default (copy `.env.example` to `.env` if needed;
 | `BURNRATE_TRUSTED_PROXIES` | Comma-separated proxy IPs/CIDRs trusted for `X-Forwarded-For` / `X-Forwarded-Proto` (default `127.0.0.1,::1`; wildcards rejected; `none` disables) |
 | `BURNRATE_ALLOWED_HOSTS` / `BURNRATE_ALLOWED_ORIGINS` | Exact external hostnames / origins permitted behind a reverse proxy |
 | `BURNRATE_HUB_SSH` / `BURNRATE_HUB_PATH` / `BURNRATE_HUB_SERVICE` / `BURNRATE_HUB_BRANCH` | Defaults for `burnrate hub update` |
+| `BURNRATE_HUB_PREFLIGHT` | Full path, on the hub, of your own check. `burnrate hub update` runs it with `sudo` and stops before the restart if it is missing or fails (no default) |
 | `BURNRATE_REQUIRE_SIGNED_NATIVE` / `BURNRATE_NATIVE_THUMBPRINTS` | Require Authenticode-signed desktop launches matching pinned SHA-1 thumbprints |
 
 ## Hub address resolution & remote access

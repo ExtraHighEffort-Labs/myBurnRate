@@ -248,6 +248,11 @@ def test_build_native_writes_and_cleans_build_config_on_success_and_error(
     monkeypatch.setattr(shutil, "copy2", lambda src, dst: None)
     monkeypatch.setattr(shutil, "make_archive", lambda base_name, fmt, **kw: f"{base_name}.{fmt}")
     monkeypatch.setenv("BURNRATE_BUILTIN_HUB_URL", "HTTPS://NativeHub.Example:8449/")
+    monkeypatch.syspath_prepend(str(ROOT / "packaging"))
+    import third_party_licenses
+
+    written: list[Path] = []
+    monkeypatch.setattr(third_party_licenses, "write", lambda work, output, version: written.append(output))
 
     seen_during_pyinstaller: list[str] = []
 
@@ -264,9 +269,20 @@ def test_build_native_writes_and_cleans_build_config_on_success_and_error(
     rc = build_native.main([])
     assert rc == 0
     assert len(seen_during_pyinstaller) == 1
+    assert written == [fake_build_dir / "native" / "BURNRATE" / "THIRD_PARTY_LICENSES.txt"]
     assert "BUILTIN_HUB_URL = 'https://nativehub.example:8449'" in seen_during_pyinstaller[0]
     assert not fake_generated.exists()
     assert not checkout_build_config.exists()
+
+    # A bundled package without a licence text stops the build before anything is packaged.
+    def no_text(*_args):
+        raise third_party_licenses.LicenseError("example 1.0 has no licence text")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(third_party_licenses, "write", no_text)
+        patch.setattr(shutil, "make_archive", lambda *a, **k: pytest.fail("packaged without licences"))
+        assert build_native.main([]) == 1
+    assert not fake_generated.exists()
 
     # Failure during PyInstaller must still remove GENERATED_BUILD_CONFIG in finally.
     seen_before_fail: list[bool] = []

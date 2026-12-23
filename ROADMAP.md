@@ -29,4 +29,4 @@ These are topics for discussion, without committed delivery dates.
 | Provider coverage | A missing tool or model, its public documentation and a small synthetic example |
 | Installation | The operating system, installation method and first step that felt unclear |
 
-[Suggest a feature](https://github.com/ExtraHighEffort/myBurnRate/issues/new?template=feature_request.yml) or [report a bug](https://github.com/ExtraHighEffort/myBurnRate/issues/new?template=bug_report.md). Please leave out private paths, account details and real usage logs.
+[Suggest a feature](https://github.com/ExtraHighEffort/myBurnRate/issues/new?template=feature_request.yml) or [report a bug](https://github.com/ExtraHighEffort/myBurnRate/issues/new?template=bug_report.yml). Please leave out private paths, account details and real usage logs.

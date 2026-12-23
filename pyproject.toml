@@ -1,16 +1,17 @@
 [build-system]
-requires = ["hatchling>=1.25"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
 name = "burnrate"
 version = "0.6.42"
-description = "A compact native AI usage tracker with API-equivalent pricing and multi-computer sync."
+description = "See when AI coding plans run out and what each project would cost at API rates. Local-first."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
-license = { text = "Apache-2.0" }
-authors = [{ name = "BURNRATE contributors" }]
-keywords = ["ai", "claude-code", "codex", "opencode", "token-usage", "cost", "quota", "hud", "local-first"]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "spend_app/fonts/OFL.txt"]
+authors = [{ name = "ExtraHighEffort and myBurnRate contributors" }]
+keywords = ["ai", "claude-code", "codex", "opencode", "grok", "copilot", "token-usage", "rate-limits", "usage-limits", "cost-tracking", "local-first"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Environment :: Console",
@@ -18,11 +19,14 @@ classifiers = [
   "Environment :: Win32 (MS Windows)",
   "Framework :: FastAPI",
   "Intended Audience :: Developers",
-  "License :: OSI Approved :: Apache Software License",
   "Operating System :: MacOS",
   "Operating System :: Microsoft :: Windows",
   "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.12",
+  "Topic :: Office/Business :: Financial",
+  "Topic :: Software Development",
   "Topic :: System :: Monitoring",
 ]
 dependencies = [
@@ -40,6 +44,13 @@ dependencies = [
   "keyring>=25,<26",
   "pywebview>=5.0,<7; sys_platform == 'win32'",
 ]
+
+[project.urls]
+Homepage = "https://extrahigheffort-labs.github.io/myburnrate/"
+Documentation = "https://github.com/ExtraHighEffort/myBurnRate/tree/prod/docs"
+Repository = "https://github.com/ExtraHighEffort/myBurnRate"
+Issues = "https://github.com/ExtraHighEffort/myBurnRate/issues"
+Changelog = "https://github.com/ExtraHighEffort/myBurnRate/blob/prod/CHANGELOG.md"
 
 [tool.uv]
 constraint-dependencies = [

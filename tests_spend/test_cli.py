@@ -187,7 +187,6 @@ def test_cli_prog_name_is_burnrate(monkeypatch, capsys) -> None:
     assert "doctor" in out
     assert "serve" in out
     assert "subscription" in out
-    assert "vehicledesk-spend" not in out
 
 
 def test_python_m_spend_app_uses_cli_main() -> None:

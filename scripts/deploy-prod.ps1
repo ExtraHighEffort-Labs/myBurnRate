@@ -6,6 +6,7 @@ Fast, safe one-command production release & deploy pipeline for BURNRATE.
 With -PrepareCandidate, build and pin the reviewed release-branch image before
 opening a pull request. After the PR is merged and the owner pushes the signed
 version tag, run again to verify the release and optionally deploy it.
+A Git-checkout hub also needs BURNRATE_HUB_PREFLIGHT (see docs/self-hosting.md).
 #>
 [CmdletBinding()]
 param(
@@ -17,8 +18,8 @@ param(
     [switch]$SkipLocalChecks,
     [switch]$NoPublish,
     [switch]$DeployHub,
-    [ValidatePattern('^[\w.-]+$')]
-    [string]$HubHost = "tk-server",
+    [ValidatePattern('^[\w.-]*$')]
+    [string]$HubHost = "",
     [ValidatePattern('^(?:/[\w./-]+)?$')]
     [string]$HubComposeDir = "",
     [switch]$UpdateDesktop
@@ -26,6 +27,10 @@ param(
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
+
+if ($DeployHub -and -not $HubHost) {
+    throw "-DeployHub needs -HubHost: the ssh host or alias of your hub."
+}
 
 function Step([string]$Msg) {
     Write-Host "`n==> $Msg" -ForegroundColor Cyan
@@ -175,8 +180,10 @@ try {
                 "--signer-workflow", "ExtraHighEffort/myBurnRate/.github/workflows/hub-image.yml",
                 "--source-ref", "refs/tags/$tag", "--source-digest", $expectedCommit)
             $verify = ('sudo git -C /opt/burnrate fetch --no-tags origin refs/tags/{0}:refs/tags/{0} && sudo git -C /opt/burnrate -c gpg.ssh.allowedSignersFile=/etc/burnrate/release-allowed-signers -c gpg.minTrustLevel=fully verify-tag refs/tags/{0} && test "$(sudo git -C /opt/burnrate rev-parse --verify refs/tags/{0}^{{commit}})" = {1}' -f $tag,$expectedCommit)
-            # Only migrate the current or pinned historical namespace. Validate
-            # owners before any in-place edit and keep the destination fixed.
+            # Images before 0.6.40 were published under an earlier account name; the hash
+            # below is its SHA-256. Only that namespace and the current one may be
+            # replaced, and the new image always comes from the current account. Validate
+            # owners before any in-place edit.
             $pinCompose = @'
 owners=$(sed -nE 's#^.*ghcr[.]io/([a-z0-9-]+)/myburnrate-hub:.*#\1#p' compose.yaml | sort -u)
 test -n "$owners" || exit 1

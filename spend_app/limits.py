@@ -40,7 +40,7 @@ from spend_app.adapters.local_common import sqlite_read_only, folder_name
 from spend_app.adapters.traycer_local import projection_index, settings_candidates
 from spend_app.connection_paths import source_files as _DEFAULT_CP_SOURCE_FILES
 from spend_app.db import connect
-from spend_app.integration_policy import authorize, identity_headers
+from spend_app.integration_policy import PolicyDenied, authorize, identity_headers, require
 from spend_app.platform_paths import app_support_dir, process_command_lines
 from spend_app.platform_paths import executable as platform_executable
 
@@ -366,6 +366,9 @@ def _antigravity_from_quota_result(payload: dict) -> dict:
 ANTIGRAVITY_UPDATE_DETAIL = "Update the Antigravity CLI (agy) to see quota here."
 ANTIGRAVITY_SIGNIN_DETAIL = "Sign in to the Antigravity CLI (agy) to see quota here."
 ANTIGRAVITY_TRANSIENT_DETAIL = "Antigravity quota is temporarily unavailable."
+ANTIGRAVITY_OFF_DETAIL = (
+    "Reading Antigravity limits with agy is turned off. Switch it on in Settings → Sources, or open Antigravity."
+)
 ANTIGRAVITY_CLI_TIMEOUT_SECONDS = 45.0
 ANTIGRAVITY_CLI_PROBE_TIMEOUT_SECONDS = 10.0
 # Each usage probe starts a language server, so probes are rare: the poller
@@ -386,6 +389,11 @@ def _reset_antigravity_quota_state() -> None:
         _AGY_PROBE_CACHE.clear()
         _ANTIGRAVITY_LAST_RESULT = None
         _ANTIGRAVITY_LAST_PROBE_MONO = 0.0
+
+
+def agy_quota_enabled() -> bool:
+    """Whether BURNRATE may start the ``agy`` command (default: on)."""
+    return authorize("antigravity_cli")[0]
 
 
 def _agy_usable(path: Path) -> bool:
@@ -507,7 +515,9 @@ def _run_agy(
     command: tuple[str, ...], args: list[str], *, timeout: float
 ) -> tuple[int | None, bytes, bytes, bool]:
     """Run one agy command safely. Returns (exit code, stdout, stderr,
-    timed out). Raw output is never logged or stored by the caller."""
+    timed out). Raw output is never logged or stored by the caller.
+    Every agy process starts here, so the switch is checked here."""
+    require("antigravity_cli")
     try:
         process = subprocess.Popen(
             [*command, *args],
@@ -692,22 +702,26 @@ def _antigravity_failure(status: str, detail: str) -> dict:
 
 
 def _antigravity_limits_probe() -> dict:
-    state = "unsupported"
-    command = _resolve_agy_cli()
-    if command is not None:
-        state, windows = _antigravity_cli_windows(
-            command, timeout=ANTIGRAVITY_CLI_TIMEOUT_SECONDS
-        )
-        if state == "exact":
-            return {
-                "key": "antigravity",
-                "name": "Antigravity",
-                "plan": "Google AI",
-                "status": "exact",
-                "observedAt": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
-                "windows": windows,
-                "detail": "Antigravity account quota from the official CLI (agy usage).",
-            }
+    state, windows = "unsupported", []
+    try:
+        require("antigravity_cli")
+        command = _resolve_agy_cli()
+        if command is not None:
+            state, windows = _antigravity_cli_windows(
+                command, timeout=ANTIGRAVITY_CLI_TIMEOUT_SECONDS
+            )
+    except PolicyDenied:
+        state = "off"
+    if state == "exact":
+        return {
+            "key": "antigravity",
+            "name": "Antigravity",
+            "plan": "Google AI",
+            "status": "exact",
+            "observedAt": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+            "windows": windows,
+            "detail": "Antigravity account quota from the official CLI (agy usage).",
+        }
     # Cheap fallback: the localhost RPC reads no process and spawns none.
     # Its failure never decides the note — the CLI state above does.
     try:
@@ -716,6 +730,8 @@ def _antigravity_limits_probe() -> dict:
         )
     except Exception:
         pass
+    if state == "off":
+        return _antigravity_failure("unavailable", ANTIGRAVITY_OFF_DETAIL)
     if state == "signin":
         return _antigravity_failure("unavailable", ANTIGRAVITY_SIGNIN_DETAIL)
     if state == "transient":
@@ -728,6 +744,9 @@ def _antigravity_limits_uncached() -> dict:
     often callers ask (the poller additionally caches for 5 minutes; this
     floor is what a manual Refresh hits)."""
     global _ANTIGRAVITY_LAST_RESULT, _ANTIGRAVITY_LAST_PROBE_MONO
+    if not agy_quota_enabled():
+        # Nothing is started, so there is no probe to space out or reading to reuse.
+        return _antigravity_limits_probe()
     with _ANTIGRAVITY_PROBE_LOCK:
         if (
             _ANTIGRAVITY_LAST_RESULT is not None
@@ -1668,6 +1687,8 @@ def reset_traycer_profile_breaker() -> None:
 
 
 def _traycer_profile_rate_limits(harness: str) -> dict:
+    # Checked before the breaker, so switching Traycer back on works at once.
+    _require_traycer_cli()
     # Circuit breaker + single-flight coalescing: while Traycer is unavailable
     # (it is intentionally disabled on this machine) every 90-second poll would
     # otherwise spawn the CLI twice and, when it hangs, block the poll for up
@@ -1727,9 +1748,12 @@ def _traycer_profile_rate_limits(harness: str) -> dict:
 
 def traycer_cli_enabled(environ=None) -> bool:
     """Whether experimental Traycer CLI process spawns are permitted (default: on)."""
-    env = os.environ if environ is None else environ
-    raw = str(env.get("BURNRATE_ENABLE_TRAYCER_CLI", "1")).strip().lower()
-    return raw not in {"0", "false", "no", "off"}
+    return authorize("traycer_profile", environ=environ)[0]
+
+
+def _require_traycer_cli() -> None:
+    if not traycer_cli_enabled():
+        raise RuntimeError("Traycer CLI probing is disabled by BURNRATE_ENABLE_TRAYCER_CLI")
 
 
 def _run_traycer_cli(
@@ -1741,8 +1765,7 @@ def _run_traycer_cli(
     unavailable_msg: str,
     empty_msg: str,
 ) -> dict:
-    if not traycer_cli_enabled():
-        raise RuntimeError("Traycer CLI probing is disabled by BURNRATE_ENABLE_TRAYCER_CLI")
+    _require_traycer_cli()
     executable = Path.home() / ".traycer" / "cli" / "bin" / platform_executable("traycer")
     if not executable.is_file():
         raise RuntimeError(unavailable_msg)
@@ -1778,8 +1801,7 @@ def _run_traycer_cli(
 
 
 def _traycer_profile_rate_limits_uncached(harness: str) -> dict:
-    if not traycer_cli_enabled():
-        raise RuntimeError("Traycer CLI probing is disabled by BURNRATE_ENABLE_TRAYCER_CLI")
+    _require_traycer_cli()
     sender = _traycer_sender()
     if sender is None:
         raise RuntimeError("Experimental Traycer CLI profile-rate-limits is unavailable")
@@ -1910,7 +1932,7 @@ def _grok_limits_from_log(path: Path = GROK_LOG_PATH, *, now: datetime | None = 
 def _grok_limits_uncached(log_path: Path | None = None, *, now: datetime | None = None) -> dict:
     current = (now or datetime.now(UTC)).astimezone(UTC)
     local = _grok_limits_from_log(log_path or GROK_LOG_PATH, now=current)
-    if local.get("status") == "exact":
+    if local.get("status") == "exact" or not traycer_cli_enabled():
         return local
     try:
         payload = _grok_from_traycer_result(_traycer_profile_rate_limits("grok"), now=current)
@@ -2033,7 +2055,9 @@ def _grok_active_sessions(
                 if latest_activity < cutoff:
                     continue
                 summary = json.loads((session_dir / "summary.json").read_text(encoding="utf-8"))
-                title = summary.get("session_summary") or None
+                # Grok writes both titles from the conversation until /rename sets title_is_manual.
+                if summary.get("title_is_manual") is True and isinstance(summary.get("generated_title"), str):
+                    title = summary["generated_title"].strip() or None
                 model = summary.get("current_model_id") or None
                 if not isinstance(model, str) or not model.strip():
                     model = None
@@ -2042,9 +2066,9 @@ def _grok_active_sessions(
         sessions.append(
             _session_record(
                 session_id,
-                str(title or f"Grok Build · {folder_name(cwd) or 'session'}"),
                 f"supergrok:{model.strip().lower()}" if model else None,
                 str(opened_at),
+                title=title or f"Grok Build · {folder_name(cwd) or 'session'}",
             )
         )
     return sessions
@@ -2052,12 +2076,21 @@ def _grok_active_sessions(
 
 def _session_record(
     session_id: str,
-    title: str,
     model: str | None,
     started_at: str,
     last_seen_at: str | None = None,
+    *,
+    title: str | None = None,
 ) -> dict:
-    row: dict = {"sessionId": session_id, "title": title, "model": model, "startedAt": started_at}
+    """One live session. Without ``title`` it is stored under its tool's fixed label.
+
+    Pass ``title`` only for a name the person typed. Coding tools fill their own
+    titles with the first prompt or a summary of the conversation, and neither
+    may reach the database.
+    """
+    row: dict = {"sessionId": session_id, "model": model, "startedAt": started_at}
+    if title:
+        row["title"] = title
     if last_seen_at is not None:
         row["lastSeenAt"] = last_seen_at
     return row
@@ -2088,7 +2121,12 @@ def _codex_active_sessions(
     *,
     now: datetime | None = None,
 ) -> list[dict]:
-    """Active Codex turns from the desktop app's read-only projection stores."""
+    """Active Codex turns from the desktop app's read-only projection stores.
+
+    ``threads.title`` is the first prompt. ``threads.name`` is not read either:
+    Codex saves the start of that prompt, or a title written from it, as the name
+    of a thread nobody named, and the row does not say which it is.
+    """
     state_sig = _sqlite_file_sig(state_path)
     history_sig = _sqlite_file_sig(history_path)
     if state_sig is None or history_sig is None:
@@ -2117,24 +2155,23 @@ def _codex_active_sessions(
             rows = []
             for turn in turns:
                 thread = state.execute(
-                    "SELECT id,name,title,model,updated_at,archived FROM threads WHERE id=?",
+                    "SELECT id,model,updated_at,archived FROM threads WHERE id=?",
                     (turn[0],),
                 ).fetchone()
-                if thread is not None and not thread[5]:
-                    rows.append((int(turn[1] or 0), int(thread[4] or 0), str(thread[0]),
-                                 str(thread[1] or thread[2] or "Codex task"), str(thread[3] or "codex")))
+                if thread is not None and not thread[3]:
+                    rows.append((int(turn[1] or 0), int(thread[2] or 0), str(thread[0]), str(thread[1] or "codex")))
             return rows
 
     raw_rows = _cached_sqlite_rows(_CODEX_ACTIVITY_CACHE, (str(state_path), str(history_path)), (state_sig, history_sig), load)
     if raw_rows is None:
         return []
     sessions = []
-    for turn_started, updated_at, thread_id, title, model in raw_rows:
+    for turn_started, updated_at, thread_id, model in raw_rows:
         if turn_started < cutoff or updated_at < cutoff:
             continue
         started_at, last_seen_at = _iso_from_seconds(turn_started), _iso_from_seconds(updated_at)
         if started_at and last_seen_at:
-            sessions.append(_session_record(thread_id, title, model, started_at, last_seen_at))
+            sessions.append(_session_record(thread_id, model, started_at, last_seen_at))
     return _sort_sessions(sessions)
 
 
@@ -2143,7 +2180,11 @@ def _zcode_active_sessions(
     *,
     now: datetime | None = None,
 ) -> list[dict]:
-    """Active ZCode turns from its structured, read-only local metrics DB."""
+    """Active ZCode turns from its structured, read-only local metrics DB.
+
+    ``session.title`` is not read: ZCode fills it with the first prompt, or with
+    a title written from it.
+    """
     sig = _sqlite_file_sig(path)
     if sig is None:
         return []
@@ -2154,7 +2195,7 @@ def _zcode_active_sessions(
         try:
             rows = connection.execute(
                 """
-                SELECT t.session_id,t.turn_id,t.started_at,s.time_updated,s.title,
+                SELECT t.session_id,t.turn_id,t.started_at,s.time_updated,
                        (SELECT model_id FROM model_usage m
                         WHERE m.session_id=t.session_id AND m.turn_id=t.turn_id
                         ORDER BY CASE WHEN m.status='running' THEN 0 ELSE 1 END,
@@ -2167,8 +2208,8 @@ def _zcode_active_sessions(
             ).fetchall()
             return [
                 (str(session_id), str(turn_id), started_at, int(updated_at or 0),
-                 str(title or "ZCode session"), "zcode:" + (str(model or "unknown").strip().lower() or "unknown"))
-                for session_id, turn_id, started_at, updated_at, title, model in rows
+                 "zcode:" + (str(model or "unknown").strip().lower() or "unknown"))
+                for session_id, turn_id, started_at, updated_at, model in rows
             ]
         finally:
             connection.close()
@@ -2177,17 +2218,20 @@ def _zcode_active_sessions(
     if raw_rows is None:
         return []
     sessions = []
-    for session_id, turn_id, started_at, updated_at, title, model_key in raw_rows:
+    for session_id, turn_id, started_at, updated_at, model_key in raw_rows:
         if updated_at < cutoff_ms:
             continue
         started, last_seen = _iso_from_millis(started_at), _iso_from_millis(updated_at)
         if started and last_seen:
-            sessions.append(_session_record(f"{session_id}:{turn_id}", title, model_key, started, last_seen))
+            sessions.append(_session_record(f"{session_id}:{turn_id}", model_key, started, last_seen))
     return _sort_sessions(sessions)
 
 
 def _antigravity_active_sessions(*, now: datetime | None = None) -> list[dict]:
-    """Busy Antigravity trajectories from its read-only localhost RPC."""
+    """Busy Antigravity trajectories from its read-only localhost RPC.
+
+    A trajectory's ``summary`` describes the conversation, so it is not kept.
+    """
     current = (now or datetime.now(UTC)).astimezone(UTC)
     cutoff = current.timestamp() - LOCAL_ACTIVITY_MAX_AGE_SECONDS
     try:
@@ -2213,7 +2257,6 @@ def _antigravity_active_sessions(*, now: datetime | None = None) -> list[dict]:
             if last_seen_epoch < cutoff:
                 continue
             started = str(summary.get("createdTime") or last_seen)
-            title = summary.get("summary")
             model_key = "antigravity"
             try:
                 detail = _antigravity_rpc_json(
@@ -2231,15 +2274,7 @@ def _antigravity_active_sessions(*, now: datetime | None = None) -> list[dict]:
                         break
             except (OSError, ValueError, httpx.HTTPError, RuntimeError):
                 pass
-            sessions.append(
-                _session_record(
-                    str(trajectory_id),
-                    str(title if isinstance(title, str) and title.strip() else "Antigravity session"),
-                    model_key,
-                    started,
-                    last_seen,
-                )
-            )
+            sessions.append(_session_record(str(trajectory_id), model_key, started, last_seen))
         return _sort_sessions(sessions)
     except (OSError, ValueError, httpx.HTTPError, RuntimeError):
         return []
@@ -2254,6 +2289,9 @@ def _claude_active_sessions(
 
     Only event envelopes in the tail are inspected. Message text, tool input,
     tool output, and attachments are neither read into the result nor stored.
+    ``customTitle`` and ``slug`` are left alone too: Claude Code names a branch
+    after the first prompt and a plan after its text, and both look the same here
+    as a name typed with /rename.
     """
     if not projects_dir.is_dir():
         return []
@@ -2380,8 +2418,6 @@ def _claude_active_sessions(
             active_started = None
             last_seen = None
             model = None
-            slug = None
-            title = None
             session_id = path.stem
             for line in lines:
                 try:
@@ -2389,13 +2425,9 @@ def _claude_active_sessions(
                 except json.JSONDecodeError:
                     continue
                 event_type = event.get("type")
-                if event_type == "custom-title" and event.get("customTitle"):
-                    title = str(event["customTitle"])
-                    continue
                 timestamp = event.get("timestamp")
                 if timestamp:
                     last_seen = str(timestamp)
-                slug = event.get("slug") or slug
                 session_id = str(event.get("sessionId") or session_id)
                 if event_type == "user" and timestamp:
                     if not active:
@@ -2423,7 +2455,6 @@ def _claude_active_sessions(
                     parsed = (
                         last_seen_epoch,
                         session_id,
-                        title or (str(slug).replace("-", " ").title() if slug else "Claude Code task"),
                         str(model or "claude-code"),
                         active_started,
                         last_seen,
@@ -2432,10 +2463,10 @@ def _claude_active_sessions(
                 _lru_put(_CLAUDE_ACTIVITY_CACHE, cache_key, (size, mtime_ns, parsed), 128)
         if parsed is None:
             continue
-        last_seen_epoch, session_id, title, model, active_started, last_seen = parsed
+        last_seen_epoch, session_id, model, active_started, last_seen = parsed
         if last_seen_epoch < cutoff:
             continue
-        sessions.append(_session_record(session_id, title, model, active_started, last_seen))
+        sessions.append(_session_record(session_id, model, active_started, last_seen))
     return _sort_sessions(sessions)
 
 
@@ -2541,7 +2572,8 @@ def _projection_lifecycle(projection: dict) -> dict | None:
         return None
     lifecycle = projection.get("lifecycle")
     return {
-        "title": projection.get("title") or "Untitled agent",
+        # Traycer writes this title from the first message until the person edits it.
+        "title": projection.get("title") if projection.get("isTitleEditedByUser") is True else None,
         "parentChatId": projection.get("parentChatId"),
         "lifecycleState": lifecycle.get("state") if isinstance(lifecycle, dict) else None,
         "lastLifecycle": last_lifecycle,
@@ -2563,7 +2595,7 @@ def _activity_from_lifecycle(
     last_usage_ms = int(summary.get("lastUsageMs") or 0)
     record = {
         "chatId": str(chat_id),
-        "title": summary.get("title") or "Untitled agent",
+        "title": summary.get("title"),
         "parentChatId": summary.get("parentChatId"),
         "harness": last_lifecycle.get("harness") or "unknown",
         "model": last_lifecycle.get("model") or "unknown",

@@ -54,8 +54,6 @@ FORBIDDEN_TOKENS = (
     "AiTelemetry",
     "Watch-AiTelemetry",
     "Self-Healing Monitor",
-    "VehicleDesk",
-    "vehicledesk",
     "ai-telemetry",
     "0.0.0.0",
     "C:\\Users\\",
@@ -69,6 +67,17 @@ def _read(name: str) -> str:
 
 def _all_scripts_text() -> str:
     return "\n".join(_read(name) for name in PUBLIC_SCRIPTS)
+
+
+def test_deploying_a_hub_needs_its_name() -> None:
+    # Version 0.0.1 matches no checkout, so nothing past the first checks can run.
+    result = subprocess.run(
+        [_powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+         str(SCRIPTS / "deploy-prod.ps1"), "-Version", "0.0.1", "-DeployHub"],
+        capture_output=True, text=True, timeout=60, cwd=ROOT,
+    )
+    assert result.returncode != 0
+    assert "-DeployHubneeds-HubHost" in "".join(result.stderr.split())  # the console may wrap it
 
 
 def _powershell() -> str:

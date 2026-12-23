@@ -42,8 +42,9 @@ from urllib.parse import urljoin, urlsplit
 # Keep the original release location pinned for installed clients.
 REPO = "ExtraHighEffort/myBurnRate"
 ORG_REPO = "ExtraHighEffort-Labs/myBurnRate"
-# Recognize the exact retired owner in old manifests without embedding their name.
-# Never send requests there, even if the old account name is reused.
+# SHA-256 of the account name that published releases before 0.6.40. We accept that
+# owner only in old manifests and their links, and always download from the current
+# repository, so nobody gains anything by taking over the old name.
 _LEGACY_OWNER_SHA256 = "e0e504bdeeed6ad40af71803879d87aa39093a76d006132c8e0e7abad255698b"
 FEED_URL = f"https://github.com/{ORG_REPO}/releases/latest/download/native-latest.json"
 BRIDGE_FEED_URL = f"https://github.com/{REPO}/releases/latest/download/native-latest.json"

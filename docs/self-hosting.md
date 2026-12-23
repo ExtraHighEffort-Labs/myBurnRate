@@ -202,9 +202,12 @@ your computer. It checks the owner-signed tag and deploys its exact commit from
 a clean checkout. Provision the reviewed SSH signing identities at
 `/etc/burnrate/release-allowed-signers` before deploying. The updater builds
 the package in an isolated build environment, installs the hashed runtime
-dependencies, checks the installed trust bundle, and runs the host security
-gate before restarting. Use `--require-host-preflight` if the host requires the
-gate and is reached through an alias other than `tk-server`. It checks the public `/healthz`
+dependencies and checks the installed trust bundle before restarting. If your
+server has its own pre-restart check, set `BURNRATE_HUB_PREFLIGHT` (or pass
+`--preflight`) to its full path on the server. The updater runs
+`sudo <path> burnrate` there, and the update stops when that check is missing or
+fails. Add `--require-host-preflight` to refuse an update when no check is set.
+The updater then checks the public `/healthz`
 liveness endpoint and reads the installed build over SSH, so the post-restart
 check needs no API credential; the detailed `?supervisor=1` response is
 owner-only on a hub. Keep `BURNRATE_SUMMARY_PREWARM=0` on the central hub so
@@ -212,8 +215,8 @@ background ingestion does not compete with bounded interactive reads. Source,
 trust failures, or unreviewed host drift stop the update before restart. Make a
 verified database backup before an authorized update; never overwrite local
 changes to bypass the clean-checkout gate. Set its defaults with
-`BURNRATE_HUB_SSH`, `BURNRATE_HUB_PATH`, `BURNRATE_HUB_SERVICE` and
-`BURNRATE_HUB_BRANCH`.
+`BURNRATE_HUB_SSH`, `BURNRATE_HUB_PATH`, `BURNRATE_HUB_SERVICE`,
+`BURNRATE_HUB_BRANCH` and `BURNRATE_HUB_PREFLIGHT`.
 
 ## Auth model upgrade and rollback
 

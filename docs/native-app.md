@@ -1,10 +1,10 @@
 # Native Desktop App
 
-The desktop window is a compact, frameless interface on Edge WebView2 (Tk/ttk fallback when WebView2 is unavailable) with offline-bundled **Inter**, **Manrope** and **JetBrains Mono** fonts; no CDN or font network calls.
+The desktop window is a compact, frameless interface on Edge WebView2 with offline-bundled **Inter**, **Manrope** and **JetBrains Mono** fonts; no CDN or font network calls. If WebView2 is missing on Windows, myBurnRate says so when it opens and offers Microsoft's download page or the basic Tk/ttk window.
 
 ## Opening & CLI flags
 
-Launch **myBurnRate** from the Start Menu or Desktop shortcut, or from a Python 3.12 install:
+Launch **myBurnRate** from the Start Menu or Desktop shortcut, or from a Python 3.12 install. The installer also adds **myBurnRate (sample data)** to the Start Menu: it opens the app with made-up data and reads nothing from your computer.
 
 ```powershell
 burnrate desktop                  # Normal window (starts the local service if needed)
@@ -110,4 +110,4 @@ python packaging/build_native.py                      # portable zip (+ installe
 python packaging/build_native.py --require-installer  # fail if NSIS is missing
 ```
 
-Outputs land in `packaging/build/`: `native/BURNRATE/BURNRATE.exe` (keep `_internal` beside it), `BURNRATE-native.zip`, and `myBurnRate_<version>_x64-setup.exe` (via [NSIS](https://nsis.sourceforge.io/) or `BURNRATE_MAKENSIS`). Signing: [code-signing.md](code-signing.md#signing-a-local-native-build). Verify a frozen build with `BURNRATE.exe --demo --smoke-test` or `python scripts/smoke-native.py`.
+Outputs land in `packaging/build/`: `native/BURNRATE/BURNRATE.exe` (keep `_internal` beside it), `BURNRATE-native.zip`, and `myBurnRate_<version>_x64-setup.exe` (via [NSIS](https://nsis.sourceforge.io/) or `BURNRATE_MAKENSIS`). The build also writes `THIRD_PARTY_LICENSES.txt` for everything in the bundle. It stops if a package has no license text; add the official text to `packaging/licenses/` and name it in `packaging/third_party_licenses.py`. Signing: [code-signing.md](code-signing.md#signing-a-local-native-build). Verify a frozen build with `BURNRATE.exe --demo --smoke-test` or `python scripts/smoke-native.py`.

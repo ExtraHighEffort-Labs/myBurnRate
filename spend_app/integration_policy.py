@@ -3,8 +3,10 @@
 Every credential-bearing or network lane is classified BEFORE any credential
 is read or any request is transmitted:
 
-- ``local`` — passive local files/stores and provider-emitted snapshots.
-  Always permitted; no consent needed.
+- ``local`` — passive local files/stores and provider-emitted snapshots, and
+  the two command-line tools BURNRATE starts (``agy`` and Traycer). Permitted
+  unless the lane names a switch and that switch says no. The two tools contact
+  their own servers with their own sign-ins, which BURNRATE never reads.
 - ``configured`` — a dedicated API credential the user explicitly configured
   for this application (admin keys in the BURNRATE environment). Permitted
   when the credential exists; documented interface only.
@@ -65,6 +67,16 @@ LANES: dict[str, LanePolicy] = {
         "traycer_profile",
         Lane.LOCAL,
         "Invokes the locally installed Traycer CLI for provider quota snapshots.",
+        consent_env="BURNRATE_ENABLE_TRAYCER_CLI",
+        default_enabled=True,
+    ),
+    "antigravity_cli": LanePolicy(
+        "antigravity_cli",
+        Lane.LOCAL,
+        "Runs `agy usage --json` for the Antigravity quota windows. agy contacts "
+        "Google with its own sign-in.",
+        consent_env="BURNRATE_ENABLE_AGY_QUOTA",
+        default_enabled=True,
     ),
     "antigravity_quota_rpc": LanePolicy(
         "antigravity_quota_rpc",
@@ -145,7 +157,11 @@ def authorize(lane_key: str, *, environ: dict[str, str] | None = None) -> tuple[
         return False, f"unknown integration lane: {lane_key}"
     if policy.lane is Lane.LOCAL and policy.consent_env:
         source = environ if environ is not None else os.environ
-        enabled = source.get(policy.consent_env, "").strip().lower() in {"1", "true", "yes", "on"}
+        value = source.get(policy.consent_env, "").strip().lower()
+        if policy.default_enabled:
+            enabled = value not in {"0", "false", "no", "off"}
+            return enabled, None if enabled else "Turned off in Settings → Sources (" + policy.consent_env + "=0)."
+        enabled = value in {"1", "true", "yes", "on"}
         return enabled, None if enabled else "Optional status-line snapshot is disabled. Enable " + policy.consent_env + " explicitly to use it."
     if policy.lane is Lane.LOCAL:
         return True, None

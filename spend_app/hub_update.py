@@ -222,7 +222,7 @@ def _try_staging_cleanup(ssh: str, checkout: str, cleanup: str, run) -> None:
 
 
 def update_hub(*, ssh: str, path: str, service: str, branch: str, tag: str = "", push_local: bool = False,
-               require_host_preflight: bool = False,
+               preflight: str = "", require_host_preflight: bool = False,
                dry_run: bool = False, port: int = 17331, run=subprocess.run, echo=print) -> int:
     if not ssh:
         echo("Name the hub's ssh host with --ssh or BURNRATE_HUB_SSH (for example: --ssh my-hub).")
@@ -231,6 +231,12 @@ def update_hub(*, ssh: str, path: str, service: str, branch: str, tag: str = "",
         if not _SAFE.fullmatch(value or "") or value.startswith("-"):
             echo(f"Refusing an unusual {label}: {value!r}")
             return 2
+    if preflight and not (_SAFE.fullmatch(preflight) and preflight.startswith("/")):
+        echo(f"Refusing an unusual preflight path: {preflight!r}")
+        return 2
+    if require_host_preflight and not preflight:
+        echo("Name the hub's own check with --preflight or BURNRATE_HUB_PREFLIGHT (its full path on the hub).")
+        return 2
     if (push_local and tag) or (not push_local and not _RELEASE_TAG.fullmatch(tag)):
         echo("Select a signed release with --tag vX.Y.Z, or use --push-local explicitly for unpublished work.")
         return 2
@@ -302,14 +308,14 @@ def update_hub(*, ssh: str, path: str, service: str, branch: str, tag: str = "",
         )
     else:
         remote += f" && {lock} && {clean_worktree} && {_release_checkout(tag)}"
-    preflight = "/usr/local/sbin/tk-security-preflight"
-    if require_host_preflight or ssh == "tk-server":
-        remote += f' && (test -x {preflight} || {{ echo "Missing required hub security preflight." >&2; exit 1; }})'
+    if preflight:
+        remote += f' && (test -x {preflight} || {{ echo "The hub preflight {preflight} is missing." >&2; exit 1; }})'
     # Updating source alone leaves the old dependency/trust bundle installed.
-    # Stop before restart unless both the installed package and host guard pass.
+    # Stop before restart unless the installed package and the hub's own check pass.
     remote += " && sh scripts/install-hub-runtime.sh"
     remote += " && .venv/bin/python -I -B scripts/verify-runtime.py"
-    remote += f" && (test ! -x {preflight} || sudo {preflight} burnrate)"
+    if preflight:
+        remote += f" && sudo {preflight} burnrate"
     # Liveness is public even on a protected hub. Read build metadata over the
     # already-authorized SSH connection instead of passing an API credential.
     health_url = shlex.quote(f"http://127.0.0.1:{port}/healthz")
@@ -366,7 +372,10 @@ def add_parser(subparsers) -> None:
     update.add_argument("--service", default=os.getenv("BURNRATE_HUB_SERVICE", "burnrate-hub"), help="systemd unit")
     update.add_argument("--tag", default="", help="The signed release tag to deploy, for example v0.6.10")
     update.add_argument("--branch", default=os.getenv("BURNRATE_HUB_BRANCH", "prod"), help="Branch used only by --push-local")
-    update.add_argument("--require-host-preflight", action="store_true", help="Require the host's security preflight")
+    update.add_argument("--preflight", default=os.getenv("BURNRATE_HUB_PREFLIGHT", ""),
+                        help="Full path, on the hub, of your own check. It must pass before the restart")
+    update.add_argument("--require-host-preflight", action="store_true",
+                        help="Stop when no --preflight or BURNRATE_HUB_PREFLIGHT is set")
     update.add_argument("--push-local", action="store_true", help="Deploy this checkout's commit (unpublished work)")
     update.add_argument("--dry-run", action="store_true", help="Print the steps without running them")
     reset_pw = commands.add_parser(

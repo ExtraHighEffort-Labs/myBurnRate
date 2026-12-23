@@ -43,6 +43,8 @@ Unicode true
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\BURNRATENative"
 !define SETTINGS_KEY "Software\BURNRATE Native"
 !define SHORTCUT_NAME "myBurnRate"
+; Opens the built-in sample data, for a look before connecting anything.
+!define DEMO_SHORTCUT_NAME "myBurnRate (sample data)"
 ; Shortcut name used by dev builds before the rename; removed on install and uninstall.
 !define LEGACY_SHORTCUT_NAME "BURNRATE Native"
 
@@ -184,6 +186,9 @@ Section "Install"
   Delete "$DESKTOP\${LEGACY_SHORTCUT_NAME}.lnk"
   CreateShortCut "$SMPROGRAMS\${SHORTCUT_NAME}.lnk" "$INSTDIR\${EXE_NAME}" "" "$INSTDIR\${EXE_NAME}" 0
   CreateShortCut "$DESKTOP\${SHORTCUT_NAME}.lnk" "$INSTDIR\${EXE_NAME}" "" "$INSTDIR\${EXE_NAME}" 0
+  ${If} $GuardAction != "Update" ; an in-app update leaves the Start menu as the person arranged it
+    CreateShortCut "$SMPROGRAMS\${DEMO_SHORTCUT_NAME}.lnk" "$INSTDIR\${EXE_NAME}" "--demo" "$INSTDIR\${EXE_NAME}" 0
+  ${EndIf}
 
   WriteRegStr HKCU "${SETTINGS_KEY}" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "${SETTINGS_KEY}" "Version" "${VERSION}"
@@ -269,6 +274,7 @@ Section "Uninstall"
 
   Delete "$SMPROGRAMS\${SHORTCUT_NAME}.lnk"
   Delete "$DESKTOP\${SHORTCUT_NAME}.lnk"
+  Delete "$SMPROGRAMS\${DEMO_SHORTCUT_NAME}.lnk"
   Delete "$SMPROGRAMS\${LEGACY_SHORTCUT_NAME}.lnk"
   Delete "$DESKTOP\${LEGACY_SHORTCUT_NAME}.lnk"
 
@@ -277,6 +283,7 @@ Section "Uninstall"
   Delete "$INSTDIR\${EXE_NAME}"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\NOTICE"
+  Delete "$INSTDIR\THIRD_PARTY_LICENSES.txt"
   Delete "$INSTDIR\${MARKER_NAME}"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"

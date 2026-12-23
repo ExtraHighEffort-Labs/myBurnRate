@@ -428,7 +428,7 @@ def test_claude_work_profile_marks_receiving_usage_when_sessions_split_by_lane(t
                 occurred_at="2026-11-27T12:00:00Z",
                 ingested_at="2026-11-27T12:00:01Z",
                 session_id="15b5b0bc-ffe7-4b1d-8bf1-2d177cab2120",
-                project="VehicleDesk",
+                project="Northwind",
                 input_tokens=100,
                 cached_input_tokens=50,
                 cache_write_tokens=0,

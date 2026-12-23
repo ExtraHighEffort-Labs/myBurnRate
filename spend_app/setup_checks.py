@@ -19,9 +19,10 @@ from zoneinfo import ZoneInfo
 from spend_app.db import connect
 from spend_app.integration_policy import authorize
 
-# Meters that reuse another application's sign-in. They are on by default for
-# a new install (see config.load_user_env); the wizard shows them so the
-# choice is visible and can be turned off.
+# Meters that reuse another application's sign-in, and the command-line tools
+# BURNRATE starts. They are on by default (see config.load_user_env and
+# integration_policy); the wizard shows them so the choice is visible and can
+# be turned off.
 CONSENT_SWITCHES = (
     {
         "key": "zai",
@@ -29,7 +30,7 @@ CONSENT_SWITCHES = (
         "env": ("BURNRATE_ENABLE_ZAI_QUOTA",),
         "label": "Read Z.AI credits with your Coding Plan key",
         "detail": "Uses the Z.AI key that OpenCode, ZCode or glm-acp-agent already stores to ask Z.AI for your "
-                  "5-hour and weekly credits.",
+                  "5-hour and weekly credits. Turning ZCode off in Sources does not stop this; this switch does.",
         "lanes": ("opencode",),
     },
     {
@@ -47,6 +48,25 @@ CONSENT_SWITCHES = (
         "label": "Read Muse quota with Muse Code's sign-in",
         "detail": "Uses the saved Muse Code session to ask Meta for Muse quota readings.",
         "lanes": ("muse",),
+    },
+    {
+        "key": "agy",
+        "policy": "antigravity_cli",
+        "env": ("BURNRATE_ENABLE_AGY_QUOTA",),
+        "label": "Read Antigravity limits with the agy command",
+        "detail": "Runs agy usage about every 5 minutes when agy is installed. It uses agy's own Google sign-in, "
+                  "which myBurnRate never reads.",
+        "lanes": ("antigravity",),
+    },
+    {
+        "key": "traycer",
+        "policy": "traycer_profile",
+        "env": ("BURNRATE_ENABLE_TRAYCER_CLI",),
+        "label": "Read limits and running agents with the Traycer command",
+        "detail": "Runs Traycer when it is installed, for Claude and Grok limits and for which agents are running. "
+                  "It uses Traycer's own sign-in, which myBurnRate never reads.",
+        # Traycer only backs up the Claude and Grok meters, so no meter depends on this switch.
+        "lanes": (),
     },
 )
 

@@ -4,7 +4,8 @@
 
 Requires PyInstaller and Tcl/Tk. Outputs, in packaging/build/:
 
-* native/BURNRATE/                       the PyInstaller bundle (BURNRATE.exe + _internal)
+* native/BURNRATE/                       the PyInstaller bundle (BURNRATE.exe + _internal), with
+                                         LICENSE, NOTICE and THIRD_PARTY_LICENSES.txt
 * BURNRATE-native.zip                    the portable package
 * myBurnRate_<version>_x64-setup.exe  the installer (needs makensis; see burnrate-native.nsi)
 
@@ -105,6 +106,9 @@ def main(argv: list[str] | None = None) -> int:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from build_config import write_build_config
     from sign_windows import Signer, SigningError
+    from third_party_licenses import OUTPUT_NAME as LICENSES_NAME
+    from third_party_licenses import LicenseError
+    from third_party_licenses import write as write_licenses
 
     from spend_app import __version__
     from spend_app.native_update import installer_name
@@ -150,6 +154,11 @@ def main(argv: list[str] | None = None) -> int:
         shutil.copy2(ICON_PATH, bundle / "_internal" / "burnrate.ico")
         for name in ("LICENSE", "NOTICE"):
             shutil.copy2(ROOT / name, bundle / name)
+        try:
+            write_licenses(BUILD / "native-work" / "burnrate-native", bundle / LICENSES_NAME, __version__)
+        except LicenseError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
 
         try:
             signed = [signer.sign(bundle / "BURNRATE.exe")]

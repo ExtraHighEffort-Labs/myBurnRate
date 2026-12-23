@@ -84,20 +84,30 @@ def test_consent_switches_apply_now_and_are_saved(client: TestClient, tmp_path: 
 
     for name in ("BURNRATE_ENABLE_ZAI_QUOTA", "BURNRATE_ENABLE_OPENCODE_GO_QUOTA", "BURNRATE_ENABLE_MUSE_QUOTA"):
         monkeypatch.setenv(name, "1")
+    # Set, then removed, so the values this test writes are undone afterwards.
+    for name in ("BURNRATE_ENABLE_AGY_QUOTA", "BURNRATE_ENABLE_TRAYCER_CLI"):
+        monkeypatch.setenv(name, "1")
+        monkeypatch.delenv(name)
     monkeypatch.setattr("spend_app.config.default_app_dir", lambda: tmp_path / "app")
     state = client.get("/api/setup/state").json()
-    assert {item["key"]: item["enabled"] for item in state["consent"]}["zai"] is True
+    # agy and Traycer are on without a setting, so an update takes no reading away.
+    assert {item["key"]: item["enabled"] for item in state["consent"]} == {
+        "zai": True, "opencode_go": True, "muse": True, "agy": True, "traycer": True}
     response = client.post("/api/setup/consent", headers=SETUP, json={
-        "switches": {"zai": False, "opencode_go": False, "muse": False},
+        "switches": {"zai": False, "opencode_go": False, "muse": False, "agy": False, "traycer": False},
     })
     assert response.status_code == 200
     assert {item["key"]: item["enabled"] for item in response.json()["consent"]} == {
-        "zai": False, "opencode_go": False, "muse": False}
+        "zai": False, "opencode_go": False, "muse": False, "agy": False, "traycer": False}
     assert os.environ["BURNRATE_ENABLE_ZAI_QUOTA"] == "0" and os.environ["BURNRATE_ENABLE_OPENCODE_GO_QUOTA"] == "0"
     saved = (tmp_path / "app" / ".env").read_text(encoding="utf-8")
     assert "BURNRATE_ENABLE_ZAI_QUOTA=0" in saved and "BURNRATE_ENABLE_OPENCODE_GO_QUOTA=0" in saved
     assert os.environ["BURNRATE_ENABLE_MUSE_QUOTA"] == "0"
     assert "BURNRATE_ENABLE_MUSE_QUOTA=0" in saved
+    assert "BURNRATE_ENABLE_AGY_QUOTA=0" in saved and "BURNRATE_ENABLE_TRAYCER_CLI=0" in saved
+    from spend_app.limits import agy_quota_enabled, traycer_cli_enabled
+
+    assert not agy_quota_enabled() and not traycer_cli_enabled()
     # There is no Claude switch: Claude's sign-in is never reused.
     for bad_switches in ({"everything": True}, {"claude": True}):
         bad = client.post("/api/setup/consent", headers=SETUP, json={"switches": bad_switches})
@@ -127,6 +137,7 @@ def test_check_says_which_meters_are_current_held_or_missing(client: TestClient,
     assert lanes["muse"]["meter"]["state"] == "unavailable"
     assert lanes["muse"]["meter"]["detail"] == "No usage window was reported for this account."
     assert lanes["opencode"]["consent"] == "zai" and lanes["codex"]["consent"] is None
+    assert lanes["antigravity"]["consent"] == "agy" and lanes["claude-code"]["consent"] is None
     # Measured lanes without a plan get a suggestion; tracked ones do not.
     suggested = {item["tool_key"] for item in data["plans"]["suggestions"]}
     assert {"codex", "antigravity"} <= suggested and "muse" not in suggested
@@ -420,7 +431,7 @@ def test_hub_update_runs_the_deploy_steps_and_refuses_odd_arguments() -> None:
         stderr = ""
 
     assert update_hub(ssh="my-hub", path="/opt/burnrate", service="burnrate-hub", branch="main",
-                      tag="v0.6.10", require_host_preflight=True,
+                      tag="v0.6.10", preflight="/usr/local/sbin/example-check", require_host_preflight=True,
                       run=lambda step, **kwargs: calls.append(step) or Done(), echo=lines.append) == 0
     assert calls[0][:2] == ["ssh", "my-hub"]
     command = calls[0][2]
@@ -428,8 +439,8 @@ def test_hub_update_runs_the_deploy_steps_and_refuses_odd_arguments() -> None:
     assert command.index("flock -n 9") < command.index(dirty_guard) < command.index("git fetch --no-tags origin")
     assert command.index("verify-tag") < command.index("git checkout --detach") < command.index("scripts/install-hub-runtime.sh")
     assert command.index("scripts/install-hub-runtime.sh") < command.index("scripts/verify-runtime.py") < command.index("systemctl restart")
-    assert "test -x /usr/local/sbin/tk-security-preflight" in command
-    assert "tk-security-preflight burnrate" in command
+    assert command.index("test -x /usr/local/sbin/example-check") < command.index("scripts/install-hub-runtime.sh")
+    assert command.index("scripts/verify-runtime.py") < command.index("&& sudo /usr/local/sbin/example-check burnrate") < command.index("systemctl restart")
     assert "curl --fail" in command
     assert "checkout -f" not in command
     assert lines[-1] == "Hub is healthy; installed build 0.6.10+abc123."
@@ -438,6 +449,35 @@ def test_hub_update_runs_the_deploy_steps_and_refuses_odd_arguments() -> None:
                       run=lambda step, **kwargs: calls.append(step), echo=lines.append) == 2
     assert calls == []
     assert update_hub(ssh="", path="/opt/burnrate", service="s", branch="main", echo=lines.append) == 2
+
+
+def test_the_hub_preflight_is_a_setting_without_a_default(monkeypatch) -> None:
+    import argparse
+
+    from spend_app.hub_update import add_parser, update_hub
+
+    def parse(*extra: str) -> argparse.Namespace:
+        parser = argparse.ArgumentParser()
+        add_parser(parser.add_subparsers(dest="command"))
+        return parser.parse_args(["hub", "update", "--ssh", "my-hub", "--tag", "v0.6.10", *extra])
+
+    def update(preflight: str, required: bool = False) -> tuple[int, str]:
+        lines: list[str] = []
+        code = update_hub(ssh="my-hub", path="/opt/burnrate", service="burnrate-hub", branch="main", tag="v0.6.10",
+                          preflight=preflight, require_host_preflight=required, dry_run=True, echo=lines.append)
+        return code, "\n".join(lines)
+
+    monkeypatch.delenv("BURNRATE_HUB_PREFLIGHT", raising=False)
+    assert parse().preflight == ""
+    code, text = update("")
+    assert code == 0 and "preflight" not in text and "/usr/local/sbin" not in text
+    # Asking for a check that is not set stops before any connection.
+    code, text = update("", required=True)
+    assert code == 2 and "BURNRATE_HUB_PREFLIGHT" in text and "ssh my-hub" not in text
+    for odd in ("relative/check", "/bin/check; reboot", "/bin/$(id)"):
+        assert update(odd)[0] == 2
+    monkeypatch.setenv("BURNRATE_HUB_PREFLIGHT", "/usr/local/sbin/example-check")
+    assert parse().preflight == "/usr/local/sbin/example-check"
 
 
 def test_a_hub_on_the_same_version_but_other_code_is_reported(tmp_path, monkeypatch) -> None:

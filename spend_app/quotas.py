@@ -40,7 +40,9 @@ from spend_app.limits import (
     _traycer_profile_rate_limits,
     _zai_limits_uncached,
     _zcode_active_sessions,
+    agy_quota_enabled,
 )
+from spend_app.sync_privacy import ACTIVITY_TOOLS, clear_stored_session_names
 
 
 UNAVAILABLE_UNIT = "unavailable"
@@ -1450,9 +1452,11 @@ def default_quota_collectors(
     # Antigravity goes through the official CLI (each probe spawns a
     # language server), so its collector caches for the full 5-minute
     # cadence instead of the usual 10 s; a manual Refresh wakes the lane
-    # and the loader's own 60 s floor still applies.
+    # and the loader's own 60 s floor still applies. The switch has its own
+    # cache entry, so turning agy off or on shows at the next poll.
     result["antigravity"] = lambda: _collect(
-        "antigravity_quota_poll", 300, _antigravity_limits_uncached,
+        "antigravity_quota_poll" if agy_quota_enabled() else "antigravity_quota_poll:agy_off",
+        300, _antigravity_limits_uncached,
         antigravity_quota_samples, "antigravity_local_rpc",
     )
     result.update({
@@ -1850,22 +1854,22 @@ def poll_quotas(
 
 def agent_run_records(activity: dict) -> list[AgentRunRecord]:
     specs = (
-        ("activeAgents", "chatId", "traycer", "Untitled agent", AGENT_LIVE_STATE, "startedAt"),
-        ("unmeteredTurns", "chatId", "traycer", "Untitled agent", AGENT_NO_DATA_STATE, "stoppedAt"),
-        ("grokSessions", "sessionId", "grok", "Grok Build session", AGENT_LIVE_STATE, "startedAt"),
-        ("codexSessions", "sessionId", "codex", "Codex task", AGENT_LIVE_STATE, "lastSeenAt"),
-        ("claudeSessions", "sessionId", "claude", "Claude session", AGENT_LIVE_STATE, "lastSeenAt"),
-        ("zcodeSessions", "sessionId", "zcode", "Zcode session", AGENT_LIVE_STATE, "lastSeenAt"),
-        ("antigravitySessions", "sessionId", "antigravity", "Antigravity session", AGENT_LIVE_STATE, "lastSeenAt"),
+        ("activeAgents", "chatId", "traycer", AGENT_LIVE_STATE, "startedAt"),
+        ("unmeteredTurns", "chatId", "traycer", AGENT_NO_DATA_STATE, "stoppedAt"),
+        ("grokSessions", "sessionId", "grok", AGENT_LIVE_STATE, "startedAt"),
+        ("codexSessions", "sessionId", "codex", AGENT_LIVE_STATE, "lastSeenAt"),
+        ("claudeSessions", "sessionId", "claude", AGENT_LIVE_STATE, "lastSeenAt"),
+        ("zcodeSessions", "sessionId", "zcode", AGENT_LIVE_STATE, "lastSeenAt"),
+        ("antigravitySessions", "sessionId", "antigravity", AGENT_LIVE_STATE, "lastSeenAt"),
     )
     records: list[AgentRunRecord] = []
-    for activity_key, id_field, prefix, default_name, state, last_seen_field in specs:
+    for activity_key, id_field, prefix, state, last_seen_field in specs:
         for item in activity.get(activity_key) or []:
             record = _build_run_record(
                 item,
                 id_field=id_field,
                 prefix=prefix,
-                default_name=default_name,
+                default_name=ACTIVITY_TOOLS[prefix],
                 state=state,
                 last_seen_field=last_seen_field,
             )
@@ -1969,6 +1973,8 @@ def poll_activity(
     path = Path(database_path)
     polled_at = (now or utc_now)()
     initialize(path)
+    with lock_for(path):
+        clear_stored_session_names(path)
     if collector is None and os.getenv("BURNRATE_CENTRAL_SERVER", "").strip().lower() in {"1", "true", "yes"}:
         return {
             "polledAt": polled_at,

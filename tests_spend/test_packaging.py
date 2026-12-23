@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import importlib.metadata
 import importlib.util
 import json
 import re
 import shlex
 import sys
+import tomllib
 import types
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -175,6 +177,134 @@ def test_the_spec_ships_what_the_service_reads() -> None:
     assert "spend_web" not in spec
     entry = (ROOT / "packaging" / "burnrate_native.py").read_text(encoding="utf-8")
     assert "multiprocessing.freeze_support()" in entry
+
+
+def _licence_module(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "packaging"))
+    import third_party_licenses
+
+    return third_party_licenses
+
+
+def _fake_dist(site: Path, name: str, files: dict[str, str]) -> None:
+    info = f"{name}-1.0.dist-info"
+    files = {**files, f"{info}/METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n"}
+    for path, text in files.items():
+        (site / path).parent.mkdir(parents=True, exist_ok=True)
+        (site / path).write_text(text, encoding="utf-8")
+    (site / info / "RECORD").write_text("".join(f"{path},,\n" for path in files), encoding="utf-8")
+
+
+def test_the_licence_list_covers_every_bundled_file_or_stops_the_build(tmp_path, monkeypatch) -> None:
+    licences = _licence_module(monkeypatch)
+    site, base, work = tmp_path / "site", tmp_path / "python", tmp_path / "work"
+    for folder in (site, base, work):
+        folder.mkdir()
+    (base / "os.py").write_text("", encoding="utf-8")
+    (base / "libcrypto-3.dll").write_bytes(b"")
+    _fake_dist(site, "good", {"good.py": "", "good-1.0.dist-info/licenses/LICENSE": "Copyright Good\n"})
+    _fake_dist(site, "bare", {"bare.py": "", "bare_new.dll": ""})
+    _fake_dist(site, "proxy_tools", {"proxy_tools.py": ""})
+    _fake_dist(site, "pywebview", {"Microsoft.Web.WebView2.Core.dll": "", "pywebview-1.0.dist-info/LICENSE": "BSD\n"})
+    _fake_dist(
+        site,
+        "pyinstaller",
+        {
+            "PyInstaller/loader/pyiboot01_bootstrap.py": "",
+            "PyInstaller/compat.py": "",
+            "pyinstaller-1.0.dist-info/licenses/COPYING.txt": "Bootloader Exception\n",
+        },
+    )
+    (site / "stray.py").write_text("", encoding="utf-8")
+    monkeypatch.setattr(licences, "_python", lambda _base: [licences.Component("Python", texts=[("LICENSE.txt", "PSF\n")])])
+
+    def collect(*paths: Path):
+        rows = [(path.name, str(path), "PYMODULE") for path in paths]
+        for name, value in (("PYZ-00.toc", ("x.pyz", rows)), ("PKG-00.toc", ("x.pkg", [])), ("COLLECT-00.toc", ([],))):
+            (work / name).write_text(repr(value), encoding="utf-8")
+        return licences.collect(work, site_dirs=[site], base=base, own=tmp_path / "repo")
+
+    parts = collect(
+        base / "os.py",
+        base / "libcrypto-3.dll",
+        site / "good.py",
+        site / "proxy_tools.py",
+        site / "Microsoft.Web.WebView2.Core.dll",
+        site / "PyInstaller/loader/pyiboot01_bootstrap.py",
+    )
+    text = licences.render(parts, "1.2.3")
+    assert [part.name for part in parts] == [
+        "Python", "Microsoft Edge WebView2 SDK", "good", "proxy_tools", "pyinstaller",
+    ]
+    for expected in ("myBurnRate 1.2.3", "Copyright Good", "Armin Ronacher", "Microsoft Corporation", "Bootloader Exception"):
+        assert expected in text
+    assert "the GPL does not apply to myBurnRate" in text
+    # The bootloader is in every build, even when no PyInstaller module is listed.
+    assert "pyinstaller" in [part.name for part in collect(base / "os.py")]
+
+    for path, reason in (
+        (site / "bare.py", "bare 1.0 is in the bundle but has no licence text"),
+        (site / "bare_new.dll", "bare_new.dll"),
+        (site / "stray.py", "stray.py"),
+        (tmp_path / "elsewhere" / "tool.py", "tool.py"),
+        (site / "PyInstaller/compat.py", "is GPL and must not ship"),
+    ):
+        with pytest.raises(licences.LicenseError, match=re.escape(reason)):
+            collect(path)
+
+
+def test_every_package_of_the_native_build_has_a_licence_text(monkeypatch) -> None:
+    """Finds a new dependency without a licence here, not in the release build."""
+    licences = _licence_module(monkeypatch)
+    names = re.findall(r"^([A-Za-z0-9._-]+)==", (ROOT / "requirements-build.txt").read_text(encoding="utf-8"), re.M)
+    assert "fastapi" in names and "pywebview" in names
+    checked = 0
+    for name in names:
+        try:
+            dist = importlib.metadata.distribution(name)
+        except importlib.metadata.PackageNotFoundError:
+            continue  # another platform's dependency, or a smaller test environment
+        assert all(text.strip() for _name, text in licences._package(dist).texts), name
+        checked += 1
+    assert checked > 20
+
+    folder = ROOT / "packaging" / "licenses"
+    assert {path.name for path in folder.iterdir()} == set(licences.UPSTREAM)
+    for file, words in {
+        "cpython-license.rst": "Stefan Krah",
+        "expat-copying.txt": "Expat maintainers",
+        "libffi-license.txt": "Red Hat",
+        "libtommath-license.txt": "public domain",
+        "openssl-license.txt": "Apache License",
+        "sqlite-license.md": "Public Domain",
+        "webview2-sdk-license.txt": "Microsoft Corporation",
+        "xz-copying.txt": "liblzma is in the public domain",
+        "zlib-license.txt": "Mark Adler",
+    }.items():
+        assert words in licences._upstream(file)[1], file
+
+
+def test_package_metadata_names_the_licence_and_where_to_get_help() -> None:
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert project["name"] == "burnrate"  # the updater checks the wheel's file name
+    assert project["license"] == "Apache-2.0"
+    # PyPI refuses a licence classifier next to an SPDX licence.
+    assert not [row for row in project["classifiers"] if row.startswith("License ::")]
+    assert "spend_app/fonts/OFL.txt" in project["license-files"]
+    for file in project["license-files"]:
+        assert (ROOT / file).is_file(), file
+    assert {"Homepage", "Documentation", "Repository", "Issues", "Changelog"} <= set(project["urls"])
+
+
+def test_the_fonts_carry_their_licence() -> None:
+    fonts = ROOT / "spend_app" / "fonts"
+    licence = (fonts / "OFL.txt").read_text(encoding="utf-8")
+    assert "SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007" in licence
+    assert "OTHER DEALINGS IN THE FONT SOFTWARE." in licence
+    notice = (ROOT / "NOTICE").read_text(encoding="utf-8")
+    assert len(list(fonts.glob("*.woff2"))) == 3
+    for project in ("The Inter Project Authors", "The JetBrains Mono Project Authors", "The Manrope Project Authors"):
+        assert project in licence and project in notice
 
 
 def test_b1_docker_context_copy_sources_admitted_and_omit_spend_web() -> None:

@@ -28,7 +28,7 @@ import httpx
 _DEFAULT_HTTPX_CLIENT = httpx.Client
 
 from spend_app import native_theme as theme
-from spend_app import schema_handoff
+from spend_app import schema_handoff, webview2_runtime
 from spend_app.config import Settings, load_settings, load_user_env
 from spend_app.error_codes import HUB_PROTOCOL_VERSION, format_error, map_http_error
 from spend_app.native_frame import NativeFrame
@@ -3976,6 +3976,12 @@ def main(
                         demo=demo,
                         smoke_test=smoke_test,
                     )
+                except webview2_runtime.WebView2Missing as exc:
+                    if smoke_test:  # nobody is there to answer
+                        print(exc, file=sys.stderr)
+                        return 1
+                    if not webview2_runtime.offer_basic_window():
+                        return 0
                 except WebViewException:
                     pass
     if sys.platform == "win32":
