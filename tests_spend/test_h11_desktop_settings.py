@@ -1121,6 +1121,8 @@ def _json_for_script(obj: object) -> str:
 
 def _h11_scan_fixture() -> dict:
     data = demo_setup_scan_data()
+    for switch in data["consent"]:
+        switch["found"] = True
     data["sourceDetails"]["codex_local"] = {
         "source": "codex_local",
         "state": "detected_without_history",
@@ -1906,6 +1908,7 @@ def test_h11_xss_escaping_across_all_surfaces(tmp_path: Path):
                 "label": f"Consent {p_img}",
                 "detail": f"Detail {p_script}",
                 "enabled": False,
+                "found": True,
             }
         ],
         "sources": [

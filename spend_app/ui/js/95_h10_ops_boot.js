@@ -45,6 +45,7 @@ async function boot() {
     state.primaryTool = init.primaryTool ? String(init.primaryTool) : "";
     state.dismissedPlans = Array.isArray(init.dismissedPlans) ? init.dismissedPlans.map(String) : [];
     state.demo = !!init.demo;
+    state.setupOpen = !!init.setupOpen;
     if (init.glass && typeof init.glass === "object") applyGlassState(init.glass);
     if (init.theme === "system" || init.theme === "light" || init.theme === "dark") {
       state.theme = init.theme;

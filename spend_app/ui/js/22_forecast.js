@@ -169,7 +169,7 @@ function readTool(prov, summary, now, twin = false) {
   const tool = {
     key: String(prov.key || ""), name, profile: profile || "Primary", prov, summary, limits,
     blind: windows.some(w => !measured(w) && !limitPool(w.limitKey)),
-    level: currentUrgency(prov), inUse: !!prov.inUse, left: summary.head, readable: summary.head !== "—",
+    level: currentUrgency(prov), inUse: !!prov.inUse, left: summary.head, readable: summary.head !== "—" && summary.head !== NOT_ON,
     label: name + short, brief: (TOOL_BRIEF[name] || name) + short, cell: cellName(name, short.trim()),
     paused: false, gaps: [], partial: [], sure: false, natural: Infinity
   };
@@ -538,7 +538,7 @@ function readAt(minute, driver = null) {
       input.setAttribute("aria-valuetext", `${at}, ${text}`);
     } else if (el.classList.contains("provider-item")) {
       const speed = { standard: "Standard", fast: "Fast", ultrafast: "Ultrafast" }[tool.prov.configuredSpeed];
-      el.firstElementChild.setAttribute("aria-label", [tool.label, text === "—" ? "No reading" : text, minute ? at : "", tool.inUse ? "active now" : "",
+      el.firstElementChild.setAttribute("aria-label", [tool.label, text === "—" ? "No reading" : text === NOT_ON ? "Not turned on" : text, minute ? at : "", tool.inUse ? "active now" : "",
         LIMIT_TAGS[tool.level] || "", speed ? `${speed} speed` : ""].filter(Boolean).join(", "));
     }
   }
@@ -558,7 +558,8 @@ function paintOverview() {
     else if (state.report?.quotaStatus === "unavailable") sayOverview("No limits right now", "Your usage is still being recorded.", "list");
     else {
       const names = forecast.tools.slice(0, 2).map(t => t.label);
-      sayOverview("No limits to show yet", `They appear after ${esc(forecast.tools.length > 2 ? "a tool" : names.join(" or "))} reports one. <button type="button" class="link-btn" data-do="add-source">Add a source</button>`, "list");
+      if (names.length && forecast.tools.every(t => t.left === NOT_ON)) sayOverview("No limits to show yet", `${esc(forecast.tools.length > 2 ? "These plan checks are" : names.join(" and ") + (names.length > 1 ? " are" : " is"))} not turned on. <button type="button" class="link-btn" data-do="add-source">Open Sources</button>`, "list");
+      else sayOverview("No limits to show yet", `They appear after ${esc(forecast.tools.length > 2 ? "a tool" : names.join(" or "))} reports one. <button type="button" class="link-btn" data-do="add-source">Add a source</button>`, "list");
     }
   }
   paintAlerts();
