@@ -201,6 +201,8 @@ PRICING_COMPUTE_CASES = [
     ("ds_flash_new_year", "deepseek:deepseek-flash", "2027-01-01T02:00:00Z", 1_000_000, 0, 0, 0, 1_000_000, Decimal("0.75"), None),
     ("ds_v4pro_new_year", "deepseek:deepseek-v4-pro", "2027-01-01T09:59:59Z", 1_000_000, 0, 0, 0, 1_000_000, Decimal("2.64"), None),
     ("ds_v4pro_first_workday", "deepseek:deepseek-v4-pro", "2027-01-04T02:00:00Z", 1_000_000, 0, 0, 0, 1_000_000, Decimal("5.28"), None),
+    # Inception's last day, December 28, wherever it is still that day: 1M * 0.10 + 1M * 0.35.
+    ("mercury3_last_day", "opencode:mercury-3", "2026-12-29T11:59:59Z", 1_000_000, 0, 0, 0, 1_000_000, Decimal("0.45"), None),
 ]
 
 
@@ -387,6 +389,7 @@ def test_pricing_unpriced_models_and_expired_promos_fail_loudly(pricing_engine: 
         ("opencode:union-alpha", "2026-11-09T00:00:00Z"),
         ("opencode:stealth/union-alpha", "2026-11-09T00:00:00Z"),
         ("opencode:glm-5.3-highspeed", "2026-09-01T23:59:59Z"),
+        ("inception:mercury-3", "2026-12-29T12:00:00Z"),  # its API has ended
         ("gpt-7-fast", "2026-12-20T00:00:00Z"),
         ("gpt-6.2-sol-fast", "2026-11-16T23:59:00Z"),
         ("openrouter:qwen/qwen3-coder-fast", "2026-12-20T00:00:00Z"),  # only Claude Code and Codex name a speed

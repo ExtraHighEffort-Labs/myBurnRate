@@ -299,7 +299,7 @@ def new_row(source: Source, key: str, listed: Listed, start: datetime, now: date
 
 
 def changed_row(source: Source, card: dict, changes: dict, listed: Listed, start: datetime, now: datetime) -> dict:
-    keep = {k: v for k, v in card.items() if k not in {"aliases", "effective_from", "effective_to", "source_note"}}
+    keep = {k: v for k, v in card.items() if k not in {"aliases", "effective_from", "effective_to", "source_note", "retired"}}
     row = keep | changes
     for name, default in _DEFAULTS.items():
         if row.get(name, default) == default:
@@ -430,9 +430,11 @@ def published(document: dict) -> dict:
 
 
 def ending(catalog: Catalog, now: datetime) -> list[str]:
-    """Cards that stop pricing their model soon (or just did) with nothing to follow."""
+    """Cards that stop pricing their model soon (or just did) with nothing to follow, though it is still offered."""
     lines = []
     for key, rows in sorted(catalog.rows.items()):
+        if any(row.get("retired") for row in rows):
+            continue
         last = max((moment(row.get("effective_to")) or datetime.max.replace(tzinfo=UTC) for row in rows))
         if now - ENDING_SOON < last <= now + ENDING_SOON:
             lines.append(f"`{key}` {'ended' if last <= now else 'ends'} {last:%Y-%m-%d %H:%M} UTC")
@@ -502,6 +504,10 @@ def _watch(state: dict, documents: list[dict], texts: dict, now: datetime) -> No
     watched = state.setdefault("watched", {})
     for name in WATCHED:
         text = texts.get(name)
+        rows = [row for d in documents if d["provider"] == name for row in d["prices"]]
+        if rows and all(row.get("effective_to") and moment(row["effective_to"]) <= now for row in rows):
+            watched.pop(name, None)  # the service has ended, so its page no longer matters
+            continue
         cards = _digest([d["prices"] for d in documents if d["provider"] == name])
         seen = watched.setdefault(name, {})
         if seen.get("cards") != cards:

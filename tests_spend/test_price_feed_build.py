@@ -401,6 +401,20 @@ def test_a_watched_page_reports_moved_prices_until_its_cards_change() -> None:
     assert review == ""
 
 
+def test_a_service_that_ended_is_neither_watched_nor_a_missing_price() -> None:
+    documents = [d for d in feed.packaged(ROOT / "pricing") if d["provider"] == "inception"]
+    last_day, after = datetime(2026, 12, 28, 23, tzinfo=UTC), datetime(2026, 12, 29, 12, tzinfo=UTC)
+    _, state, _ = feed.build(documents, {}, {"inception": "<p>$0.10</p>"}, last_day, version="1.0.0")
+    _, state, review = feed.build(documents, state, {"inception": "<p>$0.20</p>"}, last_day + timedelta(minutes=15), version="1.0.0")
+    assert "inception: prices on" in review and "mercury-3" not in review
+    built, state, review = feed.build(documents, state, {"inception": "<p>goodbye $1</p>"}, after, version="1.0.0")
+    assert review == "" and "inception" not in state["watched"]
+    prices = engine(built)
+    assert prices.resolve("inception:mercury-3", last_day).output_per_mtok == Decimal("0.35")  # history stays priced
+    with pytest.raises(UnpricedModelError):
+        prices.resolve("inception:mercury-3", after)
+
+
 def test_a_watched_model_list_is_compared_by_its_prices() -> None:
     def listing(*models: tuple[str, str], size: int = 1) -> str:
         return json.dumps({"data": [{"id": name, "context_length": size, "pricing": {"input_nano_usd_per_token": rate}} for name, rate in models]})

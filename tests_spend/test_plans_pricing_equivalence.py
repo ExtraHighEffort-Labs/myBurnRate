@@ -1150,6 +1150,7 @@ class BaselinePricingEngine:
                             row.get("long_context_includes_cache_writes", False)
                         ),
                         owner_asserted=owner_asserted,
+                        retired=bool(row.get("retired")),
                         **_parse_peak(row, label=label, path=path),
                         **_parse_served(row, label=label, path=path),
                     ), row, label=label, path=path)

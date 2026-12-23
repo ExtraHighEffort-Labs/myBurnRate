@@ -117,6 +117,8 @@ class Price:
     us_multiplier: Decimal | None = None
     # False: Fast has no price above long_context_threshold; Standard applies there.
     fast_long_context: bool = True
+    # The provider stopped serving the model at effective_to, so no later price is missing.
+    retired: bool = False
     # Several prompt-length tiers, or one whose token classes move by different
     # ratios: (first prompt length, this card at that tier's own rates), shortest
     # first. The longest tier a request reaches prices the whole request. Prompt
@@ -493,6 +495,7 @@ class PricingEngine:
                         row.get("long_context_includes_cache_writes", False)
                     ),
                     owner_asserted=owner_asserted,
+                    retired=row.get("retired") is True,
                     **_parse_peak(row, label=label, path=path),
                     **_parse_served(row, label=label, path=path),
                 )

@@ -1,9 +1,12 @@
+import json
 from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from spend_app.adapters import claude_local, codex_local
+from spend_app.adapters.common import UsageRow, persist_rows
 from spend_app.aggregate import (
     WINDOW_SPECS,
     _bucket_plan,
@@ -106,6 +109,45 @@ def test_antigravity_flash_reasoning_levels_share_one_reporting_model(tmp_path: 
     assert high_entity["name"] == "Antigravity Gemini 3.8 Flash"
     assert high_entity["tokens"] == entity["tokens"]
     assert high_entity["runs"] == entity["runs"]
+
+
+def test_speeds_a_holiday_and_an_ended_service_add_up(tmp_path: Path) -> None:
+    """Made-up records of the models whose price depends on more than the model, from file to total."""
+    database, pricing = tmp_path / "speeds.db", PricingEngine.load(ROOT / "pricing")
+    usage = {"input_tokens": 100_000, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0, "output_tokens": 10_000}
+    tokens = {"type": "token_count", "info": {"last_token_usage": {
+        "input_tokens": 100_000, "cached_input_tokens": 0, "output_tokens": 10_000, "total_tokens": 110_000}}}
+    claude = [{"type": "assistant", "timestamp": f"2026-12-20T10:00:0{n}Z", "sessionId": "claude", "uuid": f"u{n}", "requestId": f"r{n}",
+               "message": {"id": f"m{n}", "model": "claude-opus-5-5", "usage": usage | {"speed": speed}}}
+              for n, speed in enumerate(("standard", "fast"))]
+    codex = [{"timestamp": f"2026-12-20T11:00:0{n}Z", "type": kind, "payload": payload} for n, (kind, payload) in enumerate((
+        ("session_meta", {"id": "codex", "cwd": "example", "originator": "codex_cli_rs", "source": "cli"}),
+        ("turn_context", {"model": "gpt-6-astra", "turn_id": "t1"}), ("event_msg", tokens),
+        ("event_msg", {"type": "thread_settings_applied", "thread_id": "codex",
+                       "thread_settings": {"model_provider_id": "openai", "service_tier": "priority"}}),
+        ("turn_context", {"model": "gpt-6-astra", "turn_id": "t2"}), ("event_msg", tokens)))]
+    for name, records, adapter in (("claude", claude, claude_local), ("codex", codex, codex_local)):
+        path = tmp_path / f"{name}.jsonl"
+        path.write_text("".join(json.dumps(record) + "\n" for record in records), encoding="utf-8")
+        assert adapter.ingest(database_path=database, pricing=pricing, session_glob=str(path))["status"] == "success"
+    others = [UsageRow(source="opencode_local", tool_key="opencode", model_key=model, occurred_at=datetime.fromisoformat(when), session_id=model,
+                       project="example", input_tokens=1_000_000, cached_input_tokens=0, cache_write_tokens=0, cache_write_1h_tokens=0,
+                       output_tokens=1_000_000, reasoning_tokens=None, cost_usd=None, raw_id=when)
+              for model, when in (("opencode:mercury-3", "2026-12-28T20:00:00+00:00"), ("opencode:inception/mercury-3", "2026-12-30T20:00:00+00:00"),
+                                  ("opencode:deepseek-flash", "2027-01-01T02:00:00+00:00"), ("opencode:deepseek-flash", "2027-01-04T02:00:00+00:00"))]
+    persist_rows(database_path=database, pricing=pricing, source="opencode_local", usage_rows=others)
+    now = datetime(2027, 1, 5, tzinfo=UTC)
+    summary = aggregate_summary(database_path=database, pricing=pricing, window_key="30d", tool="all", timezone="UTC", cache_threshold=0.75, now=now)
+    models = {item["name"]: (item["value"] and round(item["value"], 6), item["isExact"]) for item in summary["models"]}
+    # Opus 5.5: 0.1M * 4 + 10k * 20 = 0.60. GPT-6 Astra: 0.1M * 10 + 10k * 50 = 1.50. Fast costs twice that.
+    assert models["Claude Opus 5.5"] == (0.6, True) and models["Claude Opus 5.5 Fast"] == (1.2, True)
+    assert models["GPT-6 Astra"] == (1.5, True) and models["GPT-6 Astra Fast"] == (3.0, False)
+    assert models["OpenCode DEEPSEEK FLASH"] == (2.25, False)  # 0.75 on New Year's Day, 1.50 on Monday
+    assert models["OpenCode MERCURY 3"] == (0.45, False)  # on December 28, the last day of its API
+    assert [value for value, _ in models.values()].count(None) == 1  # the one of December 30
+    assert round(sum(value or 0 for value, _ in models.values()), 6) == 9.0
+    health = aggregate_health(database_path=database, pricing=pricing, now=now)
+    assert next(item["events"] for item in health["coverageInventory"] if item["model"] == "gpt-6-astra") == 2
 
 
 def test_cursor_flash_reasoning_levels_share_one_reporting_model(tmp_path: Path) -> None:
