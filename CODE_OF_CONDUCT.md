@@ -1,15 +1,20 @@
-# Code of Conduct
+# Code of conduct
 
-This project follows the [Contributor Covenant, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/). It applies in every project space (issues, pull requests, reviews, releases, advisories, docs) and to private messages that arise from a project interaction.
+This project follows the [Contributor Covenant, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/). It applies to issues, pull requests, reviews and every other project space, and to private messages that come from them.
 
 ## Reporting
 
-Open a [private security advisory](https://github.com/ExtraHighEffort/myBurnRate/security/advisories/new) and start the title with `Conduct:`. Only the maintainers can see it, and it is not published. Do not file public issues containing personal information or secrets.
+Open a [private report](https://github.com/ExtraHighEffort/myBurnRate/security/advisories/new) and start the title with `Conduct:`. GitHub uses the same form for security problems, so ignore the fields that do not fit. Only the maintainer can see it, and it is not published. Do not put personal information in a public issue.
 
-If the report concerns the maintainer, or you would rather not use the repository, use GitHub's [Report abuse](https://github.com/contact/report-abuse).
+If the report is about the maintainer, or you do not want to use this repository, use GitHub's [Report abuse](https://github.com/contact/report-abuse) form.
 
-Include what happened and where (links, dates, screenshots), who was involved, whether it is ongoing, any prior attempt to resolve it, and how you would like it handled.
+Tell us:
 
-We acknowledge reports within 5 business days, review them promptly and fairly, and keep the reporter's identity private. Retaliation against a reporter is itself a violation.
+- what happened and where, with links, dates or screenshots
+- who was involved, and whether it is still going on
+- what you have already tried
+- how you would like us to handle it.
 
-Consequences follow the Covenant's [Enforcement Guidelines](https://www.contributor-covenant.org/version/2/1/code_of_conduct/#enforcement-guidelines): correction, warning, temporary ban, permanent ban.
+We confirm reports within 5 business days, look at them promptly and fairly, and do not share who sent them. Taking revenge on someone who reports is itself a violation.
+
+What happens next follows the Covenant's [enforcement guidelines](https://www.contributor-covenant.org/version/2/1/code_of_conduct/#enforcement-guidelines): a correction, a warning, a temporary ban or a permanent ban.

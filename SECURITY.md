@@ -1,76 +1,110 @@
-# Security Policy
+# Security policy
 
-myBurnRate reads AI coding tools' local telemetry, stores usage metadata in SQLite and serves a local API on `127.0.0.1`. That boundary is the product, so reports about it are taken seriously.
+myBurnRate reads files that your AI coding tools keep, stores usage records on your computer and runs a small service on `127.0.0.1`. If any of that can leak or be misused, we want to know.
 
 ## Supported versions
 
 | Version | Supported |
 | --- | --- |
 | `0.6.x` | Yes. Fixes ship in the next `0.6.x` release. |
-| `0.5.x` and earlier | No. Upgrade. |
+| `0.5.x` and earlier | No. Please update. |
 
-Pre-release tags and unreleased branches are best-effort. Every packaged release is built by the tagged release workflow; there are no private hotfix builds. Confirm your version in **Settings → General** or `burnrate --version` before reporting.
+Preview builds and unreleased branches get help when there is time. There are no private fix builds. Every release is built in public from a version tag. To see your version, open **Settings → General** or run `burnrate --version`.
 
 ## Reporting a vulnerability
 
-Use GitHub private reporting: <https://github.com/ExtraHighEffort/myBurnRate/security/advisories/new>. It is the only intake channel; there is no security mailbox. Never put exploit details, credentials, tokens, session files, `.env` contents, database dumps, real telemetry or real prompts in a public issue, pull request or discussion.
+Use GitHub's private form: <https://github.com/ExtraHighEffort/myBurnRate/security/advisories/new>. Only the maintainer can see it. There is no security email address.
 
-Include: what the issue is and who it affects; reproduction steps that need no live credentials or other people's data; the affected version or asset; the security property broken (credential exposure, cross-machine leakage, signature bypass, file read, code execution); and whether a secret may be exposed (say what kind, **do not paste it**, and rotate it).
+Tell us:
 
-| Stage | Target |
+- what the problem is and who it affects
+- the version or file you tested
+- steps that work without real sign-ins or other people's data
+- what an attacker gains, for example reading a key, seeing another computer's data or running code
+- whether a real secret may be exposed. Say what kind. Do not paste it.
+
+Do not put details of the problem, keys, session files, `.env` contents, databases or real prompts in a public issue, pull request or discussion. If the problem is already public, tell us that too.
+
+## What to expect
+
+One person maintains this project in their own time. These are targets, not guarantees.
+
+| Step | Target |
 | --- | --- |
-| Acknowledgement | 3 business days |
-| Initial assessment and severity | 10 business days |
-| Fix or mitigation for confirmed high severity | next release, normally within 30 days |
-| Coordinated disclosure | by agreement, normally within 90 days |
+| We confirm we got your report | 3 business days |
+| First assessment | 10 business days |
+| Fix or workaround for a confirmed serious problem | Next release, normally within 30 days |
+| Public disclosure | When we both agree, normally within 90 days |
 
-These are volunteer targets, not contractual deadlines. We publish a GitHub security advisory and credit you unless you prefer anonymity. There is no bug bounty. If the issue is already public, say so.
+Replies come from the maintainer, not a support team. We publish a GitHub security advisory for confirmed problems and credit you unless you prefer not to be named. There is no bug bounty.
 
-**Safe harbor.** Good-faith research is authorized if you test only your own installation, hub or a copy you control, avoid other people's data, avoid degrading service, stop once the issue is shown, and allow reasonable time to fix before publishing. We will not pursue legal action for it. This does not authorize testing third-party services, provider APIs, GitHub, or anyone else's computer.
+Good-faith research is welcome. We will not take legal action if you:
+
+- test only your own copy, server or data
+- avoid other people's data and do not disrupt a service
+- stop once you have shown the problem
+- give us reasonable time to fix it before you publish.
+
+This does not cover testing AI providers, GitHub or anyone else's computer.
 
 ## Scope
 
-**In scope:**
+In scope:
 
-- The loopback service and API (authentication, authorization, CSRF, DNS rebinding, path handling, injection).
-- The native window: the WebView2/pywebview bridge, local file loading, settings persistence.
-- Hub and spoke: machine tokens, account authentication, sync ingestion, per-machine isolation, upgrades.
-- Credential handling: OS keychain storage, redaction in logs, API responses, `burnrate doctor` and copied diagnostics.
-- Installer and updater: manifest parsing, URL/redirect allowlists, size, SHA-256, minisign and Authenticode checks, staging.
-- The guarantee that prompts, responses, reasoning, diffs, tool payloads and code are neither stored nor transmitted.
-- Vulnerable dependencies as shipped in a release artifact.
+- the local service and its API: access checks, request forgery, DNS rebinding, file paths, injection
+- the app window: the bridge between the page and Windows, local files, saved settings
+- sync servers: sign-in, computer tokens, separation between computers and between accounts, upgrades
+- stored keys, and secrets that reach logs, API answers, `burnrate doctor` or copied diagnostics
+- the installer and updater: addresses, redirects, size, hash and signature checks
+- prompts, replies, code or tool calls being saved or sent
+- a vulnerable dependency inside a released file.
 
-**Out of scope:**
+Out of scope:
 
-- Provider outages, billing, rate limits, account suspension.
-- Breakage when an undocumented provider format changes (file a normal bug; security only if it leaks data or crosses a boundary above).
-- Deployments you exposed yourself (non-loopback bind, proxy, tunnel, Tailscale Funnel).
-- Reports needing another person's credentials, session files or machine; local denial of service, physical access, a compromised account or malware already running as the user.
-- Missing hardening headers, scanner output or version bumps with no demonstrated impact; social engineering; third-party infrastructure.
+- provider outages, billing, rate limits and account bans
+- a provider changing its file format. That is a normal bug, unless it leaks data
+- servers you exposed to the internet yourself
+- attacks that need someone else's credentials, physical access, a compromised account or malware already running as you
+- local denial of service, social engineering and third-party systems
+- scanner output, missing headers or old version numbers without a shown effect.
 
 ## Properties we rely on
 
-These are invariants; a change that breaks one is a security bug.
+A change that breaks one of these is a security bug.
 
-- **Loopback by default.** The service binds `127.0.0.1:17331`. On a desktop, API requests need the local installation credential (except minimal hub discovery; `/healthz` stays open for supervision). A hub (`BURNRATE_CENTRAL_SERVER=1`) requires authentication for protected routes. Its first owner is created with `BURNRATE_SETUP_TOKEN`, a recovery bearer, or locally with `burnrate hub create-owner`. Hub ingress must be an HTTP reverse proxy that carries the client address; a raw TCP forward makes every client look like loopback.
-- **Read-only harness access.** Local adapters and schema inspection open SQLite with `mode=ro` and `PRAGMA query_only=ON`; JSONL and logs are opened for reading. Claude discovery reads account IDs, plan tiers and cached usage from `.claude.json`, never sign-in tokens. Codex and OpenCode discovery read `auth.json` / `opencode.db` metadata (OpenCode key fingerprints are install-keyed HMAC-SHA256, never in API JSON). The Traycer CLI is invoked for quota metadata unless `BURNRATE_ENABLE_TRAYCER_CLI=0`.
-- **Conversation handling.** Usage is extracted without retaining prompts, responses, reasoning, diffs, attachments, code or tool arguments/results. Local rows may carry redacted titles and short summaries from the source tool (fixed labels when `BURNRATE_HIDE_LOCAL_TITLES=1`) and expire after 24 hours when not live. Synced activity always carries a fixed tool label.
-- **Credentials stay out of SQLite and API responses.** Keys added in BURNRATE use Windows Credential Manager, macOS Keychain or Secret Service. Keys from a per-user `.env` are plaintext in that file. Recognized credential formats are scrubbed from ingest errors.
-- **Explicit principals.** The desktop installation key authorizes local API access. The hub separates owner sessions, paired machine credentials and unauthenticated callers; protected routes need a principal with the matching permission.
-- **Machine tokens are read-isolated and expire.** They push only as themselves and read only their own usage projection and registry entry, never hub aggregates, plans, accounts or settings. They expire after **90 days**, are stored as SHA-256 hashes, and refresh once (the old token is invalidated). Expired, revoked or unknown credentials get 401; scope violations get 403. Revoking a computer invalidates its token and device-bound owner sessions; a new password sign-in re-enrolls it.
-- **Owner sessions expire.** Sessions last **30 days**, rotate within a **90-day** limit from password sign-in (or issuance for recovery sessions), and are stored as hashes with device binding, timestamps and revocation. Repeated failed passwords throttle the account and caller address together. `/api/account/*` and `/api/auth/*` handle sign-in, session listing/revocation, logout and rotation. A spoke's loopback API needs its local key or an issued session; hub owner sessions are managed through the desktop bridge.
-- **Break-glass token.** `BURNRATE_ACCESS_TOKEN` is for recovery and explicit automation only. By default it works only on `/api/auth/bootstrap`, `/api/auth/rotate` and first-owner registration; `BURNRATE_ALLOW_ADMIN_BEARER=1` enables legacy bearer automation. Rotation stores a new hash in SQLite, returns the value once, and the old environment value cannot regain access. Rotate on the hub, never through a connected computer.
-- **Admin audit.** `admin_audit` records actor, action, target, outcome, UTC time and (for HTTP events) source address; SQLite triggers reject UPDATE/DELETE, and it never holds tokens, passwords, request bodies or conversation content. It is a local append-only record, not a tamper-proof ledger; archive it periodically on long-lived hubs.
-- **Owner view on spokes.** The owner signs in on each spoke; the OS credential store holds the owner session and machine token for the issuing hub, and the hub stores hashes. On sign-out, expiry or rejection the spoke shows only its own recorded usage plus a sign-in notice; a rejection purges that credential's cache. BURNRATE applies owner-only ACLs/modes to its data root. A stolen active machine token can refresh itself until revoked, so revoke the computer after exposure.
-- **Allowlisted egress.** Provider meters use HTTPS, destination allowlists, timeouts and `trust_env=False`. The default-on Z.AI, OpenCode Go and Muse meters reuse those tools' sign-ins and can be disabled in Sources. Hosts and credentials are in the [privacy disclosure](docs/privacy.md).
-- **Verified updates and launch.** Updates check URL, byte size, SHA-256, minisign signature and version; Windows installers also check the publisher when the running app is signed; failed downloads are deleted. `/api/hud/native` starts only the installed `BURNRATE.exe` after Authenticode validation and a certificate thumbprint match against `BURNRATE_NATIVE_BUILD_THUMBPRINTS` / `BURNRATE_NATIVE_THUMBPRINTS`. With no pins, `untrusted` and `unsigned` dev builds can launch unless `BURNRATE_REQUIRE_SIGNED_NATIVE=1`; `foreign`, tampered and unknown results are always refused.
-- **Release provenance.** Desktop assets are built from the release tag. The Compose hub image is built from the release branch and promoted by digest in the signed release; Compose operators verify the digest's attestation and the release tag, and source-based operators also verify the exact commit. The repository owner must configure the release environment, rulesets and trusted signers first.
-- **Optional Cloud mode (`BURNRATE_CLOUD_SERVER=1`, `deploy/cloud/`).** A central WAL SQLite `auth.db` (append-only `cloud_audit`) holds authentication; each account gets an isolated `users/<user_id>/spend.db`, created only after 6-digit email OTP. Sessions (`br_cs_*`) and machine tokens (`br_cm_*`) follow the hub's hashing, expiry and read-isolation rules. Devices paired by 8-character code get device-bound sessions that cannot change password or email, delete the account, revoke another computer or delete its synced data (they can disconnect themselves). Deleting a revoked computer's data needs `confirm` set to its id; `keep_backup=true` saves a copy first.
-- **Continuous checks.** CI runs the hermetic suite on Windows, macOS and Linux, Python and npm dependency audits, and a secret scan on every push.
+### On your computer
+
+- **Local only.** The service listens on `127.0.0.1:17331`. API requests need the key of this installation. Two addresses answer without it: `/healthz` says that the service is running, and `/api/hub/info` gives the protocol version and mode.
+- **Read-only access to other tools.** Their databases are opened with `mode=ro` and `PRAGMA query_only=ON`, and their files are opened for reading.
+- **Claude's sign-in stays unread.** The app reads account IDs, plan and saved usage from `.claude.json`. It does not open Claude's credentials file.
+- **No conversations are kept.** The app reads usage out of session files without saving prompts, replies, reasoning, diffs, attachments, code or tool calls. A running session is saved with a fixed tool label, a project folder name or a name the person typed. Names a tool made from a prompt are dropped. Set `BURNRATE_HIDE_LOCAL_TITLES=1` to save only the fixed label. Synced sessions always carry the fixed label.
+- **Keys stay out of the database and API answers.** Keys added in the app go to Windows Credential Manager, macOS Keychain or Secret Service. Keys in `.env` are plain text in that file. Known key formats are removed from saved error messages.
+- **Private data folder.** On Windows only the user, the system and administrators have access. On macOS and Linux the folder is `0700`.
+- **Known addresses only.** Requests that carry a key use HTTPS, a fixed list of addresses, timeouts and no proxy settings. They do not follow redirects. Plan checks for Z.AI, OpenCode Go and Muse reuse a sign-in that tool saved. The `agy` and `traycer` commands use their own. All five are on by default and can be turned off. The [privacy page](docs/privacy.md#what-leaves-your-computer) lists every address.
+
+### Updates and starting the app
+
+- **Updates are checked before they run.** The app checks the address, size, SHA-256, signature and version. If the running app has a Windows publisher signature, the new installer must have the same publisher. A file that fails is deleted.
+- **Starting the window from the service.** `/api/hud/native` starts only the installed `BURNRATE.exe`, after checking its publisher signature against `BURNRATE_NATIVE_BUILD_THUMBPRINTS` and `BURNRATE_NATIVE_THUMBPRINTS`. With no thumbprints set, unsigned and untrusted development builds can start unless `BURNRATE_REQUIRE_SIGNED_NATIVE=1`. Files signed by someone else, changed files and files with an unknown result are always refused.
+- **Releases come from tags.** The release workflow builds the Windows and Python files from the version tag. The hub image is built from the release branch, then the same image is published from the signed tag by its digest. If you run a server from source, check the tag and the exact commit. If you run the image, check the digest and its attestation.
+
+### On a sync server
+
+- **Sign-in is required.** A server (`BURNRATE_CENTRAL_SERVER=1`) checks every protected route. The first owner is created with `BURNRATE_SETUP_TOKEN`, the recovery token or `burnrate hub create-owner` on the server. The server must sit behind an HTTP proxy that passes on the caller's address. With a plain TCP forward, every caller looks local.
+- **Computers see only themselves.** A computer's token can send its own usage and read its own records. It cannot read totals, plans, accounts or settings. It lasts 90 days and is stored as a SHA-256 hash. Renewing it once cancels the old one. An expired, revoked or unknown token gets `401`, and a request beyond its rights gets `403`. Revoking a computer also ends the owner sessions tied to it.
+- **Owner sessions end.** A session lasts 30 days and can be renewed up to 90 days after the password sign-in. Sessions are stored as hashes and tied to a device. Repeated wrong passwords slow down that account and address together.
+- **The recovery token is limited.** `BURNRATE_ACCESS_TOKEN` works only for `/api/auth/bootstrap`, `/api/auth/rotate` and creating the first owner. `BURNRATE_ALLOW_ADMIN_BEARER=1` lifts that limit for old automation. Rotating it stores a new hash and shows the new value once. The old value in the environment stops working. Rotate it on the server, not through a connected computer.
+- **Owner actions are recorded.** `admin_audit` stores who did what, when and from which address. The database refuses changes and deletes. It holds no tokens, passwords or conversations. It is a local record, not tamper-proof. Archive it on a server you keep for years.
+- **A connected computer falls back to its own data.** After sign-out, expiry or rejection it shows only what it recorded itself. A rejection also clears data cached from the server. A stolen computer token can renew itself until you revoke it, so revoke the computer after a theft.
+- **Multi-user servers separate people.** With `BURNRATE_CLOUD_SERVER=1`, sign-in data is in `auth.db` and each account has its own `users/<user_id>/spend.db`. The account's database is created only after the emailed 6-digit code is confirmed. A computer added with an 8-character code cannot change the password or email, delete the account, revoke another computer or delete its data. It can disconnect itself.
+
+### In this repository
+
+- **Pull requests are checked.** Before a pull request can merge, CI runs the tests on Windows, macOS and Linux, checks Python and npm dependencies for known problems, and scans for secrets. Draft pull requests are not checked.
 
 ## If a secret is exposed
 
-1. Rotate it with the provider immediately; treat any key pasted into an issue, log or commit as compromised.
+1. Replace it at the provider right away. Treat any key that was pasted into an issue, log or commit as stolen.
 2. Do not open a public issue to ask whether it matters.
-3. Report it privately (above): the kind of secret, the version and where it appeared, never the value.
-4. If it is in repository history, maintainers coordinate cleanup and advisory publication.
+3. Report it privately. Say what kind of secret it is, the version and where it appeared. Leave out the value.
+4. If it is in this repository's history, the maintainer handles the cleanup and publishes an advisory.
