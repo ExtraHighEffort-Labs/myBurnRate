@@ -204,7 +204,8 @@ def collect(work: Path, *, site_dirs: list[Path] | None = None, base: Path | Non
         site_dirs = list({Path(sysconfig.get_path(name)).resolve() for name in ("purelib", "platlib")})
         # setuptools carries copies of other packages, each with its own licence.
         site_dirs += [path for path in (site / "setuptools" / "_vendor" for site in site_dirs) if path.is_dir()]
-    base = Path(sys.base_prefix).resolve() if base is None else base.resolve()
+    site_dirs = [path.resolve() for path in site_dirs]
+    base, own = Path(base or sys.base_prefix).resolve(), own.resolve()
     owners = {}
     for dist in importlib.metadata.distributions(path=[str(path) for path in site_dirs]):
         for entry in dist.files or ():
