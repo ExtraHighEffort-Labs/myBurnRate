@@ -1,5 +1,5 @@
-# BURNRATE hub: the server other computers sync to (see docs/self-hosting.md).
-# The process binds 127.0.0.1 only, like every BURNRATE install; the Caddy
+# myBurnRate hub: the server other computers sync to (see docs/self-hosting.md).
+# The process binds 127.0.0.1 only, like every myBurnRate install; the Caddy
 # container in deploy/hub/compose.yaml shares this container's network and
 # terminates HTTPS in front of it.
 
@@ -46,7 +46,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
 
 CMD ["burnrate", "serve", "--host", "127.0.0.1", "--port", "17331"]
 
-LABEL org.opencontainers.image.title="BURNRATE hub" \
-      org.opencontainers.image.description="Self-hosted hub that BURNRATE computers sync usage to" \
-      org.opencontainers.image.source="https://github.com/ExtraHighEffort/myBurnRate" \
+LABEL org.opencontainers.image.title="myBurnRate hub" \
+      org.opencontainers.image.description="Self-hosted server that myBurnRate computers sync usage to" \
+      org.opencontainers.image.source="https://github.com/ExtraHighEffort-Labs/myBurnRate" \
       org.opencontainers.image.licenses="Apache-2.0"

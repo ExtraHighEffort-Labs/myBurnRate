@@ -371,10 +371,7 @@ def test_a_new_unreadable_line_is_partial_once_on_a_cached_pass(scanned) -> None
 # ---- WS1a x WS4b: a source the cadence deferred, and a folded run --------------------
 
 DAY = timedelta(days=1)
-NOT_DETECTED = (
-    "Default local source was not detected. "
-    "Install or connect this optional harness when needed."
-)
+NOT_DETECTED = "Not found in its usual folder. Nothing to do if you do not use this tool."
 
 
 def test_a_source_the_cadence_deferred_does_not_trip_the_stall_alert(

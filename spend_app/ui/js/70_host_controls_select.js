@@ -99,6 +99,7 @@ function normalizeUpdate(res) {
     notes: res.notes || "",
     pageUrl: res.pageUrl || "",
     canInstall: !!res.canInstall,
+    turnedOff: !!res.turnedOff,
     progress: res.progress && typeof res.progress === "object" ? res.progress : null
   };
 }
@@ -514,7 +515,7 @@ function quickPeekHotkeyRowHtml() {
     <div class="toggle-row wrap">
       <div>
         <div class="source-name" id="quickPeekHotkeyLabel">Quick-peek hotkey</div>
-        <div class="source-meta">Show or hide BURNRATE from anywhere with a global shortcut</div>
+        <div class="source-meta">Show or hide myBurnRate from anywhere with a global shortcut</div>
       </div>
       ${buildCpSelectHtml({
         id: "quickPeekHotkeySelect",

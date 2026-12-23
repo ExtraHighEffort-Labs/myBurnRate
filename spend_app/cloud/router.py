@@ -143,7 +143,7 @@ def _merge_subscription_history(db_path: Path, timezone: str, raw_history: objec
 
 async def _parse_cloud_json(request: Request, *, max_bytes: int = _MAX_AUTH_BODY_BYTES) -> dict:
     if request.headers.get("x-burnrate-request") != "1":
-        raise CloudAuthError("NET-002", "Missing BURNRATE request header.", status_code=403)
+        raise CloudAuthError("NET-002", "Missing myBurnRate request header.", status_code=403)
     ctype = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if ctype != "application/json":
         raise CloudAuthError("APP-901", "Content-Type must be application/json.", status_code=415)

@@ -8,6 +8,15 @@ from pathlib import Path
 
 KEY = "codex.quota-observation.v1"
 MAX_AGE_SECONDS = 6 * 60 * 60
+WEEKLY_MINUTES = 7 * 24 * 60
+# ChatGPT Plus and Business Standard must have room in a five-hour window as well as the
+# weekly one. Pro and Business Premium have none, and then Codex does not report one.
+# https://learn.chatgpt.com/docs/pricing
+SESSION_MINUTES = 5 * 60
+SESSION = "5h"
+# OpenAI's clock sets the reset and this computer's clock dates the reading, so a window that
+# has only just started can look slightly longer than it is.
+CLOCK_SLACK_SECONDS = 120
 
 
 def timestamp(value):
@@ -25,6 +34,36 @@ def number(value):
         return False
 
 
+def _window(limits, minutes, when):
+    """The one reported window of this length; None when absent, False when it cannot be trusted."""
+    windows = [w for w in (limits.get("primary"), limits.get("secondary"))
+               if isinstance(w, dict) and number(w.get("window_minutes")) and w["window_minutes"] == minutes]
+    if not windows:
+        return None
+    w = windows[0]
+    if len(windows) != 1 or not number(w.get("used_percent")) or not 0 <= w["used_percent"] <= 100 or not number(w.get("resets_at")):
+        return False
+    try:
+        reset = datetime.fromtimestamp(w["resets_at"], UTC)
+    except (ValueError, OverflowError, OSError):
+        return False
+    if reset <= when or (reset - when).total_seconds() > minutes * 60 + CLOCK_SLACK_SECONDS:
+        return False
+    # Retain only quota metadata, never transcript fields or credit documents.
+    return {key: w[key] for key in ("window_minutes", "used_percent", "resets_at")}
+
+
+def _session_window(limits, when):
+    """The five-hour window, or None when this plan has none or it has not started."""
+    found = _window(limits, SESSION_MINUTES, when)
+    if found is not False:
+        return found
+    raw = [w for w in (limits.get("primary"), limits.get("secondary"))
+           if isinstance(w, dict) and w.get("window_minutes") == SESSION_MINUTES]
+    # Nothing used and nothing said: there is no limit in the way.
+    return None if all(not w.get("used_percent") for w in raw) else False
+
+
 def observation(event, now):
     if not isinstance(event, dict):
         return None
@@ -34,21 +73,12 @@ def observation(event, now):
     if when is None or when > now or not isinstance(limits, dict) or limits.get("limit_id") != "codex":
         return None
     # Credit-only updates and missing-ID legacy records cannot establish this pool.
-    windows = [w for w in (limits.get("primary"), limits.get("secondary"))
-               if isinstance(w, dict) and number(w.get("window_minutes")) and w["window_minutes"] == 10080]
-    if len(windows) != 1:
+    weekly, session = _window(limits, WEEKLY_MINUTES, when), _session_window(limits, when)
+    # A five-hour limit that is in use but unreadable must not let the weekly one say there is room.
+    if not weekly or session is False:
         return None
-    w = windows[0]
-    if not number(w.get("used_percent")) or not 0 <= w["used_percent"] <= 100 or not number(w.get("resets_at")):
-        return None
-    try:
-        reset = datetime.fromtimestamp(w["resets_at"], UTC)
-    except (ValueError, OverflowError, OSError):
-        return None
-    if reset <= when or (reset - when).total_seconds() > 10080 * 60:
-        return None
-    # Retain only quota metadata, never transcript fields or credit documents.
-    return when.timestamp(), {"limit_id": "codex", "plan_type": limits.get("plan_type") if isinstance(limits.get("plan_type"), str) else None, "primary": {key: w[key] for key in ("window_minutes", "used_percent", "resets_at")}}
+    return when.timestamp(), {"limit_id": "codex", "plan_type": limits.get("plan_type") if isinstance(limits.get("plan_type"), str) else None,
+                              "primary": weekly, **({"secondary": session} if session else {})}
 
 
 def newest(previous, candidate):
@@ -59,15 +89,32 @@ def newest(previous, candidate):
     return candidate if previous is None or candidate[0] > previous[0] else previous
 
 
+def age_reason(observed_at, now):
+    observed = timestamp(observed_at)
+    if observed is None or observed > now:
+        return "Codex quota observation time is unavailable or invalid; wait for fresh main-pool telemetry."
+    if (now - observed).total_seconds() > MAX_AGE_SECONDS:
+        return "Codex quota snapshot is older than six hours; wait for fresh main-pool telemetry."
+    return None
+
+
 def freshness_reason(observed_at, resets_at, now):
     observed, reset = timestamp(observed_at), timestamp(resets_at)
     if observed is None or reset is None or observed > now:
         return "Codex quota observation time is unavailable or invalid; wait for fresh main-pool telemetry."
     if reset <= now:
         return "Codex quota window expired; wait for a new main-pool snapshot. No new zero was inferred."
-    if (now - observed).total_seconds() > MAX_AGE_SECONDS:
-        return "Codex quota snapshot is older than six hours; wait for fresh main-pool telemetry."
-    return None
+    return age_reason(observed_at, now)
+
+
+def session_reading(used_pct, resets_at, now):
+    """(used percent, reset) of a five-hour window at ``now``.
+
+    A window whose reset has passed holds nothing: the next one starts with the next
+    message, so it has no reset yet. Claude's five-hour window is read the same way.
+    """
+    reset = timestamp(resets_at)
+    return (0.0, None) if resets_at and reset is not None and reset <= now else (used_pct, resets_at)
 
 
 def _path_identity_token(path) -> str:
@@ -116,8 +163,9 @@ def current_scope():
     return scope(default_codex_glob().replace("\\", "/").removesuffix("/**/*.jsonl"))
 
 
-def meta_key(provider_key="codex"):
-    return KEY if provider_key == "codex" else f"{KEY}:{provider_key}"
+def meta_key(provider_key="codex", limit_key="weekly"):
+    base = f"{KEY}.{SESSION}" if limit_key == SESSION else KEY
+    return base if provider_key == "codex" else f"{base}:{provider_key}"
 
 
 def _is_codex_sample(sample):
@@ -209,7 +257,7 @@ def save_metadata(connection, sample, polled_at):
              "observedAt": sample.observed_at, "polledAt": polled_at,
              "pct": sample.pct, "resetsAt": sample.resets_at}
     connection.execute("INSERT INTO app_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                       (meta_key(sample.provider_key), json.dumps(value)))
+                       (meta_key(sample.provider_key, sample.limit_key), json.dumps(value)))
 
 
 UNDATED_TRACKED_MAX_AGE = timedelta(days=7)
@@ -264,6 +312,11 @@ def mask_expired_synced(rows, now):
     overwrite it, so once its reset passes the percentage describes a window
     that no longer exists. No new zero is inferred.
     """
+    # Codex's five-hour window is optional: once another computer's last one is over, it says
+    # nothing about today, not even that this plan still has such a limit.
+    rows[:] = [row for row in rows if not (
+        str(row.get('source') or '').startswith('sync:') and row.get('limit_key') == SESSION and _is_codex_row(row)
+        and (row.get('unit') == 'unavailable' or synced_row_expired(row, now)))]
     for row in rows:
         if not str(row.get('source') or '').startswith('sync:') or row.get('is_payg') or row.get('unit') == 'unavailable':
             continue
@@ -303,6 +356,27 @@ def latest_raw_rows(connection):
     return rows
 
 
+def without_session_limit(connection, provider_keys) -> set[str]:
+    """Which of these Codex profiles had no five-hour window in their newest reading.
+
+    The row of the plan before stays in the table (``read_rows`` hides it); nothing should wait for it.
+    """
+    names = {key: (meta_key(key, SESSION), meta_key(key, "weekly")) for key in provider_keys}
+    wanted = [name for pair in names.values() for name in pair]
+    if not wanted:
+        return set()
+    found = {}
+    for name, value in connection.execute(
+        f"SELECT key,value FROM app_meta WHERE key IN ({','.join('?' for _ in wanted)})", tuple(wanted)
+    ):
+        try:
+            record = json.loads(value)
+        except ValueError:
+            continue
+        found[name] = record.get("observedAt") if isinstance(record, dict) else None
+    return {key for key, (session, weekly) in names.items() if found.get(weekly) and found.get(session) != found[weekly]}
+
+
 def read_rows(connection, *, now=None, rows=None, latest_only=False):
     """Mask unproven/expired Codex rows and expired synced rows at read time, including pre-fix rows."""
     if rows is None:
@@ -322,7 +396,8 @@ def read_rows(connection, *, now=None, rows=None, latest_only=False):
         for row in non_sync_rows
         if _is_codex_row(row)
     ))
-    query_keys = [*dict.fromkeys(meta_key(k) for k in candidate_keys), profile_store.KEY, profile_store.V1_KEY]
+    query_keys = [*dict.fromkeys(meta_key(k, limit) for k in candidate_keys for limit in ("weekly", SESSION)),
+                  profile_store.KEY, profile_store.V1_KEY]
     placeholders = ",".join("?" for _ in query_keys)
     records = dict(connection.execute(f"SELECT key,value FROM app_meta WHERE key IN ({placeholders})", tuple(query_keys)))
 
@@ -365,7 +440,7 @@ def read_rows(connection, *, now=None, rows=None, latest_only=False):
         if row['provider_key'] in extra_profiles and row['provider_key'] not in candidate_keys
     }
     if extra_codex_keys:
-        missing_meta_keys = tuple(meta_key(k) for k in sorted(extra_codex_keys))
+        missing_meta_keys = tuple(meta_key(k, limit) for k in sorted(extra_codex_keys) for limit in ("weekly", SESSION))
         ph = ",".join("?" for _ in missing_meta_keys)
         records.update(dict(connection.execute(f"SELECT key,value FROM app_meta WHERE key IN ({ph})", missing_meta_keys)))
 
@@ -374,12 +449,12 @@ def read_rows(connection, *, now=None, rows=None, latest_only=False):
         return rows
 
     meta_by_key = {}
-    for key in all_codex_keys:
+    for lane in ((key, limit) for key in all_codex_keys for limit in ("weekly", SESSION)):
         try:
-            parsed = json.loads(records.get(meta_key(key), "{}"))
-            meta_by_key[key] = parsed if isinstance(parsed, dict) else {}
+            parsed = json.loads(records.get(meta_key(*lane), "{}"))
+            meta_by_key[lane] = parsed if isinstance(parsed, dict) else {}
         except (ValueError, TypeError):
-            meta_by_key[key] = {}
+            meta_by_key[lane] = {}
 
     suppressed = connections.suppresses_default_profile("codex_local", binding)
     try:
@@ -387,13 +462,19 @@ def read_rows(connection, *, now=None, rows=None, latest_only=False):
     except (OSError, ValueError):
         default_scope = None
 
+    gone = []
     for row in rows:
         key = row['provider_key']
         if key not in all_codex_keys:
             continue
         if str(row.get('source') or '').startswith('sync:'):
             continue
-        meta = meta_by_key.get(key, {})
+        session = row.get('limit_key') == SESSION
+        meta = meta_by_key.get((key, SESSION if session else "weekly"), {})
+        if session and (row.get('unit') == 'unavailable' or not meta.get('observedAt')
+                        or meta.get('observedAt') != meta_by_key[(key, "weekly")].get('observedAt')):
+            gone.append(id(row))  # the newest reading has no five-hour window
+            continue
         reason = None
         if key == 'codex':
             if suppressed:
@@ -445,7 +526,12 @@ def read_rows(connection, *, now=None, rows=None, latest_only=False):
                 polled = timestamp(meta.get('polledAt'))
                 observed = timestamp(meta.get('observedAt'))
                 check_now = max(now, polled) if polled and observed and observed <= polled else now
-                reason = freshness_reason(meta.get('observedAt'), row['resets_at'], check_now)
+                if session:
+                    row['pct'], row['resets_at'] = session_reading(row['pct'], row['resets_at'], now)
+                    reason = age_reason(meta.get('observedAt'), check_now)
+                else:
+                    reason = freshness_reason(meta.get('observedAt'), row['resets_at'], check_now)
         if reason:
-            row.update(pct=None, used=None, allowance=None, resets_at=None, unit='unavailable', label='Codex weekly window — ' + reason)
-    return rows
+            name = 'Codex 5-hour window' if session else 'Codex weekly window'
+            row.update(pct=None, used=None, allowance=None, resets_at=None, unit='unavailable', label=f'{name} — {reason}')
+    return [row for row in rows if id(row) not in gone] if gone else rows

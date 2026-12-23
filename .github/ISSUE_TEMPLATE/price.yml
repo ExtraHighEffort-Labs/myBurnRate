@@ -1,0 +1,43 @@
+name: Wrong price or missing model
+description: A model has no price, or its price differs from the provider's page.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Prices come from the providers' own pages. A link to the page is the most helpful part.
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: Write the name exactly as myBurnRate shows it.
+    validations:
+      required: true
+  - type: input
+    id: tool
+    attributes:
+      label: Which tool did you use it in?
+      placeholder: OpenCode
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Link to the provider's price page
+      placeholder: https://
+    validations:
+      required: true
+  - type: textarea
+    id: shown
+    attributes:
+      label: What does myBurnRate show, and what should it be?
+      description: For a wrong price, name the part that is wrong, such as input, cached input or output. If the price changed, add the date.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: myBurnRate version
+      description: It is in Settings → General.
+    validations:
+      required: true

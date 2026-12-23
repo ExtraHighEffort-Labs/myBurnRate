@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 
+from spend_app.native_geometry import enum_monitors
 from spend_app.provider_logos import ICONS_1X, ICONS_2X, ICONS_15X, resolve_logo_key
 from spend_app.opencode_providers import provider_tool_color
 
@@ -515,7 +516,7 @@ def brand(parent):
     mark.pack(side="left", padx=(0, 9))
     ttk.Label(
         row,
-        text="BURNRATE",
+        text="myBurnRate",
         font=(DISPLAY, 11, "bold"),
         foreground=TEXT,
     ).pack(side="left")
@@ -532,9 +533,17 @@ def size_window(root, width, height, minimum_width, minimum_height):
     scale = ui_scale(root)
     available_width = max(320, root.winfo_screenwidth() - 80)
     available_height = max(360, root.winfo_screenheight() - 90)
-    root.geometry(
-        f"{min(round(width * scale), available_width)}x{min(round(height * scale), available_height)}"
-    )
+    width_now = min(round(width * scale), available_width)
+    height_now = min(round(height * scale), available_height)
+    place = ""
+    work = next((m.work for m in enum_monitors() if m.primary), None)
+    if work is not None:
+        # Windows' own choice of place can put the footer under the taskbar. The size leaves out the frame.
+        frame = round(40 * scale)
+        available_height = max(360, min(available_height, work.height - frame))
+        height_now = min(height_now, available_height)
+        place = f"+{work.left + max(0, (work.width - width_now) // 2)}+{work.top + max(0, (work.height - height_now - frame) // 2)}"
+    root.geometry(f"{width_now}x{height_now}{place}")
     root.minsize(
         min(round(minimum_width * scale), available_width),
         min(round(minimum_height * scale), available_height),

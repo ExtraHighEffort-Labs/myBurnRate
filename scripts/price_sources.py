@@ -21,7 +21,8 @@ from html.parser import HTMLParser
 MILLION = Decimal(1_000_000)
 RATES = ("input_per_mtok", "cached_input_per_mtok", "cache_write_per_mtok",
          "cache_write_1h_per_mtok", "output_per_mtok")
-TIER = ("long_context_threshold", "long_context_inclusive", "long_input_multiplier", "long_output_multiplier")
+TIER = ("long_context_threshold", "long_context_inclusive", "long_context_includes_cache_writes",
+        "long_input_multiplier", "long_output_multiplier", "context_tiers")
 _DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 _PRICE = re.compile(r"\$\s?([0-9][0-9,]*(?:\.[0-9]+)?)")
 
@@ -67,16 +68,46 @@ def price(cell: str) -> Decimal | None:
 def tier(short: dict, long: dict, *, threshold: int, inclusive: bool) -> dict:
     """The long-context card fields for two price rows of one model.
 
-    A card holds one multiplier for every input class and one for output, so rows
-    that move differently are not expressible.
+    One multiplier for every input class and one for output when the page's prices
+    move that way, otherwise the long prompt's own rates.
     """
     ratios = {name: round(long[name] / short[name], 9) for name in RATES
               if short.get(name) and long.get(name) is not None}
     inputs = {value for name, value in ratios.items() if name != "output_per_mtok"}
     if len(inputs) != 1 or "output_per_mtok" not in ratios:
-        raise Unsupported("long-context prices do not share one multiplier")
+        return context_tiers(short, [(threshold if inclusive else threshold + 1, long)])
     return {"long_context_threshold": threshold, "long_context_inclusive": inclusive,
             "long_input_multiplier": inputs.pop(), "long_output_multiplier": ratios["output_per_mtok"]}
+
+
+def context_tiers(short: dict, longer: list[tuple[int, dict]]) -> dict:
+    """The card field for prompt lengths that each have their own rates.
+
+    ``longer`` holds (first prompt length, rates). Every tier must state what the
+    short prompt states; a rate that is missing is never filled in.
+    """
+    tiers = []
+    for minimum, rates in sorted(longer, key=lambda item: item[0]):
+        stated = {name for name in RATES if short.get(name) is not None}
+        if stated != {name for name in RATES if rates.get(name) is not None}:
+            raise Unsupported("a long-context tier that leaves out a price")
+        full = {"cached_input_per_mtok": rates["input_per_mtok"], "cache_write_per_mtok": Decimal(0)} | rates
+        tiers.append({"min_prompt_tokens": minimum, **{name: full[name] for name in RATES if name in full}})
+    if len({item["min_prompt_tokens"] for item in tiers}) != len(tiers):
+        raise Unsupported("two long-context tiers that start at the same length")
+    return {"context_tiers": tiers}
+
+
+def served(standard: dict, listed: dict) -> Decimal | None:
+    """What a speed costs against the Standard price, when one multiplier fits all it lists.
+
+    A listed price can be rounded to the cent ($0.13 for half of $0.25).
+    """
+    ratio = round(listed["input_per_mtok"] / standard["input_per_mtok"], 9)
+    if all(abs(value - standard[name] * ratio) <= Decimal("0.005") for name, value in listed.items()
+           if standard.get(name)) and round(listed["output_per_mtok"] / standard["output_per_mtok"], 9) == ratio:
+        return ratio
+    return None
 
 
 def _rates(**values: Decimal | None) -> dict:
@@ -153,6 +184,26 @@ def anthropic(text: str, now: datetime) -> Page:
             raise PageChanged(f"unexpected model row {cells[0][:60]!r}")
         model = f"claude-{name[1].lower()}-{name[2].replace('.', '-')}"
         grouped.setdefault(model, []).append((cells[0], cells))
+    fast = {}
+    for header, table in markdown_tables(text[text.find("### Fast mode pricing"):]):
+        if header == ["Model", "Input", "Output"]:
+            for cells in table:
+                for name in re.findall(r"Claude ([A-Za-z]+) ([0-9]+(?:\.[0-9]+)?)", cells[0]):
+                    fast[f"claude-{name[0].lower()}-{name[1].replace('.', '-')}"] = cells
+        break
+    local = re.search(r"For Claude ([0-9.]+) and later models, specifying US-only inference .{0,120}? incurs a ([0-9.]+)x multiplier "
+                      r"on all token pricing categories", text)
+
+    def extras(model, rates):
+        """Fast mode and US-only inference, both multipliers on every token class."""
+        if model in fast:
+            multiplier = served(rates, _rates(input=price(fast[model][1]), output=price(fast[model][2])))
+            if multiplier is None:
+                raise Unsupported("Fast mode does not move input and output alike")
+            rates["fast_multiplier"] = multiplier
+        if local and Decimal(".".join(model.split("-")[2:])) >= Decimal(local[1]):
+            rates["us_multiplier"] = Decimal(local[2])
+        return rates
 
     def read(entries):
         def one(cells):
@@ -167,9 +218,11 @@ def anthropic(text: str, now: datetime) -> Page:
         if len(entries) != 2 or short is None or limit is None:
             raise Unsupported("listed more than once without a prompt-length tier")
         base = one(short[1])
-        return base | tier(base, one(long[1]), threshold=int(limit[1].replace(",", "")), inclusive=False)
+        # Anthropic counts cache reads and writes in the prompt length.
+        return base | tier(base, one(long[1]), threshold=int(limit[1].replace(",", "")), inclusive=False) | {
+            "long_context_includes_cache_writes": True}
 
-    return _collect(Page(), ((model, lambda e=entries: read(e)) for model, entries in grouped.items()))
+    return _collect(Page(), ((model, lambda m=model, e=entries: extras(m, read(e))) for model, entries in grouped.items()))
 
 
 def openai(text: str, now: datetime) -> Page:
@@ -185,6 +238,33 @@ def openai(text: str, now: datetime) -> Page:
         # full) and no cache-write charge.
         return {"cached_input_per_mtok": rates["input_per_mtok"], "cache_write_per_mtok": Decimal(0)} | rates
 
+    speeds: dict[str, dict[str, tuple[dict, dict]]] = {}
+    for name, heading in (("fast", "### Fast pricing data"), ("ultrafast", "### Ultrafast pricing data"), ("flex", "#### Flex")):
+        section = text[text.find(heading) + len(heading):] if heading in text else ""
+        for header, table in markdown_tables(re.split(r"(?m)^#{2,4} ", section)[0]):
+            for cells in table:
+                if header[:3] == ["Model", "Short context input", "Short context output"] and len(cells) == 11:
+                    listed = _rates(input=price(cells[1]), output=price(cells[2]), cached_input=price(cells[3]), cache_write=price(cells[4]))
+                    long = _rates(input=price(cells[6]), output=price(cells[7]))
+                elif header == ["Model", "Input", "Output", "Cached input"]:
+                    listed, long = _rates(input=price(cells[1]), output=price(cells[2]), cached_input=price(cells[3])), {}
+                else:
+                    continue  # the Cyber and ChatGPT models, which have no Standard price
+                if {"input_per_mtok", "output_per_mtok"} <= set(listed):
+                    speeds.setdefault(cells[0].split(" ")[0], {})[name] = listed, long
+
+    def with_speeds(model, rates):
+        for name, (listed, long) in speeds.get(model, {}).items():
+            multiplier = served(rates, listed)
+            if multiplier is None or long and any(
+                long[f"{side}_per_mtok"] != listed[f"{side}_per_mtok"] * rates.get(f"long_{side}_multiplier", 1) for side in ("input", "output")
+            ):
+                raise Unsupported(f"{name} does not move every price alike")
+            if "long_context_threshold" in rates:
+                rates[f"{name}_long_context"] = bool(long)
+            rates[f"{name}_multiplier"] = multiplier
+        return rates
+
     rows: list[tuple[str, Callable[[], dict]]] = []
     for header, table in markdown_tables(text[start:end]):
         if header[:2] == ["Model", "Short context input"] and len(header) == 11:
@@ -197,19 +277,21 @@ def openai(text: str, now: datetime) -> Page:
                 return one(cells, {"input": 1, "output": 2, "cached_input": 3})
         else:
             raise PageChanged("the Standard pricing tables have new columns")
-        rows += [(cells[0].split(" ")[0], lambda c=cells, r=read: r(c)) for cells in table]
+        rows += [(cells[0].split(" ")[0], lambda c=cells, r=read: with_speeds(c[0].split(" ")[0], r(c))) for cells in table]
     if len(rows) < 10:
         raise PageChanged("the Standard pricing tables are nearly empty")
 
-    # Specialised models: one row per context length, standard tier only.
+    # Specialised models, standard tier only. A row that names no context length has one
+    # price for every prompt.
     grouped: dict[str, dict[str, list[str]]] = {}
     for header, table in markdown_tables(text):
         if header != ["Category", "Model", "Input", "Output", "Cached input", "30m write", "12h write"]:
             continue
         for cells in table:
-            name = re.fullmatch(r"([a-z0-9.\-]+) \((short|long) context\)", cells[1])
-            if name:
-                grouped.setdefault(name[1], {}).setdefault(name[2], cells)
+            name = re.fullmatch(r"([a-z0-9.\-]+)(?: \((short|long) context\))?", cells[1])
+            # A model without an output price (an embedding, a transcriber) is not one a card can price.
+            if name and (name[2] == "long" or price(cells[3]) is not None):
+                grouped.setdefault(name[1], {}).setdefault(name[2] or "short", cells)
         break
 
     def special(entry):
@@ -510,13 +592,21 @@ def openrouter(text: str, now: datetime) -> Page:
             if any("min_prompt_tokens" in item for item in overrides):
                 raise Unsupported("a long-context tier and time-of-day prices together")
             return _clock(overrides, rates)
-        if len(overrides) > 1:
-            raise Unsupported("more than one long-context tier")
-        if overrides:
-            limit = overrides[0].get("min_prompt_tokens")
-            if type(limit) is not int:
+        # OpenRouter's schema (components.schemas.PricingOverride): the entry with the highest
+        # threshold strictly below the total prompt prices the whole request, and a price it
+        # leaves out stays at the base price.
+        longer = []
+        for item in overrides:
+            limit = item.get("min_prompt_tokens")
+            if type(limit) is not int or set(item) - {"min_prompt_tokens"} - set(pricing):
                 raise Unsupported("a price tier that is not a prompt length")
-            found |= tier(found, rates(overrides[0]), threshold=limit, inclusive=True)
+            longer.append((limit, found | rates(item)))
+        if len(longer) == 1:
+            found |= tier(found, longer[0][1], threshold=longer[0][0], inclusive=False)
+        elif longer:
+            found |= context_tiers(found, [(limit + 1, item) for limit, item in longer])
+        if longer and "context_tiers" not in found:
+            found["long_context_includes_cache_writes"] = True
         return found
 
     listed = []
@@ -584,17 +674,47 @@ SOURCES = (
            openrouter, "https://openrouter.ai/api/v1/models?q={model}", ("openrouter:{model}", "openrouter:{name}"),
            ("opencode:{model}", "opencode:{name}", "{name}")),
 )
+# OpenRouter's list shows the cheapest host of a model. Only for these makers does a model's
+# short name go to an OpenRouter row, until the reader of the maker's own page takes it back.
+# For anyone else a short name would put one host's price on usage that never went there.
+SHORT_NAMES = frozenset({"anthropic", "openai", "google", "x-ai", "z-ai", "deepseek"})
+
+
+def card_names(source: Source, model: str) -> list[str]:
+    """The other names a new card for this listed model answers to."""
+    if source.provider == "openrouter" and model.split("/")[0] not in SHORT_NAMES:
+        return expand(("opencode:{model}",), model)
+    return expand(source.aliases, model)
 
 # Pages without a table a reader can trust: only a change in their prices is reported.
 WATCHED = {
     "meta": "https://dev.meta.ai/docs/pricing-rate-limits",
     "inception": "https://docs.inceptionlabs.ai/get-started/models",
-    "isoquant": "https://isoquant.ai/docs",
+    "isoquant": "https://api.isoquant.ai/v1/models",
+    "opencode-zen": "https://opencode.ai/docs/console/models",
     "copilot": "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing",
 }
 
 
 def amounts(text: str) -> list[str]:
-    """Every dollar amount a watched page shows, for noticing that one moved."""
+    """Every price a watched page or model list shows, for noticing that one moved."""
+    if text.lstrip().startswith(("{", "[")):
+        found: list[str] = []
+
+        def walk(value: object, path: str, priced: bool) -> None:
+            if isinstance(value, dict):
+                for name, item in value.items():
+                    walk(item, f"{path}/{name}", priced or "pric" in name.lower())
+            elif isinstance(value, list):
+                for item in value:  # by its own name, so a new order is not a new price
+                    walk(item, f"{path}/{item.get('id', '')}" if isinstance(item, dict) else path, priced)
+            elif priced and value is not None:
+                found.append(f"{path}={value}")
+
+        try:
+            walk(json.loads(text), "", False)
+        except ValueError:
+            return []
+        return sorted(found)
     visible = re.sub(r"(?s)<(script|style)\b.*?</\1>", " ", text)
     return sorted(_PRICE.findall(html.unescape(re.sub(r"<[^>]+>", " ", visible))))

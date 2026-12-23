@@ -682,7 +682,7 @@ class _AccountBridgeMixin:
         payload["accountEmail"] = acct_email
         payload["computerName"] = comp_name
         payload["syncState"] = sync_state
-        from spend_app.config import cloud_hub_url, resolve_hub_url
+        from spend_app.config import cloud_hub_url, cloud_offered, resolve_hub_url
 
         payload["cloudUrl"] = cloud_hub_url()
         try:
@@ -698,7 +698,10 @@ class _AccountBridgeMixin:
         elif configured_hub:
             payload["hubMode"] = "self_hosted"
         else:
-            payload["hubMode"] = "cloud"
+            payload["hubMode"] = "cloud" if cloud_offered() else "self_hosted"
+        # A Cloud account that was in use here stays offered after its own sign-out.
+        self._cloud_used = self._cloud_used or payload["hubMode"] == "cloud"
+        payload["cloudAvailable"] = self._cloud_used or cloud_offered()
         payload["passwordAuthenticated"] = bool(spoke.get("passwordAuthenticated", True))
         hub, _error = self._resolve_hub_origin()
         if hub:

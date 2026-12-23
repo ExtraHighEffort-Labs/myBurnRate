@@ -14,6 +14,8 @@ import httpx
 import pytest
 
 from spend_app import limits as limits_module
+from spend_app.db import initialize
+from spend_app.integration_policy import PolicyDenied
 from spend_app.limits import _antigravity_limits_uncached, _antigravity_loopback_client
 from spend_app.quotas import antigravity_quota_samples
 
@@ -429,6 +431,53 @@ def test_antigravity_probe_floor_limits_refreshes(monkeypatch) -> None:
     )
     _antigravity_limits_uncached()
     assert probes["count"] == 2
+
+
+def test_agy_switch_off_starts_no_process_and_on_reads_again(tmp_path, monkeypatch) -> None:
+    from spend_app.quotas import default_quota_collectors
+
+    monkeypatch.delenv("BURNRATE_ENABLE_AGY_QUOTA", raising=False)
+    marker = tmp_path / "started.txt"
+    stub = f"open({str(marker)!r}, 'a').write('x')\n" + _SUCCESS_STUB
+    _cli_only(monkeypatch, _fake_agy(tmp_path, stub))
+    _no_rpc(monkeypatch)
+    limits_module._CACHE.clear()
+    database = tmp_path / "data" / "spend.db"
+    initialize(database)
+
+    def poll():
+        samples = default_quota_collectors(database)["antigravity"]()
+        return {sample.limit_key: sample for sample in samples}
+
+    try:
+        assert poll()["gemini-5h"].pct == pytest.approx(1.3)  # on without a value, after an update
+        assert marker.read_text() == "xxx"  # --version, usage --help, usage --json
+
+        for value in ("0", "false", "OFF"):
+            monkeypatch.setenv("BURNRATE_ENABLE_AGY_QUOTA", value)
+            limits_module._reset_antigravity_quota_state()
+            limits_module._CACHE.clear()
+            off = poll()
+            assert all(sample.pct is None and "turned off" in sample.reason for sample in off.values())
+            with pytest.raises(PolicyDenied):
+                limits_module._run_agy(("agy",), ["usage", "--json"], timeout=1)
+        assert marker.read_text() == "xxx"
+
+        # Back on: the next poll asks agy at once, without waiting out the 5-minute cache.
+        monkeypatch.setenv("BURNRATE_ENABLE_AGY_QUOTA", "1")
+        assert poll()["gemini-5h"].pct == pytest.approx(1.3)
+        assert marker.read_text() == "xxxxxx"
+    finally:
+        limits_module._CACHE.clear()
+        limits_module._reset_antigravity_quota_state()
+
+
+def test_agy_switch_off_still_reads_an_open_antigravity_app(monkeypatch) -> None:
+    monkeypatch.setenv("BURNRATE_ENABLE_AGY_QUOTA", "0")
+    monkeypatch.setattr(limits_module.subprocess, "Popen", lambda *_a, **_k: pytest.fail("a process was started"))
+    monkeypatch.setattr(limits_module, "_antigravity_rpc_json", lambda *_args, **_kwargs: PAYLOAD)
+    limits_module._reset_antigravity_quota_state()
+    assert _antigravity_limits_uncached()["status"] == "exact"
 
 
 def test_antigravity_quota_samples_store_used_percent_and_real_resets() -> None:

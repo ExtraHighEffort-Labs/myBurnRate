@@ -253,7 +253,10 @@ def create_app(
 
     trusted_proxies()
     initialize(settings.database_path)
+    from spend_app.setup_checks import mark_new_installation
     from spend_app.sync import migrate_legacy_spoke_secrets
+
+    mark_new_installation(settings.database_path)
 
     migrate_legacy_spoke_secrets(settings.database_path)
     from spend_app.db import connect
@@ -449,7 +452,7 @@ def create_app(
         """The one answer an older process gives once a newer version owns the database."""
         return boundary_error(
             503,
-            "BURNRATE was updated — restart to continue.",
+            "myBurnRate was updated — restart to continue.",
             code=schema_handoff.ERROR_CODE,
             include_message=True,
         )
@@ -583,7 +586,7 @@ def create_app(
         request.state.auth_kind = "machine" if principal.kind == "machine" else principal.kind
         bearer_ok = principal.via in {"bearer", "break-glass", "local-bootstrap"}
         if not csrf_mutation_allowed(request, bearer_ok=bearer_ok):
-            return await recorded(boundary_error(403, "Request rejected: use the configured BURNRATE origin.", code="NET-002"))
+            return await recorded(boundary_error(403, "Request rejected: use the configured myBurnRate origin.", code="NET-002"))
         if (principal.via == "cookie" and request.method not in {"GET", "HEAD", "OPTIONS"}
                 and (not trusted(request) or urlsplit(request.headers.get("origin", "")).scheme != request.url.scheme)):
             return await recorded(boundary_error(403, "Cookie mutations require the same origin."))
@@ -864,11 +867,11 @@ def create_app(
         if machine == "all" or (own_id and machine == own_id):
             return "local", {
                 "scope": "local-fallback",
-                "warning": "Showing this computer's recorded usage only. Sign in from Settings for All computers, or reconnect your hub.",
+                "warning": "Showing this computer's usage only. To see all computers, sign in again in Settings, or check your sync server.",
             }, own_id
         return "_unavailable", {
             "scope": "unavailable",
-            "warning": "This computer's history is unavailable until the hub reconnects.",
+            "warning": "This computer's usage is unavailable until your sync server is back.",
         }, own_id
 
     def _empty_analytics_series(report: dict) -> dict:
@@ -981,14 +984,14 @@ def create_app(
             if isinstance(hub_onboarding.get("machines"), list):
                 machines = hub_onboarding["machines"]
             history = bool(history or hub_onboarding.get("hasHistory"))
-        return {"timezone": settings.timezone, "timezoneSetting": "SPEND_TIMEZONE in your BURNRATE environment configuration",
+        return {"timezone": settings.timezone, "timezoneSetting": "SPEND_TIMEZONE in your myBurnRate environment configuration",
                 "hasHistory": bool(history), "sources": source_guidance(),
                 "integrations": integration_reports(settings, bindings=Store(settings.database_path).read()["bindings"]),
                 "machines": machines,
                 "setupCompleted": setup_completed,
                 "setup": public_setup,
                 "documentation": HELP_URL,
-                "detail": "BURNRATE stores usage locally. Provider network integrations are optional and remain under your existing configuration."}
+                "detail": "myBurnRate stores usage locally. Provider network integrations are optional and remain under your existing configuration."}
 
     @app.post("/api/spend/quotas/refresh")
     def refresh_quotas() -> dict:

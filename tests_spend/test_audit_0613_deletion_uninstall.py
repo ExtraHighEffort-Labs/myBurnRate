@@ -6,10 +6,13 @@ D-15 (burnrate hub delete-owner).
 from __future__ import annotations
 
 import json
+import os
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
+
+import pytest
 
 from spend_app import cli
 from spend_app.auth_model import Principal
@@ -198,6 +201,7 @@ def test_d02_wipe_all_credentials_and_cli_wipe_command(tmp_path, monkeypatch, ca
     (data_dir / ".burnrate-auth" / "access.key").write_text("a" * 64, encoding="utf-8")
     (data_dir / "logs").mkdir()
     (data_dir / "logs" / "dashboard.log").write_text("hi", encoding="utf-8")
+    (data_dir / "price-feed.json").write_text("{}", encoding="utf-8")
     fake_temp = tmp_path / "temp"
     wv2 = fake_temp / "burnrate-wv2-sessions" / "pid-123"
     wv2.mkdir(parents=True)
@@ -210,11 +214,13 @@ def test_d02_wipe_all_credentials_and_cli_wipe_command(tmp_path, monkeypatch, ca
     monkeypatch.setenv("TMP", str(fake_temp))
     monkeypatch.setattr(tempfile, "tempdir", str(fake_temp))
     monkeypatch.setattr("spend_app.connection_secrets.get_vault", lambda _p: vault)
+    monkeypatch.setattr("spend_app.notify.unregister", lambda: True)  # never this computer's registry
     monkeypatch.setattr(sys, "argv", ["burnrate", "wipe", "--credentials", "--data", "--yes"])
     assert cli.main() == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["ok"] is True
+    assert payload["ok"] is True and "notification name and icon" in payload["data"]["removed"]
     assert not db_path.exists()
+    assert not (data_dir / "price-feed.json").exists()
     assert not (data_dir / ".burnrate-auth").exists()
     assert not (fake_temp / "burnrate-wv2-sessions").exists()
 
@@ -228,17 +234,52 @@ def test_d02_nsis_and_powershell_uninstallers_purge_auth_temp_and_credentials():
         'wipe --credentials --yes',
         'RMDir /r "$LOCALAPPDATA\\BURNRATE\\.burnrate-auth"',
         'RMDir /r "$LOCALAPPDATA\\BURNRATE\\native-python"',
+        'Delete "$LOCALAPPDATA\\BURNRATE\\price-feed.json"',
         'RMDir /r "$TEMP\\burnrate-wv2-sessions"',
     ):
         assert expected in uninstall, expected
         assert uninstall.index(expected) > gate
-    # Credential wipe runs BEFORE BURNRATE.exe is deleted
+    # A file Windows still holds stops the uninstall while it can be repeated: before the registration goes.
+    runtime = uninstall.index('Rename "$INSTDIR\\_internal"')
+    assert uninstall.index("Sleep 500", runtime) < uninstall.index('Delete "$INSTDIR\\${EXE_NAME}"')
+    assert uninstall.index("Abort", runtime) < uninstall.index('DeleteRegKey HKCU "${UNINSTALL_KEY}"')
+    # Credential wipe runs BEFORE BURNRATE.exe is deleted, and keys it could not remove are not left without a word
+    assert uninstall.index('wipe --credentials --yes') < uninstall.index('Your saved keys may still be on this computer.') < uninstall.index('spend.db"')
     assert uninstall.index('wipe --credentials --yes') < uninstall.index('Delete "$INSTDIR\\${EXE_NAME}"')
 
     ps = (ROOT / "scripts" / "BurnrateRuntime.ps1").read_text(encoding="utf-8")
     fn = ps.split("function Uninstall-BurnrateDashboard", 1)[1]
     assert "wipe --credentials --yes" in fn
     assert "burnrate-wv2-sessions" in fn
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows Credential Manager")
+def test_d02_saved_keys_are_found_the_way_windows_searches(monkeypatch):
+    """Windows matches the start of a name. A pattern that began with * found nothing, so keys stayed."""
+    from win32ctypes.pywin32 import win32cred
+
+    from spend_app.connection_secrets import _enumerate_windows_service_refs
+
+    service = "BURNRATE/connections/0123456789abcdef01234567"
+    entries = [
+        {"TargetName": service, "UserName": "burnrate-newest"},
+        {"TargetName": f"burnrate-older@{service}", "UserName": "burnrate-older"},
+        {"TargetName": "burnrate-other@BURNRATE/connections/another", "UserName": "burnrate-other"},
+        {"TargetName": f"{service}-not-ours", "UserName": "burnrate-longer"},
+        {"TargetName": "git:https://example.test", "UserName": "someone"},
+    ]
+
+    def search(pattern, flags=0):
+        assert pattern.endswith("*") and "*" not in pattern[:-1]
+        found = [entry for entry in entries if entry["TargetName"].lower().startswith(pattern[:-1].lower())]
+        if not found:
+            raise OSError("Element not found")
+        return found
+
+    monkeypatch.setattr(win32cred, "CredEnumerate", search)
+    assert _enumerate_windows_service_refs(service) == ["burnrate-newest", "burnrate-older"]
+    entries[:2] = []
+    assert _enumerate_windows_service_refs(service) == []
 
 
 def test_d15_delete_hub_owner_removes_account_and_sessions(tmp_path, monkeypatch):

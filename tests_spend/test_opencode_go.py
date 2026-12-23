@@ -119,7 +119,7 @@ def test_go_and_profile_cards_order_windows(provider_key, expected_name, expecte
     ]
     card = next(c for c in _capacity_from_rows(rows, now=WHEN, month_to_date={}) if c["providerKey"] == provider_key)
     assert card["providerName"] == expected_name
-    assert card["plan"] == "Go"
+    assert card["plan"] is None  # Go or Go Plus: nothing here says which
     if expected_short is not None:
         assert (card["shortName"], card["toolKey"]) == (expected_short, expected_tool)
     assert [row["limitKey"] for row in card["rows"]] == ["5h", "weekly", "monthly"]
@@ -154,7 +154,7 @@ def test_extra_opencode_profiles_discovery_key_isolation_and_cadence(tmp_path: P
 
     assert provider_meta("opencode-go-2") == {
         "providerKey": "opencode-go-2", "providerName": "OpenCode Go · Profile 2", "shortName": "OpenCode Go 2",
-        "accountLabel": "Profile 2", "plan": "Go", "isPayg": False, "toolKey": "opencode-go",
+        "accountLabel": "Profile 2", "plan": None, "isPayg": False, "toolKey": "opencode-go",
     }
     assert provider_meta("opencode-go-work")["shortName"] == "OpenCode Go Work"
     assert provider_meta("opencode-go") is None and provider_meta("opencode") is None

@@ -261,5 +261,5 @@ jobs:
         run: |
           gh release create "$TAG" release/* \
             --draft --verify-tag \
-            --title "BURNRATE v$VERSION" \
+            --title "myBurnRate v$VERSION" \
             --notes-file "docs/releases/RELEASE-$VERSION.md"

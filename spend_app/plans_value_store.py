@@ -527,7 +527,7 @@ def load_source_health(connection, as_of: datetime | None = None) -> list[dict]:
         configured = _configured_state(source, item, bindings, last_success is not None)
         reason = _safe_health_reason(item.get("error"), source)
         if configured == "disabled" and not reason:
-            reason = "This source is disabled in BURNRATE connection settings."
+            reason = "This source is disabled in myBurnRate connection settings."
         if configured == "missing" and not reason:
             reason = "This source is not configured for collection."
         # Admin/charge-only lanes are visible at report scope but cannot prove

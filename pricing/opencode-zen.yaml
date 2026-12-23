@@ -1,0 +1,110 @@
+# OpenCode's own list prices (Zen), for usage OpenCode records under a model's short name.
+# https://opencode.ai/docs/zen (now https://opencode.ai/docs/console/models)
+#
+# OpenRouter's list shows its cheapest host at that moment. For a model many hosts serve that is
+# not what the model's maker or OpenCode charges: on 2026-12-22 it listed Kimi K3 at $0.192 input
+# while Moonshot, Zen and OpenCode Go all charged $3.00. These names therefore take OpenCode's
+# price; usage that really went through OpenRouter keeps its full name (moonshotai/kimi-k3).
+#
+# Verified 2026-12-22, and against the page archived on 2026-11-20 for every model listed then:
+# https://web.archive.org/web/20261120002314/https://opencode.ai/docs/console/models
+# MiniMax's own page lists MiniMax-M3.1-Flash at the same rates.
+provider: opencode-zen
+exactness: derived
+prices:
+  - model_key: opencode-zen:hy4
+    aliases: [opencode:hy4, hy4]
+    input_per_mtok: 0.834
+    cached_input_per_mtok: 0.042
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 2.501
+    effective_from: 2026-12-21T00:00:00Z
+    source_url: https://opencode.ai/docs/zen
+  - model_key: opencode-zen:kimi-k2.5
+    aliases: [opencode:kimi-k2.5, kimi-k2.5]
+    input_per_mtok: 0.60
+    cached_input_per_mtok: 0.10
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 3.00
+    effective_from: 2026-11-19T00:00:00Z
+    source_url: https://opencode.ai/docs/zen
+  - model_key: opencode-zen:kimi-k2.6
+    aliases: [opencode:kimi-k2.6, kimi-k2.6]
+    input_per_mtok: 0.95
+    cached_input_per_mtok: 0.16
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 4.00
+    effective_from: 2026-11-19T00:00:00Z
+    source_url: https://opencode.ai/docs/zen
+  - model_key: opencode-zen:kimi-k2.7-code
+    aliases: [opencode:kimi-k2.7-code, kimi-k2.7-code]
+    input_per_mtok: 0.95
+    cached_input_per_mtok: 0.19
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 4.00
+    effective_from: 2026-11-19T00:00:00Z
+    source_url: https://opencode.ai/docs/zen
+  - model_key: opencode-zen:kimi-k3
+    aliases: [opencode:kimi-k3, kimi-k3]
+    input_per_mtok: 3.00
+    cached_input_per_mtok: 0.30
+    cache_write_per_mtok: 3.00
+    output_per_mtok: 15.00
+    effective_from: 2026-11-19T00:00:00Z
+    source_url: https://opencode.ai/docs/zen
+  - model_key: opencode-zen:kimi-k3.1-pro
+    aliases: [opencode:kimi-k3.1-pro, kimi-k3.1-pro]
+    input_per_mtok: 2.00
+    cached_input_per_mtok: 0.20
+    cache_write_per_mtok: 2.00
+    output_per_mtok: 10.00
+    effective_from: 2026-11-19T00:00:00Z
+    source_url: https://opencode.ai/docs/zen
+  - model_key: opencode-zen:minimax-m2.5
+    aliases: [opencode:minimax-m2.5, minimax-m2.5]
+    input_per_mtok: 0.30
+    cached_input_per_mtok: 0.06
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 1.20
+    effective_from: 2026-11-19T00:00:00Z
+    source_url: https://opencode.ai/docs/zen
+  - model_key: opencode-zen:minimax-m2.7
+    aliases: [opencode:minimax-m2.7, minimax-m2.7]
+    input_per_mtok: 0.30
+    cached_input_per_mtok: 0.06
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 1.20
+    effective_from: 2026-11-19T00:00:00Z
+    source_url: https://opencode.ai/docs/zen
+  - model_key: opencode-zen:minimax-m3.1-flash
+    aliases: [opencode:minimax-m3.1-flash, minimax-m3.1-flash, minimax:minimax-m3.1-flash]
+    input_per_mtok: 0.15
+    cached_input_per_mtok: 0.015
+    cache_write_per_mtok: 0.15
+    output_per_mtok: 0.60
+    effective_from: 2026-11-19T00:00:00Z
+    source_url: https://opencode.ai/docs/zen
+  - model_key: opencode-zen:nemotron-3.5-super-vl
+    aliases: [opencode:nemotron-3.5-super-vl, nemotron-3.5-super-vl]
+    input_per_mtok: 0.15
+    cached_input_per_mtok: 0.02
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.50
+    effective_from: 2026-11-19T00:00:00Z
+    source_url: https://opencode.ai/docs/zen
+  - model_key: opencode-zen:qwen3.6-plus
+    aliases: [opencode:qwen3.6-plus, qwen3.6-plus]
+    input_per_mtok: 0.50
+    cached_input_per_mtok: 0.05
+    cache_write_per_mtok: 0.625
+    output_per_mtok: 3.00
+    effective_from: 2026-11-19T00:00:00Z
+    source_url: https://opencode.ai/docs/zen
+  - model_key: opencode-zen:qwen3.8-omni-flash
+    aliases: [opencode:qwen3.8-omni-flash, qwen3.8-omni-flash]
+    input_per_mtok: 0.113
+    cached_input_per_mtok: 0.014
+    cache_write_per_mtok: 0.113
+    output_per_mtok: 0.382
+    effective_from: 2026-11-19T00:00:00Z
+    source_url: https://opencode.ai/docs/zen

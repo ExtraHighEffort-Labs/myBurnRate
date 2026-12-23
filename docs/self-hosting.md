@@ -1,44 +1,28 @@
 # Running your own hub
 
-A hub is the myBurnRate server your other computers sync to. You can self-host a single-owner hub on any always-on machine on your tailnet (a home server, desktop, or private VPS) — or deploy multi-tenant Cloud mode via [cloud-deployment.md](cloud-deployment.md).
+A hub is a myBurnRate server that you run. It collects the usage of your computers so you can see them together. You need one only if you use AI coding tools on more than one computer. There is no public hub or public Cloud service to join.
 
-## Tailnet-only requirement
+A hub belongs to one person. To host several people, see [running a multi-user server](cloud-deployment.md).
 
-**A self-hosted hub must be tailnet-only (or private-network-only).** Never expose a hub to the public Internet:
+What a computer sends to a hub is listed in [Privacy](privacy.md#sync).
 
-1. **Create the owner account immediately after deploy.** First-account registration is gated by `BURNRATE_SETUP_TOKEN`, the break-glass bearer, or local `burnrate hub create-owner`, and closes permanently once the first owner exists.
-2. **Private release builds can embed a hub address.** Packaged private builds ship the configured hub URL in `spend_app/_build_config.py`, so the hub's address itself is not a secret.
+## Keep it private
 
-Do not leave a newly deployed hub running without an owner account.
+Never put a hub on the public internet. It holds your project names, usage, costs and plans. Put it on a private network. This guide uses [Tailscale](https://tailscale.com/), which connects your own computers.
 
-## Startup bind guard and reverse proxy headers
+Create the owner account right after the hub starts. The first account needs the setup token, the recovery token or a command on the hub itself. After that, nobody else can register.
 
-- **Bind exposure guard:** When `BURNRATE_CENTRAL_SERVER=1`, the hub refuses to
-  start if bound to a public, non-private, non-tailnet, or wildcard interface
-  (such as `0.0.0.0`, `::`, or a public IP). Allowed bind targets are loopback
-  (`127.0.0.1`, `::1`, `localhost`), RFC 1918 private addresses, Tailscale CGNAT
-  (`100.64.0.0/10`), and Tailscale IPv6 (`fc00::/7` / `fd7a:115c:a1e0::/48`).
-  Set `BURNRATE_HUB_ALLOW_PUBLIC=1` only if you deliberately accept public-bind
-  risk behind an external firewall.
-- **Keep the app on `127.0.0.1:17331` behind Caddy or Tailscale Serve:** Put
-  HTTPS termination in front of `127.0.0.1:17331` on the tailnet (for example,
-  Caddy listening on your tailnet IP / `:8449` or `:443`, or
-  [Tailscale Serve](#with-tailscale-serve-instead-of-caddy)).
-- **Trusted proxy headers (`BURNRATE_TRUSTED_PROXIES`):** `X-Forwarded-For` and
-  `X-Forwarded-Proto` are honored only from configured proxy addresses (default:
-  `127.0.0.1,::1`). Login and registration throttling keys off the real client
-  IP forwarded by Caddy so computers on your tailnet do not share a single
-  `127.0.0.1` throttle bucket, while spoofed headers from untrusted peers are
-  ignored. Wildcards (`*`, `0.0.0.0/0`, `::/0`) are refused.
+You need a computer that is always on. Choose one way to install:
+
+- [Docker](#docker-tailnet-only-recommended), if you already use Docker.
+- [Without Docker](#without-docker-caddy-on-the-tailnet), on Linux with Python 3.12.
 
 ## Docker (tailnet-only, recommended)
 
-You need Docker with Compose, Tailscale on the host, and a tailnet HTTPS
-certificate (for example via Tailscale HTTPS / Caddy DNS-01) so ports are
-published **only** on your Tailscale IP (`BURNRATE_TAILNET_IP`):
+You need Docker with Compose and Tailscale on the hub computer. [Turn on HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) in Tailscale.
 
 ```sh
-git clone https://github.com/ExtraHighEffort/myBurnRate.git
+git clone https://github.com/ExtraHighEffort-Labs/myBurnRate.git
 cd myBurnRate/deploy/hub
 export BURNRATE_TAILNET_IP=100.x.y.z
 export BURNRATE_DOMAIN=burnrate.<tailnet>.ts.net
@@ -46,58 +30,66 @@ export BURNRATE_ACCESS_TOKEN="$(python3 -c 'import secrets; print(secrets.token_
 docker compose up -d
 ```
 
-[`deploy/hub/compose.yaml`](../deploy/hub/compose.yaml) runs a pre-start check
-before starting the two runtime containers:
+`BURNRATE_TAILNET_IP` is the hub computer's Tailscale address. `BURNRATE_DOMAIN` is its full Tailscale name. Save the access token in a password manager. Do not put it in a web address or a shared file. The variables must also be set for later `docker compose` commands. You can keep them in a file named `.env` in this folder that only you can read.
 
-- **`publish-check`** runs `python -m spend_app.exposure check-publish "$BURNRATE_TAILNET_IP"`
-  and must exit cleanly before `hub` binds ports or `caddy` starts. It refuses
-  empty values, wildcards (`0.0.0.0`, `::`), public IPv4/IPv6 addresses, and
-  hostnames, accepting only loopback (`127.0.0.0/8`, `::1`), RFC 1918 private,
-  CGNAT (`100.64.0.0/10`), and Tailscale IPv6 (`fd7a:115c:a1e0::/48`)
-  addresses unless `BURNRATE_HUB_ALLOW_PUBLIC=1` is set.
-- **`hub`** runs the image `ghcr.io/extrahigheffort/myburnrate-hub`, built from
-  the repository's [`Dockerfile`](../Dockerfile) by the release workflow for
-  x86-64 and ARM. It binds `127.0.0.1:17331`, keeps its database in `hub-data`,
-  and trusts `X-Forwarded-For` from Caddy on loopback (`BURNRATE_TRUSTED_PROXIES=127.0.0.1,::1`).
-- **`caddy`** shares the hub's network and publishes HTTPS only on
-  `${BURNRATE_TAILNET_IP}:443` (never `0.0.0.0`).
+[`compose.yaml`](../deploy/hub/compose.yaml) starts three things:
 
-The hub refuses anonymous API access. Set a strong `BURNRATE_ACCESS_TOKEN` for
-bootstrap/recovery and `BURNRATE_ALLOWED_HOSTS` to the tailnet hostname. Use
-HTTPS over your tailnet; do not put credentials in URLs or shell history.
+- **`publish-check`** stops the start if `BURNRATE_TAILNET_IP` is empty, a hostname, a public address or `0.0.0.0`.
+- **`hub`** runs `ghcr.io/extrahigheffort-labs/myburnrate-hub`, which this repository builds for x86-64 and ARM. It keeps its database in the `hub-data` volume.
+- **`caddy`** adds HTTPS and listens only on the Tailscale address, port 443.
+
+**The certificate needs one more step.** Caddy gets the certificate for a `.ts.net` name [from Tailscale on the same computer](https://caddyserver.com/docs/automatic-https). The Caddy container cannot reach Tailscale unless you share its socket. Create `compose.override.yaml` next to `compose.yaml`:
+
+```yaml
+services:
+  caddy:
+    volumes:
+      - /var/run/tailscale/tailscaled.sock:/var/run/tailscale/tailscaled.sock
+```
+
+Then run `docker compose up -d` again. This also lets the Caddy container control Tailscale on that computer. If you do not want that, install [without Docker](#without-docker-caddy-on-the-tailnet) and use [Tailscale Serve](#with-tailscale-serve-instead-of-caddy).
 
 ### First-run setup right after deploy
 
-1. **Create the owner account immediately.** Set a random `BURNRATE_SETUP_TOKEN`
-   and enter it in the desktop's Create account form. The hub also accepts its
-   break-glass bearer on `POST /api/account/register`. To create the owner
-   locally, run `burnrate hub create-owner owner@example.com` in the hub
-   environment. Once the first account exists, registration closes permanently.
-   Remove the setup token after enrollment.
-2. **Connect other computers:** Sign in with your owner email and password in
-   the desktop app on each computer. Owner sessions roll for up to 30 days at
-   a time, with a 90-day limit from sign-in. Machine sync tokens last 90 days
-   with automatic rotation.
-3. **Recovery and automation:** Use `POST /api/auth/bootstrap` with `BURNRATE_ACCESS_TOKEN`
-   to create a recovery session, or `POST /api/auth/rotate` on the hub to rotate credentials.
-   The static bearer is restricted to initial registration, bootstrap and rotation by default. Set
-   `BURNRATE_ALLOW_ADMIN_BEARER=1` only while automation still needs it for
-   other API calls. Credential rotation happens on the hub and stores only the
-   replacement hash in SQLite; updating the environment variable alone does not
-   override it.
+1. **Create the owner account now.** On the hub:
 
-- **Update:** release metadata pins Caddy and the hub image by digest. Set
-  `BURNRATE_HUB_IMAGE` to the new `tag@sha256:...` from the release
-  (`docker buildx imagetools inspect ghcr.io/extrahigheffort/myburnrate-hub:0.6.27`
-  prints it), then `docker compose pull && docker compose up -d`.
-- **Logs:** `docker compose logs -f hub`.
+   ```sh
+   docker compose exec hub burnrate hub create-owner owner@example.com
+   ```
+
+   Without Docker, run `BURNRATE_CENTRAL_SERVER=1 .venv/bin/burnrate hub create-owner owner@example.com` in `/opt/burnrate`, as the user that runs the hub. Or set a random `BURNRATE_SETUP_TOKEN` before you start the hub and enter it in the app's **Create account** form. Remove the setup token afterwards.
+2. **Connect other computers.** On each one, open myBurnRate and go to **Settings → Computers**. Enter the hub's address, your email and your password.
+3. **Check it.** Your computers appear in the list with the time of their last sync.
+
+A sign-in lasts 30 days and renews while you use the app, up to 90 days after you typed your password. The tokens that send usage last 90 days and renew by themselves.
+
+Forgot the password? Run `burnrate hub reset-password owner@example.com` on the hub the same way. It signs out every session.
+
+### Update the hub
+
+**Update the hub before your other computers.** A newer computer can send model names that an older hub has no price for. That usage shows `—` until you update the hub. No usage is lost.
+
+Back up first. Then:
+
+```sh
+git pull
+docker compose pull
+docker compose up -d
+```
+
+`compose.yaml` names the hub image of the latest release by its digest. If you set `BURNRATE_HUB_IMAGE` yourself, change it too. This prints the digest of a version:
+
+```sh
+docker buildx imagetools inspect ghcr.io/extrahigheffort-labs/myburnrate-hub:<version>
+```
+
+Images up to 0.6.42 are at `ghcr.io/extrahigheffort/myburnrate-hub`.
+
+For logs, run `docker compose logs -f hub`.
 
 ### Back up the running hub
 
-Run this from the Compose project directory. SQLite's online backup API
-includes committed writes still in the live database's write-ahead log.
-The backup becomes available at the printed host path after the snapshot
-passes a SQLite check and the copy completes.
+Run this in `deploy/hub`. It copies the database while the hub is running, checks the copy and prints where it is.
 
 ```sh
 (
@@ -134,11 +126,9 @@ PY
 )
 ```
 
-Keep the backup in its private directory. To rehearse a restore, copy the
-finished `spend.db` to a separate test directory and open the copy read-only,
-for example with `sqlite3 -readonly ./restore-test/spend.db`. Run
-`PRAGMA integrity_check;` and confirm a known recent usage row is present with
-its expected values:
+Keep the backup somewhere private. If the copy fails, a `spend.db.partial` file may stay behind. Do not use it.
+
+To test a backup, copy `spend.db` to another folder and open the copy with `sqlite3 -readonly ./restore-test/spend.db`. Run `PRAGMA integrity_check;`, then look for rows you know:
 
 ```sql
 SELECT raw_id, occurred_at, input_tokens, output_tokens, cost_usd
@@ -147,38 +137,14 @@ ORDER BY occurred_at DESC
 LIMIT 10;
 ```
 
-A failed copy may leave a `spend.db.partial` file. Use only a completed
-`spend.db`. For an offline backup, stop the hub and any other writers, then
-snapshot the entire data volume together with the hub configuration.
-
-A restored hub is missing whatever its computers sent after the backup was
-taken. Computers on 0.6.21 or later notice this on their next sync and send it
-again without any action: the usage since the backup, their current limit
-readings and their live-run list. Each computer remembers its last 20,000
-synced usage changes. When the backup is older than that, the computer sends
-its whole usage history again, which takes longer and cannot remove usage that
-was deleted on the computer after the backup. A computer on 0.6.20 or earlier
-does not catch up by itself: sign out of the hub on that computer and sign in
-again.
-
-### With Tailscale Serve instead of Caddy
-
-Tailscale is never installed, started, or configured by myBurnRate. Leave out the `caddy` service, publish nothing, and point **Tailscale Serve** at `127.0.0.1:17331`:
-
-```sh
-tailscale serve --bg --https=443 http://127.0.0.1:17331
-```
-
-Other devices on your tailnet then reach the hub at `https://<hub-machine>.<tailnet>.ts.net` (stop Serve with `tailscale serve reset`). Add that hostname to `BURNRATE_ALLOWED_HOSTS` and set `BURNRATE_ACCESS_TOKEN` as above. A tailnet is a network boundary, not an application authentication boundary: always create your owner account right after deploying.
-
-**Tailscale Funnel is out of scope.** [Funnel](https://tailscale.com/kb/1223/funnel) publishes a local listener to the public Internet and exposes usage metadata, model names, and subscriptions. myBurnRate never binds `0.0.0.0`, prints tailnet URLs, or health-checks MagicDNS/Funnel; the only supported remote shape is Serve → `http://127.0.0.1:17331`.
+**After you restore a backup,** the hub is missing what your computers sent since then. They notice at their next sync and send it again. If the backup is more than 20,000 usage changes old, a computer sends its whole history again. That takes longer, and usage you deleted on that computer since the backup can stay on the hub. A computer on version 0.6.20 or earlier does not catch up by itself. Sign out there and sign in again.
 
 ## Without Docker (Caddy on the tailnet)
 
-On a Linux server with Python 3.12 and Tailscale:
+On a Linux computer with Python 3.12, Git and Tailscale:
 
 ```sh
-git clone https://github.com/ExtraHighEffort/myBurnRate.git /opt/burnrate
+git clone https://github.com/ExtraHighEffort-Labs/myBurnRate.git /opt/burnrate
 cd /opt/burnrate
 python3.12 -m venv .venv
 .venv/bin/pip install --require-hashes -r requirements-build.txt
@@ -186,57 +152,95 @@ python3.12 -m venv .venv
 BURNRATE_CENTRAL_SERVER=1 \
 BURNRATE_ACCESS_TOKEN='<long-random-value>' \
 BURNRATE_ALLOWED_HOSTS='<hub-machine>.<tailnet>.ts.net' \
-BURNRATE_ALLOWED_ORIGINS='https://<hub-machine>.<tailnet>.ts.net:8449' \
+BURNRATE_ALLOWED_ORIGINS='https://<hub-machine>.<tailnet>.ts.net' \
 BURNRATE_TRUSTED_PROXIES='127.0.0.1,::1' \
 .venv/bin/python -m spend_app serve --host 127.0.0.1 --port 17331
 ```
 
-Run that command as a systemd service with `BURNRATE_CENTRAL_SERVER=1` and
-`Restart=always`, then front `127.0.0.1:17331` with Caddy bound to your
-tailnet interface (for example `:8449` or `:443` on the Tailscale IP) or
-Tailscale Serve. Immediately after starting the service, create the owner
-account.
+1. Check that it starts, then run the same command as a systemd service with `Restart=always`. Name it `burnrate-hub`, which the update command expects. Set `BURNRATE_SUMMARY_PREWARM=0` too, so background work does not slow down your computers' requests.
+2. Put HTTPS in front of `127.0.0.1:17331`, with Caddy on the Tailscale address or with [Tailscale Serve](#with-tailscale-serve-instead-of-caddy). If you use another port than 443, add it to `BURNRATE_ALLOWED_ORIGINS`.
+3. [Create the owner account](#first-run-setup-right-after-deploy) at once.
 
-`burnrate hub update --ssh <host> --tag vX.Y.Z` updates a Git-checkout hub from
-your computer. It checks the owner-signed tag and deploys its exact commit from
-a clean checkout. Provision the reviewed SSH signing identities at
-`/etc/burnrate/release-allowed-signers` before deploying. The updater builds
-the package in an isolated build environment, installs the hashed runtime
-dependencies, checks the installed trust bundle, and runs the host security
-gate before restarting. Use `--require-host-preflight` if the host requires the
-gate and is reached through an alias other than `tk-server`. It checks the public `/healthz`
-liveness endpoint and reads the installed build over SSH, so the post-restart
-check needs no API credential; the detailed `?supervisor=1` response is
-owner-only on a hub. Keep `BURNRATE_SUMMARY_PREWARM=0` on the central hub so
-background ingestion does not compete with bounded interactive reads. Source,
-trust failures, or unreviewed host drift stop the update before restart. Make a
-verified database backup before an authorized update; never overwrite local
-changes to bypass the clean-checkout gate. Set its defaults with
-`BURNRATE_HUB_SSH`, `BURNRATE_HUB_PATH`, `BURNRATE_HUB_SERVICE` and
-`BURNRATE_HUB_BRANCH`.
+### With Tailscale Serve instead of Caddy
+
+Tailscale Serve adds HTTPS by itself. Use it with the install without Docker. In the Docker setup the hub listens only inside its container, so Serve cannot reach it.
+
+```sh
+tailscale serve --bg --https=443 http://127.0.0.1:17331
+```
+
+Your other computers reach the hub at `https://<hub-machine>.<tailnet>.ts.net`. Put that name in `BURNRATE_ALLOWED_HOSTS`. `tailscale serve reset` turns it off.
+
+Everyone on your tailnet can reach the address, so the owner account and access token still matter.
+
+**Do not use Tailscale Funnel.** [Funnel](https://tailscale.com/docs/features/tailscale-funnel) puts the hub on the public internet. myBurnRate does not support that. It never sets up Tailscale for you.
+
+### Update a hub without Docker
+
+[Back up](#back-up-a-hub-without-docker) first, and update the hub [before your other computers](#update-the-hub). On the hub:
+
+```sh
+cd /opt/burnrate
+git fetch --no-tags origin refs/tags/v<version>:refs/tags/v<version>
+git checkout --detach v<version>
+sh scripts/install-hub-runtime.sh
+.venv/bin/python -I -B scripts/verify-runtime.py
+sudo systemctl restart burnrate-hub
+curl --fail http://127.0.0.1:17331/healthz
+```
+
+The last command should print `{"status":"ok"}`.
+
+You can do the same from your own computer over SSH:
+
+```sh
+burnrate hub update --ssh hub.example.com --tag v<version>
+```
+
+This command also checks the maintainer's signature on the version tag, and it refuses to run if the checkout has local changes. It needs the signing key in `/etc/burnrate/release-allowed-signers` on the hub, in Git's [allowed signers format](https://git-scm.com/docs/git-config#Documentation/git-config.txt-gpgsshallowedSignersFile). The key is not in this repository. Without it, use the commands above.
+
+| Option | Variable | Default |
+| --- | --- | --- |
+| `--ssh` | `BURNRATE_HUB_SSH` | None. The SSH host or alias of the hub |
+| `--path` | `BURNRATE_HUB_PATH` | `/opt/burnrate` |
+| `--service` | `BURNRATE_HUB_SERVICE` | `burnrate-hub` |
+| `--preflight` | `BURNRATE_HUB_PREFLIGHT` | None. See below |
+| `--require-host-preflight` | | Off. Stop if no check is set |
+| `--dry-run` | | Off. Print the steps only |
+
+**Your own check before the restart.** Set `--preflight` to the full path of a program on the hub, for example `/usr/local/sbin/hub-check`. The update runs `sudo <path> burnrate` after it installs the new version and before it restarts the service. If the program is missing or fails, the service is not restarted.
+
+Maintainers who use `scripts/deploy-prod.ps1 -DeployHub` pass the hub's SSH name with `-HubHost`. For a hub without Docker the script requires `BURNRATE_HUB_PREFLIGHT`.
+
+### Back up a hub without Docker
+
+Stop the service, copy the whole data folder and your service settings, and start it again. The data folder is `~/.local/share/BURNRATE` of the user that runs the hub, unless you set `BURNRATE_DATA_ROOT`. Do not copy only `spend.db` while the hub runs. The latest changes can be in the `-wal` file next to it.
+
+## Protection built into the hub
+
+- **Address check.** With `BURNRATE_CENTRAL_SERVER=1`, the hub does not start on a public address or on `0.0.0.0`. It accepts your own computer, private networks and Tailscale addresses. `BURNRATE_HUB_ALLOW_PUBLIC=1` turns this off. Use it only if a firewall protects the hub.
+- **Caller address.** Limits on wrong passwords use the address that the proxy passes on. The hub trusts that information only from the addresses in `BURNRATE_TRUSTED_PROXIES`, which are `127.0.0.1,::1` by default. It refuses wildcards.
+- **Recovery token.** `BURNRATE_ACCESS_TOKEN` can create the first owner, open a recovery session (`POST /api/auth/bootstrap`) and replace itself (`POST /api/auth/rotate`). `BURNRATE_ALLOW_ADMIN_BEARER=1` lets old scripts use it for everything. After you replace it, the old value in the environment no longer works. Changing the environment variable does not undo that.
+- **Record of owner actions.** The latest 500 are at `GET /api/auth/audit` for a signed-in owner. The hub never deletes them.
+
+Private builds can include a hub address, so do not treat the address as a secret.
 
 ## Auth model upgrade and rollback
 
-Before an authorized upgrade, stop the hub and make a consistent offline backup of the SQLite
-file and its configuration (or use SQLite's backup API while running). Retain the pre-upgrade
-application revision. Never copy only a live WAL database file and assume it is a complete backup.
-No upgrade is performed by this change or its tests.
+Read this before you update a hub that is several versions old, or before you go back to an older version.
 
-On first start the additive auth tables and legacy metadata migration commit atomically. A second
-start does not change migrated metadata or add a second migration audit row. Existing machine
-hashes keep working for pushes until `created_at + 180 days`; old tokens are flagged for rotation.
-Expired older tokens must be re-connected from the desktop app. Existing account passwords still
-work and need no setup token.
+**Before you update,** back up the database and settings together, and note the version you are on.
 
-Run synthetic checks before rollout, then check anonymous reads return 401, own-machine reads
-work, aggregate machine reads return 403 and an owner session sees all expected computers.
-Review the newest 500 audit rows at `GET /api/auth/audit` using an owner session; archive the
-append-only database through your backup policy. There is no automatic retention deletion.
+**The first start** upgrades the sign-in tables in one step. Passwords keep working. Older computer tokens work for 180 days from the day they were made, and the app replaces them. If one has expired, sign in again on that computer.
 
-Rollback requires stopping the upgraded hub, preserving its database as evidence, restoring the
-complete pre-upgrade database/configuration snapshot, and running the previous application.
-Do not rely on old code to enforce new expiry or read isolation merely because it ignores additive
-tables. Sessions and rotations issued after the snapshot are lost. A restored snapshot may revive
-old machine/break-glass credentials: rotate the recovered break-glass credential and reconnect
-machines before network access. Rolling back restores the old single-owner security limitations;
-prefer a forward fix. No destructive down-migration is provided.
+**After the update,** check that:
+
+- a request without sign-in gets `401`
+- each computer still syncs
+- the owner sees every computer.
+
+**To go back,** stop the hub, keep a copy of its database, restore the full backup from before the update, and start the old version. There is no way to convert the new database back. Keep in mind:
+
+- Sign-ins and token changes made after the backup are lost.
+- Old tokens in the backup may work again. Replace the recovery token and reconnect your computers before the hub is reachable.
+- The old version does not have the newer sign-in limits. Moving forward to a fixed version is better if there is one.

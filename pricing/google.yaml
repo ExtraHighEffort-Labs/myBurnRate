@@ -16,6 +16,11 @@ prices:
   # All five thinking levels share Standard rates. Implicit caching only.
   - model_key: antigravity:gemini-4-helium
     aliases:
+      - antigravity:gemini-helium-minimal
+      - antigravity:gemini-helium-low
+      - antigravity:gemini-helium-medium
+      - antigravity:gemini-helium-high
+      - antigravity:gemini-helium-xhigh
       - gemini-helium
       - gemini-4-helium
       - antigravity:gemini-helium
@@ -99,7 +104,7 @@ prices:
     effective_to: 2027-01-12T00:00:00Z
     source_url: https://ai.google.dev/gemini-api/docs/pricing#gemini-4-hydrogen
   - model_key: antigravity:gemini-3.8-flash
-    aliases: [gemini-3.8-flash, antigravity:gemini-3.8-flash-high, antigravity:gemini-3.8-flash-tiered, antigravity:gemini-3.8-flash-tiered-high, opencode:google/gemini-3.8-flash]
+    aliases: [gemini-3.8-flash, antigravity:gemini-3.8-flash-high, antigravity:gemini-3.8-flash-tiered, antigravity:gemini-3.8-flash-tiered-high, opencode:google/gemini-3.8-flash, opencode:gemini-3.8-flash, antigravity:gemini-3.8-flash-low, antigravity:gemini-3.8-flash-medium]
     input_per_mtok: 0.75
     cached_input_per_mtok: 0.075
     cache_write_per_mtok: 0.00
@@ -108,7 +113,7 @@ prices:
     effective_to: 2027-01-01T00:00:00Z
     source_url: https://ai.google.dev/gemini-api/docs/pricing
   - model_key: antigravity:gemini-3.8-flash
-    aliases: [gemini-3.8-flash, antigravity:gemini-3.8-flash-high, antigravity:gemini-3.8-flash-tiered, antigravity:gemini-3.8-flash-tiered-high, opencode:google/gemini-3.8-flash]
+    aliases: [gemini-3.8-flash, antigravity:gemini-3.8-flash-high, antigravity:gemini-3.8-flash-tiered, antigravity:gemini-3.8-flash-tiered-high, opencode:google/gemini-3.8-flash, opencode:gemini-3.8-flash, antigravity:gemini-3.8-flash-low, antigravity:gemini-3.8-flash-medium]
     input_per_mtok: 1.50
     cached_input_per_mtok: 0.15
     cache_write_per_mtok: 0.00
@@ -116,17 +121,28 @@ prices:
     effective_from: 2027-01-01T00:00:00Z
     source_url: https://ai.google.dev/gemini-api/docs/pricing
   # Verified 2026-11-19 on https://ai.google.dev/gemini-api/docs/pricing
+  # Launch price, still listed on 2026-08-01. The page of 2026-08-14, the day after Gemini 3.7 Flash
+  # launched at an introductory price, listed 3.6 Flash at the same lower one.
   - model_key: antigravity:gemini-3.6-flash
-    aliases: [gemini-3.6-flash, opencode:google/gemini-3.6-flash]
+    aliases: [gemini-3.6-flash, opencode:google/gemini-3.6-flash, opencode:gemini-3.6-flash, antigravity:gemini-3.6-flash-low, antigravity:gemini-3.6-flash-medium, antigravity:gemini-3.6-flash-high]
+    input_per_mtok: 1.50
+    cached_input_per_mtok: 0.15
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 7.50
+    effective_from: 2026-07-21T00:00:00Z
+    effective_to: 2026-08-13T00:00:00Z
+    source_url: https://ai.google.dev/gemini-api/docs/pricing#gemini-3.6-flash
+  - model_key: antigravity:gemini-3.6-flash
+    aliases: [gemini-3.6-flash, opencode:google/gemini-3.6-flash, opencode:gemini-3.6-flash, antigravity:gemini-3.6-flash-low, antigravity:gemini-3.6-flash-medium, antigravity:gemini-3.6-flash-high]
     input_per_mtok: 0.75
     cached_input_per_mtok: 0.075
     cache_write_per_mtok: 0.00
     output_per_mtok: 3.75
-    effective_from: 2026-11-19T00:00:00Z
+    effective_from: 2026-08-13T00:00:00Z
     effective_to: 2027-01-01T00:00:00Z
     source_url: https://ai.google.dev/gemini-api/docs/pricing#gemini-3.6-flash
   - model_key: antigravity:gemini-3.6-flash
-    aliases: [gemini-3.6-flash, opencode:google/gemini-3.6-flash]
+    aliases: [gemini-3.6-flash, opencode:google/gemini-3.6-flash, opencode:gemini-3.6-flash, antigravity:gemini-3.6-flash-low, antigravity:gemini-3.6-flash-medium, antigravity:gemini-3.6-flash-high]
     input_per_mtok: 1.50
     cached_input_per_mtok: 0.15
     cache_write_per_mtok: 0.00
@@ -134,23 +150,23 @@ prices:
     effective_from: 2027-01-01T00:00:00Z
     source_url: https://ai.google.dev/gemini-api/docs/pricing#gemini-3.6-flash
   - model_key: gemini-3.5-flash-lite
-    aliases: [antigravity:gemini-3.5-flash-lite, opencode:google/gemini-3.5-flash-lite]
+    aliases: [antigravity:gemini-3.5-flash-lite, opencode:google/gemini-3.5-flash-lite, opencode:gemini-3.5-flash-lite]
     input_per_mtok: 0.30
     cached_input_per_mtok: 0.03
     cache_write_per_mtok: 0.00
     output_per_mtok: 2.50
-    effective_from: 2026-11-19T00:00:00Z
+    effective_from: 2026-07-21T00:00:00Z
     source_url: https://ai.google.dev/gemini-api/docs/pricing#gemini-3.5-flash-lite
   - model_key: gemini-3.1-flash-lite
-    aliases: [gemini-3.1-flash-lite-preview, antigravity:gemini-3.1-flash-lite, opencode:google/gemini-3.1-flash-lite, opencode:google/gemini-3.1-flash-lite-preview]
+    aliases: [gemini-3.1-flash-lite-preview, antigravity:gemini-3.1-flash-lite, opencode:google/gemini-3.1-flash-lite, opencode:google/gemini-3.1-flash-lite-preview, opencode:gemini-3.1-flash-lite]
     input_per_mtok: 0.25
     cached_input_per_mtok: 0.025
     cache_write_per_mtok: 0.00
     output_per_mtok: 1.50
-    effective_from: 2026-11-19T00:00:00Z
+    effective_from: 2026-08-01T00:00:00Z
     source_url: https://ai.google.dev/gemini-api/docs/pricing#gemini-3.1-flash-lite
   - model_key: gemini-3.1-pro-preview
-    aliases: [gemini-3.1-pro-preview-customtools, antigravity:gemini-3.1-pro, antigravity:gemini-3.1-pro-preview, opencode:google/gemini-3.1-pro-preview, opencode:google/gemini-3.1-pro-preview-customtools]
+    aliases: [gemini-3.1-pro-preview-customtools, antigravity:gemini-3.1-pro, antigravity:gemini-3.1-pro-preview, opencode:google/gemini-3.1-pro-preview, opencode:google/gemini-3.1-pro-preview-customtools, opencode:gemini-3.1-pro-preview, antigravity:gemini-3.1-pro-low, antigravity:gemini-3.1-pro-high]
     input_per_mtok: 2.00
     cached_input_per_mtok: 0.20
     cache_write_per_mtok: 0.00
@@ -158,18 +174,18 @@ prices:
     long_context_threshold: 200000
     long_input_multiplier: 2
     long_output_multiplier: 1.5
-    effective_from: 2026-11-19T00:00:00Z
+    effective_from: 2026-08-01T00:00:00Z
     source_url: https://ai.google.dev/gemini-api/docs/pricing#gemini-3.1-pro-preview
   - model_key: gemini-3-flash-preview
-    aliases: [antigravity:gemini-3-flash-preview, opencode:google/gemini-3-flash-preview]
+    aliases: [antigravity:gemini-3-flash-preview, opencode:google/gemini-3-flash-preview, opencode:gemini-3-flash-preview]
     input_per_mtok: 0.50
     cached_input_per_mtok: 0.05
     cache_write_per_mtok: 0.00
     output_per_mtok: 3.00
-    effective_from: 2026-11-19T00:00:00Z
+    effective_from: 2026-08-01T00:00:00Z
     source_url: https://ai.google.dev/gemini-api/docs/pricing#gemini-3-flash-preview
   - model_key: gemini-2.5-pro
-    aliases: [antigravity:gemini-2.5-pro, opencode:google/gemini-2.5-pro]
+    aliases: [antigravity:gemini-2.5-pro, opencode:google/gemini-2.5-pro, opencode:gemini-2.5-pro]
     input_per_mtok: 1.25
     cached_input_per_mtok: 0.125
     cache_write_per_mtok: 0.00
@@ -177,28 +193,34 @@ prices:
     long_context_threshold: 200000
     long_input_multiplier: 2
     long_output_multiplier: 1.5
-    effective_from: 2026-11-19T00:00:00Z
+    effective_from: 2026-08-01T00:00:00Z
+    effective_to: 2026-12-01T00:00:00Z
     source_url: https://ai.google.dev/gemini-api/docs/pricing#gemini-2.5-pro
   - model_key: gemini-2.5-flash
-    aliases: [antigravity:gemini-2.5-flash, opencode:google/gemini-2.5-flash]
+    aliases: [antigravity:gemini-2.5-flash, opencode:google/gemini-2.5-flash, opencode:gemini-2.5-flash]
     input_per_mtok: 0.30
     cached_input_per_mtok: 0.03
     cache_write_per_mtok: 0.00
     output_per_mtok: 2.50
-    effective_from: 2026-11-19T00:00:00Z
+    effective_from: 2026-08-01T00:00:00Z
     source_url: https://ai.google.dev/gemini-api/docs/pricing#gemini-2.5-flash
   - model_key: gemini-2.5-flash-lite
-    aliases: [antigravity:gemini-2.5-flash-lite, opencode:google/gemini-2.5-flash-lite]
+    aliases: [antigravity:gemini-2.5-flash-lite, opencode:google/gemini-2.5-flash-lite, opencode:gemini-2.5-flash-lite]
     input_per_mtok: 0.10
     cached_input_per_mtok: 0.01
     cache_write_per_mtok: 0.00
     output_per_mtok: 0.40
-    effective_from: 2026-11-19T00:00:00Z
+    effective_from: 2026-08-01T00:00:00Z
     source_url: https://ai.google.dev/gemini-api/docs/pricing#gemini-2.5-flash-lite
   # From 2027-01-12 cache writes on every Gemini 4 model cost 1.25x its input rate:
   # https://ai.google.dev/gemini-api/docs/changelog#12-11-2026
   - model_key: antigravity:gemini-4-helium
     aliases:
+      - antigravity:gemini-helium-minimal
+      - antigravity:gemini-helium-low
+      - antigravity:gemini-helium-medium
+      - antigravity:gemini-helium-high
+      - antigravity:gemini-helium-xhigh
       - gemini-helium
       - gemini-4-helium
       - antigravity:gemini-helium
@@ -249,3 +271,67 @@ prices:
     output_per_mtok: 7.50
     effective_from: 2027-01-12T00:00:00Z
     source_url: https://ai.google.dev/gemini-api/docs/caching#gemini-4-caching-pricing-changes
+  # Since 2026-12-01 Google answers gemini-2.5-pro with Gemini 3.8 Flash "at Gemini 3.8 Flash rates".
+  - model_key: gemini-2.5-pro
+    aliases: [antigravity:gemini-2.5-pro, opencode:google/gemini-2.5-pro, opencode:gemini-2.5-pro]
+    input_per_mtok: 0.75
+    cached_input_per_mtok: 0.075
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 3.75
+    effective_from: 2026-12-01T00:00:00Z
+    effective_to: 2027-01-01T00:00:00Z
+    source_url: https://ai.google.dev/gemini-api/docs/changelog
+  - model_key: gemini-2.5-pro
+    aliases: [antigravity:gemini-2.5-pro, opencode:google/gemini-2.5-pro, opencode:gemini-2.5-pro]
+    input_per_mtok: 1.50
+    cached_input_per_mtok: 0.15
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 7.50
+    effective_from: 2027-01-01T00:00:00Z
+    source_url: https://ai.google.dev/gemini-api/docs/changelog
+  # Launched 2026-08-13 at the introductory price; since 2026-10-08 it routes to 3.8 Flash, same rates.
+  - model_key: gemini-3.7-flash
+    aliases: [antigravity:gemini-3.7-flash, antigravity:gemini-3.7-flash-low, antigravity:gemini-3.7-flash-medium, antigravity:gemini-3.7-flash-high, opencode:gemini-3.7-flash, opencode:google/gemini-3.7-flash]
+    input_per_mtok: 0.75
+    cached_input_per_mtok: 0.075
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 3.75
+    effective_from: 2026-08-13T00:00:00Z
+    effective_to: 2027-01-01T00:00:00Z
+    source_url: https://ai.google.dev/gemini-api/docs/changelog
+  - model_key: gemini-3.7-flash
+    aliases: [antigravity:gemini-3.7-flash, antigravity:gemini-3.7-flash-low, antigravity:gemini-3.7-flash-medium, antigravity:gemini-3.7-flash-high, opencode:gemini-3.7-flash, opencode:google/gemini-3.7-flash]
+    input_per_mtok: 1.50
+    cached_input_per_mtok: 0.15
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 7.50
+    effective_from: 2027-01-01T00:00:00Z
+    source_url: https://ai.google.dev/gemini-api/docs/changelog
+  # Launched 2026-05-19; this price was listed on 2026-08-01 and 08-14. Since 2026-10-08 Google
+  # answers it with Gemini 3.6 Flash.
+  - model_key: gemini-3.5-flash
+    aliases: [antigravity:gemini-3.5-flash, antigravity:gemini-3.5-flash-low, antigravity:gemini-3.5-flash-medium, antigravity:gemini-3.5-flash-high, opencode:gemini-3.5-flash, opencode:google/gemini-3.5-flash]
+    input_per_mtok: 1.50
+    cached_input_per_mtok: 0.15
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 9.00
+    effective_from: 2026-05-19T00:00:00Z
+    effective_to: 2026-10-08T00:00:00Z
+    source_url: https://ai.google.dev/gemini-api/docs/changelog
+  - model_key: gemini-3.5-flash
+    aliases: [antigravity:gemini-3.5-flash, antigravity:gemini-3.5-flash-low, antigravity:gemini-3.5-flash-medium, antigravity:gemini-3.5-flash-high, opencode:gemini-3.5-flash, opencode:google/gemini-3.5-flash]
+    input_per_mtok: 0.75
+    cached_input_per_mtok: 0.075
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 3.75
+    effective_from: 2026-10-08T00:00:00Z
+    effective_to: 2027-01-01T00:00:00Z
+    source_url: https://ai.google.dev/gemini-api/docs/changelog
+  - model_key: gemini-3.5-flash
+    aliases: [antigravity:gemini-3.5-flash, antigravity:gemini-3.5-flash-low, antigravity:gemini-3.5-flash-medium, antigravity:gemini-3.5-flash-high, opencode:gemini-3.5-flash, opencode:google/gemini-3.5-flash]
+    input_per_mtok: 1.50
+    cached_input_per_mtok: 0.15
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 7.50
+    effective_from: 2027-01-01T00:00:00Z
+    source_url: https://ai.google.dev/gemini-api/docs/changelog

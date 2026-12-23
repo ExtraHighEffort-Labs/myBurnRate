@@ -6,6 +6,8 @@ rules keep a wrong read from becoming a wrong price:
 
 - A model without a card is added from the first read that lists it.
 - A changed price needs the same new value on two reads; it applies from the first.
+  OpenRouter lists its cheapest host, which comes and goes, so there the new value
+  must stand for a day.
 - A price that moves more than 3x, a page whose layout changed, a listing that
   suddenly shrinks and many simultaneous changes are held back for a person.
 - History is never rewritten: a new price closes the old card and starts a new one.
@@ -23,7 +25,7 @@ import hashlib
 import json
 import re
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -35,8 +37,19 @@ for _entry in (str(ROOT), str(ROOT / "scripts")):
     if _entry not in sys.path:
         sys.path.insert(0, _entry)
 
-from price_sources import RATES, SOURCES, TIER, WATCHED, Listed, Page, Source, amounts, expand  # noqa: E402
-from spend_app.pricing import PricingEngine  # noqa: E402
+from price_sources import (  # noqa: E402
+    RATES,
+    SOURCES,
+    TIER,
+    WATCHED,
+    Listed,
+    Page,
+    Source,
+    amounts,
+    card_names,
+    expand,
+)
+from spend_app.pricing import SERVED_AS, SERVED_LONG, PricingEngine  # noqa: E402
 
 SCHEMA = 1
 MAX_MOVE = Decimal(3)
@@ -48,7 +61,9 @@ ENDING_SOON = timedelta(days=14)
 # OpenRouter lists its cheapest route, which moves by fractions of a cent.
 OPENROUTER_MIN_MOVE = Decimal("0.02")
 OPENROUTER_MIN_AGE = timedelta(days=7)
-PEAK = ("peak_hours_utc", "peak_weekdays", "peak_multiplier")
+OPENROUTER_HOLD = timedelta(hours=24)
+PEAK = ("peak_hours_utc", "peak_weekdays", "peak_multiplier", "peak_except_dates")
+SERVED = (*SERVED_AS.values(), *SERVED_LONG)
 MAX_PAGE_BYTES = 12 * 1024 * 1024
 
 
@@ -69,10 +84,14 @@ def plain(value: object) -> object:
         return format(value.normalize(), "f")
     if isinstance(value, datetime):
         return stamp(value)
+    if isinstance(value, date):
+        return value.isoformat()
     if isinstance(value, float):
         return format(Decimal(str(value)).normalize(), "f")
     if isinstance(value, (list, tuple)):
         return [plain(item) for item in value]
+    if isinstance(value, dict):
+        return {name: plain(item) for name, item in value.items()}
     return value
 
 
@@ -181,14 +200,22 @@ class Catalog:
 # -- comparing a page with the cards -----------------------------------------------------
 
 
-_DEFAULTS = {"long_context_threshold": None, "long_context_inclusive": False,
-             "long_input_multiplier": 1, "long_output_multiplier": 1}
+_DEFAULTS = {"long_context_threshold": None, "long_context_inclusive": False, "long_context_includes_cache_writes": False,
+             "long_input_multiplier": 1, "long_output_multiplier": 1, "context_tiers": None, **dict.fromkeys(SERVED_LONG, True)}
+# How a prompt at the edge of a tier is counted. A card settles that once; it is not a price.
+_EDGES = {"long_context_inclusive", "long_context_includes_cache_writes"}
+
+
+def _tiers(value: object) -> list[dict]:
+    return [{name: Decimal(str(rate)) for name, rate in item.items() if rate is not None} for item in value or []]
 
 
 def _same(name: str, listed: object, card: object) -> bool:
     if name in {"peak_hours_utc", "peak_weekdays"}:
         return list(map(str, listed or [])) == list(map(str, card or []))
-    if name in {"long_context_threshold", "long_context_inclusive"} or listed is None or card is None:
+    if name == "context_tiers":
+        return _tiers(listed) == _tiers(card)
+    if name in {"long_context_threshold", *SERVED_LONG} or listed is None or card is None:
         return listed == card
     return Decimal(str(listed)) == Decimal(str(card))
 
@@ -200,10 +227,13 @@ def differences(listed: Listed, card: dict, *, whole_tier: bool) -> dict:
     if whole_tier:
         stated = _DEFAULTS | stated
     for name, value in stated.items():
-        if name == "long_context_inclusive":
+        if name in _EDGES:
             continue
         if not _same(name, value, card.get(name, _DEFAULTS.get(name))):
             found[name] = plain(value)
+    if "long_context_threshold" in found or ("context_tiers" in found and not card.get("context_tiers")):
+        # A new edge takes the page's rule for counting the prompt with it.
+        found |= {name: bool(stated.get(name)) for name in _EDGES if bool(stated.get(name)) != bool(card.get(name))}
     return found
 
 
@@ -211,38 +241,63 @@ def suspicious(rates: dict, before: dict | None, listed: Listed) -> str | None:
     """Why these rates must not be published without a person, or None."""
     value = {name: Decimal(str(rates[name])) for name in RATES if rates.get(name) is not None}
     entry, output = value["input_per_mtok"], value["output_per_mtok"]
-    if not entry or not output:
-        if any(value.values()):
-            return "only some of its prices are zero"
+    if not any(value.values()):
         if before is not None:
             return "it became free"
         return None if listed.free else "it is listed as free"
+    if not entry or not output:
+        # A person's card can already say that this model bills only one side.
+        if before is None or any(bool(Decimal(str(before[name]))) != bool(value[name]) for name in ("input_per_mtok", "output_per_mtok")):
+            return "only some of its prices are zero"
     if value["cached_input_per_mtok"] > entry:
         return "cached input costs more than input"
-    if entry > 1000 or output > 3000 or not Decimal("0.2") <= output / entry <= 100:
+    if entry > 1000 or output > 3000 or (entry and output and not Decimal("0.2") <= output / entry <= 100):
         return "its prices look wrong"
     for name in ("cache_write_per_mtok", "cache_write_1h_per_mtok"):
         if value.get(name, Decimal(0)) > entry * 3:
             return "a cache write costs more than three times its input"
+    for name in SERVED_AS.values():
+        multiplier, old = (Decimal(str((card or {}).get(name) or 0)) for card in (rates, before))
+        if multiplier and not Decimal("0.1") <= multiplier <= 10 or old and not 1 / MAX_MOVE <= multiplier / old <= MAX_MOVE:
+            return f"{name} is {plain(multiplier)}" + (f", up from {plain(old)}" if old and multiplier > old else "")
     for name in ("input_per_mtok", "output_per_mtok"):
         old = Decimal(str(before[name])) if before else Decimal(0)
         if old and not 1 / MAX_MOVE <= value[name] / old <= MAX_MOVE:
             return f"{name.removesuffix('_per_mtok')} moved from ${plain(old)} to ${plain(value[name])}"
+    return _suspicious_tiers(_tiers(rates.get("context_tiers")), _tiers((before or {}).get("context_tiers")), value)
+
+
+def _suspicious_tiers(tiers: list[dict], before: list[dict], shorter: dict) -> str | None:
+    old = {tier["min_prompt_tokens"]: tier for tier in before}
+    for tier in tiers:
+        length = plain(tier["min_prompt_tokens"])
+        if tier["cached_input_per_mtok"] > tier["input_per_mtok"]:
+            return f"cached input costs more than input from {length} prompt tokens"
+        for name in ("input_per_mtok", "output_per_mtok"):
+            if tier[name] < shorter[name]:
+                return f"a prompt of {length} tokens costs less than a shorter one"
+            if shorter[name] and tier[name] / shorter[name] > 10:
+                return f"{name.removesuffix('_per_mtok')} is more than ten times higher from {length} prompt tokens"
+            last = old.get(tier["min_prompt_tokens"], {}).get(name)
+            if last and not 1 / MAX_MOVE <= tier[name] / last <= MAX_MOVE:
+                return f"{name.removesuffix('_per_mtok')} from {length} prompt tokens moved from ${plain(last)} to ${plain(tier[name])}"
+        shorter = tier
     return None
 
 
 def new_row(source: Source, key: str, listed: Listed, start: datetime, now: datetime) -> dict:
     rates = {"cached_input_per_mtok": listed.rates["input_per_mtok"], "cache_write_per_mtok": 0} | listed.rates
-    row = {"model_key": key, "aliases": [name for name in expand(source.aliases, listed.model) if name != key]}
-    row |= {name: plain(rates[name]) for name in (*RATES, *TIER, *PEAK) if name in rates}
-    if not row.get("long_context_inclusive"):
-        row.pop("long_context_inclusive", None)
+    row = {"model_key": key, "aliases": [name for name in card_names(source, listed.model) if name != key]}
+    row |= {name: plain(rates[name]) for name in (*RATES, *TIER, *PEAK, *SERVED) if name in rates}
+    for name in (*_EDGES, *SERVED_LONG):
+        if row.get(name) == _DEFAULTS[name]:
+            del row[name]
     return row | {"effective_from": stamp(start), "source_url": source.card_url.format(model=listed.model),
                   "observed_at": stamp(now)}
 
 
 def changed_row(source: Source, card: dict, changes: dict, listed: Listed, start: datetime, now: datetime) -> dict:
-    keep = {k: v for k, v in card.items() if k not in {"aliases", "effective_from", "effective_to", "source_note"}}
+    keep = {k: v for k, v in card.items() if k not in {"aliases", "effective_from", "effective_to", "source_note", "retired"}}
     row = keep | changes
     for name, default in _DEFAULTS.items():
         if row.get(name, default) == default:
@@ -251,12 +306,14 @@ def changed_row(source: Source, card: dict, changes: dict, listed: Listed, start
                   "observed_at": stamp(now)}
 
 
-def compare(source: Source, page: Page, catalog: Catalog, state: dict, now: datetime) -> tuple[dict, list[str]]:
+def compare(source: Source, page: Page, catalog: Catalog, state: dict, now: datetime,
+            hold: timedelta = OPENROUTER_HOLD) -> tuple[dict, list[str]]:
     """({card key: automatic row}, review lines) for one successful read; updates ``state``."""
     seen = state.setdefault("sources", {}).setdefault(source.provider, {})
     pending = seen.setdefault("pending", {})
     listed = {model.model: model for model in page.models}
-    review = [f"`{model}` ({source.provider}): {why}" for model, why in sorted(page.problems.items())]
+    review = [f"`{model}` ({source.provider}): {why}" for model, why in sorted(page.problems.items())
+              if not _settled(source, model, catalog, now)]
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     absent_until = min(moment(seen.get("read_at")) or midnight, midnight)
     ready: dict[str, dict] = {}
@@ -298,7 +355,7 @@ def compare(source: Source, page: Page, catalog: Catalog, state: dict, now: date
         why = suspicious(card | changes, card, entry)
         if why:
             review.append(f"`{key}` was not changed: {why}")
-        elif since < now:
+        elif since < now and (source.provider != "openrouter" or now - since >= hold):
             ready[key] = changed_row(source, card, changes, entry, since, now)
     changing = [key for key in ready if key in waiting]
     if len(changing) > max(5, MAX_CHANGES * len(listed)):
@@ -312,32 +369,81 @@ def compare(source: Source, page: Page, catalog: Catalog, state: dict, now: date
     return ready, review
 
 
+def _settled(source: Source, model: str, catalog: Catalog, now: datetime) -> bool:
+    """A person already decided this model's price and locked it with ``automatic: false``."""
+    key = catalog.find(source, model)
+    return key is not None and (catalog.current(key, now) or {}).get("automatic") is False
+
+
+def _moved(value: object, old: object) -> bool:
+    return not Decimal(str(old)) or abs(Decimal(str(value)) / Decimal(str(old)) - 1) >= OPENROUTER_MIN_MOVE
+
+
 def _worth_a_row(changes: dict, card: dict, now: datetime) -> bool:
     if now - moment(card["effective_from"]) < OPENROUTER_MIN_AGE and card.get("source_url", "").startswith("https://openrouter.ai/"):
         return False
     for name, value in changes.items():
         old = card.get(name)
-        if name not in RATES or not old or not Decimal(str(old)):
-            return True
-        if abs(Decimal(str(value)) / Decimal(str(old)) - 1) >= OPENROUTER_MIN_MOVE:
+        if name == "context_tiers" and value and old:
+            listed, known = _tiers(value), _tiers(old)
+            if [set(tier) for tier in listed] != [set(tier) for tier in known] or any(
+                _moved(tier[field], before[field]) if field in RATES else tier[field] != before[field]
+                for tier, before in zip(listed, known, strict=True) for field in tier if tier[field] != before[field]
+            ):
+                return True
+        elif name not in RATES or not old or _moved(value, old):
             return True
     return False
+
+
+# -- what an older app may read ----------------------------------------------------------
+
+
+def published(document: dict) -> dict:
+    """The document as it goes into the feed.
+
+    Apps before 0.6.43 skip card fields they do not know, so they would price a long
+    prompt at the short prompt's rate. Rows with ``context_tiers`` therefore travel under
+    ``tieredPrices``, which those apps do not read: the model stays unpriced there. A row
+    with a single tier also leaves them the one-multiplier form they always had. Where only
+    fresh and cached input cost more, that form charges cache writes of a long prompt too
+    much. That is a small error in a rare token class; without the row those apps would
+    show no value for the model at all.
+    """
+    tiered = [row for row in document["prices"] if row.get("context_tiers")]
+    if not tiered:
+        return document
+    prices = []
+    for row in document["prices"]:
+        tiers = row.get("context_tiers")
+        if not tiers:
+            prices.append(row)
+        elif len(tiers) == 1 and Decimal(str(row["input_per_mtok"])) and Decimal(str(row["output_per_mtok"])):
+            ratio = {side: plain(round(Decimal(str(tiers[0][f"{side}_per_mtok"])) / Decimal(str(row[f"{side}_per_mtok"])), 9))
+                     for side in ("input", "output")}
+            prices.append({k: v for k, v in row.items() if k != "context_tiers"} | {
+                "long_context_threshold": tiers[0]["min_prompt_tokens"] - 1, "long_context_includes_cache_writes": True,
+                "long_input_multiplier": ratio["input"], "long_output_multiplier": ratio["output"]})
+    return {**document, "prices": prices, "tieredPrices": tiered}
 
 
 # -- one run -----------------------------------------------------------------------------
 
 
 def ending(catalog: Catalog, now: datetime) -> list[str]:
-    """Cards that stop pricing their model soon (or just did) with nothing to follow."""
+    """Cards that stop pricing their model soon (or just did) with nothing to follow, though it is still offered."""
     lines = []
     for key, rows in sorted(catalog.rows.items()):
+        if any(row.get("retired") for row in rows):
+            continue
         last = max((moment(row.get("effective_to")) or datetime.max.replace(tzinfo=UTC) for row in rows))
         if now - ENDING_SOON < last <= now + ENDING_SOON:
             lines.append(f"`{key}` {'ended' if last <= now else 'ends'} {last:%Y-%m-%d %H:%M} UTC")
     return lines
 
 
-def build(documents: list[dict], state: dict, texts: dict[str, str | Exception], now: datetime, *, version: str) -> tuple[dict, dict, str]:
+def build(documents: list[dict], state: dict, texts: dict[str, str | Exception], now: datetime, *, version: str,
+          hold: timedelta = OPENROUTER_HOLD) -> tuple[dict, dict, str]:
     """(feed, next state, review text) from the cards, the last state and this run's pages."""
     state = json.loads(json.dumps(state)) if state.get("schema") == SCHEMA else {"schema": SCHEMA}
     automatic = state.setdefault("automatic", {})
@@ -358,7 +464,7 @@ def build(documents: list[dict], state: dict, texts: dict[str, str | Exception],
             seen.setdefault("failing_since", stamp(now))
             seen["error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
             continue
-        ready, lines = compare(source, page, catalog, state, now)
+        ready, lines = compare(source, page, catalog, state, now, hold)
         review += lines
         for key, row in ready.items():
             base = catalog.packaged_digest.get(key)
@@ -385,7 +491,7 @@ def build(documents: list[dict], state: dict, texts: dict[str, str | Exception],
         "checkedAt": stamp(now),
         "sources": {name: {"readAt": seen.get("read_at"), "ok": "failing_since" not in seen}
                     for name, seen in sorted(state.get("sources", {}).items())},
-        "documents": catalog.documents,
+        "documents": [published(document) for document in catalog.documents],
         "automatic": sorted(
             ({"modelKey": key, "provider": entry["provider"], "kind": "changed" if entry["base"] or index else "new",
               "effectiveFrom": row["effective_from"], "observedAt": row["observed_at"], "sourceUrl": row["source_url"]}
@@ -399,6 +505,10 @@ def _watch(state: dict, documents: list[dict], texts: dict, now: datetime) -> No
     watched = state.setdefault("watched", {})
     for name in WATCHED:
         text = texts.get(name)
+        rows = [row for d in documents if d["provider"] == name for row in d["prices"]]
+        if rows and all(row.get("effective_to") and moment(row["effective_to"]) <= now for row in rows):
+            watched.pop(name, None)  # the service has ended, so its page no longer matters
+            continue
         cards = _digest([d["prices"] for d in documents if d["provider"] == name])
         seen = watched.setdefault(name, {})
         if seen.get("cards") != cards:
@@ -436,19 +546,29 @@ def meaningful(feed: dict, state: dict) -> str:
 # -- folding automatic rows into the packaged cards --------------------------------------
 
 
-_ORDER = ("model_key", "aliases", *RATES, *TIER, *PEAK, "effective_from", "effective_to", "source_url")
+_ORDER = ("model_key", "aliases", *RATES, *SERVED, *TIER, *PEAK, "effective_from", "effective_to", "source_url")
 
 
 def _yaml_row(row: dict) -> str:
+    unknown = set(row) - set(_ORDER) - {"observed_at"}
+    if unknown:  # leaving a field out would change what the card charges
+        raise ValueError(f"{row['model_key']}: cannot write {sorted(unknown)}")
     lines = []
     for name in _ORDER:
         if row.get(name) in (None, []):
             continue
         value = row[name]
+        if name == "context_tiers":
+            lines.append("    context_tiers:")
+            for tier in value:
+                lines += [f"      {'- ' if first == 0 else '  '}{field}: {tier[field]}"
+                          for first, field in enumerate(f for f in ("min_prompt_tokens", *RATES) if tier.get(f) is not None)]
+            continue
         if isinstance(value, bool):
             text = str(value).lower()
         elif isinstance(value, list):
-            text = "[" + ", ".join(str(item).replace("'", "") if not isinstance(item, list) else str(item) for item in value) + "]"
+            # "claude-opus-5[1m]" is a name; without its quotes the file would not load again.
+            text = "[" + ", ".join(json.dumps(item) if isinstance(item, str) and set(item) & set("[]{},#") else str(item) for item in value) + "]"
         else:
             text = str(value)
             if name in RATES:
@@ -540,9 +660,9 @@ def main(argv: list[str] | None = None) -> int:
     documents = packaged(args.pricing)
     feed, new_state, review = build(documents, state, texts, now, version=__version__)
     if args.write_cards:
-        # One read is enough here: a person reviews the diff before it is committed.
-        if not state:
-            feed, new_state, review = build(documents, new_state, texts, now + timedelta(seconds=1), version=__version__)
+        # One read is enough here, OpenRouter's too: a person reviews the diff before it is committed.
+        feed, new_state, review = build(documents, new_state, texts, now + timedelta(seconds=1), version=__version__,
+                                        hold=timedelta(0))
         print("\n".join(write_cards(args.pricing, documents, new_state["automatic"], f"{now:%Y-%m-%d}")))
         print(review)
         return 0

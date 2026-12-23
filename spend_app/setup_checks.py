@@ -16,12 +16,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from spend_app import db
+from spend_app.config import demo_mode, new_installation_asks
 from spend_app.db import connect
-from spend_app.integration_policy import authorize
+from spend_app.integration_policy import check_state, not_turned_on
 
-# Meters that reuse another application's sign-in. They are on by default for
-# a new install (see config.load_user_env); the wizard shows them so the
-# choice is visible and can be turned off.
+# Meters that reuse another application's sign-in, and the command-line tools
+# BURNRATE starts. A new installation asks before it uses one of them; one from
+# 0.6.42 or earlier keeps what it had (see config.load_user_env and
+# integration_policy).
 CONSENT_SWITCHES = (
     {
         "key": "zai",
@@ -29,7 +32,7 @@ CONSENT_SWITCHES = (
         "env": ("BURNRATE_ENABLE_ZAI_QUOTA",),
         "label": "Read Z.AI credits with your Coding Plan key",
         "detail": "Uses the Z.AI key that OpenCode, ZCode or glm-acp-agent already stores to ask Z.AI for your "
-                  "5-hour and weekly credits.",
+                  "5-hour and weekly credits. Turning ZCode off in Sources does not stop this; this switch does.",
         "lanes": ("opencode",),
     },
     {
@@ -47,6 +50,25 @@ CONSENT_SWITCHES = (
         "label": "Read Muse quota with Muse Code's sign-in",
         "detail": "Uses the saved Muse Code session to ask Meta for Muse quota readings.",
         "lanes": ("muse",),
+    },
+    {
+        "key": "agy",
+        "policy": "antigravity_cli",
+        "env": ("BURNRATE_ENABLE_AGY_QUOTA",),
+        "label": "Read Antigravity limits with the agy command",
+        "detail": "Runs agy usage about every 5 minutes when agy is installed. It uses agy's own Google sign-in, "
+                  "which myBurnRate never reads.",
+        "lanes": ("antigravity",),
+    },
+    {
+        "key": "traycer",
+        "policy": "traycer_profile",
+        "env": ("BURNRATE_ENABLE_TRAYCER_CLI",),
+        "label": "Read limits and running agents with the Traycer command",
+        "detail": "Runs Traycer when it is installed, for Claude and Grok limits and for which agents are running. "
+                  "It uses Traycer's own sign-in, which myBurnRate never reads.",
+        # Traycer only backs up the Claude and Grok meters, so no meter depends on this switch.
+        "lanes": (),
     },
 )
 
@@ -72,12 +94,12 @@ LANE_NAMES = {
     "muse": "Muse",
 }
 
-# What to do when a meter has no current reading.
+# What to do when a limit has no current reading.
 FIX_HINTS = {
-    "antigravity": "Open Antigravity. Its meter is read from the app while it runs.",
-    "codex": "Finish a Codex turn. The meter comes from Codex's own session log.",
-    "grok": "Run Grok CLI or Traycer once. The meter comes from their local snapshot.",
-    "muse": "Sign in to Muse Code. The meter uses its saved session.",
+    "antigravity": "Install or update the Antigravity CLI (agy) and sign in to it.",
+    "codex": "Use Codex once. Its limit is read from the session it saves.",
+    "grok": "Use Grok Build or Traycer once. The limit is read from what they save.",
+    "muse": "Sign in to Muse Code. The limit is read with its saved sign-in.",
     "opencode": "Check the Z.AI Coding Plan key that OpenCode or ZCode uses.",
     "opencode-go": "Sign in to OpenCode with your Console account.",
     "claude-code": "Use Claude Code once so it records a fresh reading.",
@@ -100,20 +122,17 @@ HELD_AFTER_SECONDS = 15 * 60
 
 # Typical monthly prices, used only to prefill a suggestion the user confirms.
 PLAN_PRICES = (
-    ("claude max 20x", 200.0),
-    ("claude max 5x", 100.0),
+    # US monthly prices on the providers' own pages, checked 2026-12-22. A name that stands for
+    # several prices is left out, so the person enters theirs: ChatGPT Pro ($100, $200 or $500),
+    # Google AI Ultra ($99.99 or $199.99), and Grok, whose tiers were renamed and repriced.
+    ("claude ultra", 200.0),
     ("claude max", 100.0),
     ("claude pro", 20.0),
-    ("chatgpt pro", 200.0),
     ("chatgpt plus", 20.0),
-    ("chatgpt team", 30.0),
-    ("supergrok heavy", 300.0),
-    ("supergrok", 30.0),
-    ("google ai ultra", 249.99),
     ("google ai pro", 19.99),
     ("opencode go plus", 40.0),
     ("opencode go", 10.0),
-    ("z.ai coding plan", 10.0),
+    ("z.ai coding plan", 18.0),
 )
 # Words that tie a plan saved under "custom" to a plan lane.
 PLAN_NAME_WORDS = {
@@ -138,17 +157,61 @@ REASON_SEPARATOR = " — "
 
 def consent_state(environ=None) -> list[dict]:
     env = os.environ if environ is None else environ
+    states = [(switch, check_state(switch["policy"], environ=env)) for switch in CONSENT_SWITCHES]
     return [
         {
             "key": switch["key"],
             "label": switch["label"],
             "detail": switch["detail"],
-            # The first variable is the switch; the rest follow it.
-            "enabled": authorize(switch["policy"], environ=env)[0],
+            "enabled": state == "on",
+            # Off because nobody has answered yet, not because someone turned it off.
+            "waiting": state == "waiting",
             "lanes": list(switch["lanes"]),
         }
-        for switch in CONSENT_SWITCHES
+        for switch, state in states
     ]
+
+
+def _tools_here() -> dict[str, bool]:
+    """Which tool each switch is about is on this PC: names in PATH and files that exist. Nothing is opened."""
+    from spend_app.limits import _opencode_store_exists, agy_installed, traycer_cli_path
+    from spend_app.native_onboarding import probe_tools
+
+    def exists(path: Path) -> bool:
+        try:
+            return path.is_file()
+        except OSError:
+            return False
+
+    tools, home = probe_tools(), Path.home()
+    opencode = tools["opencode_local"] or _opencode_store_exists()
+    return {
+        "zai": opencode or tools["zcode_local"] or bool(os.environ.get("Z_AI_API_KEY"))
+        or exists(home / ".config" / "glm-acp-agent" / "credentials.json"),
+        "opencode_go": opencode,
+        "muse": tools["muse_local"] or exists(Path(os.environ.get("MUSE_AUTH_PATH") or home / ".config" / "muse" / "auth.json")),
+        # Its limits also come from Antigravity itself while that is open.
+        "agy": agy_installed() or tools["antigravity_local"],
+        "traycer": exists(traycer_cli_path()),
+    }
+
+
+def consent_for_setup() -> list[dict]:
+    """The switches, with whether their tool is on this PC. Sample data finds none and asks for none."""
+    if demo_mode():
+        return [{**item, "waiting": False, "found": False} for item in consent_state()]
+    here = _tools_here()
+    return [{**item, "found": here[item["key"]]} for item in consent_state()]
+
+
+def mark_new_installation(database_path: Path | str) -> None:
+    """The same mark for a database this installation did not make, such as a backup from before put back here.
+
+    Not for an answer that is only for this run: then it can be an earlier installation's own database.
+    """
+    if new_installation_asks(certain=True):
+        with connect(Path(database_path)) as connection:
+            db.mark_new_installation(connection)
 
 
 def consent_key_for_lane(lane: str) -> str | None:
@@ -163,13 +226,16 @@ def write_consent(changes: dict, *, env_file: Path | None = None) -> tuple[list[
     """Apply switch changes now and keep them in the per-user ``.env``."""
     from dotenv import set_key
 
-    from spend_app.config import default_app_dir
+    from spend_app.config import settings_file
 
     known = {switch["key"]: switch for switch in CONSENT_SWITCHES}
     unknown = [key for key in changes if key not in known]
     if unknown:
         raise ValueError("Unknown setting: " + ", ".join(sorted(unknown)))
-    path = Path(env_file) if env_file is not None else default_app_dir() / ".env"
+    if demo_mode():
+        # The demo has its own data folder but not its own settings file.
+        raise ValueError("Sample data: the plan checks cannot be changed here.")
+    path = Path(env_file) if env_file is not None else settings_file()
     warning = None
     for key, enabled in changes.items():
         value = "1" if bool(enabled) else "0"
@@ -237,7 +303,9 @@ def _usage(harness: dict | None) -> dict:
 IDLE_REASONS = ("reports usage only for a few hours after you use it",)
 
 
-def _meter(lane: str, rows: list[dict], now: datetime, consent_on: bool | None) -> dict:
+def _meter(lane: str, rows: list[dict], now: datetime, consent_on: bool | None, *, waiting: bool = False) -> dict:
+    from spend_app.quotas import without_limit
+
     readings = [
         row for row in rows
         if row["unit"] != "unavailable" and (row["pct"] is not None or row["used"] is not None)
@@ -247,7 +315,7 @@ def _meter(lane: str, rows: list[dict], now: datetime, consent_on: bool | None) 
     base = next((key for key in ("claude-code", "opencode-go") if lane.startswith(key + "-")), lane)
     hint = FIX_HINTS.get(base)
     if consent_on is False:
-        hint = "Turn on the switch below to read this meter."
+        hint = "Turn on the switch below to read this limit."
     if readings:
         newest = max((_parse(row["polled_at"]) for row in readings if row["polled_at"]), default=None)
         top = max(readings, key=lambda row: row["pct"] if row["pct"] is not None else -1)
@@ -255,12 +323,21 @@ def _meter(lane: str, rows: list[dict], now: datetime, consent_on: bool | None) 
         age = (now - newest).total_seconds() if newest else None
         if age is not None and age > HELD_AFTER_SECONDS:
             reason = next((str(row["label"]).split(REASON_SEPARATOR, 1)[1] for row in rows
-                           if row["unit"] == "unavailable" and REASON_SEPARATOR in str(row["label"])), None)
+                           if row["unit"] == "unavailable" and REASON_SEPARATOR in str(row["label"])
+                           and not without_limit(row)), None)
             return {"state": "held", "text": f"{value} · last reading {_ago(age)}",
-                    "detail": reason or "Newer polls returned no value, so the last reading is shown.", "fix": hint}
+                    "detail": reason or "No newer value has arrived, so the last reading is shown.", "fix": hint}
         return {"state": "ok", "text": value, "detail": None, "fix": None}
+    if waiting:
+        return {"state": "waiting", "text": "Waiting for your OK", "detail": None, "fix": hint}
+    if consent_on is False:
+        # The person's own answer, so there is nothing to put right.
+        return {"state": "off", "text": "Turned off", "detail": None, "fix": None}
     reason = next((str(row["label"]).split(REASON_SEPARATOR, 1)[1] for row in rows
                    if row["unit"] == "unavailable" and REASON_SEPARATOR in str(row["label"])), None)
+    if consent_on and any(not_turned_on(row) for row in rows):
+        # Turned on since the last check, which wrote this reason.
+        return {"state": "reading", "text": "Reading now", "detail": "The first reading takes a moment.", "fix": None}
     if rows and not reason:
         reason = "The window reset; waiting for a new reading."
     if reason and any(phrase in reason for phrase in IDLE_REASONS):
@@ -282,23 +359,29 @@ def _latest_local_quotas(connection) -> dict[str, list[dict]]:
         """
     ):
         grouped.setdefault(row["provider_key"], []).append(dict(row))
+    from spend_app.codex_quota import SESSION, without_session_limit
+
+    for key in without_session_limit(connection, grouped):
+        grouped[key] = [row for row in grouped[key] if row["limit_key"] != SESSION]
     return grouped
 
 
 def lane_rows(settings, harnesses: list[dict], *, now: datetime | None = None) -> dict:
     """One row per plan card on this computer, plus usage-only tools and tools not found."""
     from spend_app.aggregate import provider_meta
-    from spend_app.quotas import BALANCE_SOURCES, REQUIRED_LIMITS, default_quota_collectors
+    from spend_app.quotas import BALANCE_SOURCES, NO_GO_PLAN, REQUIRED_LIMITS, default_quota_collectors
 
     moment = now or datetime.now(UTC)
     by_source = {item["source"]: item for item in harnesses}
-    consent = {item["key"]: item["enabled"] for item in consent_state()}
+    consent = {item["key"]: item for item in consent_state()}
     try:
         lanes = [key for key in default_quota_collectors(settings.database_path) if key not in BALANCE_SOURCES]
     except Exception:
         lanes = [key for key in REQUIRED_LIMITS if key not in BALANCE_SOURCES]
     with connect(Path(settings.database_path)) as connection:
         quotas = _latest_local_quotas(connection)
+    if all(str(row["label"]).endswith(REASON_SEPARATOR + NO_GO_PLAN) for row in quotas.get("opencode-go", [])):
+        quotas.pop("opencode-go", None)  # no Go plan, no row
     order = list(LANE_NAMES)
     lanes = sorted(
         (lane for lane in lanes if lane in quotas or lane in REQUIRED_LIMITS),
@@ -317,11 +400,17 @@ def lane_rows(settings, harnesses: list[dict], *, now: datetime | None = None) -
             usage = {"state": "shared", "text": "Usage is counted with the default profile"}
         rows.append({
             "key": lane,
+            "source": source or next(
+                (LANE_USAGE_SOURCES[key] for key in ("opencode-go", "claude-code") if lane.startswith(key + "-")), None
+            ),
             "name": lane_name(lane),
             "plan": meta.get("plan"),
             "tool": meta.get("toolKey") or lane,
             "usage": usage,
-            "meter": _meter(lane, quotas.get(lane, []), moment, consent.get(consent_key) if consent_key else None),
+            "meter": _meter(
+                lane, quotas.get(lane, []), moment, consent[consent_key]["enabled"] if consent_key else None,
+                waiting=bool(consent_key and consent[consent_key]["waiting"]),
+            ),
             "consent": consent_key,
         })
     lane_sources = set(LANE_USAGE_SOURCES.values())
@@ -356,10 +445,18 @@ def _cached_plan(prefix: str) -> str | None:
     except Exception:
         return None
     for _stamp, payload in entries:
+        payload = payload[0] if isinstance(payload, tuple) and payload else payload  # (reading, its source)
         plan = payload.get("plan") if isinstance(payload, dict) else None
         if isinstance(plan, str) and plan and "unknown" not in plan.lower():
             return plan
     return None
+
+
+def reported_plan(lane: str) -> str | None:
+    """The plan a tool's own quota reading named on this computer, or None when it named none."""
+    prefix = {"claude-code": "claude_quota_poll", "codex": "codex_quota_poll:codex:", "grok": "grok_quota_poll"}.get(lane)
+    name = _cached_plan(prefix) if prefix else None
+    return None if name in {"Claude", "ChatGPT", "Grok"} else name
 
 
 def _claude_tier_plan(lane: str) -> str | None:
@@ -372,8 +469,9 @@ def _claude_tier_plan(lane: str) -> str | None:
         path = account.state_path if account else None
     account_info = claude_accounts.read_state(path).get("oauthAccount") if path else None
     tier = str((account_info or {}).get("organizationRateLimitTier") or "").lower()
-    if "max" in tier:
-        return "Claude Max 20x" if "20x" in tier else "Claude Max 5x"
+    if "max" in tier or "ultra" in tier:
+        # Max 20x became Ultra and Max 5x became Max, at the same prices.
+        return "Claude Ultra" if "20x" in tier or "ultra" in tier else "Claude Max"
     if "pro" in tier:
         return "Claude Pro"
     return None
@@ -389,13 +487,15 @@ def _plan_hint(lane: str) -> tuple[str, float | None, str]:
         basis = "From the account tier Claude Code records" if name else basis
         name = name or "Claude Pro"
     elif tool == "codex":
-        name = _cached_plan("codex_quota_poll:")
+        name = reported_plan(tool)
         basis = "From Codex's own rate-limit record" if name else basis
     elif tool == "grok":
-        name = _cached_plan("grok_quota_poll")
+        name = reported_plan(tool)
         basis = "From Grok's billing snapshot" if name else basis
     name = name or DEFAULT_PLANS.get(tool, lane_name(lane))
     price = _price(name)
+    if price is None:
+        basis += " · enter your price"
     # A second account's plan is its own row: "Claude Max 20x (Work)".
     label = (provider_meta(lane) or {}).get("accountLabel")
     if label:

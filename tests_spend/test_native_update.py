@@ -833,6 +833,7 @@ def test_opt_out_env_skips_the_network(tmp_path):
         result["ok"] is True
         and result["available"] is False
         and result["canInstall"] is False
+        and result["turnedOff"] is True
     )
     assert fx.updater.install()["ok"] is False
     assert net.calls == [] and fx.launched == []
@@ -1004,6 +1005,22 @@ def test_install_refuses_and_cleans_up_on_every_failure(tmp_path):
         fx, _ = fixture(tmp_path / f"c{index}", **opts)
         _assert_no_install(fx, fx.updater.install())
         del label
+
+
+@pytest.mark.parametrize("name", ["RemoteProtocolError", "ReadError"])
+def test_a_download_cut_halfway_is_reported_as_a_connection_problem(tmp_path, name):
+    httpx = pytest.importorskip("httpx")
+
+    class Cut(Resp):
+        def iter_chunks(self, size):
+            yield b"MZ"
+            raise getattr(httpx, name)("peer closed connection")
+
+    fx, net = fixture(tmp_path)
+    net.routes[asset_url()] = Cut()
+    result = fx.updater.install()
+    _assert_no_install(fx, result)
+    assert result["error"] == "Could not reach GitHub. Check your connection."
 
 
 def test_install_refuses_oversize_downloads(tmp_path):
@@ -1893,6 +1910,22 @@ def test_nsis_presents_as_myburnrate_but_keeps_the_internal_ids():
     assert (
         "CreateShortCut" in text and 'CreateShortCut "$SMPROGRAMS\\${LEGACY' not in text
     )
+
+
+def test_nsis_adds_a_sample_data_shortcut_and_removes_everything_it_installs():
+    text = (ROOT / "packaging" / "burnrate-native.nsi").read_text(encoding="utf-8")
+    install = text[text.index('Section "Install"') : text.index("SectionEnd")]
+    uninstall = text[text.index('Section "Uninstall"') :]
+    assert '!define DEMO_SHORTCUT_NAME "myBurnRate (sample data)"' in text
+    link = "$SMPROGRAMS\\${DEMO_SHORTCUT_NAME}.lnk"
+    create = install.index(f'CreateShortCut "{link}" "$INSTDIR\\${{EXE_NAME}}" "--demo"')
+    # The silent in-app update keeps doing exactly what it did.
+    assert install.rindex('${If} $GuardAction != "Update"', 0, create) > install.rindex("${EndIf}", 0, create)
+    assert f'Delete "{link}"' in uninstall
+    build = (ROOT / "packaging" / "build_native.py").read_text(encoding="utf-8")
+    assert 'for name in ("LICENSE", "NOTICE"):' in build
+    for name in ("LICENSE", "NOTICE", "THIRD_PARTY_LICENSES.txt"):
+        assert f'Delete "$INSTDIR\\{name}"' in uninstall
 
 
 def test_managed_runtime_includes_pyvenv_home_and_wheel_worker_handles_wal_and_isolated_flag(tmp_path, monkeypatch):

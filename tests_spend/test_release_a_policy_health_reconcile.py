@@ -22,8 +22,15 @@ from spend_app.source_reconcile import canonical_event_id, reconcile_events
 def test_native_lanes_denied_by_default_with_actionable_reason():
     allowed, reason = policy.authorize("zai_quota_endpoint", environ={})
     assert allowed is False
-    assert reason and "disabled by default" in reason
-    assert "BURNRATE_ENABLE" in reason
+    assert reason == "Waiting for your OK. Turn it on in Settings → Sources."
+    # The switch it sends people to has to be there, for every lane that asks for one and for
+    # every command myBurnRate starts.
+    from spend_app.setup_checks import CONSENT_SWITCHES
+
+    assert {switch["policy"] for switch in CONSENT_SWITCHES} == {
+        lane.key for lane in policy.LANES.values()
+        if lane.lane is policy.Lane.OPT_IN_NATIVE or lane.plan_check
+    }
     # Claude's sign-in is never reused: there is no lane to consent to.
     assert "claude_oauth_usage" not in policy.LANES
     assert policy.authorize("claude_oauth_usage", environ={"BURNRATE_ENABLE_CLAUDE_OAUTH_USAGE": "1"})[0] is False

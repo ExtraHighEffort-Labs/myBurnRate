@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from collections.abc import Container, Iterable
+from dataclasses import dataclass, field, replace
+from datetime import UTC, date, datetime
 from decimal import Decimal
 import hashlib
 from pathlib import Path
+import re
 
 import yaml
 
@@ -34,6 +35,39 @@ _OFFICIAL_SOURCE_PREFIXES = (
     "https://isoquant.ai/",
 )
 _WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+# How a request was served, as Claude Code and Codex record it. It ends the row's model key
+# (gpt-6.2-sol-fast, claude-opus-5-5-fast-us). The card of the plain model prices it, with the
+# multiplier that the provider publishes on its Standard price.
+SERVED_AS = {
+    "fast": "fast_multiplier",
+    "ultrafast": "ultrafast_multiplier",
+    "flex": "flex_multiplier",
+    "us": "us_multiplier",
+}
+# False on a card: that speed has no price above long_context_threshold, so Standard applies there.
+SERVED_LONG = ("fast_long_context", "ultrafast_long_context", "flex_long_context")
+_SERVED_KEY = re.compile(r"((?:claude|gpt)-.+?)(?:-(fast|ultrafast|flex))?(?:-(us))?")
+
+
+def served_key(model_key: str, *served: str | None) -> str:
+    """The key for a request to this model that was not served at the Standard price."""
+    if not model_key.startswith(("claude-", "gpt-")):
+        return model_key
+    return "-".join([split_served(model_key)[0], *(how for how in served if how)])
+
+
+def split_served(model_key: str) -> tuple[str, tuple[str, ...]]:
+    """(the plain model's key, how the request was served)."""
+    match = _SERVED_KEY.fullmatch(model_key)
+    if match is None:
+        return model_key, ()
+    return match[1], tuple(how for how in match.groups()[1:] if how)
+
+
+def card_key(index: Container[str], model_key: str) -> str:
+    """The key in ``index`` whose card prices ``model_key``; the key itself when there is none."""
+    base = model_key if model_key in index else split_served(model_key)[0]
+    return base if base in index else model_key
 
 
 class UnpricedModelError(LookupError):
@@ -76,6 +110,24 @@ class Price:
     peak_hours_utc: tuple[tuple[int, int], ...] = ()
     peak_weekdays: frozenset[int] = frozenset()
     peak_multiplier: Decimal = Decimal(1)
+    # UTC dates without peak hours, such as the public holidays a provider exempts.
+    peak_except_dates: tuple[date, ...] = ()
+    # The provider's multipliers on the Standard price (see SERVED_AS). None: none is published.
+    fast_multiplier: Decimal | None = None
+    ultrafast_multiplier: Decimal | None = None
+    flex_multiplier: Decimal | None = None
+    us_multiplier: Decimal | None = None
+    # See SERVED_LONG.
+    fast_long_context: bool = True
+    ultrafast_long_context: bool = True
+    flex_long_context: bool = True
+    # The provider stopped serving the model at effective_to, so no later price is missing.
+    retired: bool = False
+    # Several prompt-length tiers, or one whose token classes move by different
+    # ratios: (first prompt length, this card at that tier's own rates), shortest
+    # first. The longest tier a request reaches prices the whole request. Prompt
+    # length is fresh input, cache reads and cache writes together.
+    context_tiers: tuple[tuple[int, Price], ...] = ()
 
     def is_peak(self, occurred_at: datetime) -> bool:
         if not self.peak_hours_utc:
@@ -83,14 +135,14 @@ class Price:
         when = occurred_at.astimezone(UTC)
         return when.weekday() in self.peak_weekdays and any(
             start <= when.hour < end for start, end in self.peak_hours_utc
-        )
+        ) and when.date() not in self.peak_except_dates
 
 
 def _parse_peak(row: dict, *, label: str, path: Path) -> dict:
     hours = row.get("peak_hours_utc")
     if hours is None:
-        if row.get("peak_weekdays") is not None or row.get("peak_multiplier") is not None:
-            raise ValueError(f"{path}: {label} peak_weekdays/peak_multiplier need peak_hours_utc")
+        if any(row.get(name) is not None for name in ("peak_weekdays", "peak_multiplier", "peak_except_dates")):
+            raise ValueError(f"{path}: {label} peak_weekdays/peak_multiplier/peak_except_dates need peak_hours_utc")
         return {}
     ranges = []
     for item in hours:
@@ -110,7 +162,95 @@ def _parse_peak(row: dict, *, label: str, path: Path) -> dict:
     multiplier = _parse_decimal(row.get("peak_multiplier"), field="peak_multiplier", label=label, path=path)
     if multiplier <= 0:
         raise ValueError(f"{path}: {label} peak_multiplier must be positive")
-    return {"peak_hours_utc": tuple(ranges), "peak_weekdays": weekdays, "peak_multiplier": multiplier}
+    try:
+        # YAML reads a plain date as one; the price feed carries it as text.
+        dates = tuple(sorted(date.fromisoformat(str(day)) for day in row.get("peak_except_dates") or ()))
+    except ValueError as exc:
+        raise ValueError(f"{path}: {label} peak_except_dates must be dates: {exc}") from exc
+    return {"peak_hours_utc": tuple(ranges), "peak_weekdays": weekdays, "peak_multiplier": multiplier,
+            "peak_except_dates": dates}
+
+
+def _parse_served(row: dict, *, label: str, path: Path) -> dict:
+    found: dict = {}
+    for name in SERVED_AS.values():
+        if row.get(name) is None:
+            continue
+        found[name] = _parse_decimal(row[name], field=name, label=label, path=path)
+        if not found[name]:
+            raise ValueError(f"{path}: {label} {name} must be positive")
+    for name in SERVED_LONG:
+        if row.get(name) is None:
+            continue
+        multiplier = name.replace("long_context", "multiplier")
+        if type(row[name]) is not bool or multiplier not in found:
+            raise ValueError(f"{path}: {label} {name} must be true or false and needs {multiplier}")
+        found[name] = row[name]
+    return found
+
+
+_RATES = ("input_per_mtok", "cached_input_per_mtok", "cache_write_per_mtok", "cache_write_1h_per_mtok", "output_per_mtok")
+
+
+def _as_served(price: Price, model_key: str, served: tuple[str, ...]) -> Price:
+    """The plain model's card at the price of a request served this way."""
+    factor = long_factor = Decimal(1)
+    published = True
+    for how in served:
+        multiplier = getattr(price, SERVED_AS[how])
+        if multiplier is None:
+            published = False  # Standard is the only price there is
+            continue
+        factor *= multiplier
+        if getattr(price, f"{how}_long_context", True):
+            long_factor *= multiplier
+
+    def at(card: Price, by: Decimal) -> dict:
+        return {name: rate * by for name in _RATES if (rate := getattr(card, name)) is not None}
+
+    return replace(
+        price,
+        model_key=model_key,
+        aliases=(),
+        # Claude Code records the speed a request got. Codex records the speed a turn asked for,
+        # and OpenAI can serve and bill some of those at Standard.
+        is_exact=price.is_exact and published and price.provider == "anthropic",
+        long_input_multiplier=price.long_input_multiplier * long_factor / factor,
+        long_output_multiplier=price.long_output_multiplier * long_factor / factor,
+        context_tiers=tuple((minimum, replace(tier, **at(tier, long_factor))) for minimum, tier in price.context_tiers),
+        **at(price, factor),
+    )
+
+
+_TIER_RATES = ("input_per_mtok", "cached_input_per_mtok", "cache_write_per_mtok", "output_per_mtok")
+_TIER_FIELDS = {"min_prompt_tokens", *_TIER_RATES, "cache_write_1h_per_mtok"}
+
+
+def _with_context_tiers(price: Price, row: dict, *, label: str, path: Path) -> Price:
+    """``price`` with the row's ``context_tiers``, each stating every rate it charges."""
+    listed = row.get("context_tiers")
+    if listed is None:
+        return price
+    if not isinstance(listed, (list, tuple)) or not listed:
+        raise ValueError(f"{path}: {label} context_tiers must be a non-empty list")
+    if price.long_context_threshold is not None:
+        raise ValueError(f"{path}: {label} has both context_tiers and long_context_threshold")
+    tiers: list[tuple[int, Price]] = []
+    for entry in listed:
+        if not isinstance(entry, dict) or not set(entry) <= _TIER_FIELDS:
+            raise ValueError(f"{path}: {label} context_tiers entries allow only {sorted(_TIER_FIELDS)}")
+        minimum = entry.get("min_prompt_tokens")
+        if type(minimum) is not int or minimum <= (tiers[-1][0] if tiers else 0):
+            raise ValueError(f"{path}: {label} min_prompt_tokens must be positive and increase, got {minimum!r}")
+        # A tier that leaves a rate out would silently charge the shorter prompt's price.
+        rates = {name: _parse_decimal(entry.get(name), field=name, label=label, path=path) for name in _TIER_RATES}
+        hour = entry.get("cache_write_1h_per_mtok")
+        if (hour is None) != (price.cache_write_1h_per_mtok is None):
+            raise ValueError(f"{path}: {label} context_tiers must state cache_write_1h_per_mtok exactly when the card does")
+        if hour is not None:
+            rates["cache_write_1h_per_mtok"] = _parse_decimal(hour, field="cache_write_1h_per_mtok", label=label, path=path)
+        tiers.append((minimum, replace(price, **rates)))
+    return replace(price, context_tiers=tuple(tiers))
 
 
 def _parse_time(value: object, *, field: str, path: Path) -> datetime:
@@ -199,6 +339,7 @@ class _PricingSnapshot:
     prices: tuple[Price, ...]
     index: dict[str, tuple[Price, ...]]
     single_open: dict[str, Price]
+    served: dict[tuple[str, datetime], Price] = field(default_factory=dict)
 
 
 class PricingEngine:
@@ -299,72 +440,73 @@ class PricingEngine:
                 label = f"[{row.get('model_key', '?')}]"
                 cache_write_1h = row.get("cache_write_1h_per_mtok")
                 threshold = row.get("long_context_threshold")
-                prices.append(
-                    Price(
-                        model_key=str(row["model_key"]),
-                        input_per_mtok=_parse_decimal(
-                            row["input_per_mtok"], field="input_per_mtok", label=label, path=path
-                        ),
-                        cached_input_per_mtok=_parse_decimal(
-                            row["cached_input_per_mtok"],
-                            field="cached_input_per_mtok",
+                price = Price(
+                    model_key=str(row["model_key"]),
+                    input_per_mtok=_parse_decimal(
+                        row["input_per_mtok"], field="input_per_mtok", label=label, path=path
+                    ),
+                    cached_input_per_mtok=_parse_decimal(
+                        row["cached_input_per_mtok"],
+                        field="cached_input_per_mtok",
+                        label=label,
+                        path=path,
+                    ),
+                    cache_write_per_mtok=_parse_decimal(
+                        row["cache_write_per_mtok"],
+                        field="cache_write_per_mtok",
+                        label=label,
+                        path=path,
+                    ),
+                    cache_write_1h_per_mtok=(
+                        _parse_decimal(
+                            cache_write_1h,
+                            field="cache_write_1h_per_mtok",
                             label=label,
                             path=path,
-                        ),
-                        cache_write_per_mtok=_parse_decimal(
-                            row["cache_write_per_mtok"],
-                            field="cache_write_per_mtok",
-                            label=label,
-                            path=path,
-                        ),
-                        cache_write_1h_per_mtok=(
-                            _parse_decimal(
-                                cache_write_1h,
-                                field="cache_write_1h_per_mtok",
-                                label=label,
-                                path=path,
-                            )
-                            if cache_write_1h is not None
-                            else None
-                        ),
-                        output_per_mtok=_parse_decimal(
-                            row["output_per_mtok"], field="output_per_mtok", label=label, path=path
-                        ),
-                        long_context_threshold=(
-                            int(threshold) if threshold is not None else None
-                        ),
-                        long_input_multiplier=_parse_decimal(
-                            row.get("long_input_multiplier", 1),
-                            field="long_input_multiplier",
-                            label=label,
-                            path=path,
-                        ),
-                        long_output_multiplier=_parse_decimal(
-                            row.get("long_output_multiplier", 1),
-                            field="long_output_multiplier",
-                            label=label,
-                            path=path,
-                        ),
-                        effective_from=_parse_time(
-                            row.get("effective_from"), field="effective_from", path=path
-                        ),
-                        effective_to=_parse_optional_time(
-                            row.get("effective_to"), field="effective_to", path=path
-                        ),
-                        source_url=_require_source_url(
-                            row, label=label, path=path, owner_asserted=owner_asserted
-                        ),
-                        aliases=tuple(str(alias) for alias in row.get("aliases", []) or []),
-                        provider=provider,
-                        is_exact=is_exact,
-                        long_context_inclusive=bool(row.get("long_context_inclusive", False)),
-                        long_context_includes_cache_writes=bool(
-                            row.get("long_context_includes_cache_writes", False)
-                        ),
-                        owner_asserted=owner_asserted,
-                        **_parse_peak(row, label=label, path=path),
-                    )
+                        )
+                        if cache_write_1h is not None
+                        else None
+                    ),
+                    output_per_mtok=_parse_decimal(
+                        row["output_per_mtok"], field="output_per_mtok", label=label, path=path
+                    ),
+                    long_context_threshold=(
+                        int(threshold) if threshold is not None else None
+                    ),
+                    long_input_multiplier=_parse_decimal(
+                        row.get("long_input_multiplier", 1),
+                        field="long_input_multiplier",
+                        label=label,
+                        path=path,
+                    ),
+                    long_output_multiplier=_parse_decimal(
+                        row.get("long_output_multiplier", 1),
+                        field="long_output_multiplier",
+                        label=label,
+                        path=path,
+                    ),
+                    effective_from=_parse_time(
+                        row.get("effective_from"), field="effective_from", path=path
+                    ),
+                    effective_to=_parse_optional_time(
+                        row.get("effective_to"), field="effective_to", path=path
+                    ),
+                    source_url=_require_source_url(
+                        row, label=label, path=path, owner_asserted=owner_asserted
+                    ),
+                    aliases=tuple(str(alias) for alias in row.get("aliases", []) or []),
+                    provider=provider,
+                    is_exact=is_exact,
+                    long_context_inclusive=bool(row.get("long_context_inclusive", False)),
+                    long_context_includes_cache_writes=bool(
+                        row.get("long_context_includes_cache_writes", False)
+                    ),
+                    owner_asserted=owner_asserted,
+                    retired=row.get("retired") is True,
+                    **_parse_peak(row, label=label, path=path),
+                    **_parse_served(row, label=label, path=path),
                 )
+                prices.append(_with_context_tiers(price, row, label=label, path=path))
         return cls(prices)
 
     def resolve(self, model_key: str, occurred_at: datetime) -> Price:
@@ -377,6 +519,13 @@ class PricingEngine:
             raise UnpricedModelError(f"No effective price for {model_key!r} at {when.isoformat()}")
         entries = snap.index.get(model_key)
         if not entries:
+            base, served = split_served(model_key)
+            if served and base in snap.index:
+                card = self.resolve(base, when)
+                key = model_key, card.effective_from
+                if key not in snap.served:
+                    snap.served[key] = _as_served(card, model_key, served)
+                return snap.served[key]
             raise UnpricedModelError(f"No effective price for {model_key!r} at {when.isoformat()}")
         best: Price | None = None
         for price in entries:
@@ -400,6 +549,8 @@ class PricingEngine:
         request_bucket: bool = False,
         request_count: int | None = None,
     ) -> tuple[Price, dict[str, Decimal], Decimal]:
+        """The card (at the tier this request reached), its cost per token class and the
+        multiplier on that card's input rates."""
         if (
             type(input_tokens) is not int or input_tokens < 0
             or type(cached_input_tokens) is not int or cached_input_tokens < 0
@@ -437,6 +588,13 @@ class PricingEngine:
             and (price.long_input_multiplier != 1 or price.long_output_multiplier != 1)
         ):
             raise UncertainAggregatePriceError("Reporting bucket does not determine a request pricing tier.")
+        if price.context_tiers:
+            length = input_tokens + cache_write_tokens
+            reached = [tier for minimum, tier in price.context_tiers if length >= minimum]
+            if reached:
+                if request_bucket and request_count != 1:
+                    raise UncertainAggregatePriceError("Reporting bucket does not determine a request pricing tier.")
+                price = reached[-1]
         input_multiplier = price.long_input_multiplier if is_long else Decimal(1)
         output_multiplier = price.long_output_multiplier if is_long else Decimal(1)
         if price.peak_hours_utc and price.is_peak(occurred_at):

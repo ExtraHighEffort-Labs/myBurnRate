@@ -3,10 +3,12 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
+from spend_app import sync_privacy
 from spend_app.db import connect, initialize, upsert_agent_run
 from spend_app.integration_policy import LANES, authorize
 from spend_app.limits import _muse_limits_uncached
 from spend_app.pricing import PricingEngine
+from spend_app.quotas import poll_activity
 from spend_app.sync import apply_sync_push, export_sync_batch
 from spend_app.sync_privacy import scrub_synced_activity_titles
 
@@ -57,8 +59,32 @@ def test_activity_title_migration_is_idempotent_and_scoped(tmp_path):
         }
 
 
+def test_first_poll_after_an_update_clears_every_stored_session_name(tmp_path, monkeypatch):
+    monkeypatch.setattr(sync_privacy, "_NAMES_CLEARED", set())
+    database = tmp_path / "existing.db"
+    initialize(database)
+    now = datetime.now(UTC)
+    stamp = now.isoformat()
+    titles = {"codex:live": "Synthetic live prompt", "codex:ended": "Synthetic ended prompt",
+              "traycer:stopped": "Synthetic stopped prompt", "m:desktop:grok:old": "Synthetic remote prompt"}
+    with connect(database) as connection:
+        for run_id, title in titles.items():
+            _record(connection, run_id, title, stamp)
+        connection.execute("UPDATE agent_runs SET state='no_data' WHERE id='traycer:stopped'")
+        connection.execute("DELETE FROM agent_runs WHERE id='codex:ended'")
+    session = {"sessionId": "live", "model": "gpt-5", "startedAt": stamp, "lastSeenAt": stamp}
+    poll_activity(database, collector=lambda: {"codexSessions": [session]})
+    with connect(database) as connection:
+        assert dict(connection.execute("SELECT id,name FROM agent_runs")) == {
+            "codex:live": "Codex", "traycer:stopped": "Traycer", "m:desktop:grok:old": "Grok Build",
+        }
+        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+    # Not even in the space the ended session's row used to fill.
+    assert not [title for title in titles.values() if title.encode() in database.read_bytes()]
+
+
 def test_muse_switch_blocks_the_provider_transport_before_sign_in_read(monkeypatch):
-    assert authorize("muse_quota_endpoint", environ={})[0] is True
+    assert authorize("muse_quota_endpoint", environ={"BURNRATE_PLAN_CHECKS": "on"})[0] is True
     monkeypatch.setenv("BURNRATE_ENABLE_MUSE_QUOTA", "0")
 
     def unexpected(*args, **kwargs):
@@ -68,7 +94,7 @@ def test_muse_switch_blocks_the_provider_transport_before_sign_in_read(monkeypat
     monkeypatch.setattr("spend_app.limits.httpx.post", unexpected)
     response = _muse_limits_uncached()
     assert response["status"] == "unavailable"
-    assert "BURNRATE_ENABLE_MUSE_QUOTA" in response["detail"]
+    assert response["detail"] == "Turned off. Switch it on in Settings → Sources."
 
 
 def test_privacy_lists_all_provider_and_update_hosts():

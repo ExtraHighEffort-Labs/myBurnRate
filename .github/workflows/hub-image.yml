@@ -21,7 +21,7 @@ permissions:
   attestations: write
 
 env:
-  IMAGE: ghcr.io/extrahigheffort/myburnrate-hub
+  IMAGE: ghcr.io/extrahigheffort-labs/myburnrate-hub
 
 jobs:
   image:

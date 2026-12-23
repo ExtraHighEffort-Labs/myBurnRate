@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from collections import Counter, OrderedDict
 import hashlib
+from itertools import islice
 import os
 import stat as _stat_module
 import threading
@@ -69,10 +70,13 @@ _FILE_SIGNATURES: dict[str, tuple[int, int]] = {}
 _FILE_QUARANTINED: dict = {}
 # Bounded in-memory tail state for large active append-only transcripts (>= 256 KiB).
 # Lets a 15-second pass read and reconcile only newly appended turns instead of
-# re-parsing 100–300 MB files from byte 0.
+# re-parsing 100–300 MB files from byte 0. Every sub-agent writes its own transcript,
+# so a busy day has far more than a dozen active files, and a file that loses its place
+# here is read again from the start on every pass. The two limits together hold half of what
+# 12 files of 512 replies could.
 _TAIL_MIN_BYTES = 256 * 1024
-_TAIL_MAX_ENTRIES = 12
-_TAIL_MAX_OBS_PER_FILE = 512
+_TAIL_MAX_ENTRIES = 64
+_TAIL_MAX_OBS_PER_FILE = 48
 _TAIL_STATE: OrderedDict[tuple, dict] = OrderedDict()
 # Folders the scan never enters. A name is matched bare, at any depth, so it may
 # only be listed if it can appear nowhere on the path of a transcript:
@@ -368,13 +372,11 @@ def _build_tail_state(
     if len(observations) > _TAIL_MAX_OBS_PER_FILE:
         excess = len(observations) - _TAIL_MAX_OBS_PER_FILE
         retired_events += excess
-        keys_to_drop = list(observations.keys())[:excess]
-        for k in keys_to_drop:
-            observations.pop(k, None)
+        # A dict keeps its size when entries are removed, so the kept ones move to a small new one.
+        observations = dict(islice(observations.items(), excess, None))
     if len(known_scope) > _TAIL_MAX_OBS_PER_FILE:
         excess_scope = len(known_scope) - _TAIL_MAX_OBS_PER_FILE
-        for k in list(known_scope.keys())[:excess_scope]:
-            known_scope.pop(k, None)
+        known_scope = dict(islice(known_scope.items(), excess_scope, None))
     return {
         "ino": ino,
         "ctime_ns": ctime_ns,
@@ -404,9 +406,13 @@ def _stream_jsonl_into(raw_handle, stem: str, health: SourceHealth, tail: dict |
     touched: set[str] | None = set() if tail is not None else None
     parsed_lines = 0
     last_ended_nl = True
+    torn = False
     saw_bytes = False
     for raw_line in raw_handle:
         saw_bytes = True
+        # The tool can finish a line between two reads of this loop. Neither half is readable, so the
+        # place after them is not kept and the next pass reads the whole line.
+        torn = torn or not last_ended_nl
         if prefix_buf is not None and len(prefix_buf) < 4096:
             prefix_buf.extend(raw_line[: 4096 - len(prefix_buf)])
         offset += len(raw_line)
@@ -437,11 +443,18 @@ def _stream_jsonl_into(raw_handle, stem: str, health: SourceHealth, tail: dict |
         offset=offset,
         line_num=line_num,
         parsed_lines=parsed_lines,
-        last_ended_nl=last_ended_nl,
+        last_ended_nl=last_ended_nl and not torn,
         saw_bytes=saw_bytes,
         prefix_buf=prefix_buf,
         touched=touched,
     )
+
+
+def _end_hash(handle, offset: int) -> str:
+    """The last bytes read before ``offset``. A file rewritten in place no longer ends there with them."""
+    start = max(0, offset - 512)
+    handle.seek(start)
+    return hashlib.blake2b(handle.read(offset - start), digest_size=16).hexdigest()
 
 
 def _parse_for_ingest(path: Path, stat, tail: dict | None, *, reasons=None) -> tuple[dict, list[Observation], int, int, bool, int, dict | None]:
@@ -461,7 +474,9 @@ def _parse_for_ingest(path: Path, stat, tail: dict | None, *, reasons=None) -> t
         return session, events, len(events), unusable, health.partial, health.parsed, None
 
     ino = getattr(stat, "st_ino", 0)
-    ctime_ns = getattr(stat, "st_ctime_ns", 0)
+    # On Windows this is the creation time, which tells a replaced file from a grown one. Elsewhere
+    # it moves with every write, so comparing it would read each growing file from the start again.
+    ctime_ns = getattr(stat, "st_ctime_ns", 0) if os.name == "nt" else 0
 
     # Incremental tail fast path: file grew in place with matching identity and prefix.
     if (
@@ -473,7 +488,10 @@ def _parse_for_ingest(path: Path, stat, tail: dict | None, *, reasons=None) -> t
         try:
             with open_binary_read_only(path) as raw_handle:
                 first = raw_handle.read(4096)
-                if hashlib.blake2b(first, digest_size=16).hexdigest() == tail["prefix_hash"]:
+                if (
+                    hashlib.blake2b(first, digest_size=16).hexdigest() == tail["prefix_hash"]
+                    and _end_hash(raw_handle, tail["offset"]) == tail["end_hash"]
+                ):
                     raw_handle.seek(tail["offset"])
                     delta_health = SourceHealth()
                     stream = _stream_jsonl_into(raw_handle, path.stem, delta_health, tail)
@@ -504,6 +522,7 @@ def _parse_for_ingest(path: Path, stat, tail: dict | None, *, reasons=None) -> t
                             latest_time=latest_time,
                             retired_events=retired_events,
                         )
+                        next_tail["end_hash"] = _end_hash(raw_handle, stream.offset)
                         if reasons is not None:
                             reasons.update(tail.get("reason_counts", {}))
                             reasons.update(delta_health.reason_counts)
@@ -527,6 +546,7 @@ def _parse_for_ingest(path: Path, stat, tail: dict | None, *, reasons=None) -> t
     health = SourceHealth()
     with open_binary_read_only(path) as raw_handle:
         stream = _stream_jsonl_into(raw_handle, path.stem, health)
+        end_hash = _end_hash(raw_handle, stream.offset)
     health.parsed = stream.parsed_lines
     events = list(stream.observations.values())
     unusable = health.quarantined + health.skipped
@@ -549,6 +569,8 @@ def _parse_for_ingest(path: Path, stat, tail: dict | None, *, reasons=None) -> t
         if stream.offset >= _TAIL_MIN_BYTES and stream.last_ended_nl
         else None
     )
+    if next_tail is not None:
+        next_tail["end_hash"] = end_hash
     if reasons is not None:
         reasons.update(health.reason_counts)
         if next_tail is not None:

@@ -9,6 +9,73 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+## [0.6.43] - 2026-12-23
+
+### Added
+
+- **A calmer first start.** Setup lists only the tools it found, reads each limit, and stays until you choose Done. If it finds none, you can check again, choose a folder or open sample data.
+- **Sample data** opens from setup. The installer also adds **myBurnRate (sample data)** to the Start menu. An update inside the app does not add it.
+- **Switches** in **Settings → Sources** for the `agy` and Traycer commands. Up to 0.6.42 the app started them when they were installed, and Settings had no switch for them.
+- **A clear message when Microsoft Edge WebView2 is missing**, with a link to get it and a button for the basic window. An empty window opened before.
+- The Windows app includes the licences of everything it contains, in `THIRD_PARTY_LICENSES.txt`.
+
+### Fixed
+
+- **Uninstalling and installing again works on slow computers.** The uninstaller could leave files behind that Windows still held, and the next installation was refused.
+- **The first window fits small screens.** On a screen 768 pixels high, the tabs at the bottom were hidden under the taskbar.
+- **The Linux guide works on Ubuntu 26.04,** which no longer offers Python 3.12. It shows how to install with uv.
+- **Codex in VS Code is counted.** The extension reports its own name, and myBurnRate skipped it, so none of that work was in your numbers. Codex's app server, MCP server and Python SDK were skipped too. The first start after this update reads your Codex files once more to add it.
+- **The request that shortens a long Codex thread is counted.** Codex sends one when a thread gets too long. Its tokens are in the session file but not in the thread's running total, which was all myBurnRate read. OpenCode 2 does the same, and that request is counted too. Claude Code does not save the usage of its own request of this kind, so that one is still missing. [What is not counted](docs/providers.md#usage-that-is-not-counted)
+- **Codex sessions that are left out are shown.** Sessions started by Traycer, or by an app myBurnRate does not know, are not read from Codex's files. **Settings → Sources** now says how many there are and why.
+- **A source you turn off stays off.** It came back on when the background service was restarted from the app or by an update.
+- **With several computers,** one where a plan check is off no longer hides the limit that another one reads. The server needs this version too.
+- **Check for updates is honest when it is off.** With update checks turned off it said that you were up to date.
+- **Uninstalling with "Also delete my data" removes your saved keys and sign-ins.** It left them in Windows Credential Manager.
+- **Session names are no longer stored.** Codex, Claude Code, ZCode and Antigravity can name a session after your first prompt, and myBurnRate saved that name in its database on your computer. It now saves the tool's name, or a name you typed yourself in Grok Build or Traycer. The first check after this update clears the saved names. The five newest automatic backups can still hold them until newer ones replace them.
+- **Errors say what happened and what to do.** A setup check that fails gives its reason and a way to try again. If the background service cannot start, you get Restart and Open logs folder. If a damaged database had to be replaced, the app says so once.
+- **Nothing is shown before it is measured.** `$0.00`, "Live" and "1.0x" no longer appear while there is no usage.
+- **A download that is cut off** says that the connection was lost. It was reported as a file that failed its check.
+- **Notifications** carry the name, icon and logo of myBurnRate, and are a title and one short line. Windows showed them as Windows PowerShell.
+- **The background service uses far less of your processor and disk on busy days.** It remembered its place in only 12 large Claude Code sessions, and every sub-agent writes a session of its own. With more than 12 active, it read the others from the start every 15 seconds. It now continues up to 64 where it stopped, lists only the folders that changed, and repeats its start-up checks less often.
+- **The background service uses about half the memory on a busy day.** To show today's total, the sidebar kept up to 24,000 of the day's replies in memory. It now adds up the hourly totals that the other pages already use, so it refreshes faster too. With 400,000 made-up replies, 25,000 of them today, the service went from 196 to 90 MB.
+- **A Claude Code reply that was still being written is not lost.** If the app read a long session's file at the exact moment a line was half written, that reply could stay missing. The app now reads the file again.
+- **Opening Qoder without sending anything** no longer brings up "Qoder isn't being recorded".
+- **Done in setup** keeps the computer name you chose when you signed in. It put the Windows name back.
+- **Changing your plan** ends the old plan's 5-hour limit at once. A Claude limit stayed for up to five hours after a move to Ultra, and Codex reported a limit it no longer had as stuck.
+- **The app opens** even when another window is called BURNRATE or myBurnRate, such as an open folder.
+- **Codex's 5-hour limit** is read on plans that have one, such as ChatGPT Plus. Only the weekly limit was read, so Codex could be suggested as the backup while its 5-hour window was full. Plans with only a weekly limit look the same as before.
+- **Claude Ultra accounts without a 5-hour limit** get a full forecast. The missing window was treated as one that could not be read, so Claude's forecast stayed unknown.
+- **Plan names** come from the plan you recorded or from what the tool reports. Cards said "Claude Max", "ChatGPT Pro" and "SuperGrok Heavy" for everyone. If neither is known, no plan is named.
+- **Plan prices** suggested during setup match today's: Claude Ultra (was Max 20x) and Max, ChatGPT Pro 100, 200 and 500, Google AI Ultra 5x and 20x, Grok and Z.AI. A plan sold at several prices asks for yours. Plans you already saved do not change.
+- **Models with several prompt-length prices** are valued at the tier each request reaches. Qwen3 Coder Flash, Qwen3.7 Flash and four Gemini models on OpenRouter charged long prompts at the short-prompt price or stayed unpriced. ([#23](https://github.com/ExtraHighEffort/myBurnRate/issues/23))
+- **Models that bill only their input** (ScaleDown Summarize and Extract) have a price. Their free output shows as `$0`, not as missing.
+- **Codex Auto-review** was valued about 12 times too high from July 30, 2026, when OpenAI moved it from GPT-5.4 to GPT-5.6 Luna.
+- **Older history has a value.** Cards of GPT-5 to GPT-5.4, Gemini, Grok, GLM and DeepSeek models started months after the models did, so earlier usage showed `—`.
+- **Fast mode is in the value.** Claude Code's Fast mode and US-only requests, and Fast, Ultrafast and Flex in Codex 0.144.0 and later, use the price the provider publishes for them. They were valued at the Standard price, which was 2 to 6 times too low for the fast ones. They have their own line, such as **GPT-6.2 Sol Fast**. Codex does not write down [every speed](docs/pricing.md#what-the-value-leaves-out). Your totals can go up after this update, because the app reads your Claude Code and Codex files once more.
+- **DeepSeek on Chinese public holidays** has no busy hours, as DeepSeek's page says since September 2026. Weekday holidays from September 25 to October 7 were valued at twice the right price in those hours. The holidays of 2027 are in, starting with January 1.
+- **Gemini 3.8 Flash in old Cursor backups** costs $3.75 for output from October 14, 2026. It was valued at $3.50, which was too low.
+- **Dated price changes:** Claude Sonnet 5.5 cache reads before October 7, the last day of the GPT-5.6 Sol promotion, GPT-6 Rosalind's launch price and Google's replacement of Gemini 2.5 Pro, 3.5 Flash and 3.7 Flash.
+- **OpenCode** usage of Claude 4.x, Gemini and several OpenAI models finds its price. Models many hosts serve, such as Kimi K3, take OpenCode's own list price instead of OpenRouter's cheapest host.
+- A model without a cache discount is charged the input price for cached input. It was counted as free.
+- The sample data's Spend chart shows your own clock. Its hours were in UTC.
+
+### Changed
+
+- **A new installation asks before it uses another tool's sign-in or command.** The plan checks for Z.AI, OpenCode Go, Muse, `agy` and Traycer started seconds after the first start, before setup was finished. Setup now asks once, with one button for yes and one for no. Until you say yes, no sign-in is read for them, no command runs and nothing is sent. **If you update, nothing changes:** what was on stays on. Limits that Claude Code, Codex and Grok save on your computer appear without a question. On Linux, a new installation makes these checks only if you [set a variable](docs/configuration.md#limits-and-accounts).
+- **The app is called myBurnRate everywhere you see it.** Windows, notifications and the tray still said BURNRATE. Folders, settings and the `burnrate` command keep their names, so nothing moves.
+- **Hub owners: update the hub before your other computers.** An updated computer sends Fast usage under its own name, such as GPT-6.2 Sol Fast. An older hub has no price for it and shows `—` until you update the hub. No usage is lost.
+- **Hub owners:** the maintainer's own server check is no longer built in. If you run a check before a hub restarts, set `BURNRATE_HUB_PREFLIGHT` to its path or pass `--preflight`. `scripts/deploy-prod.ps1 -DeployHub` now needs `-HubHost`.
+- myBurnRate Cloud is offered only when its address is set or an account already exists. Self-hosted sync has not changed.
+- The live feed waits a day before it applies a changed OpenRouter price, so a host that comes and goes no longer moves it. It also checks Isoquant and OpenCode Zen.
+- **Quit** says what it does: it closes the window and the tray icon, and usage and alerts keep running in the background. [How to stop them](docs/troubleshooting.md#stop-the-background-service)
+- [Pricing](docs/pricing.md#what-the-value-leaves-out) lists what the value leaves out, such as batch discounts, and [which prices rest on an assumption](docs/pricing.md#prices-that-rest-on-an-assumption).
+- **Inception Mercury** has no price after December 28, 2026, the last day of its API. Usage until then keeps its value.
+- Ultrafast for GPT-6.2 Astra and Sol goes from 3 to 6 times the Standard price on March 1, 2027, when OpenAI's promotion ends.
+
+### Removed
+
+- **macOS is no longer supported.** It had a basic window from the Python package. Version 0.6.42 was the last one tested on a Mac. Your data stays in `~/.local/share/BURNRATE` until you [remove it](docs/install.md#uninstall).
+
 ## [0.6.42] - 2026-12-22
 
 ### Changed
@@ -548,16 +615,16 @@ This project is licensed under Apache-2.0.
 
 - Separated usage value, configured plan accrual and provider-reported charges; fixed heatmap units and keyboard interactions.
 - Security: native credential usage requires explicit consent.
-- Migration: UTC ordering is preserved through schema 11 ([release notes](https://github.com/ExtraHighEffort/myBurnRate/releases/tag/v0.2.0-beta.2)).
+- Migration: UTC ordering is preserved through schema 11.
 
 ## [0.2.0-beta.1] - 2026-09-06
 
 - Added effective-dated subscription management in the browser with historical correction previews, optional onboarding and persisted source diagnostics.
-- Migration: the schema 10 upgrade is backup-gated ([release notes](https://github.com/ExtraHighEffort/myBurnRate/releases/tag/v0.2.0)).
+- Migration: the schema 10 upgrade is backup-gated.
 
 ## [0.1.2-beta.1] - 2026-09-06
 
-- Fixed stuck refresh state and overlapping polling; Back and Home keep the current navigation and range ([patch notes](https://github.com/ExtraHighEffort/myBurnRate/releases/tag/v0.1.2)).
+- Fixed stuck refresh state and overlapping polling; Back and Home keep the current navigation and range.
 
 ## [0.1.1-beta.1] - 2026-09-06
 

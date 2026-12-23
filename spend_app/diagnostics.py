@@ -34,7 +34,9 @@ EXPERIMENTAL = {
     "qoder_local",
     "minimax_local",
 }
-HELP_URL = "https://github.com/ExtraHighEffort/myBurnRate/blob/prod/docs/providers.md"
+HELP_URL = (
+    "https://github.com/ExtraHighEffort-Labs/myBurnRate/blob/prod/docs/providers.md"
+)
 
 
 def source_path_hint(source):
@@ -46,7 +48,7 @@ def source_path_hint(source):
 def integration_reports(settings, *, environ=None, bindings=None):
     """Configuration presence only. No credential reads, probes or writes."""
     from spend_app.connection_secrets import POLICY_LANES
-    from spend_app.integration_policy import LANES
+    from spend_app.integration_policy import LANES, check_state
 
     env = os.environ if environ is None else environ
     bindings = bindings or {}
@@ -71,8 +73,7 @@ def integration_reports(settings, *, environ=None, bindings=None):
         reports.append(
             {
                 "setting": lane.consent_env,
-                "configured": str(env.get(lane.consent_env, "")).strip().lower()
-                in {"1", "true", "yes", "on"},
+                "configured": check_state(key, environ=env) == "on",
                 "host": lane.allowed_hosts[0],
                 "experimental": True,
                 "managed": False,
@@ -92,6 +93,28 @@ def detect_local_sources(home: Path):
     return found
 
 
+def tool_label(source) -> str:
+    """The name the app shows for a source, so no internal key reaches a person."""
+    from spend_app.native_onboarding import LOCAL_TOOLS
+    from spend_app.providers import REGISTRY
+
+    for key, name, *_rest in LOCAL_TOOLS:
+        if key == source:
+            return name
+    spec = REGISTRY.get(source)
+    if spec is not None and spec.connection:
+        return spec.connection.name
+    return "this tool"
+
+
+NOT_ALLOWED_TO_READ = "myBurnRate was not allowed to read "
+
+
+def _permission_denied(raw) -> bool:
+    text = str(raw or "").lower()
+    return "permission" in text or "access denied" in text
+
+
 def safe_reason(raw, source=""):
     text = str(raw or "").lower()
     if not text:
@@ -101,8 +124,8 @@ def safe_reason(raw, source=""):
             SETTINGS.get(source, "Optional integration configuration")
             + " is missing or disabled."
         )
-    if "permission" in text or "access denied" in text or "permissionerror" in text:
-        return "Access to local usage metadata was denied."
+    if _permission_denied(text):
+        return f"{NOT_ALLOWED_TO_READ}{tool_label(source)}'s folder."
     if "schema" in text:
         return "The source schema is incompatible with the supported format."
     if "authentication" in text or "unauthorized" in text or "401" in text:
@@ -196,10 +219,10 @@ def _stall_override(connection, source, now, timezone_name, binding, status, tot
         newest = _when_text(evaluation.get("newest_input_at"), now, timezone_name)
         return (
             "stalled",
-            f"Its files changed at {newest}, but BURNRATE recorded nothing from it since {last}.",
+            f"Its files changed at {newest}, but myBurnRate recorded nothing from it since {last}.",
             (
-                "Complete a supported turn and recheck. If it keeps happening, "
-                "the tool may have changed where it stores usage."
+                f"Use {tool_label(source)} once, then press Check again. If this keeps happening, "
+                "the tool may have changed where it keeps its files."
             ),
         )
     if evaluation.get("state") == "store_gone":
@@ -208,7 +231,7 @@ def _stall_override(connection, source, now, timezone_name, binding, status, tot
         return (
             "store_gone",
             f"Its local data folder has been missing since {since}.",
-            "Use the supported harness so its local usage store is recreated, then recheck.",
+            f"Use {tool_label(source)} once so it creates its folder again, then press Check again.",
         )
     return None
 
@@ -337,30 +360,37 @@ def source_reports(connection, now, detected=None, settings=None, *, pricing=Non
             state = "stale"
         else:
             state = "healthy"
-        action = "Complete a supported turn and recheck."
-        if state == "not_detected":
-            action = "Use the supported harness so its local usage store is created, then recheck."
-        elif state == "configuration_missing":
+        name = tool_label(source)
+        action = (
+            "Press Check again. If nothing changes, check its key in Settings → Sources."
+            if source in SETTINGS
+            else f"Use {name} once. Your usage shows up here within a minute."
+        )
+        if state == "configuration_missing":
+            action = "Optional. Turn it on in Settings → Sources if you want it."
+        elif latest and reason and _permission_denied(latest["error"]):
             action = (
-                "If you want this optional integration, configure "
-                + SETTINGS.get(source, "its documented opt-in setting")
-                + ". No credential is required for the dashboard."
+                "Give your account read access to that folder (on Windows: Properties → Security), "
+                "then press Check again."
             )
-        elif reason and "denied" in reason:
-            action = "Run BURNRATE as the user who owns the usage store and grant that user read access."
         elif state == "failed":
-            action = "Check the integration documentation and retry after resolving the source issue. Other sources remain independent."
+            action = (
+                "Press Check again. If it fails again, choose Copy diagnostics and report it. "
+                "Your other tools still work."
+            )
         elif state == "stale":
-            action = "Check that the harness has completed a turn and the existing local ingestion process is running."
+            action = f"Use {name} once, then press Check again."
         elif state == "healthy" and total:
-            action = "No action needed for usage. Quota availability and pricing are reported separately."
+            action = "Nothing to do. Limits and prices are checked separately."
         binding = bindings.get(source)
         if binding:
             state = binding["state"]
             reason = binding["detail"]
             success = binding.get("lastImport")
             age = None
-            action = "Open Connect harness to recheck, change location or disconnect."
+            action = (
+                "Open Settings → Sources to check it, change its folder or turn it off."
+            )
         override = _stall_override(
             connection,
             source,

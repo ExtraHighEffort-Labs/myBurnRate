@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>BURNRATE</title>
+<title>myBurnRate</title>
 <script>
 /* Resolve the theme before first paint. The host rewrites the pref attribute on <html>;
    "system" follows the OS live. Everything else keys off html[data-theme]. */
@@ -1166,6 +1166,9 @@ a.btn-primary {
   margin-bottom: 3px;
 }
 .ob-title {
+  margin: 0;
+  outline: none;
+  text-wrap: balance;
   font-family: var(--display);
   font-size: 1.24rem;
   font-weight: 780;
@@ -1173,6 +1176,8 @@ a.btn-primary {
   color: var(--ink);
 }
 .ob-lede {
+  margin: 0;
+  text-wrap: pretty;
   font-size: 12px;
   line-height: 1.45;
   color: var(--ink-secondary);
@@ -1212,8 +1217,6 @@ a.btn-primary {
 button.ob-row { cursor: pointer; transition: background 0.16s ease; }
 button.ob-row:hover { background: var(--row-hover); }
 .ob-row .source-info { min-width: 0; }
-.ob-row.is-missing .source-logo { opacity: 0.45; }
-.ob-row.is-missing .source-name { color: var(--ink-secondary); }
 .ob-cta {
   font-size: 12px;
   font-weight: 600;
@@ -1222,6 +1225,51 @@ button.ob-row:hover { background: var(--row-hover); }
 }
 .ob-row .chevron { transition: transform 0.2s var(--spring), color 0.18s ease; }
 .ob-item.open .ob-row .chevron { transform: rotate(90deg); color: var(--accent); }
+.ob.is-centered { padding-top: clamp(6px, 6cqb, 34px); }
+.ob-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.ob :is([data-ob-scan], [data-do="sample"])[aria-disabled="true"] { opacity: 0.55; cursor: default; }
+.ob.is-centered > :is(.h11-status-line, .ob-loading) { text-align: center; }
+.ob.is-centered > .ob-error { justify-self: center; margin: 0; }
+/* The one way on: when usage will show, and Done. */
+.ob-done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+.ob-note {
+  flex: 1 1 180px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+}
+.ob-done .btn-primary { min-width: 84px; padding-block: 6px; }
+/* A new installation's one question. Both answers are the same size, side by side. */
+.ob-ask {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  text-align: start;
+}
+.ob-ask-title { margin: 0; font-size: 13px; font-weight: 640; color: var(--ink); }
+.ob-ask-answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 6px; padding-top: 4px; }
+.ob-ask-answers .btn-secondary { min-height: 32px; }
+.ob-extras > .ob-more-tools + .ob-more-tools { border-top: 0; }
+.ob-more-tools > .ob-help { margin: 0; padding: 0 2px 8px; }
+.ob-more-tools > .h11-ob-account { margin-bottom: 8px; }
+.ob-more-tools > summary .chevron { transition: transform 0.2s var(--spring); }
+.ob-more-tools[open] > summary .chevron { transform: rotate(90deg); }
 .ob-panel {
   padding: 0 2px 8px 35px;
   display: grid;
@@ -1431,13 +1479,6 @@ form.ob-panel, form.inline-editor, form.hub-form { margin: 0; }
 .h11-consent-row .switch {
   flex-shrink: 0;
 }
-.h11-consent-row.standalone {
-  padding: 5px 9px;
-  margin-top: 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-subtle);
-}
 .h11-consent-copy {
   flex: 1;
   min-width: 0;
@@ -1522,16 +1563,6 @@ form.ob-panel, form.inline-editor, form.hub-form { margin: 0; }
 .h11-ob-account button {
   flex-shrink: 0;
 }
-.h11-ob-actions {
-  padding-top: 6px;
-  border-top: 1px solid var(--divider);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
 .h11-status-line {
   font-size: 12px;
   color: var(--ink-secondary);
@@ -1561,17 +1592,6 @@ form.ob-panel, form.inline-editor, form.hub-form { margin: 0; }
   resize: vertical;
   min-height: 92px;
   user-select: text;
-}
-.ob-connect-all-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.ob-connect-all-bar .btn-primary {
-  width: 100%;
-  justify-content: center;
 }
 .ob-row-right {
   display: inline-flex;
@@ -3808,6 +3828,7 @@ html[data-theme="dark"] .brand-chip { color: var(--bd); }
 .forecast-hero { display: flex; align-items: center; justify-content: space-between; gap: 5px; min-height: 86px; margin: 0 0 7px; }
 .summary { min-width: 0; }
 .ov-say { font: 740 clamp(1.55rem, 5.85cqi, 2.08rem)/1.115 var(--font) !important; letter-spacing: -0.046em !important; text-wrap: balance; overflow-wrap: anywhere; }
+.ov-say:focus { outline: none; }
 .ov-say span { display: block; }
 .ov-say em { font-style: normal; white-space: nowrap; }
 .ov-say[data-long="true"] { font-size: clamp(1.4rem, 4.9cqi, 1.75rem) !important; }
@@ -3943,7 +3964,7 @@ body:not(.dragging-active) .tool:hover b { text-decoration: underline; text-deco
 .overview:not([data-state="ready"]) :is(.gauge, .decision, .map, #ovZoom, #ovAll, .timehead) { display: none; }
 .overview:not([data-state="ready"]) .more-tools { margin: 0; padding: 0; border: 0; }
 .overview:not([data-state="ready"]) .forecast-hero { min-height: 0; margin: 10px 0 0; }
-.overview:is([data-state="loading"], [data-state="message"]) .scale-head { display: none; }
+.overview:is([data-state="loading"], [data-state="message"], [data-state="setup"]) .scale-head { display: none; }
 .overview[data-state="setup"] .tools-grid { display: block; }
 
 .today {
@@ -4577,7 +4598,7 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
   <header class="topbar pywebview-drag-region" id="dragHeader">
     <div class="brand-group">
       <svg class="brand-mark" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8"/><path d="M5.5 20.5 12.4 13l4.3 4.3L24 9M17.5 9H24v6.5" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
-      <span class="brand-title">BURNRATE</span>
+      <span class="brand-title">myBurnRate</span>
     </div>
     <button class="status-btn" id="refreshBtn" type="button" title="Refresh usage &amp; live limits" aria-label="Refresh usage and live limits" aria-describedby="liveBadge">
       <svg class="i" width="11" height="11" aria-hidden="true"><use href="#i-refresh"/></svg>
@@ -4603,6 +4624,7 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
     <div class="section-stack" id="sectionStack" data-active-view="limits">
       <div class="notices">
         <div class="notice-banner" id="noticeBanner"></div>
+        <div class="notice-banner" id="recoveryNotice" role="region" aria-label="Your usage database"></div>
         <div class="err-banner" id="errorBanner" role="alert" hidden></div>
         <div class="analysis-notice" id="reportNotice" hidden>
           <span id="reportMessage" role="status"></span>
@@ -4618,12 +4640,12 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
           <div class="overview" id="providersCard" data-state="loading">
             <div class="forecast-hero">
               <div class="summary">
-                <h2 class="ov-say" id="ovSay"><span>Reading your tools</span></h2>
+                <h2 class="ov-say" id="ovSay" tabindex="-1"><span>Reading your tools</span></h2>
                 <div class="subhead" id="ovThen"></div>
               </div>
               <div class="gauge" id="paceGauge">
                 <svg id="paceArt" viewBox="0 0 128 108" aria-hidden="true"></svg>
-                <div class="gauge-value"><strong id="paceValue">1.0×</strong><span id="paceLabel">Pace</span></div>
+                <div class="gauge-value"><strong id="paceValue">—</strong><span id="paceLabel">Pace</span></div>
                 <input id="paceDial" type="range" min="0.5" max="2" step="0.1" value="1" aria-label="Simulate usage pace" aria-valuetext="1.0 times the current pace">
                 <button type="button" class="pace-reset" id="paceReset" hidden>Reset</button>
                 <div class="tune">
@@ -4730,7 +4752,7 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
                 <button class="icon-btn" id="basisBtn" type="button" title="About estimates" aria-label="About estimates"><svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-info"/></svg></button>
               </div>
               <p class="help hero-credits" id="heroCredits" hidden></p>
-              <p class="help hero-note"><span id="heroMeta">Starting local tracker…</span> <span id="heroTokensContext"></span></p>
+              <p class="help hero-note"><span id="heroMeta">Starting…</span> <span id="heroTokensContext"></span></p>
             </div>
 
             <section class="pricing-explanation" id="pricingExplanation" aria-labelledby="pricingReason" hidden>
@@ -5165,12 +5187,12 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
     </article>
 
     <article class="diag-card">
-      <h2 class="diag-heading">Ingest passes</h2>
+      <h2 class="diag-heading">Reading your tools</h2>
       <div class="diag-ingest-grid" id="diagIngestGrid"></div>
     </article>
 
     <article class="diag-card">
-      <h2 class="diag-heading">Quota pollers</h2>
+      <h2 class="diag-heading">Limit checks</h2>
       <div class="diag-list" id="diagQuotasList"></div>
     </article>
 
@@ -5185,7 +5207,7 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
     </article>
 
     <article class="diag-card">
-      <h2 class="diag-heading">Provider vs computed</h2>
+      <h2 class="diag-heading">Provider cost compared with ours</h2>
       <p class="diag-note" id="diagVarianceNote">—</p>
     </article>
   </section>
@@ -5202,7 +5224,7 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
 <!-- Everything that is not a view -->
 <dialog class="sheet" id="opsMenu" aria-labelledby="opsTitle" closedby="any">
   <div class="dialog-head">
-    <h1 id="opsTitle" tabindex="-1" autofocus>BURNRATE</h1>
+    <h1 id="opsTitle" tabindex="-1" autofocus>myBurnRate</h1>
     <button class="icon-btn" type="button" data-close-dialog aria-label="Close"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-close"/></svg></button>
   </div>
   <div class="dialog-body" id="opsBar">
@@ -5417,6 +5439,7 @@ const state = {
   providerOrder: [],
   dismissedPlans: [],
   demo: false,
+  setupOpen: false,
   report: null,
   displayedUsd: 0,
   suppressNextClick: false,
@@ -5689,7 +5712,7 @@ function heroFacts() {
     const tokens = Number(total.tokens || 0);
     const events = Number(total.events || 0) > 0;
     return { value: events ? h9Finite(total.valueUsd) : 0, tokens, used: events || tokens > 0, complete: !events || total.complete !== false,
-      total, unavailable: report.scope === "unavailable" };
+      total, unavailable: report.scope === "unavailable", blank: !events && !tokens && !reportHasTools() };
   }
   const totals = filteredHeroSummary()?.totals;
   if (!totals) return null;
@@ -5717,10 +5740,11 @@ function paintHeroFigures(animate = false) {
     diff.classList.toggle("is-higher", view.value - view.used >= 0.005);
   }
   let lead = "", line = "";
-  if (!facts || facts.unavailable) {
+  if (!facts || facts.unavailable || facts.blank) {
     cancelAnimationFrame(heroAnimId);
-    setHeroValue(facts ? "Unavailable" : "—");
-    line = "—";
+    // A dash is missing data. $0.00 would be a measurement, and there is no tool to measure yet.
+    setHeroValue(facts?.unavailable ? "Unavailable" : "—");
+    line = facts?.blank ? "No usage recorded yet" : "—";
   } else {
     const shown = view ? view.value : facts.value;
     if (!usd || shown === null) {
@@ -5735,7 +5759,7 @@ function paintHeroFigures(animate = false) {
       setHeroValue(heroMoney(shown));
     }
     if (!facts.used) {
-      line = state.tool !== "all" ? `No ${reportToolName()} usage in this period` : "No usage recorded " + (state.report.period === "all" || !getNormalizedProviders(state.report).length ? "yet" : "this period");
+      line = state.tool !== "all" ? `No ${reportToolName()} usage in this period` : "No usage recorded " + (state.report.period === "all" ? "yet" : "this period");
     } else if (view && usd) {
       lead = "On " + view.rate.name;
       line = `<s>${esc(heroMoney(view.used))}</s> original`;
@@ -6105,7 +6129,7 @@ function heroMetaText(data) {
     `${count} ${count === 1 ? "computer" : "computers"}${offline ? ` (${offline} offline)` : ""}`;
   let freshness = "Updated just now";
   if (state.demo) {
-    freshness = "Sample data";
+    freshness = "Sample";
   } else if (data.generatedAt) {
     const ageSec = Math.max(0, Math.round((Date.now() - Date.parse(data.generatedAt)) / 1000));
     if (!Number.isFinite(ageSec)) freshness = "Update time unknown";
@@ -6124,7 +6148,7 @@ function paintStatus(text, warn) {
   badge.classList.toggle("is-live", text === "Live" && !warn);
   document.getElementById("liveText").textContent = text;
   const at = Date.parse(state.report?.generatedAt || "");
-  document.getElementById("liveTime").textContent = Number.isFinite(at) ? "· " + hzClock(at) : "";
+  document.getElementById("liveTime").textContent = Number.isFinite(at) && text !== "No data yet" ? "· " + hzClock(at) : "";
 }
 
 function paintHeroText(data, animate = true) {
@@ -6151,7 +6175,9 @@ function paintHeroText(data, animate = true) {
   const cached = data.hubCached || sync?.failing || sync?.circuitOpen || sync?.lastError || sync?.lastSyncError;
   const limited = data.quotaStatus === "stale" || data.quotaStatus === "unavailable";
   const warn = !!(cached || limited || data.scope === "unavailable" || data.scope === "local-fallback");
+  const nothing = !warn && reportIsEmpty(data) && !getNormalizedProviders(data).length;
   paintStatus(state.demo ? "Sample" :
+    nothing ? "No data yet" :
     data.scope === "unavailable" ? "Offline" :
     data.scope === "local-fallback" ? "Local copy" :
     cached ? "Cached" : limited ? "Partial" : "Live", warn);
@@ -6263,9 +6289,13 @@ function headlineLimit(infos, prov) {
   return named || measured.reduce((a, b) => (b.rem < a.rem ? b : a));
 }
 
+/* A plan check nobody has said yes to, or somebody has said no to, has not failed. The service's own line says where to turn it on. */
+const NOT_ON = "Not on";
+const unreadHead = why => /^(Waiting for your OK|Turned off)\b/.test(String(why || "")) ? NOT_ON : "—";
+
 /* What a tool has left in a few words, and for a tool without limits the line that explains it. */
 function cardSummary(prov, windows) {
-  if (prov.quotaNote) return { head: "—", tone: "", sub: "", note: String(prov.quotaNote) };
+  if (prov.quotaNote) return { head: unreadHead(prov.quotaNote), tone: "", sub: "", note: String(prov.quotaNote) };
   const rem = prov.remaining || {};
   const isBalance = (w) => currentWindow(w) && w.unit === "usd" && finiteOrNull(w.remainingUsd) !== null;
   const infos = windows.filter(w => !isBalance(w)).map(limitInfo);
@@ -6276,12 +6306,12 @@ function cardSummary(prov, windows) {
     const bal = Number(balWin.remainingUsd);
     return { head: `${fmtMoney(bal)} left`, tone: bal < 1 ? "is-soon" : "", sub: "Prepaid balance", note: "" };
   }
-  if (infos.length) return { head: "—", tone: "", sub: infos[0].why, note: "" };
+  if (infos.length) return { head: unreadHead(infos[0].why), tone: "", sub: infos[0].why, note: "" };
   if (rem.kind === "idle") return { head: "—", tone: "", sub: "", note: String(rem.summary || rem.headline || "").trim() || "Awaiting reading" };
   /* Usage-only provider: its own headline, and the explanation as a quiet note. */
   const text = String(prov.key || "").startsWith("opencode-provider:")
     ? "Usage recorded by OpenCode. No provider allowance is connected."
-    : (rem.summary || "Pay-as-you-go telemetry feed — no fixed subscription cap.");
+    : (rem.summary || "Pay as you go. No plan limit.");
   const sub = [rem.sub, fmtCountdown(rem.resetsAt)].filter(Boolean).join(" · ");
   return { head: rem.headline || "—", tone: rem.tone === "danger" ? "is-soon" : "", sub, note: text };
 }
@@ -6431,10 +6461,11 @@ function upgradeStateLatched() {
 }
 
 function showUpgradeState(message) {
-  upgradeStateMessage = String(message || "").trim() || "BURNRATE was updated — restart to continue.";
+  upgradeStateMessage = String(message || "").trim() || "myBurnRate was updated — restart to continue.";
   const banner = document.getElementById("errorBanner");
   banner.classList.add("is-upgraded");
-  banner.innerHTML = `<div class="err-banner-copy"><span>${esc(upgradeStateMessage)}</span></div>`;
+  banner.innerHTML = `<div class="err-banner-copy"><span>${esc(upgradeStateMessage)}</span></div>${apiHas("quit_app")
+    ? '<button class="btn-secondary recovery-btn" type="button" data-do="quit" title="Then open it again">Quit now</button>' : ""}`;
   banner.hidden = false;
   document.getElementById("sectionStack").classList.remove("is-stale");
 }
@@ -6454,8 +6485,9 @@ function showLoadError(res, fallback) {
   const stale = !!state.report && !usageScopeChanging;
   const banner = document.getElementById("errorBanner");
   const restartBtn = code === "APP-901"
-    ? `<button class="btn-secondary recovery-btn" id="errorRestartServiceBtn" type="button" data-recovery-action="restart_service">Restart service</button>`
+    ? `<div class="notice-actions"><button class="btn-secondary recovery-btn" id="errorRestartServiceBtn" type="button" data-recovery-action="restart_service">Restart service</button>${logsButtonHtml()}</div>`
     : "";
+  banner.dataset.outage = "1";
   banner.classList.remove("is-upgraded");
   banner.innerHTML = `<div class="err-banner-copy"><span>${esc(message)}</span>${code ? `<code>${esc(code)}</code>` : ""}${stale ? `<small>Showing the last known values.</small>` : ""}</div>${restartBtn}`;
   banner.hidden = false;
@@ -6623,7 +6655,7 @@ function renderNoticeBanner(data, providers = null) {
   if (data && data.warning) notices.push(data.warning);
   if (data && data.organizationWarning) notices.push(data.organizationWarning);
   if (data && data.quotaStatus === "stale") notices.push("Could not refresh limits. Showing the last known readings.");
-  if (data && data.quotaStatus === "unavailable") notices.push("Limits are unavailable.");
+  if (data && data.quotaStatus === "unavailable" && provList.length) notices.push("Could not get your limits. Check your internet connection. It will try again by itself.");
   if (provList.some(t => t.organization)) {
     notices.push("Organization API feeds carry an Org API tag because they can overlap local tool sessions.");
   }
@@ -6695,15 +6727,15 @@ function renderNoticeBanner(data, providers = null) {
   const isHubRejected = syncErrRaw === "hub_rejected";
   const isHubUnreachable = !isHubRejected && (
     explicitUnreachable || data?.hubCached || data?.scope === "local-fallback"
-    || (!!warningStr && /until the hub reconnects|could not reach|reconnect your hub/i.test(warningStr))
+    || (!!warningStr && /until the hub reconnects|until your sync server is back|could not reach|reconnect your hub|check your sync server/i.test(warningStr))
   );
   if (isHubRejected && !(data && data.warning)) {
-    notices.push("Hub rejected this computer's sync credential.");
+    notices.push("This computer was signed out of sync. Sign in again to continue.");
   } else if (isHubUnreachable && !(data && data.warning)) {
     notices.push(
       syncErrRaw === "sync_failed"
-        ? "Hub sync failed. Usage stays saved locally."
-        : "Could not reach the hub. Usage stays saved locally."
+        ? "Sync failed. Your usage is saved here and will sync later."
+        : `Could not reach ${syncServerName()}. Your usage is saved here and will sync later.`
     );
   }
   const badgesHtml = (isHubUnreachable && syncMeta)
@@ -6720,6 +6752,50 @@ function renderNoticeBanner(data, providers = null) {
     banner.textContent = notices.join(" ");
   }
   banner.classList.toggle("visible", notices.length > 0 || !!actionBtn);
+}
+
+/* A damaged database was replaced: say so once, with what it means for the numbers. */
+let recoveryNotice = null;
+async function loadRecoveryNotice() {
+  if (!apiHas("get_recovery_notice")) return;
+  let res = null;
+  try { res = await window.pywebview.api.get_recovery_notice(); } catch (err) { return; }
+  if (!res?.ok) return;
+  recoveryNotice = res.notice || null;
+  paintRecoveryNotice();
+}
+
+function paintRecoveryNotice() {
+  const banner = document.getElementById("recoveryNotice");
+  banner.classList.toggle("visible", !!recoveryNotice);
+  if (!recoveryNotice) return banner.replaceChildren();
+  const { kind, backupAt, hasFile } = recoveryNotice;
+  const made = Date.parse(backupAt || "");
+  const from = Number.isFinite(made)
+    ? `the backup from ${new Date(made).toLocaleString([], { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "a backup";
+  const text = kind === "restored"
+    ? `Your usage database was damaged. myBurnRate restored ${from} and is reading newer usage again. Check your plans and prices in Settings.`
+    : `Your usage database was damaged and there was no usable backup, so myBurnRate started a new one. It is reading your tools' files again. Enter your plans and prices again in Settings.${hasFile ? " The damaged file was kept." : ""}`;
+  banner.innerHTML = `<div class="notice-text">${esc(text)}</div><div class="notice-actions">
+    <button class="btn-secondary recovery-btn" type="button" data-do="settings:plans">Open Settings</button>
+    ${hasFile && kind !== "restored" ? '<button class="btn-secondary recovery-btn" type="button" data-do="recovery-file">Show the file</button>' : ""}
+    <button class="btn-secondary recovery-btn" type="button" data-do="recovery-dismiss">Dismiss</button></div>`;
+}
+
+async function dismissRecoveryNotice() {
+  const id = recoveryNotice?.id;
+  let res = null;
+  try { res = await window.pywebview.api.dismiss_recovery_notice(id); } catch (err) { res = null; }
+  if (!res?.ok) return showToast(res?.error || "Could not save this choice.");
+  recoveryNotice = null;
+  paintRecoveryNotice();
+  document.getElementById("refreshBtn").focus({ preventScroll: true });
+}
+
+async function showRecoveryFile() {
+  let res = null;
+  try { res = await window.pywebview.api.show_recovery_file(); } catch (err) { res = null; }
+  if (!res?.ok) showToast(res?.error || "Could not open the folder.");
 }
 
 function renderReport(data) {
@@ -6741,6 +6817,9 @@ function renderReport(data) {
   renderHudOps(data);
 
   renderNoticeBanner(data, providers);
+  // Once per start of the service: that is when a damaged database is found.
+  if (!previous || document.getElementById("errorBanner").dataset.outage) loadRecoveryNotice();
+  delete document.getElementById("errorBanner").dataset.outage;
 
   let scopeName = data.scope === "local-fallback" ? "This computer" : "All computers";
   if (state.machine !== "all") {
@@ -6761,12 +6840,17 @@ function renderReport(data) {
   }
   dragState.pendingRender = false;
 
-  setOnboardingChrome(!providers.length);
+  // Another period or computer was chosen, so there is usage to look at: setup no longer waits for its first.
+  if (!sameSelection && providers.length) state.onboarding.pinned = false;
+  if (providers.length && !state.onboarding.pinned) state.onboarding.seenUsage = true;
+  const inSetup = setupShown();
+  if (state.setupOpen && !inSetup) askBeforeOverview();
+  setOnboardingChrome(inSetup);
   renderPlans();
   renderBreakdown();
   updateGlanceBar(providers);
   if ((state.tool && state.tool !== "all") || isMoreWindowActive()) h9SyncHeroFromFilter();
-  if (!providers.length) {
+  if (inSetup) {
     renderOnboarding();
   } else {
     if (state.onboarding) state.onboarding.expanded = null;
@@ -6951,7 +7035,7 @@ function readTool(prov, summary, now, twin = false) {
   const tool = {
     key: String(prov.key || ""), name, profile: profile || "Primary", prov, summary, limits,
     blind: windows.some(w => !measured(w) && !limitPool(w.limitKey)),
-    level: currentUrgency(prov), inUse: !!prov.inUse, left: summary.head, readable: summary.head !== "—",
+    level: currentUrgency(prov), inUse: !!prov.inUse, left: summary.head, readable: summary.head !== "—" && summary.head !== NOT_ON,
     label: name + short, brief: (TOOL_BRIEF[name] || name) + short, cell: cellName(name, short.trim()),
     paused: false, gaps: [], partial: [], sure: false, natural: Infinity
   };
@@ -7106,6 +7190,8 @@ function paintAlerts() {
 const dialPoint = (deg, r) => [64 + Math.cos(deg * Math.PI / 180) * r, 64 + Math.sin(deg * Math.PI / 180) * r].map(n => n.toFixed(2));
 
 function paintGauge() {
+  // Turning a dial means nothing until some tool's pace has been measured.
+  document.getElementById("paceGauge").hidden = !forecast.tools.some(t => t.sure || t.gaps.length);
   const part = (forecast.pace - 0.5) / 1.5;
   const ticks = Array.from({ length: 49 }, (_, i) => {
     const deg = 147 + i * 246 / 48;
@@ -7318,7 +7404,7 @@ function readAt(minute, driver = null) {
       input.setAttribute("aria-valuetext", `${at}, ${text}`);
     } else if (el.classList.contains("provider-item")) {
       const speed = { standard: "Standard", fast: "Fast", ultrafast: "Ultrafast" }[tool.prov.configuredSpeed];
-      el.firstElementChild.setAttribute("aria-label", [tool.label, text === "—" ? "No reading" : text, minute ? at : "", tool.inUse ? "active now" : "",
+      el.firstElementChild.setAttribute("aria-label", [tool.label, text === "—" ? "No reading" : text === NOT_ON ? "Not turned on" : text, minute ? at : "", tool.inUse ? "active now" : "",
         LIMIT_TAGS[tool.level] || "", speed ? `${speed} speed` : ""].filter(Boolean).join(", "));
     }
   }
@@ -7335,7 +7421,14 @@ function paintOverview() {
   } else {
     forecast.cover = "";
     if (forecast.tools.some(t => t.readable)) sayOverview("No plan limits to forecast", "Balances and usage are listed below.", "list");
-    else sayOverview("Waiting for readings", 'Limits show here as each source reports. <button type="button" class="link-btn" data-do="add-source">Add a source</button>', "list");
+    else if (state.report?.quotaStatus === "unavailable") sayOverview("No limits right now", "Your usage is still being recorded.", "list");
+    else {
+      // One that is not turned on will not report a limit, so only the others are worth waiting for.
+      const due = forecast.tools.filter(t => t.left !== NOT_ON);
+      const names = (due.length ? due : forecast.tools).map(t => t.label);
+      if (names.length && !due.length) sayOverview("No limits to show yet", `${esc(names.length > 2 ? "These plan checks are" : names.join(" and ") + (names.length > 1 ? " are" : " is"))} not turned on. <button type="button" class="link-btn" data-do="add-source">Open Sources</button>`, "list");
+      else sayOverview("No limits to show yet", `They appear after ${esc(names.length > 2 ? "a tool" : names.join(" or "))} reports one. <button type="button" class="link-btn" data-do="add-source">Add a source</button>`, "list");
+    }
   }
   paintAlerts();
   paintCells(forecast.lead ? paintLanes() : []);
@@ -7494,7 +7587,7 @@ function paintCashStrip(data) {
   const total = shown?.total || {};
   const spent = finiteOrNull(total.valueUsd);
   const tokens = finiteOrNull(total.tokens) || 0;
-  strip.hidden = !data || data.scope === "unavailable" || !(spent > 0 || tokens > 0 || today);
+  strip.hidden = !data || data.scope === "unavailable" || !(spent > 0 || tokens > 0 || (today && reportHasTools()));
   if (strip.hidden) return;
   strip.dataset.period = today ? "today" : data.period || state.period;
   const words = { today: "today", week: "in the last 7 days", month: "this month", all: "all time" }[strip.dataset.period] || "";
@@ -7757,7 +7850,7 @@ function remindersView() {
   const kinds = alertKinds();
   const words = { dry: "Before a limit runs out", threshold: "When a limit gets low" };
   const rows = kinds.map(k => `<label class="pay-line"><input type="checkbox" data-alert="${esc(k.key)}" ${k.on ? "checked" : ""} ${nf.pending.some(p => p.key === k.key) ? "disabled" : ""}><span>${esc(words[k.key] || k.label || k.key)}</span></label>`).join("");
-  return { title: "Run-out reminders", body: `<p>BURNRATE can send a Windows notification when a plan is forecast to run out before it refills.</p>
+  return { title: "Run-out reminders", body: `<p>myBurnRate can send a Windows notification when a plan is forecast to run out before it refills.</p>
     ${rows || `<p>${nf.status === "loading" ? "Reading your settings…" : "Reminders are not available on this computer."}</p>`}
     ${lead && gap && gap.from > forecast.now ? datum(`Next: ${lead.brief}`, "Out around " + hzWhen(gap.from)) : ""}
     ${nf.testStatus ? `<p role="status">${esc(nf.testStatus)}</p>` : ""}
@@ -7898,7 +7991,13 @@ const CARD_ACTIONS = {
   "plans-retry": () => loadPlanReport(true),
   simulate: openPauseTest,
   "apply-pause": applyPause,
-  "undo-pause": undoPause
+  "undo-pause": undoPause,
+  reload: () => loadUsage(true),
+  sample: openSampleData,
+  logs: openLogsFolder,
+  quit: () => window.quitApp(),
+  "recovery-file": showRecoveryFile,
+  "recovery-dismiss": dismissRecoveryNotice
 };
 document.addEventListener("click", e => {
   const el = e.target.closest("[data-do]");
@@ -8106,18 +8205,18 @@ function planSourceEntry(source, scale) {
     value: compared ? value : null, fee: cost, scale, todo: "plan:" + key });
 }
 
-/* Without a price list, the plans the sources name themselves. */
+/* Without a price list, the plans the sources name themselves. A tool whose plan nobody named is still listed. */
 function namedPlans(providers) {
   const named = new Map();
   for (const p of providers) {
-    if (p.isPayg || p.remaining?.kind === "usage_only" || !p.plan) continue;
+    if (p.isPayg || p.remaining?.kind === "usage_only") continue;
     const name = p.profile ? `${p.name} · ${p.profile}` : p.name;
     if (!named.has(`${name}|${p.plan}`)) named.set(`${name}|${p.plan}`, { p, name });
   }
   const scale = Math.max(0, ...Array.from(named.values(), n => Number(n.p.valueUsd || 0)));
   return Array.from(named.values(), ({ p, name }) => {
     const value = Number(p.valueUsd || 0);
-    return planEntry({ logo: sizedLogo(p.key, 18), name, note: p.plan, value: value > 0 ? value : null, scale, todo: "tool:" + p.key,
+    return planEntry({ logo: sizedLogo(p.key, 18), name, note: p.plan || "Plan not recorded", value: value > 0 ? value : null, scale, todo: "tool:" + p.key,
       cost: value > 0 ? `<span class="cost">${esc(planMoney(value))}${p.complete === false ? "+" : ""}</span>` : "" });
   });
 }
@@ -8207,7 +8306,7 @@ function paintPlanSummary({ data, pending }, any) {
   } else if (!account) {
     say = value === null ? "Nothing to compare yet" : amount;
     unit = value === null ? "" : "of usage";
-    line = data.scope === "local-fallback" ? "Reconnect to the hub to compare plan costs." : "Select All computers to compare with plan costs.";
+    line = data.scope === "local-fallback" ? "Reconnect to your sync server to compare plan costs." : "Select All computers to compare with plan costs.";
   } else if (value > 0) {
     say = amount;
     unit = "of usage";
@@ -8870,7 +8969,7 @@ function paintGroups(group) {
       const rows = report.projects.map(p => ({ ...projectRows(p, view), project: p.project })).sort((a, b) => entryBase(b) - entryBase(a) || b.tokens - a.tokens);
       const high = entryHigh(rows);
       const rest = report.otherProjects;
-      markup = (runsAreLocal(report) ? '<p class="help">Only this computer’s projects. Update the hub to see every computer.</p>' : "") +
+      markup = (runsAreLocal(report) ? '<p class="help">Only this computer’s projects. Update your sync server to see every computer.</p>' : "") +
         rows.map(row => entryHtml(row, high, { lead: `<span class="repo">${icon("projects", 17)}</span>`, name: row.project || "No project", todo: "entity:project::" + (row.project || "") })).join("") +
         (rest ? `<p class="entries-empty">${rest.count} more ${rest.count === 1 ? "project" : "projects"} · ${esc(fmtMoney(rest.valueUsd))}</p>` : "") ||
         '<p class="entries-empty">No projects recorded in this period.</p>';
@@ -8996,7 +9095,7 @@ function runsView() {
   const { runs, total, runCount } = report;
   const from = page * RUNS_PAGE;
   const lines = [`${runsText(runCount)} · ${fmtMoney(total.valueUsd ?? (total.tokens > 0 ? null : 0))}${total.complete === false && total.valueUsd !== null ? "+" : ""} at API rates`,
-    runCount > runs.length ? `Showing the latest ${runs.length}. The CSV file has more.` : "", runsAreLocal(report) ? "Only this computer’s runs. Update the hub to see every computer." : ""].filter(Boolean);
+    runCount > runs.length ? `Showing the latest ${runs.length}. The CSV file has more.` : "", runsAreLocal(report) ? "Only this computer’s runs. Update your sync server to see every computer." : ""].filter(Boolean);
   const pages = runs.length > RUNS_PAGE ? `<p class="help">${from + 1}–${Math.min(from + RUNS_PAGE, runs.length)} of ${runs.length}</p>` : "";
   const actions = (page ? cardAction("runs-page:" + (page - 1), "Previous", "quiet") : "") +
     (runs.length > from + RUNS_PAGE ? cardAction("runs-page:" + (page + 1), "Next", "quiet") : "") +
@@ -9208,7 +9307,7 @@ function pointOut(view) {
 document.getElementById("focusBtn").addEventListener("click", toggleFocusView);
 layoutPanes();
 
-/* ---------- Guided first run: shown instead of the provider list when nothing is connected ---------- */
+/* ---------- Guided first run: what is on this PC, until Done. Afterwards only while there is no usage to show. ---------- */
 const ONBOARD_STALE_MS = 8000;
 const ONBOARD_RETRY_MS = 30000;
 state.onboarding = {
@@ -9220,9 +9319,14 @@ state.onboarding = {
   fetchedAt: 0,
   sig: "",
   renderedSig: null,
+  renderedUsage: false,
   renderedStatus: "",
   expanded: null,
-  moreOpen: false,
+  pinned: false,
+  seenUsage: false,
+  open: { tools: false, api: false, sync: false },
+  checkedAt: 0,
+  sampleBusy: false,
   busy: false,
   connectAllBusy: false,
   connectingSource: "",
@@ -9232,6 +9336,8 @@ state.onboarding = {
   pendingRebuild: false,
   pointerInAccount: false,
   error: "",
+  loadError: "",
+  loadCode: "",
   draft: { source: "", value: "" }
 };
 
@@ -9251,6 +9357,10 @@ const OB_UNDRAFTED_INPUT_IDS = [
   "ob_cloudResetNewPass",
   "ob_cloudResetDisconnect",
 ];
+
+const reportHasTools = () => !!state.report && getNormalizedProviders(state.report).length > 0;
+/* Setup that is being read stays up when the first usage arrives. Only Done closes it. */
+const setupShown = () => state.onboarding.pinned || !reportHasTools();
 
 function onboardingSig(data) {
   if (!data || typeof data !== "object") return "";
@@ -9361,6 +9471,7 @@ async function loadOnboarding(opts = {}) {
   const run = (async () => {
     let next = null;
     let scanRes = null;
+    let failure = { error: "The background service did not answer." };
     const scanRead = ++state.setupScan.readId;
     const consentRevision = state.setupScan.consentRevision;
     try {
@@ -9370,6 +9481,7 @@ async function loadOnboarding(opts = {}) {
       ]);
       const res = obSettled.status === "fulfilled" ? obSettled.value : null;
       if (res && res.ok && (Array.isArray(res.tools) || Array.isArray(res.apiSources))) next = res;
+      else if (res && res.error) failure = res;
       scanRes = scanSettled.status === "fulfilled" ? scanSettled.value : null;
     } catch (err) { next = null; }
     if (scanRead !== state.setupScan.readId) {
@@ -9393,12 +9505,14 @@ async function loadOnboarding(opts = {}) {
     }
     ob.fetchedAt = Date.now();
     const sig = onboardingSig(next);
-    const changed = ob.status !== (next ? "ready" : "failed") || sig !== ob.sig;
+    const loadError = next ? "" : String(failure.error);
+    const changed = ob.status !== (next ? "ready" : "failed") || sig !== ob.sig || loadError !== ob.loadError;
+    ob.loadError = loadError;
+    ob.loadCode = next ? "" : String(failure.code || "");
     ob.data = next;
     ob.sig = sig;
     ob.status = next ? "ready" : "failed";
-    const stillEmpty = !state.report || !getNormalizedProviders(state.report).length;
-    if (changed && stillEmpty) rebuildOnboarding();
+    if (changed && setupShown()) rebuildOnboarding();
     if (needsRefetch) {
       return loadOnboarding({ force: true });
     }
@@ -9420,9 +9534,9 @@ function renderOnboarding() {
     loadOnboarding();
   }
   const mounted = !!document.querySelector("#providerList .ob, #providerList .empty-state");
-  if (mounted && ob.status === "loading" && ob.data) return;
+  if (mounted && ob.status === "loading" && (ob.data || ob.loadError)) return;
   if (mounted && (ob.expanded || ob.busy || ob.connectAllBusy || ob.connectingSource || ob.planBusyKey)) return;
-  if (mounted && ob.renderedStatus === ob.status && ob.renderedSig === ob.sig) return;
+  if (mounted && ob.renderedStatus === ob.status && ob.renderedSig === ob.sig && ob.renderedUsage === reportHasTools()) return;
   if (mounted && formTyping) {
     ob.pendingRebuild = true;
     return;
@@ -9445,37 +9559,96 @@ function eligibleDetectedProfilesFor(t) {
   return t.detectedProfiles.filter(p => p && !p.sameAccountAs && (p.candidateId || p.folder));
 }
 
+function onboardingScan() {
+  const data = state.onboarding.data;
+  return (data && data.scan) || (apiHas("get_setup_scan") ? state.setupScan.data : null);
+}
+
+function onboardingFoundTools() {
+  const tools = state.onboarding.data && state.onboarding.data.tools;
+  return (Array.isArray(tools) ? tools : []).filter(t => t.detected || t.active);
+}
+
+/* Which screen: "failed", "loading", "empty" (nothing to read from), "setup" (until Done) or "waiting" (Done, no usage yet). */
+function onboardingView() {
+  const { data, status, pinned } = state.onboarding;
+  if (status === "failed") return "failed";
+  if (!data) return "loading";
+  const connected = data.hubConnected || (data.apiSources || []).some(a => a.connected);
+  if (!connected && !reportHasTools() && !onboardingFoundTools().length) return "empty";
+  return data.setupCompleted === true && !pinned ? "waiting" : "setup";
+}
+
+/* "first": found, and being read for the first time. "none": read, but it has not been used yet. */
+function onboardingHistory(t, scan) {
+  if (!scan || !scan.ok) return "";
+  // The check can be older than the usage: what is in came from the only tool there is.
+  if (reportHasTools() && onboardingFoundTools().filter(tool => tool.active).length === 1) return "";
+  const row = [...(scan.lanes || []), ...(scan.usageOnly || [])].find(item => (item.source || item.key) === t.source);
+  if (!row || row.usage?.state === "missing") return "none";
+  const state = scan.sourceDetails?.[t.source]?.state;
+  if (["not_checked", "awaiting_ingest", "reading"].includes(state)) return "first";
+  return state === "detected_without_history" || row.usage?.state === "waiting" ? "none" : "";
+}
+
+/* When usage will appear. The same sentence before and after Done. */
+function onboardingUsageNote(tools, scan) {
+  const active = tools.filter(t => t.active);
+  if (!active.length) {
+    if (tools.length) return "Connect a tool to see its usage here.";
+    return "Your numbers appear here within a few minutes.";
+  }
+  if (active.some(t => onboardingHistory(t, scan) !== "none")) {
+    return "Reading your usage now. It appears here in about a minute.";
+  }
+  const names = active.map(t => t.name || t.source);
+  return `Usage appears here after you next use ${names.length > 3 ? "one of these tools" : new Intl.ListFormat("en", { type: "disjunction" }).format(names)}.`;
+}
+
 function onboardingToolRowHtml(t) {
   const ob = state.onboarding;
-  const st = t.active ? ["Tracking", "ok"] : t.detected ? ["Detected", "accent"] : ["Not found", ""];
-  const fallback = t.active
-    ? "Usage is being recorded"
-    : t.detected
-      ? (t.manualOnly ? "Found on this PC — import manually in Settings" : "Installed on this computer")
-      : "Not found on this computer";
-  const eligibleProfiles = eligibleDetectedProfilesFor(t);
-  const profilesCount = eligibleProfiles.length;
-  const detailText = (t.detail || fallback) + (profilesCount > 0 ? ` · +${profilesCount} ${profilesCount === 1 ? "profile" : "profiles"} detected` : "");
+  const scan = onboardingScan();
+  const source = scan?.sourceDetails?.[t.source] || {};
+  const profilesCount = eligibleDetectedProfilesFor(t).length;
   const canConnectDefault = !!t.canConnect && apiHas("connect_source");
   const canConnectProfiles = !t.canConnect && !t.manualOnly && profilesCount > 0 && apiHas("add_profile");
-  const canQuickConnect = canConnectDefault || canConnectProfiles;
-  const connectingThis = ob.connectingSource === t.source;
-  const btnLabel = connectingThis
+  const trouble = t.active && ["failed", "stalled", "store_gone"].includes(source.state);
+  let badge = ["Found", ""];
+  let detail = t.detail || "Found on this PC";
+  if (trouble) {
+    badge = H11_HEALTH_BADGES[source.state];
+    detail = source.nextAction || source.reason || detail;
+  } else if (t.active) {
+    badge = ["Connected", "ok"];
+    const history = onboardingHistory(t, scan);
+    if (history === "first") detail = "Reading its usage for the first time";
+    else if (history === "none" && detail === "Reading usage") detail = "No usage yet. It appears after you next use it.";
+  }
+  if (profilesCount) detail += ` · ${profilesCount} more ${profilesCount === 1 ? "profile" : "profiles"} found`;
+  const btnLabel = ob.connectingSource === t.source
     ? "Connecting…"
     : (canConnectProfiles && t.active
       ? (profilesCount === 1 ? "Add profile" : `Add ${profilesCount} profiles`)
       : "Connect");
+  const showsUsage = row => row.source === t.source && !["missing", "waiting"].includes(row.usage?.state);
+  const limits = t.active ? (scan?.lanes || []).filter(showsUsage) : [];
+  const limitLines = limits.map(row => {
+    const meter = row.meter || {};
+    const text = ["ok", "held", "off"].includes(meter.state) ? meter.text : meter.fix || meter.detail || "No reading yet";
+    return `<div class="source-meta">${esc(limits.length > 1 ? `${row.name} limit` : "Limit")}: ${esc(text)}</div>`;
+  }).join("");
   return `
     <div class="ob-item">
-      <div class="ob-row ${t.detected || t.active ? "" : "is-missing"}">
+      <div class="ob-row">
         ${logoHtml(t.brand || t.source, "source-logo")}
         <div class="source-info">
           <div class="source-name">${esc(t.name || t.source)}</div>
-          <div class="source-meta">${esc(detailText)}</div>
+          <div class="source-meta">${esc(detail)}</div>
+          ${limitLines}
         </div>
         <div class="ob-row-right">
-          <span class="state-badge ${st[1]}">${st[0]}</span>
-          ${canQuickConnect ? `<button class="btn-secondary ob-quick-connect" type="button" data-ob-connect-source="${esc(t.source)}" ${ob.connectAllBusy || ob.connectingSource ? "disabled" : ""}>${btnLabel}</button>` : ""}
+          ${t.active || !canConnectDefault ? `<span class="state-badge ${badge[1]}">${badge[0]}</span>` : ""}
+          ${canConnectDefault || canConnectProfiles ? `<button class="btn-secondary ob-quick-connect" type="button" data-ob-connect-source="${esc(t.source)}" aria-label="${esc(`${btnLabel} · ${t.name || t.source}`)}" ${ob.connectAllBusy || ob.connectingSource ? "disabled" : ""}>${btnLabel}</button>` : ""}
         </div>
       </div>
     </div>`;
@@ -9530,54 +9703,38 @@ function onboardingPlanCardsHtml(scan) {
     </div>`;
 }
 
-function onboardingHtml() {
-  const ob = state.onboarding;
-  const hero = `
+function onboardingHeroHtml(title, lede, symbol = "search") {
+  return `
     <div class="ob-hero">
-      <span class="ob-mark" aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
-      </span>
-      <div class="ob-title">Let&#8217;s find your AI usage</div>
-      <div class="ob-lede">BURNRATE reads usage from the AI tools on this computer, and can follow API balances too.</div>
+      <span class="ob-mark" aria-hidden="true">${icon(symbol, 20)}</span>
+      <h3 class="ob-title" tabindex="-1">${esc(title)}</h3>
+      ${lede ? `<p class="ob-lede">${esc(lede)}</p>` : ""}
     </div>`;
-  if (!ob.data) {
-    return `<div class="ob">${hero}<div class="ob-loading" role="status">Looking for AI tools on this computer…</div></div>`;
-  }
-  const d = ob.data;
-  const tools = Array.isArray(d.tools) ? d.tools : [];
-  const apis = Array.isArray(d.apiSources) ? d.apiSources : [];
-  const found = tools.filter(t => t.detected || t.active).length;
-  const connectable = tools.filter(t => t.canConnect);
-  const profileOnlyConnectable = tools.filter(
-    t => !t.canConnect && !t.manualOnly && eligibleDetectedProfilesFor(t).length > 0
-  );
-  const eligibleProfileCount = tools.reduce(
-    (sum, t) => sum + (t && !t.manualOnly ? eligibleDetectedProfilesFor(t).length : 0),
-    0
-  );
-  const connectAllCount = connectable.length + eligibleProfileCount;
-  const manualDetected = tools.filter(t => t.manualOnly && t.detected && !t.active && !t.canConnect);
-  const scanQuickTools = [...connectable, ...profileOnlyConnectable, ...manualDetected];
-  const visibleTools = tools.filter(t => t.headline !== false || t.detected || t.active);
-  const moreTools = tools.filter(t => t.headline === false && !t.detected && !t.active);
+}
 
-  const connectAllBar = connectAllCount > 0 && apiHas("connect_all_detected")
-    ? `<div class="ob-connect-all-bar">
-         <button class="btn-primary" id="obConnectAllBtn" type="button" data-ob-connect-all ${ob.connectAllBusy || ob.connectingSource ? "disabled" : ""}>
-           ${ob.connectAllBusy ? "Connecting…" : `Connect all detected (${connectAllCount})`}
-         </button>
-       </div>`
-    : "";
+function onboardingMoreHtml(key, summary, body) {
+  return `
+    <details class="ob-more-tools" data-ob-more="${key}"${state.onboarding.open[key] ? " open" : ""}>
+      <summary data-ob-more-summary="${key}"><span>${esc(summary)}</span>${OB_CHEVRON}</summary>
+      ${body}
+    </details>`;
+}
 
-  const toolRows = visibleTools.map(onboardingToolRowHtml).join("");
-  const moreToolsHtml = moreTools.length
-    ? `<details class="ob-more-tools"${ob.moreOpen ? " open" : ""}>
-         <summary data-ob-more-summary="1">More supported tools (${moreTools.length})</summary>
-         <div class="ob-list">${moreTools.map(onboardingToolRowHtml).join("")}</div>
-       </details>`
-    : "";
+function onboardingScanButtonHtml(primary) {
+  if (!apiHas("run_setup_scan")) return "";
+  const busy = state.setupScan.scanning || state.setupScan.pollTimer;
+  // aria-disabled keeps the keyboard focus on the button while the check runs.
+  return `<button class="${primary ? "btn-primary" : "btn-secondary"}" type="button" data-ob-scan aria-disabled="${!!busy}">${busy ? "Checking…" : "Check again"}</button>`;
+}
 
-  const apiRows = apis.map(a => {
+const onboardingSampleButtonHtml = () => apiHas("open_sample_data")
+  ? `<button class="btn-secondary" type="button" data-do="sample" aria-disabled="${state.onboarding.sampleBusy}">See it with sample data</button>` : "";
+
+const onboardingApiMeta = source => /_admin$/.test(source) ? "Usage and cost" : "Balance";
+
+function onboardingApiRowsHtml(apis) {
+  const ob = state.onboarding;
+  return apis.map(a => {
     const src = esc(a.source);
     const open = ob.expanded === a.source;
     const draft = ob.draft.source === a.source ? ob.draft.value : "";
@@ -9588,7 +9745,7 @@ function onboardingHtml() {
             ${logoHtml(a.brand || a.source, "source-logo")}
             <div class="source-info">
               <div class="source-name">${esc(a.name || a.source)}</div>
-              <div class="source-meta">API balance</div>
+              <div class="source-meta">${onboardingApiMeta(a.source)}</div>
             </div>
             <span class="state-badge ok">Connected</span>
           </div>
@@ -9600,7 +9757,7 @@ function onboardingHtml() {
           ${logoHtml(a.brand || a.source, "source-logo")}
           <div class="source-info">
             <div class="source-name">${esc(a.name || a.source)}</div>
-            <div class="source-meta">API balance</div>
+            <div class="source-meta">${onboardingApiMeta(a.source)}</div>
           </div>
           <span class="ob-cta">${open ? "Cancel" : "Add key"}</span>
           ${OB_CHEVRON}
@@ -9616,72 +9773,186 @@ function onboardingHtml() {
         </form>
       </div>`;
   }).join("");
+}
 
-  const hub = d.hubConnected
-    ? `Hub connected. <button class="ob-link" type="button" data-ob-hub>Manage</button>`
-    : `Using BURNRATE on another computer? <button class="ob-link" type="button" data-ob-hub>Sign in to your hub</button>`;
+/* The optional parts, folded away: other tools, API accounts, more computers. */
+function onboardingExtrasHtml(scan) {
+  const { data } = state.onboarding;
+  const apis = Array.isArray(data.apiSources) ? data.apiSources : [];
+  const others = (Array.isArray(data.tools) ? data.tools : []).filter(t => !t.detected && !t.active);
+  const hub = data.hubConnected
+    ? `This PC is connected to your sync server. <button class="ob-link" type="button" data-ob-hub>Manage</button>`
+    : `Using myBurnRate on another computer? <button class="ob-link" type="button" data-ob-hub>Connect this one</button>`;
+  return `
+    <div class="ob-extras">
+      ${apis.length ? onboardingMoreHtml("api", "Add an API account", `<div class="ob-list">${onboardingApiRowsHtml(apis)}</div>`) : ""}
+      ${scan && scan.ok ? onboardingMoreHtml("sync", data.hubConnected ? "Your other computers" : "Use more than one computer",
+        `<div class="h11-ob-account h5-ob-account">${h5HubAccountHtml("onboarding")}</div>`) : ""}
+      ${others.length ? onboardingMoreHtml("tools", onboardingFoundTools().length ? "Other tools it can read" : "Tools it can read",
+        `<p class="ob-help">${esc(new Intl.ListFormat("en").format(others.map(t => t.name || t.source)))}. A tool shows up here by itself once you have used it on this PC.</p>`) : ""}
+    </div>
+    ${scan && scan.ok ? "" : `<div class="ob-foot">${hub}</div>`}`;
+}
 
-  /* H11 settings */
-  const scan = d.scan || (apiHas("get_setup_scan") ? state.setupScan.data : null);
-  const plansHtml = onboardingPlanCardsHtml(scan);
-  if (scan && scan.ok) {
-    const ss = state.setupScan;
-    const scanBusy = !!ss.scanning || !!ss.pollTimer;
-    const statusText = ss.error || ss.progressText || "";
-    const statusCls = ss.error ? "err" : "";
-    /* <!-- H5 --> */
-    const hubAccountCard = `
-      <div class="h11-ob-account h5-ob-account">
-        ${h5HubAccountHtml("onboarding")}
-      </div>`;
-    /* <!-- /H5 --> */
-    const obFootActions = `
-      <div class="h11-ob-actions">
-        <button class="btn-ghost" type="button" data-ob-defer ${ss.deferBusy ? "disabled" : ""}>${ss.deferBusy ? "Saving…" : "Set up later"}</button>
-        <button class="btn-primary" type="button" data-ob-complete ${ss.completeBusy ? "disabled" : ""}>${ss.completeBusy ? "Finishing…" : "Complete setup"}</button>
-      </div>`;
-    return `
-      <div class="ob">
-        ${hero}
-        <div class="ob-group">
-          <div class="ob-label">
-            <span>What we found</span>
-            ${apiHas("run_setup_scan") ? `<button class="btn-secondary" type="button" data-ob-scan ${scanBusy ? "disabled" : ""}>${scanBusy ? "Scanning…" : "Recheck"}</button>` : `<span class="ob-count">${found} detected</span>`}
-          </div>
-          ${statusText ? `<div class="h11-status-line ${statusCls}" id="obScanStatus" role="status">${esc(statusText)}</div>` : ""}
-          ${connectAllBar}
-          ${scanQuickTools.length > 0 ? `<div class="ob-list">${scanQuickTools.map(onboardingToolRowHtml).join("")}</div>` : ""}
-          ${h11ScanBodyHtml(scan, "ob")}
-          ${moreToolsHtml}
+function onboardingEmptyHtml(scan) {
+  const ss = state.setupScan;
+  const { checkedAt } = state.onboarding;
+  const at = checkedAt && new Date(checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const busy = ss.scanning || ss.pollTimer;
+  const status = ss.error || (busy ? "Checking this PC…" : at ? `Checked at ${at}. Nothing found yet.` : "");
+  return `
+    <div class="ob is-centered" data-ob-view="empty">
+      ${onboardingHeroHtml("No supported AI tool found on this PC",
+        "myBurnRate reads usage from Claude Code, Codex, OpenCode, Grok Build and others. Install one and use it once, then check again.")}
+      <div class="ob-choices">
+        ${onboardingScanButtonHtml(true)}
+        <button class="btn-secondary" type="button" data-ob-folder>Choose a folder</button>
+        ${onboardingSampleButtonHtml()}
+      </div>
+      ${status ? `<div class="h11-status-line ${ss.error ? "err" : ""}" id="obScanStatus">${esc(status)}</div>` : ""}
+      ${onboardingUnanswered(scan).length ? onboardingQuestionHtml(scan) : ""}
+      ${onboardingExtrasHtml(scan)}
+    </div>`;
+}
+
+function onboardingFailedHtml() {
+  const { loadError, loadCode } = state.onboarding;
+  const restart = loadCode === "APP-901" && apiHas("restart_service");
+  return `
+    <div class="ob is-centered" data-ob-view="failed">
+      ${onboardingHeroHtml("Could not check your tools", "", "info")}
+      <p class="ob-error" role="alert">${esc(loadError)}</p>
+      <div class="ob-choices">
+        ${restart ? '<button class="btn-primary" type="button" data-recovery-action="restart_service">Restart service</button>' : ""}
+        <button class="${restart ? "btn-secondary" : "btn-primary"}" type="button" data-ob-retry>Try again</button>
+        ${logsButtonHtml()}
+      </div>
+    </div>`;
+}
+
+/* The checks that use another tool's sign-in or command. Only those of a tool that is here. */
+const onboardingConsent = scan => scan?.ok ? h11VisibleConsent(scan).filter(item => item.found) : [];
+/* A new installation asks before it uses one of them. These have no answer yet. */
+const onboardingUnanswered = scan => onboardingConsent(scan).filter(item => item.waiting);
+
+function onboardingQuestionHtml(scan) {
+  const all = onboardingConsent(scan);
+  const open = onboardingUnanswered(scan).length;
+  const some = open < all.length;
+  const [yes, no] = open === 1 ? (some ? ["Turn the other one on", "Keep it off"] : ["Turn it on", "Keep it off"])
+    : some ? [`Turn on the other ${open}`, "Keep them off"] : [`Turn on all ${open}`, "Keep them off"];
+  return `
+    <section class="ob-ask" aria-labelledby="obAskTitle">
+      <h4 class="ob-ask-title" id="obAskTitle">Show how much is left of ${all.length === 1 ? "this plan" : "these plans"} too?</h4>
+      <p class="ob-note">For this, myBurnRate uses a sign-in or command that another tool already has on this PC, and asks the plan\u2019s provider. ${some
+        ? "What is off stays unused."
+        : "It has not done that yet."} You can change this at any time in Settings \u2192 Sources.</p>
+      <div class="ob-ask-answers">
+        <button class="btn-secondary" type="button" data-ob-answer="on">${yes}</button>
+        <button class="btn-secondary" type="button" data-ob-answer="off">${no}</button>
+      </div>
+      ${all.map(info => h11ConsentSwitchHtml({ ...info, waiting: false }, "ob")).join("")}
+    </section>`;
+}
+
+async function answerOnboardingQuestion(enabled) {
+  const keys = onboardingUnanswered(onboardingScan()).map(item => item.key);
+  if (!keys.length || !apiHas("set_setup_consents")) return;
+  const saved = await h11SaveConsent(keys, enabled);
+  announce(!saved ? state.setupScan.error
+    : enabled ? "Turned on. The first readings take a moment." : "Kept off. You can turn them on later in Settings, Sources.");
+}
+
+/* Usage can be in before setup is on screen: files are quick to read. Setup that is not done and still
+   has its question comes first all the same, so the question is not lost behind Overview. */
+async function askBeforeOverview() {
+  const ob = state.onboarding;
+  await loadOnboarding();
+  if (!ob.data || !onboardingScan()?.ok) return;
+  state.setupOpen = false;
+  if (ob.data.setupCompleted !== false || !onboardingUnanswered(onboardingScan()).length) return;
+  ob.pinned = true;
+  if (state.report) renderReport(state.report);
+}
+
+/* What Setup says under its title. "Nothing else to set up" only when every tool is being read. */
+function onboardingReadingText(tools, scan) {
+  const read = tools.filter(t => t.active && !["failed", "stalled", "store_gone"].includes(scan?.sourceDetails?.[t.source]?.state)).length;
+  if (read === tools.length) return `myBurnRate reads ${read === 1 ? "its" : "their"} usage from files on this PC. ${onboardingUnanswered(scan).length
+    ? "There is one question below." : "There is nothing else to set up."}`;
+  if (!read) return `myBurnRate is not reading ${tools.length === 1 ? "it" : "them"} yet. See below what to do.`;
+  const left = tools.length - read;
+  return `myBurnRate reads usage from files on this PC. ${left} of these tools ${left === 1 ? "is" : "are"} not being read yet. See below what to do.`;
+}
+
+function onboardingHtml() {
+  const ob = state.onboarding;
+  const view = onboardingView();
+  if (view === "loading") {
+    return `<div class="ob is-centered">${onboardingHeroHtml("Looking for your AI tools", "")}<div class="ob-loading" role="status">Checking this PC…</div></div>`;
+  }
+  if (view === "failed") return ob.loadError ? onboardingFailedHtml() : onboardingFallbackHtml();
+  const scan = onboardingScan();
+  if (view === "empty") return onboardingEmptyHtml(scan);
+
+  const ss = state.setupScan;
+  const tools = onboardingFoundTools();
+  const connectAllCount = tools.reduce(
+    (sum, t) => sum + (t.canConnect ? 1 : 0) + (t.manualOnly ? 0 : eligibleDetectedProfilesFor(t).length),
+    0
+  );
+  const connectAll = connectAllCount > 1 && apiHas("connect_all_detected")
+    ? `<button class="btn-secondary" id="obConnectAllBtn" type="button" data-ob-connect-all ${ob.connectAllBusy || ob.connectingSource ? "disabled" : ""}>${ob.connectAllBusy ? "Connecting…" : `Connect all (${connectAllCount})`}</button>`
+    : "";
+  const consent = onboardingConsent(scan);
+  const status = ss.error || ss.progressText || "";
+  const note = onboardingUsageNote(tools, scan);
+  const found = tools.length
+    ? `
+      <div class="ob-group">
+        <div class="ob-label">
+          <span>Your tools</span>
+          <div class="ob-row-right">${connectAll}${onboardingScanButtonHtml(false)}</div>
         </div>
-        ${plansHtml}
-        ${apis.length ? `
-          <div class="ob-group">
-            <div class="ob-label"><span>Add an API balance</span></div>
-            <div class="ob-list">${apiRows}</div>
-          </div>` : ""}
-        ${hubAccountCard}
-        ${obFootActions}
+        ${status ? `<div class="h11-status-line ${ss.error ? "err" : ""}" id="obScanStatus">${esc(status)}</div>` : ""}
+        <div class="ob-list">${tools.map(onboardingToolRowHtml).join("")}</div>
+      </div>`
+    : status ? `<div class="h11-status-line ${ss.error ? "err" : ""}" id="obScanStatus">${esc(status)}</div>` : "";
+  const asks = view === "setup" && onboardingUnanswered(scan).length > 0;
+  const consentHtml = asks ? onboardingQuestionHtml(scan) : consent.length
+    ? `<div class="ob-group"><div class="ob-label"><span tabindex="-1" data-ob-consent>Read limits with a saved sign-in</span></div>${consent.map(info => h11ConsentSwitchHtml(info, "ob")).join("")}</div>`
+    : "";
+
+  if (view === "waiting") {
+    const connect = tools.length && !tools.some(t => t.active);
+    return `
+      <div class="ob" data-ob-view="waiting">
+        ${onboardingHeroHtml(connect ? "No tool is connected yet" : "You\u2019re all set", note, connect ? "search" : "check")}
+        ${found}
+        ${onboardingSampleButtonHtml() ? `<div class="ob-choices">${onboardingSampleButtonHtml()}</div>` : ""}
+        ${consentHtml}
+        ${onboardingPlanCardsHtml(scan)}
+        ${onboardingExtrasHtml(scan)}
       </div>`;
   }
-
+  const count = tools.length;
   return `
-    <div class="ob">
-      ${hero}
-      ${tools.length ? `
-        <div class="ob-group">
-          <div class="ob-label"><span>Found on this computer</span><span class="ob-count">${found} detected</span></div>
-          ${connectAllBar}
-          <div class="ob-list">${toolRows}</div>
-          ${moreToolsHtml}
+    <div class="ob" data-ob-view="setup">
+      ${onboardingHeroHtml(
+        count ? `${count} AI ${count === 1 ? "tool" : "tools"} found on this PC` : "Your account is connected",
+        count ? onboardingReadingText(tools, scan) : "",
+        "check"
+      )}
+      ${found}
+      ${consentHtml}
+      ${apiHas("complete_onboarding") ? `
+        <div class="ob-done">
+          <p class="ob-note" id="obDoneNote">${esc([reportHasTools() ? "Your usage is in. Select Done to see it." : note,
+            asks ? "What you have not turned on above stays off." : ""].filter(Boolean).join(" "))}</p>
+          <button class="btn-primary" type="button" data-ob-complete aria-describedby="obDoneNote" aria-disabled="${!!ss.completeBusy}">${ss.completeBusy ? "Saving…" : "Done"}</button>
         </div>` : ""}
-      ${plansHtml}
-      ${apis.length ? `
-        <div class="ob-group">
-          <div class="ob-label"><span>Add an API balance</span></div>
-          <div class="ob-list">${apiRows}</div>
-        </div>` : ""}
-      <div class="ob-foot">${hub}</div>
+      ${onboardingPlanCardsHtml(scan)}
+      ${onboardingExtrasHtml(scan)}
     </div>`;
 }
 
@@ -9695,8 +9966,6 @@ function rebuildOnboarding(opts = {}) {
     return;
   }
   ob.pendingRebuild = false;
-  const existingMore = list.querySelector(".ob-more-tools");
-  if (existingMore) ob.moreOpen = !!existingMore.open;
   const active = document.activeElement;
   let refocus = null;
   let activeSelStart = null;
@@ -9706,14 +9975,18 @@ function rebuildOnboarding(opts = {}) {
     else if (active.dataset.obConnect) refocus = `[data-ob-connect="${CSS.escape(active.dataset.obConnect)}"]`;
     else if (active.dataset.obConnectSource) refocus = `[data-ob-connect-source="${CSS.escape(active.dataset.obConnectSource)}"]`;
     else if (active.dataset.obConnectAll !== undefined) refocus = "[data-ob-connect-all]";
-    else if (active.dataset.obMoreSummary !== undefined) refocus = '[data-ob-more-summary="1"]';
+    else if (active.dataset.obMoreSummary) refocus = `[data-ob-more-summary="${active.dataset.obMoreSummary}"]`;
     else if (active.dataset.obPlanPrice) refocus = `[data-ob-plan-price="${CSS.escape(active.dataset.obPlanPrice)}"]`;
     else if (active.dataset.obPlanConfirm) refocus = `[data-ob-plan-confirm="${CSS.escape(active.dataset.obPlanConfirm)}"]`;
     else if (active.dataset.obPlanDismiss) refocus = `[data-ob-plan-dismiss="${CSS.escape(active.dataset.obPlanDismiss)}"]`;
     else if (active.dataset.consentKey) refocus = `[data-consent-key="${CSS.escape(active.dataset.consentKey)}"]`;
+    else if (active.dataset.obAnswer) refocus = `[data-ob-answer="${active.dataset.obAnswer}"], [data-ob-consent]`;
+    else if (active.dataset.obConsent !== undefined) refocus = "[data-ob-consent], [data-ob-answer]";
     else if (active.dataset.obScan !== undefined) refocus = "[data-ob-scan]";
     else if (active.dataset.obComplete !== undefined) refocus = "[data-ob-complete]";
-    else if (active.dataset.obDefer !== undefined) refocus = "[data-ob-defer]";
+    else if (active.dataset.obRetry !== undefined) refocus = "[data-ob-retry]";
+    else if (active.dataset.obFolder !== undefined) refocus = "[data-ob-folder]";
+    else if (active.dataset.do) refocus = `[data-do="${CSS.escape(active.dataset.do)}"]`;
     else if (active.dataset.obHub !== undefined) refocus = "[data-ob-hub]";
     else if (active.id) refocus = "#" + CSS.escape(active.id);
     try {
@@ -9755,7 +10028,13 @@ function rebuildOnboarding(opts = {}) {
   if (ob.status !== "ready" && ob.status !== "failed" && !ob.data && !ob.fetching && list.querySelector(".h5-ob-account")) {
     return;
   }
-  list.innerHTML = ob.status === "failed" ? onboardingFallbackHtml() : onboardingHtml();
+  // Someone who is setting up keeps this screen, also when their first usage arrives meanwhile.
+  if (ob.data && ob.data.setupCompleted === false && !ob.seenUsage && onboardingView() === "setup") {
+    ob.pinned = true;
+    state.setupOpen = false;
+  }
+  const hadFocus = list.contains(active);
+  list.innerHTML = onboardingHtml();
   if (savedAccountInputs.size > 0) {
     for (const [id, snap] of savedAccountInputs.entries()) {
       const nextEl = list.querySelector("#" + CSS.escape(id));
@@ -9770,16 +10049,17 @@ function rebuildOnboarding(opts = {}) {
   }
   ob.renderedSig = ob.sig;
   ob.renderedStatus = ob.status;
+  ob.renderedUsage = reportHasTools();
   const obAcct = list.querySelector(".h5-ob-account");
   if (obAcct) h5SyncSegThumbs(obAcct, false);
-  const nextMore = list.querySelector(".ob-more-tools");
-  if (nextMore) {
-    nextMore.addEventListener("toggle", () => {
-      ob.moreOpen = !!nextMore.open;
+  list.querySelectorAll("[data-ob-more]").forEach(more => {
+    more.addEventListener("toggle", () => {
+      ob.open[more.dataset.obMore] = more.open;
+      if (more.open && more.dataset.obMore === "sync") h5SyncSegThumbs(more, false);
     });
-  }
-  if (refocus) {
-    const el = list.querySelector(refocus);
+  });
+  if (hadFocus) {
+    const el = (refocus && list.querySelector(refocus)) || list.querySelector(".ob-title");
     if (el && !el.disabled) {
       el.focus();
       if (el.classList.contains("ob-key")) {
@@ -9791,9 +10071,43 @@ function rebuildOnboarding(opts = {}) {
   }
 }
 
+async function retryOnboarding() {
+  if (state.onboarding.fetching) return;
+  const pending = loadOnboarding({ force: true });
+  rebuildOnboarding({ force: true });
+  await pending;
+  rebuildOnboarding({ force: true });
+  announce(state.onboarding.loadError || "Your tools were checked.");
+}
+
+/* The app's own sample data, in a second window. This window and its database stay as they are. */
+async function openSampleData() {
+  const ob = state.onboarding;
+  if (ob.sampleBusy || !apiHas("open_sample_data")) return;
+  ob.sampleBusy = true;
+  showToast("Opening a window with sample data…");
+  let res = null;
+  try { res = await window.pywebview.api.open_sample_data(); } catch (err) { res = null; }
+  ob.sampleBusy = false;
+  const said = !res?.ok ? res?.error || "Could not open the sample data window. Try again."
+    : res.alreadyOpen ? "The sample data window is already open." : "Sample data opened in its own window.";
+  showToast(said);
+  announce(said);
+}
+
+const logsButtonHtml = () => apiHas("open_logs_folder")
+  ? '<button class="btn-secondary recovery-btn" type="button" data-do="logs">Open logs folder</button>' : "";
+
+async function openLogsFolder() {
+  let res = null;
+  try { res = await window.pywebview.api.open_logs_folder(); } catch (err) { res = null; }
+  if (!res?.ok) showToast(res?.error || "Could not open the logs folder.");
+}
+
 function toggleOnboardingSource(source) {
   const ob = state.onboarding;
   ob.expanded = ob.expanded === source ? null : source;
+  ob.open.api = true;
   ob.error = "";
   ob.draft = { source: "", value: "" };
   rebuildOnboarding({ force: true });
@@ -9825,7 +10139,7 @@ async function connectOnboardingSource(source) {
   try {
     res = await window.pywebview.api.connect_source(source, true, key, entry.revision ?? 0);
   } catch (err) {
-    res = { ok: false, error: "Could not reach BURNRATE to test that key." };
+    res = { ok: false, error: "The background service did not answer. Try again in a few seconds." };
   }
   ob.busy = false;
   if (res && res.ok) {
@@ -9836,9 +10150,9 @@ async function connectOnboardingSource(source) {
     showToast(`${entry.name || "Source"} connected`);
     announce(`${entry.name || "Source"} connected`);
     await loadUsage(true);
-    if (!state.report || !getNormalizedProviders(state.report).length) {
+    if (setupShown()) {
       if (ob.fetching || ob.status !== "ready") await loadOnboarding();
-      if ((!state.report || !getNormalizedProviders(state.report).length) && (ob.status === "ready" || ob.status === "failed")) {
+      if (setupShown() && (ob.status === "ready" || ob.status === "failed")) {
         rebuildOnboarding({ force: true });
       }
     }
@@ -9886,7 +10200,7 @@ async function connectAllDetectedTools() {
     }
   } finally {
     ob.connectAllBusy = false;
-    if ((!state.report || !getNormalizedProviders(state.report).length) && (ob.status === "ready" || ob.status === "failed")) {
+    if (setupShown() && (ob.status === "ready" || ob.status === "failed")) {
       rebuildOnboarding({ force: true });
     }
   }
@@ -9966,7 +10280,7 @@ async function connectDetectedLocalTool(source) {
     }
   } finally {
     ob.connectingSource = "";
-    if ((!state.report || !getNormalizedProviders(state.report).length) && (ob.status === "ready" || ob.status === "failed")) {
+    if (setupShown() && (ob.status === "ready" || ob.status === "failed")) {
       rebuildOnboarding({ force: true });
     }
   }
@@ -10026,7 +10340,7 @@ async function confirmOnboardingPlan(laneKey) {
     }
   } finally {
     ob.planBusyKey = "";
-    if ((!state.report || !getNormalizedProviders(state.report).length) && (ob.status === "ready" || ob.status === "failed")) {
+    if (setupShown() && (ob.status === "ready" || ob.status === "failed")) {
       rebuildOnboarding({ force: true });
     }
   }
@@ -10069,8 +10383,11 @@ function bindOnboarding() {
     const planDismiss = e.target.closest("[data-ob-plan-dismiss]");
     if (planDismiss) { releasePointerBeforeAction(); dismissOnboardingPlan(planDismiss.dataset.obPlanDismiss); return; }
     if (e.target.closest("[data-ob-scan]")) { releasePointerBeforeAction(); h11RunSetupScan(); return; }
+    const answer = e.target.closest("[data-ob-answer]");
+    if (answer) { releasePointerBeforeAction(); answerOnboardingQuestion(answer.dataset.obAnswer === "on"); return; }
     if (e.target.closest("[data-ob-complete]")) { releasePointerBeforeAction(); h11CompleteOnboarding(); return; }
-    if (e.target.closest("[data-ob-defer]")) { releasePointerBeforeAction(); h11DeferOnboarding(); return; }
+    if (e.target.closest("[data-ob-retry]")) { releasePointerBeforeAction(); retryOnboarding(); return; }
+    if (e.target.closest("[data-ob-folder]")) { releasePointerBeforeAction(); openSettings("sources"); return; }
     if (e.target.closest("[data-ob-hub]")) openSettings("computers");
   });
   const markAccountFieldDirty = (target) => {
@@ -10086,8 +10403,7 @@ function bindOnboarding() {
   const flushPendingRebuildIfSafe = () => {
     if (!state.onboarding.pendingRebuild) return;
     if (onboardingAccountFormActive()) return;
-    const stillEmpty = !state.report || !getNormalizedProviders(state.report).length;
-    if (stillEmpty) rebuildOnboarding();
+    if (setupShown()) rebuildOnboarding();
     else state.onboarding.pendingRebuild = false;
   };
   const markPointerInOnboarding = (e) => {
@@ -10452,7 +10768,8 @@ function showUsageFailure(res) {
     });
     document.getElementById("h9DetailStatus").append(retry);
   }
-  showToast(res?.error || fallback);
+  // On a first start the banner and the screen below it already say so.
+  if (state.report) showToast(res?.error || fallback);
   paintStatus("Unavailable", true);
   if (state.report && state.report.scope !== "unavailable") {
     // The last figures stay up, so say how old they are now.
@@ -10473,16 +10790,16 @@ function showFirstLoadFailure(code = "") {
   document.getElementById("heroTokensContext").textContent = "";
   const list = document.getElementById("providerList");
   if (list.querySelector(".limits-skel")) {
-    list.innerHTML = '<p class="results-empty">Your providers appear here once usage loads.</p>';
+    list.replaceChildren();
     list._limitsMarkup = null;
   }
   const heroMeta = document.getElementById("heroMeta");
-  // Overview is the first screen, so it carries the way out; Spend repeats the reason.
+  // The banner on every page has the reason, and Restart when the service is down.
   const stopped = code === "APP-901";
-  heroMeta.textContent = stopped ? "Local tracker stopped responding." : "Press refresh to try again";
+  heroMeta.textContent = stopped ? "The background service is not running." : "Press refresh to try again";
   sayOverview("Usage could not be loaded", stopped
-    ? 'Local tracker stopped responding. <button class="btn-secondary recovery-btn" id="firstLoadRestartBtn" type="button" data-recovery-action="restart_service">Restart service</button>'
-    : "Press refresh to try again.");
+    ? "Usage that was already recorded is safe. It shows here again once the service runs."
+    : `<button class="btn-secondary recovery-btn" type="button" data-do="reload">Try again</button> ${logsButtonHtml()}`);
 }
 
 let usageRequest = 0;
@@ -10695,7 +11012,7 @@ async function loadUsage(restart = false, opts = {}) {
           showReportChange("failed");
           if (state.h9View === "detail") closeH9Detail(false);
           clearUpgradeState();
-          showLoadError({ error: res.report.warning || "This computer is unavailable until the hub reconnects." }, "Usage unavailable");
+          showLoadError({ error: res.report.warning || "This computer's usage is unavailable until your sync server is back." }, "Usage unavailable");
           paintStatus("Offline", true);
           return;
         }
@@ -11116,7 +11433,7 @@ function updatesHtml() {
   const showLastErr = !!(u.lastError && chk.status === "idle");
   if (chk.error || showLastErr) body += `<div class="setting-note err" role="alert">${esc(chk.error || u.lastError)}</div>`;
   if (chk.status === "restarting") {
-    body += `<div class="setting-note" role="status">Restarting BURNRATE to finish the update\u2026</div>`;
+    body += `<div class="setting-note" role="status">Restarting myBurnRate to finish the update\u2026</div>`;
   } else if (info && info.available) {
     const notes = String(info.notes || "").trim();
     body += `
@@ -11128,7 +11445,7 @@ function updatesHtml() {
       </div>
       ${notes ? `<div class="setting-note">${esc(notes.length > 280 ? notes.slice(0, 277) + "\u2026" : notes)}</div>` : ""}`;
   } else if (chk.status === "done" && !chk.error) {
-    body += `<div class="setting-note" role="status">You&#8217;re up to date.</div>`;
+    body += `<div class="setting-note" role="status">${info && info.turnedOff ? "Update checks are turned off on this computer." : "You&#8217;re up to date."}</div>`;
   }
   if (kind === "source") {
     body += `<div class="setting-note">This copy updates through pip or git.</div>`;
@@ -11275,7 +11592,7 @@ function planSettingsHtml() {
   }
   return `${status}${editor ? planEditorHtml(editor, data, saving) : `
     <div class="wf-card"><div class="card-header">
-      <span class="card-title">${data.authority === "local" ? "Plans on this computer" : "Plans on your hub"}</span>
+      <span class="card-title">${data.authority === "local" ? "Plans on this computer" : "Plans on your sync server"}</span>
       <button class="btn-secondary" id="addPlanBtn" type="button" data-plan-action="add">Add plan</button>
     </div>${rows.join("") || '<div class="plan-settings-row source-meta">No active or scheduled plans.</div>'}</div>
     ${endedRows.length ? `<details class="wf-card plan-settings-row" id="endedPlans"><summary>Ended plans</summary>${endedRows.join("")}</details>` : ""}
@@ -11473,7 +11790,7 @@ function paintSettingsBody() {
         </div>
       </div>
       ${(() => { const gv = glassSwitchView(); return switchRow("sw_glass", "Glass window", gv.desc, gv.on, "toggleGlassWindow", gv.disabled); })()}
-      ${switchRow("sw_topmost", "Keep window on top", "Pin BURNRATE above your editor and terminal windows", state.topmost, "toggleTopmost")}
+      ${switchRow("sw_topmost", "Keep window on top", "Pin myBurnRate above your editor and terminal windows", state.topmost, "toggleTopmost")}
       ${switchRow("sw_autofade", "Transparent when not hovered", autoFadeDesc(), state.autoFade, "toggleAutoFade")}
       <div class="cloud-drawer ${state.autoFade ? "open" : ""}" id="idleOpacityDrawer">
         <div class="cloud-drawer-inner">
@@ -11487,15 +11804,15 @@ function paintSettingsBody() {
           </div>
         </div>
       </div>
-      ${showTray ? switchRow("sw_tray", "Keep running in the tray when closed", "Closing the window keeps BURNRATE running instead of quitting", state.closeToTray, "toggleCloseToTray") : ""}
+      ${showTray ? switchRow("sw_tray", "Keep running in the tray when closed", "Closing the window keeps myBurnRate running instead of quitting", state.closeToTray, "toggleCloseToTray") : ""}
       ${showTray && apiHas("set_close_to_tab") ? `
         <div class="cloud-drawer ${state.closeToTray ? "open" : ""}" id="closeToTabDrawer">
           <div class="cloud-drawer-inner">
-            ${switchRow("sw_close_to_tab", "Keep desktop pill visible when closed", "Closing the taskbar icon shrinks BURNRATE to the floating desktop pill", state.closeToTab, "toggleCloseToTab")}
+            ${switchRow("sw_close_to_tab", "Keep desktop pill visible when closed", "Closing the taskbar icon shrinks myBurnRate to the floating desktop pill", state.closeToTab, "toggleCloseToTab")}
           </div>
         </div>
       ` : ""}
-      ${apiHas("set_hide_from_taskbar") ? switchRow("sw_hide_taskbar", "Hide full window from Windows taskbar", "Keep BURNRATE on your desktop without a taskbar icon", state.hideFromTaskbar, "toggleHideFromTaskbar") : ""}
+      ${apiHas("set_hide_from_taskbar") ? switchRow("sw_hide_taskbar", "Hide full window from Windows taskbar", "Keep myBurnRate on your desktop without a taskbar icon", state.hideFromTaskbar, "toggleHideFromTaskbar") : ""}
       ${showAlerts ? switchRow("sw_alerts", "Low-quota notifications", "Warn when a plan or balance is about to run out", h11NotificationView().master, "toggleLowQuotaAlerts") : ""}
       ${showAlerts ? `<div id="alertSyncWarning" ${state.notifications.servicePending ? "" : "hidden"}><div class="h11-card-block">
         <div class="h11-status-line err" role="alert">The notification service may have different settings. Retry to apply this switch to both plan alerts.</div>
@@ -11531,8 +11848,8 @@ function paintSettingsBody() {
       ${showQuit ? `
         <div class="toggle-row">
           <div>
-            <div class="source-name">Quit BURNRATE</div>
-            <div class="source-meta">Exit completely, including the tray icon</div>
+            <div class="source-name">Quit myBurnRate</div>
+            <div class="source-meta">Close the window and the tray icon. Usage and alerts keep running in the background.</div>
           </div>
           <button class="btn-danger-quiet" id="quitBtn" type="button" onclick="quitApp()">Quit</button>
         </div>
@@ -11541,8 +11858,8 @@ function paintSettingsBody() {
     <div class="wf-card" id="generalTrayNote" style="padding:7px 12px;font-size:12px;color:var(--ink-secondary);line-height:1.4">
       ${state.trayAvailable && state.closeToTray
         ? (state.closeToTab
-          ? "Closing this window removes the taskbar icon, keeps BURNRATE in the tray, and leaves the floating pill on your desktop. Use Quit to exit."
-          : "Closing this window keeps BURNRATE in the tray. Background collection and live quota polling continue automatically; use Quit to exit.")
+          ? "Closing this window removes the taskbar icon, keeps myBurnRate in the tray, and leaves the floating pill on your desktop. Use Quit to exit."
+          : "Closing this window keeps myBurnRate in the tray. Background collection and live quota polling continue automatically; use Quit to exit.")
         : "Background collection and live quota polling continue automatically when you close this window."}
     </div>
     ${apiHas("get_notification_settings") ? `<div id="h11NotificationsSlot">${h11NotificationsCardHtml()}</div>` : ""}
@@ -11602,8 +11919,8 @@ function patchGeneralSettingsInPlace() {
   if (note) {
     note.textContent = state.trayAvailable && state.closeToTray
       ? (state.closeToTab
-        ? "Closing this window removes the taskbar icon, keeps BURNRATE in the tray, and leaves the floating pill on your desktop. Use Quit to exit."
-        : "Closing this window keeps BURNRATE in the tray. Background collection and live quota polling continue automatically; use Quit to exit.")
+        ? "Closing this window removes the taskbar icon, keeps myBurnRate in the tray, and leaves the floating pill on your desktop. Use Quit to exit."
+        : "Closing this window keeps myBurnRate in the tray. Background collection and live quota polling continue automatically; use Quit to exit.")
       : "Background collection and live quota polling continue automatically when you close this window.";
   }
 
@@ -11682,7 +11999,7 @@ function renderApiConnectionRow(c) {
         ${logoHtml(c.source, "source-logo")}
         <div class="source-info">
           <div class="source-name">${esc(c.name)}</div>
-          <div class="source-meta">${esc(c.detail || c.location || c.capabilityNote || "API telemetry")}</div>
+          <div class="source-meta">${esc(c.detail || c.location || c.capabilityNote || onboardingApiMeta(c.source))}</div>
         </div>
         <span class="state-badge ${badgeCls}">${esc(label)}</span>
         ${!state.demo && c.kind !== "external" ? `
@@ -11738,7 +12055,7 @@ function renderProfileEditor(c, p, isSub) {
           <div>
             ${canRemove ? `<button class="btn-danger-quiet" type="button" data-source="${esc(c.source)}" data-profile="${esc(p.key)}" data-revision="${rev}" onclick="removeProfile(this.dataset.source, this.dataset.profile, Number(this.dataset.revision))">${removeLabel}</button>` : ""}
           </div>
-          <button class="btn-primary" type="submit">Test &amp; connect</button>
+          <button class="btn-primary" type="submit">Check and use this folder</button>
         </div>
       </form>
       ${p.state !== "not_found" ? `
@@ -11778,9 +12095,9 @@ function renderProfileRow(c, p, profileByKey, isSub) {
       const target = profileByKey.get(p.sharesLimitsWith);
       metaParts.push("Shares limits with " + (target ? target.name : p.sharesLimitsWith));
     }
-    if (st === "externally_managed") metaParts.push("Managed externally");
+    if (st === "externally_managed") metaParts.push("Set up outside myBurnRate");
   }
-  const metaText = metaParts.join(" · ") || c.detail || "Local telemetry";
+  const metaText = metaParts.join(" · ") || c.detail || "Reads this tool's local files";
   const titleText = isSub ? (p.name || p.key) : c.name;
   const subNameTag = !isSub && p.name && p.name !== "Default" && p.name !== c.name ? ` · ${p.name}` : "";
   const btnText = editing ? "Cancel" : (isMissing && !isSub ? "Choose folder" : "Configure");
@@ -11795,7 +12112,7 @@ function renderProfileRow(c, p, profileByKey, isSub) {
         <span class="state-badge ${badgeCls}">${esc(badgeText)}</span>
         ${canConfigure ? `
           <button class="btn-secondary" id="cfg_${esc(edKey)}" type="button"
-            aria-expanded="${editing}" aria-label="${editing ? "Cancel editing" : "Configure"} ${esc(titleText)}"
+            aria-expanded="${editing}" aria-label="${btnText} · ${esc(titleText)}"
             data-source="${esc(c.source)}" data-profile="${esc(p.key)}"
             onclick="toggleSourceEdit(this.dataset.source, this.dataset.profile)">
             ${btnText}
@@ -12232,7 +12549,7 @@ function h5ErrorGuidance(code) {
   if (c === "AUTH-101") return "Check them and try again.";
   if (c === "AUTH-102") return "Wait a moment and try again.";
   if (c === "AUTH-103") return "Switch to Sign in to use that account.";
-  if (c === "AUTH-104") return "Switch to Create account on a new hub.";
+  if (c === "AUTH-104") return "Switch to Create account on a new sync server.";
   if (c === "AUTH-105") return "Pick a longer password and try again.";
   if (c === "AUTH-106") return "Check the email address and try again.";
   if (c === "AUTH-107") return "Sign in again to continue.";
@@ -12262,8 +12579,8 @@ function h5NormalizeErr(res, fallbackMsg) {
 function h5SignOutHubNotToldErr() {
   return {
     code: "NET-001",
-    message: "Signed out on this computer, but your hub couldn't be reached.",
-    guidance: "Your hub still trusts this computer. It will be told when you next sign in here, or you can remove this computer from another one.",
+    message: "Signed out on this computer, but your sync server couldn't be reached.",
+    guidance: "The server still trusts this computer. It will be told when you next sign in here, or you can remove this computer from another one.",
   };
 }
 
@@ -12372,8 +12689,8 @@ function h5AccountContextData() {
     || ""
   ).trim();
   const syncErrMap = {
-    hub_unreachable: "Could not reach the hub",
-    hub_rejected: "Hub rejected this computer's sync credential",
+    hub_unreachable: "Could not reach the sync server",
+    hub_rejected: "This computer was signed out of sync",
     sync_failed: "Sync failed",
   };
   const syncCodeMap = {
@@ -12464,6 +12781,18 @@ function h5MachinesListHtml(machines, currentMachineId, canRemove, noAnim = fals
   </div>`;
 }
 
+/* myBurnRate Cloud is offered only where it exists: its address was set for this app, or an account is in use here. */
+function h5CloudOffered() {
+  return apiHas("cloud_login") && [state.settingsData, state.onboarding?.data].some(data =>
+    data && (data.cloudAvailable || data.hubMode === "cloud" || data.setup?.spokeConfig?.hubMode === "cloud"));
+}
+
+const syncServerName = () => h5IsCloudMode() ? "myBurnRate Cloud" : "your sync server";
+
+const h5SignedOutHint = isCloud => isCloud
+  ? "Everything stays local by default. Sign in optionally to sync usage across your computers."
+  : "To see usage from several computers together, run your own sync server and sign in to it here. Without one, everything stays on this computer.";
+
 function h5IsCloudMode(context = "settings") {
   const sData = state.settingsData || {};
   const obData = (state.onboarding && state.onboarding.data) || {};
@@ -12475,6 +12804,7 @@ function h5IsCloudMode(context = "settings") {
       || (obData.setup && obData.setup.spokeConfig && obData.setup.spokeConfig.hubMode);
     return mode === "cloud";
   }
+  if (!h5CloudOffered()) return false;
   if (state.cloudTarget === "cloud") return true;
   if (state.cloudTarget === "self_hosted") return false;
   const detected = sData.hubMode
@@ -12482,7 +12812,7 @@ function h5IsCloudMode(context = "settings") {
     || (sData.setup && sData.setup.spokeConfig && sData.setup.spokeConfig.hubMode)
     || (obData.setup && obData.setup.spokeConfig && obData.setup.spokeConfig.hubMode)
     || "cloud";
-  return detected === "cloud" && apiHas("cloud_login");
+  return detected === "cloud";
 }
 
 function h5SyncSegThumbs(root, animate = true) {
@@ -12663,8 +12993,8 @@ function h5SignedOutStageHtml(ctx) {
 
   return `
     <form class="h5-form hub-form cloud-stage" autocomplete="off" novalidate data-hub-account-ctx="${esc(ctx)}">
-      ${!isCloud && !hubHost && state.cloudTarget === "self_hosted" ? `<div class="h5-field">
-        <label for="${prefix}customHubUrlInput">Self-hosted hub address</label>
+      ${!isCloud && !hubHost ? `<div class="h5-field">
+        <label for="${prefix}customHubUrlInput">Sync server address</label>
         <input class="text-input" id="${prefix}customHubUrlInput" type="url" autocomplete="off" spellcheck="false" placeholder="hub.example.com" value="${esc(state.customHubUrl || "")}" oninput="state.customHubUrl=this.value"/>
       </div>` : ""}
       ${isCloud && mode === "pair" ? `
@@ -12704,8 +13034,8 @@ function h5SignedOutStageHtml(ctx) {
           <input class="text-input" id="${idPass}" type="password" autocomplete="new-password" placeholder="At least 12 characters" value="${esc(state.accountDraft.password || "")}" oninput="h5UpdateDraft('password', this.value)"/>
         </div>
         ${!isCloud && mode === "register" ? `<div class="h5-field">
-          <label for="${idSetup}">Hub setup token</label>
-          <input class="text-input" id="${idSetup}" type="password" autocomplete="off"/>
+          <label for="${idSetup}">Setup token</label>
+          <input class="text-input" id="${idSetup}" type="password" autocomplete="off" placeholder="From your sync server's installation"/>
         </div>` : ""}
         ${!(isCloud && mode === "register") ? `<div class="h5-field">
           <label for="${idComp}">This computer's name</label>
@@ -12719,7 +13049,7 @@ function h5SignedOutStageHtml(ctx) {
         </div>
       `)}
     </form>
-    ${!isCloud ? '<div class="h5-hint">Forgot your password? It can be reset on the hub server.</div>' : ""}`;
+    ${!isCloud ? '<div class="h5-hint">Forgot your password? It can be reset on the sync server itself.</div>' : ""}`;
 }
 
 function h5HubAccountHtml(context = "settings") {
@@ -12750,7 +13080,7 @@ function h5HubAccountHtml(context = "settings") {
     const pairOpen = !!(state.cloudPairCodeIssued && state.cloudPairCodeIssued.code);
     return `
       <div class="h5-head" data-cloud-signed-in="1">
-        <span class="card-title">${isCloud ? "myBurnRate Cloud" : "Hub account"}</span>
+        <span class="card-title">${isCloud ? "myBurnRate Cloud" : "Sync account"}</span>
         <span class="state-badge ${badgeCls}">${badgeLabel}</span>
       </div>
       <div class="h5-hint" data-cloud-slot="email">Signed in as ${esc(info.email || "account owner")}</div>
@@ -12759,7 +13089,7 @@ function h5HubAccountHtml(context = "settings") {
       <div data-cloud-slot="err">${errBanner}</div>
       ${showEmailMigrate ? `
         <form autocomplete="off" novalidate onsubmit="event.preventDefault();submitAccountEmail()" class="h5-pw-form">
-          <div class="h5-hint">Add an email address to your hub account so password resets work cleanly.</div>
+          <div class="h5-hint">Add an email address to your account so a password reset can reach you.</div>
           <input class="text-input" id="migrateEmailInput" type="email" autocomplete="off" spellcheck="false" placeholder="Email address"/>
           <input class="text-input" id="migrateEmailPassword" type="password" autocomplete="current-password" placeholder="Confirm current password"/>
           <div class="h5-actions">
@@ -12792,26 +13122,26 @@ function h5HubAccountHtml(context = "settings") {
 
   const inReset = isCloud && state.cloudResetOpen;
   const authBusy = !!(state.accountBusy || state.cloudResetBusy);
-  const targetToggleHtml = apiHas("cloud_login") ? `
+  const targetToggleHtml = h5CloudOffered() ? `
     <div class="h5-seg" data-seg-group="server" role="tablist" aria-label="Sync server" ${inReset ? "hidden" : ""}>
       <span class="h5-seg-thumb" aria-hidden="true"></span>
       <button class="h5-seg-btn ${isCloud ? "on" : ""}" id="${prefix}targetCloud" type="button" onclick="setCloudTarget('cloud')" ${authBusy ? "disabled" : ""}>myBurnRate Cloud</button>
-      <button class="h5-seg-btn ${!isCloud ? "on" : ""}" id="${prefix}targetSelfHosted" type="button" onclick="setCloudTarget('self_hosted')" ${authBusy ? "disabled" : ""}>Self-hosted hub</button>
+      <button class="h5-seg-btn ${!isCloud ? "on" : ""}" id="${prefix}targetSelfHosted" type="button" onclick="setCloudTarget('self_hosted')" ${authBusy ? "disabled" : ""}>Your own server</button>
     </div>` : "";
 
   return `
     <div class="h5-head" data-cloud-signed-in="0" data-cloud-ctx="${esc(ctx)}">
-      <span class="card-title" data-cloud-slot="title">${inReset ? "Reset cloud password" : (isCloud ? "myBurnRate Cloud" : "Hub account")}</span>
+      <span class="card-title" data-cloud-slot="title">${inReset ? "Reset cloud password" : (isCloud ? "myBurnRate Cloud" : "Sync account")}</span>
       <span class="state-badge" data-cloud-slot="badge">${inReset ? "Cloud" : "Not signed in"}</span>
     </div>
-    <div class="h5-hint" data-cloud-slot="sub" ${inReset || state.accountError ? "hidden" : ""}>Everything stays local by default. Sign in optionally to sync usage across your computers.</div>
+    <div class="h5-hint" data-cloud-slot="sub" ${inReset || state.accountError ? "hidden" : ""}>${h5SignedOutHint(isCloud)}</div>
     ${targetToggleHtml}
-    <div class="h5-hint" data-cloud-slot="hubhost" ${!isCloud && hubHost && !inReset ? "" : "hidden"}>${hubHost ? `Hub ${esc(hubHost)}` : ""}</div>
+    <div class="h5-hint" data-cloud-slot="hubhost" ${!isCloud && hubHost && !inReset ? "" : "hidden"}>${hubHost ? `Sync server ${esc(hubHost)}` : ""}</div>
     <div class="h5-seg" data-seg-group="mode" role="tablist" aria-label="Account mode" ${inReset ? "hidden" : ""}>
       <span class="h5-seg-thumb" aria-hidden="true"></span>
       <button class="h5-seg-btn ${mode === "login" ? "on" : ""}" id="${prefix}authMode_login" type="button" role="tab" aria-selected="${mode === "login"}" onclick="setAccountAuthMode('login')" ${authBusy ? "disabled" : ""}>Sign in</button>
       <button class="h5-seg-btn ${mode === "register" ? "on" : ""}" id="${prefix}authMode_register" type="button" role="tab" aria-selected="${mode === "register"}" onclick="setAccountAuthMode('register')" ${authBusy ? "disabled" : ""}>Create account</button>
-      ${apiHas("cloud_login") ? `<button class="h5-seg-btn ${mode === "pair" ? "on" : ""}" id="${prefix}authMode_pair" type="button" role="tab" aria-selected="${mode === "pair"}" ${isCloud ? "" : "hidden"} onclick="setAccountAuthMode('pair')" ${authBusy ? "disabled" : ""}>Pair with code</button>` : ""}
+      ${h5CloudOffered() ? `<button class="h5-seg-btn ${mode === "pair" ? "on" : ""}" id="${prefix}authMode_pair" type="button" role="tab" aria-selected="${mode === "pair"}" ${isCloud ? "" : "hidden"} onclick="setAccountAuthMode('pair')" ${authBusy ? "disabled" : ""}>Pair with code</button>` : ""}
     </div>
     <div data-cloud-slot="err">${!inReset && state.accountError ? h5RenderErrBanner(state.accountError) : ""}</div>
     <div data-cloud-slot="form">${h5SignedOutStageHtml(ctx)}</div>
@@ -12838,9 +13168,12 @@ function h5PatchSignedOutCard(card, { stageChanged = true } = {}) {
   const errEl = card.querySelector('[data-cloud-slot="err"]');
   const formEl = card.querySelector('[data-cloud-slot="form"]');
 
-  if (titleEl) titleEl.textContent = inReset ? "Reset cloud password" : (isCloud ? "myBurnRate Cloud" : "Hub account");
+  if (titleEl) titleEl.textContent = inReset ? "Reset cloud password" : (isCloud ? "myBurnRate Cloud" : "Sync account");
   if (badgeEl) badgeEl.textContent = inReset ? "Cloud" : "Not signed in";
-  if (subEl) subEl.hidden = !!(inReset || state.accountError);
+  if (subEl) {
+    subEl.hidden = !!(inReset || state.accountError);
+    subEl.textContent = h5SignedOutHint(isCloud);
+  }
   if (hostEl) hostEl.hidden = !(!isCloud && hubHost && !inReset);
 
   if (serverSeg) {
@@ -13003,7 +13336,7 @@ function h5RenderAccountSurfaces(opts = {}) {
       renderSettingsBody();
     }
   }
-  if (!state.report || !getNormalizedProviders(state.report).length) {
+  if (setupShown()) {
     const obCard = document.querySelector("#providerList .h5-ob-account");
     if (!full && obCard && h5PatchSignedOutCard(obCard, { stageChanged: opts.stageChanged !== false })) {
       // Patched smoothly in place without wiping onboarding DOM
@@ -13251,7 +13584,7 @@ function h5ClearStaleSyncErrors({ standalone = false } = {}) {
       rep.sync.circuitOpen = false;
       rep.sync.nextRetrySeconds = null;
     }
-    if (rep.warning && /sign in|rejected|until the hub reconnects|could not reach|reconnect your hub/i.test(String(rep.warning))) {
+    if (rep.warning && /sign in|rejected|until the hub reconnects|until your sync server is back|could not reach|reconnect your hub|check your sync server/i.test(String(rep.warning))) {
       rep.warning = "";
     }
   };
@@ -13528,6 +13861,12 @@ window.submitHubAccount = async function(context = "settings") {
   const setupToken = document.getElementById(idSetup)?.value ?? "";
   state.accountDraft = { email, password, computerName };
 
+  if (!isCloud && !customUrl && document.getElementById(prefix + "customHubUrlInput")) {
+    state.accountError = { code: "", message: "Enter your sync server's address first." };
+    h5RenderAccountSurfaces({ stageChanged: false });
+    document.getElementById(prefix + "customHubUrlInput")?.focus();
+    return;
+  }
   if (!email) {
     state.accountError = { code: "AUTH-106", message: "Enter a valid email address." };
     h5RenderAccountSurfaces({ stageChanged: false });
@@ -13779,7 +14118,7 @@ window.h5ConfirmRemoveComputer = async function(id) {
       if (Array.isArray(nextMachines) && state.onboarding && state.onboarding.data) {
         state.onboarding.data = Object.assign({}, state.onboarding.data, { machines: nextMachines });
         state.onboarding.sig = onboardingSig(state.onboarding.data);
-        if (!state.report || !getNormalizedProviders(state.report).length) {
+        if (setupShown()) {
           rebuildOnboarding({ force: true });
         }
       }
@@ -13932,6 +14271,7 @@ function normalizeUpdate(res) {
     notes: res.notes || "",
     pageUrl: res.pageUrl || "",
     canInstall: !!res.canInstall,
+    turnedOff: !!res.turnedOff,
     progress: res.progress && typeof res.progress === "object" ? res.progress : null
   };
 }
@@ -14347,7 +14687,7 @@ function quickPeekHotkeyRowHtml() {
     <div class="toggle-row wrap">
       <div>
         <div class="source-name" id="quickPeekHotkeyLabel">Quick-peek hotkey</div>
-        <div class="source-meta">Show or hide BURNRATE from anywhere with a global shortcut</div>
+        <div class="source-meta">Show or hide myBurnRate from anywhere with a global shortcut</div>
       </div>
       ${buildCpSelectHtml({
         id: "quickPeekHotkeySelect",
@@ -14463,10 +14803,13 @@ window.resetProviderOrder = async function() {
 
 /* H11 settings */
 const H11_METER_BADGES = {
-  ok: ["Meter OK", "ok"],
+  ok: ["Limit OK", "ok"],
   held: ["Old reading", "warn"],
-  unavailable: ["No meter", "danger"],
-  idle: ["Idle", ""]
+  unavailable: ["No limit reading", "warn"],
+  waiting: ["Not turned on", ""],
+  off: ["Turned off", ""],
+  reading: ["Reading now", ""],
+  idle: ["Not used recently", ""]
 };
 const H11_USAGE_BADGES = {
   ok: ["Reading", "ok"],
@@ -14510,19 +14853,22 @@ function h11ConsentSwitchHtml(info, prefix) {
   if (!key) return "";
   const idBase = `${prefix}_consent_${h11SafeId(key)}`;
   const on = !!info.enabled;
+  const detail = [info.waiting ? "Not turned on yet." : "", info.detail].filter(Boolean).join(" ");
   return `
     <div class="h11-consent-row">
       <div class="h11-consent-copy">
         <div class="h11-consent-title" id="${idBase}Label">${esc(info.label || key)}</div>
-        ${info.detail ? `<div class="h11-consent-detail" id="${idBase}Desc">${esc(info.detail)}</div>` : ""}
+        ${detail ? `<div class="h11-consent-detail" id="${idBase}Desc">${esc(detail)}</div>` : ""}
       </div>
-      <button class="switch ${on ? "on" : ""}" id="${idBase}" type="button" role="switch" aria-checked="${on ? "true" : "false"}" aria-labelledby="${idBase}Label" ${info.detail ? `aria-describedby="${idBase}Desc"` : ""} data-consent-key="${esc(key)}" onclick="h11ToggleConsent(this.dataset.consentKey)"></button>
+      <button class="switch ${on ? "on" : ""}" id="${idBase}" type="button" role="switch" aria-checked="${on ? "true" : "false"}" aria-labelledby="${idBase}Label" ${detail ? `aria-describedby="${idBase}Desc"` : ""} data-consent-key="${esc(key)}" onclick="h11ToggleConsent(this.dataset.consentKey)"></button>
     </div>`;
 }
 
 function h11ScanBodyHtml(scan, prefix) {
   if (!scan) return "";
-  const lanes = Array.isArray(scan.lanes) ? scan.lanes : [];
+  // A tool that is not on this PC has no limit to read. It is only named at the end.
+  const lanes = (Array.isArray(scan.lanes) ? scan.lanes : [])
+    .filter(row => row.usage?.state !== "missing" || ["ok", "held"].includes(row.meter?.state));
   const usageOnly = Array.isArray(scan.usageOnly) ? scan.usageOnly : [];
   const notFound = Array.isArray(scan.notFound) ? scan.notFound : [];
   const consentList = h11VisibleConsent(scan);
@@ -14533,7 +14879,7 @@ function h11ScanBodyHtml(scan, prefix) {
     const meter = row.meter || {};
     const usage = row.usage || {};
     const badge = H11_METER_BADGES[meter.state] || [String(meter.state || "Unknown"), ""];
-    const attention = meter.state && meter.state !== "ok" && meter.state !== "idle";
+    const attention = meter.state && !["ok", "idle", "waiting", "off", "reading"].includes(meter.state);
     const consentInfo = row.consent ? consentList.find(item => item.key === row.consent) : null;
     if (consentInfo && consentInfo.key) renderedConsent.add(consentInfo.key);
     return `
@@ -14548,23 +14894,16 @@ function h11ScanBodyHtml(scan, prefix) {
         </div>
         <div class="h11-scan-facts">
           <div class="h11-fact-line"><span class="h11-fact-key">Usage</span><span class="h11-fact-val">${esc(usage.text || "Not checked")}</span></div>
-          <div class="h11-fact-line"><span class="h11-fact-key">Meter</span><span class="h11-fact-val">${esc(meter.text || "No reading")}</span></div>
+          <div class="h11-fact-line"><span class="h11-fact-key">Limit</span><span class="h11-fact-val">${esc(meter.text || "No reading")}</span></div>
           ${meter.detail ? `<div class="h11-health-meta">${esc(meter.detail)}</div>` : ""}
-          ${meter.fix ? `<div class="h11-fix-hint">&rarr; ${esc(meter.fix)}</div>` : ""}
+          ${meter.fix && attention ? `<div class="h11-fix-hint">&rarr; ${esc(meter.fix)}</div>` : ""}
         </div>
         ${consentInfo ? h11ConsentSwitchHtml(consentInfo, prefix) : ""}
       </div>`;
   }).join("");
 
   const extraConsent = consentList.filter(item => item && item.key && !renderedConsent.has(item.key));
-  const extraConsentHtml = extraConsent.map(info => `
-    <div class="h11-consent-row standalone">
-      <div class="h11-consent-copy">
-        <div class="h11-consent-title" id="${prefix}_consent_${h11SafeId(info.key)}Label">${esc(info.label || info.key)}</div>
-        ${info.detail ? `<div class="h11-consent-detail" id="${prefix}_consent_${h11SafeId(info.key)}Desc">${esc(info.detail)}</div>` : ""}
-      </div>
-      <button class="switch ${info.enabled ? "on" : ""}" id="${prefix}_consent_${h11SafeId(info.key)}" type="button" role="switch" aria-checked="${info.enabled ? "true" : "false"}" aria-labelledby="${prefix}_consent_${h11SafeId(info.key)}Label" ${info.detail ? `aria-describedby="${prefix}_consent_${h11SafeId(info.key)}Desc"` : ""} data-consent-key="${esc(info.key)}" onclick="h11ToggleConsent(this.dataset.consentKey)"></button>
-    </div>`).join("");
+  const extraConsentHtml = extraConsent.map(info => h11ConsentSwitchHtml(info, prefix)).join("");
 
   const usageOnlyHtml = usageOnly.map(item => {
     const usage = item.usage || {};
@@ -14586,16 +14925,14 @@ function h11ScanBodyHtml(scan, prefix) {
   const sourceHealthHtml = sources.map(src => {
     const st = String(src.state || "");
     const badge = H11_HEALTH_BADGES[st] || [st.replace(/_/g, " ") || "Unknown", ""];
-    const attemptLine = `Last attempt: ${h11FormatTime(src.lastAttempt)} · Last success: ${h11FormatTime(src.lastSuccess)}`;
-    const detectedNote = st === "detected_without_history" ? "Installed on this computer, waiting for recorded usage." : "";
+    const attemptLine = src.lastSuccess ? `Last read ${h11FormatTime(src.lastSuccess)}` : "Not read yet";
     return `
       <div class="h11-source-health">
         <div class="h11-health-head">
-          <span class="source-name">${esc(src.source)}</span>
+          <span class="source-name">${esc(src.name || src.source)}</span>
           <span class="state-badge ${badge[1]}">${esc(badge[0])}</span>
         </div>
         ${src.path ? `<div class="h11-health-meta">${esc(src.path)}</div>` : ""}
-        ${detectedNote ? `<div class="h11-health-meta">${esc(detectedNote)}</div>` : ""}
         ${src.reason ? `<div class="h11-health-meta">${esc(src.reason)}</div>` : ""}
         ${(Array.isArray(src.standing) ? src.standing : []).map(item => (item && item.summary ? `<div class="h11-health-meta">${esc(item.summary)}</div>` : "")).join("")}
         ${src.nextAction ? `<div class="h11-health-meta">${esc(src.nextAction)}</div>` : ""}
@@ -14606,10 +14943,10 @@ function h11ScanBodyHtml(scan, prefix) {
   return `
     <div class="h11-scan-body">
       ${laneHtml ? `<div class="h11-scan-section">${laneHtml}</div>` : ""}
-      ${extraConsentHtml ? `<div class="h11-scan-section"><div class="h11-section-label">Experimental quota meters</div>${extraConsentHtml}</div>` : ""}
+      ${extraConsentHtml ? `<div class="h11-scan-section"><div class="h11-section-label">Read limits with a saved sign-in</div>${extraConsentHtml}</div>` : ""}
       ${usageOnlyHtml ? `<div class="h11-scan-section"><div class="h11-section-label">Also reading usage from</div>${usageOnlyHtml}</div>` : ""}
-      ${notFound.length ? `<div class="h11-scan-section"><div class="h11-not-found">Not installed on this computer: ${esc(notFound.join(", "))}.</div></div>` : ""}
-      ${sourceHealthHtml ? `<div class="h11-scan-section"><div class="h11-section-label">Source status &amp; history</div>${sourceHealthHtml}</div>` : ""}
+      ${notFound.length ? `<div class="h11-scan-section"><div class="h11-not-found">No usage found on this PC for ${esc(notFound.join(", "))}.</div></div>` : ""}
+      ${sourceHealthHtml ? `<div class="h11-scan-section"><div class="h11-section-label">Last read</div>${sourceHealthHtml}</div>` : ""}
     </div>`;
 }
 
@@ -14626,14 +14963,14 @@ function h11SourcesScanCardHtml() {
       ${(ss.error || ss.progressText) ? `<div class="h11-card-block" style="padding-bottom:4px"><div class="h11-status-line ${ss.error ? "err" : ""}" id="srcScanStatus" role="status">${esc(ss.error || ss.progressText)}</div></div>` : ""}
       ${h11ScanBodyHtml(ss.data, "src")}`;
   } else {
-    inner = '<div class="ob-loading" role="status">No scan results yet.</div>';
+    inner = '<div class="ob-loading" role="status">Not checked yet.</div>';
   }
   return `
     <div class="wf-card" id="h11SourcesScanCard">
       <div class="card-header">
-        <span class="card-title">Tool scan &amp; status</span>
+        <span class="card-title">Tools on this PC</span>
         <div class="h11-card-head-actions">
-          ${apiHas("run_setup_scan") ? `<button class="btn-secondary" id="srcScanBtn" type="button" onclick="h11RunSetupScan()" ${busy ? "disabled" : ""}>${busy ? "Scanning…" : "Recheck"}</button>` : ""}
+          ${apiHas("run_setup_scan") ? `<button class="btn-secondary" id="srcScanBtn" type="button" onclick="h11RunSetupScan()" ${busy ? "disabled" : ""}>${busy ? "Checking…" : "Check again"}</button>` : ""}
         </div>
       </div>
       ${inner}
@@ -14649,8 +14986,8 @@ function h11SyncCardHtml() {
     <div class="wf-card" id="h11SyncCard">
       <div class="toggle-row">
         <div>
-          <div class="source-name">Hub sync</div>
-          <div class="source-meta">Push recent usage and refresh computers in view</div>
+          <div class="source-name">Sync between computers</div>
+          <div class="source-meta">Send this computer's latest usage and get the others'</div>
           ${backoffBadges}
         </div>
         <button class="btn-secondary" id="syncNowBtn" type="button" onclick="h11TriggerSync()" ${st.busy ? "disabled" : ""}>${st.busy ? "Syncing…" : "Sync now"}</button>
@@ -14709,7 +15046,7 @@ function h11DiagnosticsCardHtml() {
       <div class="toggle-row">
         <div>
           <div class="source-name">Diagnostics</div>
-          <div class="source-meta">Copy a redacted report, run a health check &amp; repair, or export a support bundle</div>
+          <div class="source-meta">Check the app and fix what it can without deleting usage. Reports and support files leave out keys and personal details.</div>
         </div>
         <div class="h11-diag-actions">
           ${canHealth ? `<button class="btn-primary" id="settingsHealthRepairBtn" type="button" data-recovery-action="health_repair" ${dh.busy || dh.repairBusy ? "disabled" : ""}>${dh.busy || dh.repairBusy ? "Checking…" : "Run health check &amp; repair"}</button>` : ""}
@@ -14763,14 +15100,13 @@ function h11RenderScanSurfaces(opts = {}) {
       if (!hasDraft) renderSettingsBody();
     }
   }
-  if (!state.report || !getNormalizedProviders(state.report).length) {
+  if (setupShown()) {
     rebuildOnboarding(force ? { force: true } : {});
   }
 }
 
 function h11ScanVisible() {
-  return (state.settingsOpen && state.settingsTab === "sources") ||
-    !state.report || !getNormalizedProviders(state.report).length;
+  return (state.settingsOpen && state.settingsTab === "sources") || setupShown();
 }
 
 function h11StopScanPoll(paused = false) {
@@ -14841,7 +15177,7 @@ async function h11PollSetupProgress(opts = {}) {
   if (request <= ss.appliedPoll) return;
   if (expired()) {
     h11StopScanPoll();
-    ss.progressText = "Could not confirm scan completion. Select Recheck to try again.";
+    ss.progressText = "This check is taking too long. Select Check again to start over.";
     h11RenderScanSurfaces(renderOpts);
     await h11RefreshSetupScan(true, renderOpts);
     return;
@@ -14865,10 +15201,23 @@ async function h11PollSetupProgress(opts = {}) {
   if (passDone) {
     h11StopScanPoll();
     h11RenderScanSurfaces(renderOpts);
-    await h11RefreshSetupScan(true, renderOpts);
+    await h11ScanFinished(renderOpts);
   } else {
     h11RenderScanSurfaces(renderOpts);
   }
+}
+
+/* A finished check can change the setup screen and bring in the first usage. */
+async function h11ScanFinished(opts) {
+  await h11RefreshSetupScan(true, opts);
+  if (!setupShown()) return;
+  const ob = state.onboarding;
+  await loadOnboarding({ force: true });
+  ob.checkedAt = Date.now();
+  h11RenderScanSurfaces({ force: true });
+  if (onboardingView() === "empty") announce("No supported AI tool found on this PC.");
+  else announce(state.setupScan.progressText);
+  loadUsage(false, { background: true });
 }
 
 window.h11RunSetupScan = async function() {
@@ -14898,7 +15247,7 @@ window.h11RunSetupScan = async function() {
     ss.pollStarted = Date.now();
     await h11ResumeScanPoll();
   } else {
-    await h11RefreshSetupScan(true, { force: true });
+    await h11ScanFinished({ force: true });
   }
 };
 
@@ -14911,7 +15260,7 @@ function h11VisibleConsent(scan) {
   const pending = state.setupScan.pendingConsent;
   if (!pending.length) return list;
   const latest = new Map(pending.map(edit => [edit.key, edit.enabled]));
-  return list.map(item => latest.has(item.key) ? { ...item, enabled: latest.get(item.key) } : item);
+  return list.map(item => latest.has(item.key) ? { ...item, enabled: latest.get(item.key), waiting: false } : item);
 }
 
 function h11PreserveConsent(scan, revision) {
@@ -14921,83 +15270,81 @@ function h11PreserveConsent(scan, revision) {
 
 window.h11ToggleConsent = function(key) {
   if (!key || !apiHas("set_setup_consent")) return;
-  const ss = state.setupScan;
-  const current = h11VisibleConsent(ss.data).find(item => item.key === key);
+  const current = h11VisibleConsent(state.setupScan.data).find(item => item.key === key);
   if (!current) return;
-  const enabled = !current.enabled;
-  ss.pendingConsent.push({ key, enabled });
+  return h11SaveConsent([key], !current.enabled);
+};
+
+/* One switch, or in setup every tool that is still waiting for an answer. */
+function h11SaveConsent(keys, enabled) {
+  const ss = state.setupScan;
+  ss.pendingConsent.push(...keys.map(key => ({ key, enabled })));
   ss.error = "";
   h11RenderScanSurfaces({ force: true });
 
   async function save() {
     let res;
-    try { res = await window.pywebview.api.set_setup_consent(key, enabled); } catch { res = null; }
-    ss.pendingConsent.shift();
+    try {
+      res = keys.length === 1 ? await window.pywebview.api.set_setup_consent(keys[0], enabled)
+        : await window.pywebview.api.set_setup_consents(Object.fromEntries(keys.map(key => [key, enabled])));
+    } catch { res = null; }
+    ss.pendingConsent.splice(0, keys.length);
     if (res?.ok) {
       ss.consentRevision++;
       if (ss.data) {
         ss.data.consent = Array.isArray(res.consent) ? res.consent :
-          ss.data.consent.map(item => item.key === key ? { ...item, enabled } : item);
+          ss.data.consent.map(item => keys.includes(item.key) ? { ...item, enabled, waiting: false } : item);
         if (state.onboarding.data?.scan) state.onboarding.data.scan.consent = ss.data.consent;
       }
       if (res.warning) ss.progressText = String(res.warning);
       clearTimeout(consentRefreshTimer);
       consentRefreshTimer = setTimeout(() => h11RefreshSetupScan(true), 3000);
-    } else if (!ss.pendingConsent.some(edit => edit.key === key)) {
+    } else if (!ss.pendingConsent.some(edit => keys.includes(edit.key))) {
       ss.error = res?.error || "Could not change that setting.";
     }
     h11RenderScanSurfaces({ force: true });
+    return !!res?.ok;
   }
   consentQueue = consentQueue.then(save, save);
   return consentQueue;
-};
+}
 
+/* Done: setup is closed for good. Then Overview, or what it still waits for. */
 window.h11CompleteOnboarding = async function() {
   if (!apiHas("complete_onboarding")) return;
   const ss = state.setupScan;
+  const ob = state.onboarding;
   if (ss.completeBusy) return;
   ss.completeBusy = true;
   ss.error = "";
-  if (!state.report || !getNormalizedProviders(state.report).length) rebuildOnboarding({ force: true });
+  if (setupShown()) rebuildOnboarding({ force: true });
   let res = null;
   try {
     res = await window.pywebview.api.complete_onboarding("");
   } catch (err) {
-    res = { ok: false, error: "Could not finish setup." };
+    res = null;
   }
   ss.completeBusy = false;
-  if (res && res.ok) {
-    ss.progressText = "Setup complete.";
-    showToast("Setup complete");
-    announce("Setup complete");
-    await loadUsage(true);
-  } else {
-    ss.error = (res && res.error) || "Could not finish setup.";
+  if (!res || !res.ok) {
+    ss.error = (res && res.error) || "Could not save this. Try again.";
+    if (setupShown()) rebuildOnboarding({ force: true });
+    announce(ss.error);
+    return;
   }
-  if (!state.report || !getNormalizedProviders(state.report).length) rebuildOnboarding({ force: true });
-};
-
-window.h11DeferOnboarding = async function() {
-  if (!apiHas("defer_onboarding")) return;
-  const ss = state.setupScan;
-  if (ss.deferBusy) return;
-  ss.deferBusy = true;
-  ss.error = "";
-  if (!state.report || !getNormalizedProviders(state.report).length) rebuildOnboarding({ force: true });
-  let res = null;
-  try {
-    res = await window.pywebview.api.defer_onboarding();
-  } catch (err) {
-    res = { ok: false, error: "Could not defer setup." };
+  const hadFocus = document.getElementById("providerList").contains(document.activeElement);
+  ss.progressText = "";
+  ob.pinned = false;
+  if (ob.data) {
+    ob.data = Object.assign({}, ob.data, { setupCompleted: true });
+    ob.sig = onboardingSig(ob.data);
   }
-  ss.deferBusy = false;
-  if (res && res.ok) {
-    ss.progressText = "Setup paused. You can recheck anytime in Settings → Sources.";
-    showToast("Setup paused");
-  } else {
-    ss.error = (res && res.error) || "Could not defer setup.";
-  }
-  if (!state.report || !getNormalizedProviders(state.report).length) rebuildOnboarding({ force: true });
+  if (state.report) renderReport(state.report);
+  if (setupShown()) rebuildOnboarding({ force: true });
+  scrollRoot("limits").scrollTop = 0;
+  const next = document.querySelector("#providerList .ob-title") || document.getElementById("ovSay");
+  if (hadFocus) next.focus({ preventScroll: true });
+  announce("Setup is done. " + (document.querySelector("#providerList .ob-lede") || next).textContent);
+  await loadUsage(true);
 };
 
 function h11PatchNotificationsCard() {
@@ -15207,7 +15554,7 @@ window.h11SendTestNotification = async function() {
   }
   nf.testing = false;
   if (res && res.ok) {
-    nf.testStatus = "Sent. If nothing appeared, check Windows notification settings for BURNRATE.";
+    nf.testStatus = "Sent. If nothing appeared, check Windows notification settings for myBurnRate.";
     nf.testError = false;
   } else {
     nf.testStatus = (res && res.error) || "Could not send test notification.";
@@ -15378,7 +15725,7 @@ window.h11TriggerSync = async function() {
   try {
     res = await window.pywebview.api.trigger_sync();
   } catch (err) {
-    res = { ok: false, code: "SYNC-201", error: "Could not sync with hub." };
+    res = { ok: false, code: "SYNC-201", error: "Could not sync." };
   } finally {
     st.busy = false;
   }
@@ -15386,7 +15733,7 @@ window.h11TriggerSync = async function() {
   if (res && res.ok) {
     st.code = "";
     st.isError = false;
-    st.status = res.triggeredAt ? `Synced at ${h11FormatTime(res.triggeredAt)}.` : "Synced with hub.";
+    st.status = res.triggeredAt ? `Synced at ${h11FormatTime(res.triggeredAt)}.` : "Synced.";
     h11RefreshSyncSurface(true);
     loadUsage(false);
   } else {
@@ -15602,7 +15949,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   const ob = state.onboarding;
-  const onboardingActive = !state.report || !getNormalizedProviders(state.report).length;
+  const onboardingActive = setupShown();
   if (ob && ob.expanded) {
     const src = ob.expanded;
     ob.expanded = null;
@@ -16774,7 +17121,7 @@ function resetH9DetailData() {
 function renderH9Detail(data) {
   const readTime = Date.parse(data.generatedAt) || Date.now() - (data.hubCacheAgeSeconds || 0) * 1000;
   state.h9DetailUpdatedAt = new Date(readTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  setH9DetailStatus(data.hubCached ? "Showing cached detail. The hub could not be reached." : "", true);
+  setH9DetailStatus(data.hubCached ? "Showing saved detail. Your sync server could not be reached." : "", true);
   data = labelH9Intervals(data);
   state.h9DetailPinned = remapH9Pin(state.h9EntityData, data, state.h9DetailPinned);
   state.h9DetailHover = remapH9Pin(state.h9EntityData, data, state.h9DetailHover);
@@ -16922,7 +17269,7 @@ function renderH9Summary(data) {
   state.h9Pinned = remapH9Pin(previous, data, state.h9Pinned);
   state.h9Hover = remapH9Pin(previous, data, state.h9Hover);
   state.h9Summary = data;
-  if (data.hubCached) showAnalysisNotice("Showing a cached breakdown. The hub could not be reached.");
+  if (data.hubCached) showAnalysisNotice("Showing a saved breakdown. Your sync server could not be reached.");
   else showAnalysisNotice();
   if (viewShown("plans") && state.report) renderPlans();
   if (state.tool !== "all" || isMoreWindowActive()) h9SyncHeroFromFilter();
@@ -17075,7 +17422,7 @@ async function loadH9Detail(showErrors = false) {
       return;
     }
     if (tool && res.entity.selectedTool !== tool) {
-      showFailure("Profile detail is unavailable on this hub");
+      showFailure("Profile detail is unavailable on this sync server");
       return;
     }
 
@@ -17473,6 +17820,7 @@ async function boot() {
     state.primaryTool = init.primaryTool ? String(init.primaryTool) : "";
     state.dismissedPlans = Array.isArray(init.dismissedPlans) ? init.dismissedPlans.map(String) : [];
     state.demo = !!init.demo;
+    state.setupOpen = !!init.setupOpen;
     if (init.glass && typeof init.glass === "object") applyGlassState(init.glass);
     if (init.theme === "system" || init.theme === "light" || init.theme === "dark") {
       state.theme = init.theme;
@@ -17651,7 +17999,7 @@ const DIAG_SOURCE_DISPLAY_NAMES = {
   openrouter: "OpenRouter",
   deepseek: "DeepSeek",
   gemini: "Gemini",
-  sync: "Hub sync"
+  sync: "Sync"
 };
 
 function diagDisplayName(rawKey) {
@@ -17832,7 +18180,7 @@ function diagHealthSummaryHtml() {
     ${metaParts.length ? `<div class="diag-health-meta">${esc(metaParts.join(" · "))}</div>` : ""}
     ${checksHtml ? `<div class="diag-list">${checksHtml}</div>` : ""}
     ${actionsHtml}
-    ${canRepair ? `<div class="diag-action-row"><button class="btn-secondary recovery-btn" type="button" data-recovery-action="run_safe_repair" ${dh.repairBusy ? "disabled" : ""}>${dh.repairBusy ? "Repairing…" : "Run safe repairs"}</button></div>` : ""}
+    ${canRepair ? `<div class="diag-action-row"><button class="btn-secondary recovery-btn" type="button" data-recovery-action="run_safe_repair" ${dh.repairBusy ? "disabled" : ""}>${dh.repairBusy ? "Repairing…" : "Run safe repairs"}</button><small class="diag-note">Does not delete any usage.</small></div>` : ""}
   `;
 }
 
@@ -17886,9 +18234,9 @@ function renderDiagnosticsView() {
       parts.push(`Last collection pass ${beat.lastPassSeconds}s, ${diagAgoText(beat.lastPassAgeSeconds)} ago`);
     }
     if (fresh?.sync) {
-      parts.push(fresh.sync.failing ? "Hub sync failing"
-        : fresh.sync.ageSeconds === null || fresh.sync.ageSeconds === undefined ? "Hub has not synced yet"
-        : `Hub sync ${diagAgoText(fresh.sync.ageSeconds)} ago`);
+      parts.push(fresh.sync.failing ? "Sync failing"
+        : fresh.sync.ageSeconds === null || fresh.sync.ageSeconds === undefined ? "Not synced yet"
+        : `Synced ${diagAgoText(fresh.sync.ageSeconds)} ago`);
     }
     if (fresh?.prices) {
       const checked = Date.parse(fresh.prices.confirmedAt || "");
@@ -17896,7 +18244,7 @@ function renderDiagnosticsView() {
         : fresh.prices.enabled ? "Prices from this version" : "Live prices off");
     }
     if (fresh?.hub?.version) {
-      parts.push(`Hub ${fresh.hub.version}${fresh.hub.matches === false && fresh.version ? `, this computer ${fresh.version}` : ""}`);
+      parts.push(`Sync server ${fresh.hub.version}${fresh.hub.matches === false && fresh.version ? `, this computer ${fresh.version}` : ""}`);
     }
     noteEl.textContent = parts.join(" · ") || (fresh ? "" : "Freshness unavailable.");
     noteEl.hidden = !noteEl.textContent;
@@ -17932,7 +18280,7 @@ function renderDiagnosticsView() {
         let actionHtml = "";
         let extraBadges = "";
         if (item.kind === "sync" && item.key === "hub") {
-          const isRejected = syncLastErr === "hub_rejected" || /rejected|sign in again/i.test(String(item.detail || ""));
+          const isRejected = syncLastErr === "hub_rejected" || /rejected|signed out|sign in again/i.test(String(item.detail || ""));
           const canRetry = item.state === "stale"
             || (syncMeta && (syncMeta.failing || syncLastErr === "hub_unreachable" || syncLastErr === "sync_failed" || syncMeta.circuitOpen));
           if (isRejected) {
@@ -17943,7 +18291,7 @@ function renderDiagnosticsView() {
           }
         } else if (item.kind !== "sync") {
           const apiSrc = diagApiSourceKey(item.key);
-          if (apiSrc && (item.severity === "alarm" || /rejected|401|403|auth/i.test(String(item.detail || "")))) {
+          if (apiSrc && (item.severity === "alarm" || /rejected|did not accept|401|403|auth/i.test(String(item.detail || "")))) {
             actionHtml = `<button class="btn-secondary recovery-btn" type="button" data-recovery-action="update_api_key" data-source-key="${esc(apiSrc)}">Update API key</button>`;
           }
         }
@@ -17968,17 +18316,17 @@ function renderDiagnosticsView() {
   if (grid) {
     const ingest = Array.isArray(health?.ingest) ? health.ingest : [];
     if (!ingest.length) {
-      grid.innerHTML = `<p class="diag-note">${health ? "No ingest runs recorded." : "Collection history unavailable."}</p>`;
+      grid.innerHTML = `<p class="diag-note">${health ? "No tool has been read yet." : "Collection history unavailable."}</p>`;
     } else {
       grid.innerHTML = ingest.map(item => {
         const st = String(item.status || "unknown");
         const tone = (st === "success" || st === "partial") ? "tone-mint" : (st === "skipped" || st === "unavailable") ? "tone-warn" : "tone-danger";
         const srcKey = String(item.source || "").split(/[_:]/)[0];
         const srcName = diagDisplayName(item.source);
-        const detail = item.lastSuccess ? `Last success ${fmtDiagTimestamp(item.lastSuccess)}` : (item.error || "No successful run");
+        const detail = item.lastSuccess ? `Last read ${fmtDiagTimestamp(item.lastSuccess)}` : (item.error || "Not read yet");
         const count = item.eventsLast24h !== null && item.eventsLast24h !== undefined ? Number(item.eventsLast24h).toLocaleString() : "0";
         const apiSrc = diagApiSourceKey(item.source);
-        const showApiKeyFix = !!apiSrc && (st === "failed" || st === "error" || /rejected|401|403|auth/i.test(String(item.error || "")));
+        const showApiKeyFix = !!apiSrc && (st === "failed" || st === "error" || /rejected|did not accept|401|403|auth/i.test(String(item.error || "")));
         return `
           <div class="diag-ingest-card">
             <div class="diag-ingest-head">
@@ -17999,15 +18347,15 @@ function renderDiagnosticsView() {
   if (quotasEl) {
     const quotas = Array.isArray(health?.quotas) ? health.quotas : [];
     if (!quotas.length) {
-      quotasEl.innerHTML = `<p class="diag-note">No quota pollers reported.</p>`;
+      quotasEl.innerHTML = `<p class="diag-note">No limit has been checked yet.</p>`;
     } else {
       quotasEl.innerHTML = quotas.map(item => {
         const st = String(item.status || "unknown");
         const tone = st === "ok" || st === "live" ? "tone-mint" : st === "error" || st === "failed" ? "tone-danger" : "tone-warn";
         const provName = diagDisplayName(item.providerKey);
-        const sub = item.reason || (item.lastPoll ? `polled ${fmtDiagTimestamp(item.lastPoll)}` : "no poll");
+        const sub = item.reason || (item.lastPoll ? `checked ${fmtDiagTimestamp(item.lastPoll)}` : "not checked yet");
         const apiSrc = diagApiSourceKey(item.providerKey);
-        const showApiKeyFix = !!apiSrc && (st === "error" || st === "failed" || /rejected|401|403|auth/i.test(String(item.reason || "")));
+        const showApiKeyFix = !!apiSrc && (st === "error" || st === "failed" || /rejected|did not accept|401|403|auth/i.test(String(item.reason || "")));
         return `
           <div class="diag-item">
             <div class="diag-item-main">
@@ -18046,8 +18394,8 @@ function renderDiagnosticsView() {
   if (varEl) {
     const v = health?.providerVsComputedVariancePct;
     varEl.textContent = (v === null || v === undefined || !Number.isFinite(Number(v)))
-      ? "Variance unavailable."
-      : `Provider-reported versus computed cost differs by ${Number(v).toFixed(1)}%.`;
+      ? "Nothing to compare yet."
+      : `The cost your provider reports differs from ours by ${Number(v).toFixed(1)}%.`;
   }
   renderDiagHealthResults();
 }
@@ -18262,7 +18610,7 @@ function drawWeekCard(week) {
   ctx.fillStyle = ink;
   ctx.font = "700 22px " + displayFont;
   if ("letterSpacing" in ctx) ctx.letterSpacing = "4px";
-  ctx.fillText("BURNRATE", 128, 108);
+  ctx.fillText("myBurnRate", 128, 108);
   if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
 
   const from = new Date(week.from || Date.now());
@@ -18359,9 +18707,9 @@ function drawWeekCard(week) {
   const source = week.scope === "local-fallback" ? "This computer only" :
     week.scope === "computer" ? "Selected computer" :
     week.scope === "all-computers" ? "All computers" : "Weekly usage";
-  ctx.fillText("Measured with BURNRATE · " + source, 80, 572);
+  ctx.fillText("Measured with myBurnRate · " + source, 80, 572);
   ctx.textAlign = "right";
-  ctx.fillText("github.com/ExtraHighEffort/myBurnRate", 1120, 572);
+  ctx.fillText("github.com/ExtraHighEffort-Labs/myBurnRate", 1120, 572);
   ctx.textAlign = "left";
   return canvas;
 }
@@ -18620,7 +18968,7 @@ window.retryHubSyncNow = async function(triggerBtn = null) {
     try {
       res = await window.pywebview.api.trigger_sync();
     } catch (err) {
-      res = { ok: false, code: "SYNC-201", error: "Could not sync with hub." };
+      res = { ok: false, code: "SYNC-201", error: "Could not sync." };
     }
     applySyncResultToCachedState(res);
     if (res && res.ok) {
@@ -18628,9 +18976,9 @@ window.retryHubSyncNow = async function(triggerBtn = null) {
       st.isError = false;
       st.status = res.triggeredAt
         ? `Synced at ${h11FormatTime(res.triggeredAt)}.`
-        : "Synced with hub.";
-      showToast("Synced with hub");
-      announce("Synced with hub");
+        : "Synced.";
+      showToast("Synced");
+      announce("Synced");
       if (state.settingsOpen && state.settingsTab === "computers") renderSettingsBody();
       if (state.diagnosticsOpen) await loadDiagnostics(false);
       await loadUsage(false);
@@ -18638,7 +18986,7 @@ window.retryHubSyncNow = async function(triggerBtn = null) {
       st.code = (res && res.code) || "SYNC-201";
       st.isError = true;
       st.status = `[${st.code}] ${(res && res.error) || "Sync failed."}`;
-      showToast((res && res.error) || "Could not reach the hub");
+      showToast((res && res.error) || "Could not reach your sync server");
       if (state.settingsOpen && state.settingsTab === "computers") renderSettingsBody();
       if (state.diagnosticsOpen) await loadDiagnostics(false);
     }
@@ -18657,7 +19005,7 @@ window.retryHubSyncNow = async function(triggerBtn = null) {
 window.restartLocalService = async function(triggerBtn = null) {
   if (state.restartingService) return;
   if (!apiHas("restart_service")) {
-    showToast("Service restart unavailable");
+    showToast("The service cannot be restarted from here.");
     return;
   }
   state.restartingService = true;
@@ -18680,6 +19028,7 @@ window.restartLocalService = async function(triggerBtn = null) {
       showToast("Local service restarted");
       announce("Local service restarted");
       await loadUsage(true);
+      if (state.onboarding.status === "failed" && setupShown()) await loadOnboarding({ force: true });
       if (state.settingsOpen) {
         try { await refreshSettingsData(); } catch (err) {}
       }
@@ -18737,7 +19086,7 @@ window.triggerRefreshPricing = async function(triggerBtn = null) {
       } else if (repriced > 0) {
         msg = `Repriced ${repriced} ${repriced === 1 ? "event" : "events"} · ${remainingCount} ${remainingCount === 1 ? "model" : "models"} still unpriced`;
       } else if (remainingCount > 0 && res.updateAvailable) {
-        msg = "Update BURNRATE to get newer model pricing rate cards";
+        msg = "Update myBurnRate to get newer model pricing rate cards";
       } else if (remainingCount > 0) {
         msg = `${remainingCount} ${remainingCount === 1 ? "model" : "models"} still missing rate cards`;
       } else {

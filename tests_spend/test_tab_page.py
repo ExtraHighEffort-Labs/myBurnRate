@@ -1,6 +1,7 @@
 """The Option 4B corner pill page in a real browser: keyboard focus, revisions, and WCAG text contrast."""
 
 import json
+import re
 
 import pytest
 
@@ -231,7 +232,7 @@ def test_the_peek_card_names_the_run_out_the_refill_and_the_backup(tmp_path):
     assert out["mark"] == "#claude"
     first, run_out, back, backup = out["rows"][:4]
     assert first.startswith("Claude Code") and first.endswith("54% left")
-    assert run_out.startswith("Estimated run-out") and back.startswith("Back") and ":" in back
+    assert run_out.startswith("Estimated run-out") and back.startswith("Back") and re.search(r"\d(:\d\d)? [AP]M$", back)
     assert backup.startswith("Backup") and out["backupIsText"] is True
     assert out["bars"] > 1
     assert out["focusStays"].startswith("today $130.00")

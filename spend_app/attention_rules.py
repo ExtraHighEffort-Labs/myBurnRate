@@ -12,7 +12,7 @@ REASONS = {
     "source_schema": "The monitored source reported an incompatible schema.",
     "source_permission": "The monitored source could not read its configured location.",
     "source_auth": "The monitored source reported an authentication failure.",
-    "source_stalled": "The tool's files changed but BURNRATE recorded nothing from it.",
+    "source_stalled": "The tool's files changed but myBurnRate recorded nothing from it.",
     "source_store_gone": "The tool's local data store is missing; its usage is no longer collected.",
     "missing_rate": "Recorded usage has no applicable event-time rate.",
     "awaiting_evidence": "Awaiting fresh, usable evidence.",

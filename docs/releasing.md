@@ -1,130 +1,127 @@
 # Releasing
 
-Releases are built only on GitHub Actions
-([release workflow](../.github/workflows/release.yml)), never on a
-maintainer's computer, so every download traces back to a tagged commit.
+This page is for maintainers. GitHub Actions builds every release from a version tag. Nothing is built on a maintainer's computer.
 
 ## Branches
 
-- **`prod`** is the default branch. It always contains the latest published
-  release, and may also carry documentation-only commits that change no
-  shipped code, so the repository's front page, the README and the links in
-  release notes describe what people actually download.
-- **`release/<version>`** collects the work for one release, for example
-  `release/0.5.8`. Cut it from `prod`; feature and fix branches merge into it,
-  and the release is tagged from it. There is no long-lived `main` branch.
-- `prod` only moves forward: to a published release tag (step 9 below), or to a
-  documentation or metadata commit that changes no shipped code. A release
-  branch merges into `prod` only once its release is ready.
+- **`prod`** is the default branch. It holds the latest release. It may also hold documentation and metadata changes that do not affect the app.
+- **`release/<version>`** is pushed once per release. The hub image is built from it.
+- Your own work branch, for example `chore/<version>-release`, holds the release commits. Its pull request goes to `prod`.
+
+Repository rules accept changes to `prod`, and to a `release/*` branch that already exists, only through a pull request with all checks passed. Only an administrator can create, move or delete a `v*` tag.
 
 ## Steps
 
-1. If dependencies changed, refresh `uv.lock` and the three hash-locked
-   exports (`requirements-build.txt`, `requirements-dev.txt`,
-   `requirements-ci.txt`) with `uv lock` and `uv export --locked` (see
-   [contributing](../CONTRIBUTING.md#dependency-locks)). CI refuses a stale
-   lock.
-2. Bump the version in these files:
-   - `pyproject.toml` (PEP 440, for example `0.4.0b2`);
-   - `spend_app/__init__.py`;
-   - the release label, links, download buttons and example commands in
-     `README.md` and `docs/install.md`. Check the version in the tag and
-     filenames. The website resolves the latest stable release automatically.
-3. Write `docs/releases/RELEASE-<version>.md` (it becomes the release notes),
-   remove superseded `docs/releases/RELEASE-*.md` files from prior releases
-   (full history lives in `CHANGELOG.md` and GitHub Releases), and move the
-   changelog's `[Unreleased]` entries under `## [<version>] - Unreleased`.
-   Start the notes with the change a user will notice. Include the supported
-   upgrade path for each package, any backup or migration requirements,
-   verification instructions and known limitations. Use absolute links for
-   GitHub Releases. Check tag-specific links before publishing.
-4. Commit on `release/<version>` and push it. CI runs on its pull request
-   to `prod` in step 6; to see a result earlier, run the **CI** workflow by
-   hand from the Actions tab on the release branch. Keep
-   `deploy/hub/compose.yaml` on its tag-only `:<version>` pin while
-   `CHANGELOG.md` still says `- Unreleased`, then manually dispatch
-   [`.github/workflows/hub-image.yml`](../.github/workflows/hub-image.yml)
-   from `release/<version>` with `version=<version>`. The workflow validates
-   `spend_app.__version__`, publishes `ghcr.io/extrahigheffort/myburnrate-hub:<version>-rc.<run_number>`,
-   and prints its digest.
-5. Pin `deploy/hub/compose.yaml` (`publish-check` and `hub`) to the published
-   candidate `<version>-rc.<run_number>@sha256:<digest>` (for example
-   `0.5.9-rc.<run_number>@sha256:<digest>`), then date `CHANGELOG.md`
-   (`## [<version>] - YYYY-MM-DD`) and commit on `release/<version>`. The
-   security tests allow a tag-only pin only while the changelog heading is
-   still `- Unreleased`, and forbid dating the changelog without a digest pin.
-6. Open a pull request from the release branch to prod and wait for the required checks.
-   After merging, the owner signs the exact reviewed commit using their release signing key
-   and publishes the signed version tag. The release jobs require the protected release environment.
-   On the tag push, [`.github/workflows/hub-image.yml`](../.github/workflows/hub-image.yml)
-   verifies that the candidate image's digest matches the digest pinned in
-   `deploy/hub/compose.yaml`, re-tags that identical digest as `:<version>` and
-   `:latest`, verifies the re-tagged `:<version>` digest matches, and attests
-   build provenance.
-7. The release workflow:
-   - checks that the tag matches the version in `spend_app/__init__.py`;
-   - builds the native Windows app's installer
-     (`myBurnRate_<version>_x64-setup.exe`), has SignPath sign it when
-     configured (which needs an approver; see [code signing](code-signing.md)),
-     then makes its update signature for those final bytes and checks that the
-     `.sig` names exactly that file and verifies against the key pinned in the
-     app;
-   - signs and verifies the release wheel with the same updater key. The optional
-     `wheel` entry in `native-latest.json` serves managed Python desktop installs;
-   - writes `native-latest.json` and `SHA256SUMS` and attests the build
-     provenance;
-   - creates a **draft** release with the installer, wheel and sdist.
-8. Check the draft and publish it as the latest release. Installed native apps
-   find the update after launch or daily, or at once from **Settings → General →
-   Check for updates**.
-9. Verify the Hub promotion matches the pinned image digest. The Hub image
-   is built from the reviewed release branch candidate and promoted by digest
-   on the signed tag. The release workflow's Windows and Python assets are built
-   from the tag commit. For the PowerShell helper, run with `-PrepareCandidate`
-   on the release branch, complete the pull request and sign the tag, then run
-   again to verify the tag and assets before deployment.
+### Prepare
+
+1. Branch from `prod`.
+2. If dependencies changed, refresh `uv.lock` and the four exported files. See [dependency locks](../CONTRIBUTING.md#dependency-locks).
+3. Set the version in `pyproject.toml` and `spend_app/__init__.py`.
+4. Update every version in the documentation. Sentences about what an older version did, such as "0.6.42 or earlier", keep their number:
+   - the download links, file names and commands in `README.md` and `docs/install.md`
+   - any other page that names the old version. `git grep -n "<old version>" -- README.md docs .github` finds them.
+
+   A test fails if a download link in `README.md`, `docs/install.md` or the release notes points to another version. It does not check plain text or commands.
+5. If the live price feed found new prices, run `python scripts/build_price_feed.py --write-cards` and review the change.
+6. Write `docs/releases/RELEASE-<version>.md`. It becomes the text of the GitHub release, so use full links.
+   - Start with the change people will notice.
+   - Say how to update each kind of install, and that a hub comes before the computers that send to it. Say what happens to saved data, how to check the download and what is known not to work.
+   - Link the installer and the wheel of this version.
+   - Delete the notes of the previous release. They stay on GitHub and in `CHANGELOG.md`.
+7. In `CHANGELOG.md`, move the entries under `[Unreleased]` to `## [<version>] - Unreleased`.
+8. In `deploy/hub/compose.yaml`, set both hub images to the plain `:<version>` tag, without a digest.
+9. In `.github/workflows/install-check.yml`, add an upgrade from the previous version, and put that version in the `update_from` default.
+
+### Build the hub image
+
+10. Commit, then push that commit as `release/<version>`.
+11. Run the [Hub image workflow](../.github/workflows/hub-image.yml) by hand on `release/<version>` with `version=<version>`. It publishes `ghcr.io/extrahigheffort-labs/myburnrate-hub:<version>-rc.<run>` for x86-64 and ARM and prints its digest.
+12. On your work branch, set both images in `deploy/hub/compose.yaml` to `<version>-rc.<run>@sha256:<digest>`. In `CHANGELOG.md`, replace `Unreleased` with the date. Commit both together. A test refuses a dated changelog without a digest, and a missing digest without `Unreleased`.
+
+`scripts/deploy-prod.ps1 -Version <version> -PrepareCandidate` does steps 10 to 12 from a `release/<version>` branch. Its last push goes to that same branch. If GitHub refuses it, push the commit to your work branch instead.
+
+### Merge and tag
+
+13. Open a pull request to `prod` and wait for the checks. They start when it is no longer a draft. **[Install check](../.github/workflows/install-check.yml)** installs, upgrades and removes the app for real on throwaway computers, with made-up history. GitHub does not require it before a merge, so wait for it yourself, and look at its pictures too.
+14. Merge it. Sign the tag `v<version>` on the merge commit with the release signing key and push it.
+15. Approve the `release` environment when GitHub asks. Two workflows start from the tag:
+    - **Hub image** checks that the candidate still has the digest in `deploy/hub/compose.yaml`. It then publishes the same image as `:<version>` and `:latest` with a build attestation.
+    - **[Release](../.github/workflows/release.yml)** builds the installer and the wheel, signs both for updates, and creates a draft release.
+
+If SignPath is set up, someone also has to approve the signing request. See [code signing](code-signing.md#setting-up-signing-maintainers).
+
+### Check the draft
+
+16. Compare the draft with this list. It should have exactly these files:
+
+    | File | What it is |
+    | --- | --- |
+    | `myBurnRate_<version>_x64-setup.exe` and `.sig` | Windows installer and its update signature |
+    | `burnrate-<version>-py3-none-any.whl` and `.sig` | Python package and its update signature |
+    | `burnrate-<version>.tar.gz` | Python source package |
+    | `install-native.ps1` | PowerShell install helper |
+    | `native-latest.json` | What installed copies read to find the update |
+    | `icon.ico` | App icon |
+    | `SHA256SUMS` | Hashes of the files above |
+
+17. Read the draft's title and text as a new visitor would.
+18. Download the installer from the draft and [check it](#check-a-download). Update an older copy on a test computer, and confirm that its history and settings are still there.
+
+### Publish
+
+19. Publish the draft and mark it as the latest release:
+
+    ```sh
+    gh release edit v<version> --draft=false --latest
+    ```
+
+    Installed copies find it after their next start, within a day, or when someone presses **Check for updates**.
+    Then run **Install check** by hand on `prod`. Its "in-app update" jobs start older released versions and let them find, verify and install this one. If one fails, go to [If a release is bad](#if-a-release-is-bad).
+20. Open the README and the install page on GitHub. Click each download link and run one check command from the page.
+21. Update your own hub, and any hub you run for others, before the computers that send to it. An older hub has no price for new model names. See [running your own hub](self-hosting.md#update-the-hub). From Windows, `scripts/deploy-prod.ps1 -Version <version> -DeployHub -HubHost <ssh host>` checks the tag and both workflows first. Without `-NoPublish` it also publishes the draft.
+
+### If a release is bad
+
+Mark the previous release as the latest, then turn the bad one back into a draft:
+
+```sh
+gh release edit v<previous> --latest
+gh release edit v<version> --draft
+```
+
+Installed copies that already updated stay on the bad version. Fix it in a new version.
+
+## Rules that keep updates working
+
+- **Never mark a release as the latest without `native-latest.json`.** Installed copies would stop finding updates.
+- **Never rename a signed file.** The signature includes its file name.
+- **Publish from one repository only.** The app and `install-native.ps1` accept two addresses, `ExtraHighEffort/myBurnRate` and `ExtraHighEffort-Labs/myBurnRate`. Releases come from the second. Keep both in the code: the files of 0.6.42 and older name the first.
+- **Keep old releases, signatures and hub images.** People on older versions still use them.
+- **Never create a repository or fork at `ExtraHighEffort/myBurnRate`.** GitHub would delete the redirects for good, and links in older versions would stop working.
+- **Keep the hub images up to 0.6.42** at `ghcr.io/extrahigheffort/myburnrate-hub`. Do not delete that package.
 
 ## Hub address in builds
 
-Public release workflows set `BURNRATE_PUBLIC_BUILD=1`. Their desktop builds
-contain no built-in hub address. Set `BURNRATE_HUB_URL` in the per-user settings
-on each device that should connect to a particular hub.
+The release workflow sets `BURNRATE_PUBLIC_BUILD=1`, so public files contain no hub address. People set theirs in the app or with `BURNRATE_HUB_URL`.
 
-Private builds may still set `BURNRATE_BUILTIN_HUB_URL` to a bare HTTPS origin.
-The packaging helper rejects credentials, paths, query strings, and fragments.
-
-## Desktop update transition
-
-Continue to publish from `ExtraHighEffort/myBurnRate` with the existing release workflow and signing key during the transition. The updater in 0.6.40 verifies both the repository in each asset URL and the destination of each redirect. A redirect straight to the organization would be rejected.
-
-Before a later organization release, verify these steps with disposable installations.
-
-1. Check that the release manifest names the personal repository for both artifacts. Verify that installed Windows and managed Python desktops on 0.6.40 and 0.6.41 can reach the new signed update.
-2. Check that 0.6.41 and later versions accept a newer organization release, including its signed wheel and installer, and rejects a bad signature or unrelated host. Confirm the price feed is published for the new catalog version.
-3. Keep the original public release path, versioned downloads, signatures and checksums available for clients that have not upgraded. Changing the repository address or visibility before that path is secured can strand those clients.
+A private build can include one. Set `BURNRATE_BUILTIN_HUB_URL` to an `https://` address without a path, query or sign-in details.
 
 ## The update-signing key
 
-In-app updates and `scripts/install-native.ps1` are verified with an Ed25519
-minisign updater key. The private key and its password are secrets in the protected release environment
-`TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. The
-corresponding public key is pinned in `spend_app/native_update.py`
-(`PUBLIC_KEY_B64`) and `scripts/minisign-verify.ps1` (`$MinisignPublicKey`).
+The app and `scripts/install-native.ps1` check updates with an Ed25519 key in minisign format.
 
-Keep an offline backup of the private key: if it is lost, installed apps
-cannot verify any later update, and people would have to reinstall.
+- **Private key.** It and its password are repository secrets in GitHub Actions: `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. They are not secrets of the `release` environment, so that environment's approval does not guard them by itself.
+- **Backup.** Keep a copy offline. Without the key, installed copies cannot accept another update and everyone has to install by hand.
+- **Public key.** It is in three places: `PUBLIC_KEY_B64` in `spend_app/native_update.py`, and `$MinisignPublicKey` in `scripts/minisign-verify.ps1` and `scripts/install-native.ps1`.
+- **Changing it.** Change all three together. Copies with the old public key refuse files signed with the new key.
 
-If you rotate the key, update `PUBLIC_KEY_B64` in `spend_app/native_update.py`
-and both `$MinisignPublicKey` values in `scripts/minisign-verify.ps1` and
-`scripts/install-native.ps1` together. The app reads `native-latest.json`
-(`{version, notes, pub_date, platforms: {"windows-x86_64": {url, signature, sha256, size}}}`)
-from the release marked Latest, and accepts an installer only when its signature, size, SHA-256,
-file name and version all match (see [native app](native-app.md#install-and-update)). The
-signature records the installer's file name, so the workflow signs the installer under its final
-name and the file must not be renamed afterwards. The release's `publish` job needs the
-`native-windows` job to succeed, so a release is never missing its native feed.
+The app reads `native-latest.json` from the latest release. It installs a file only if the name, version, size, SHA-256 and signature all match. The release is drafted only after both the installer and the wheel are built and signed.
 
-Verify a download with:
+## Check a download
 
-- `gh attestation verify <file> --repo ExtraHighEffort/myBurnRate`; or
-- `sha256sum -c SHA256SUMS`.
+```sh
+gh attestation verify <file> --repo ExtraHighEffort-Labs/myBurnRate --source-ref refs/tags/v<version>
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+The first command shows that this repository's workflow built the file from the tag. It needs the [GitHub CLI](https://cli.github.com/). Releases up to 0.6.42 were built at the old address. For those, use `--owner ExtraHighEffort --signer-repo ExtraHighEffort/myBurnRate` in place of `--repo`.

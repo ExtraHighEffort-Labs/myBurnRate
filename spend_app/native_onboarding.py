@@ -31,11 +31,12 @@ API_CONNECTED_STATES = frozenset(
     }
 )
 STATE_LABELS = {
-    "already_monitored": "Monitored on this PC",
-    "awaiting_ingest": "Connected, waiting for the first import",
-    "waiting_activity": "Connected, waiting for activity",
-    "receiving_usage": "Receiving usage",
+    "already_monitored": "Reading usage",
+    "awaiting_ingest": "Connected. Reading its usage for the first time.",
+    "waiting_activity": "Connected. Usage appears after you next use it.",
+    "receiving_usage": "Reading usage",
 }
+BLOCKED_DETAIL = "Found, but Windows blocked access to its folder."
 
 #: All 11 non-retired local harnesses:
 #: (connection source, display name, executables, data-folder kind, headline, manual_only)
@@ -218,6 +219,18 @@ def _has_data_folder(kind: str, env: Mapping[str, str], home: Path) -> bool:
     return False
 
 
+def _data_folder_blocked(kind: str, env: Mapping[str, str], home: Path) -> bool:
+    """True when a default folder is there but this account may not look at it."""
+    for folder in _data_folders(kind, env, home):
+        try:
+            folder.stat()
+        except PermissionError:
+            return True
+        except OSError:
+            continue
+    return False
+
+
 def _path_is_existing_dir(raw: str, home: Path) -> bool:
     text = str(raw or "").strip()
     if not text:
@@ -266,11 +279,11 @@ def _tool_detail(
     if state == "disabled":
         return "Disconnected. Existing history is kept."
     if state == "externally_managed":
-        return "Configured outside BURNRATE"
+        return "Set up outside myBurnRate"
     if detected:
         if manual_only:
-            return "Found on this PC — import manually in Settings"
-        return "Found on this PC, not connected yet"
+            return "Found. Import its usage in Settings → Sources."
+        return "Found. Not connected yet."
     return "Not found on this PC"
 
 
@@ -321,6 +334,7 @@ def demo_onboarding_data() -> dict:
         )
     return {
         "ok": True,
+        "setupCompleted": True,
         "tools": tools_out,
         "apiSources": [
             {
@@ -414,15 +428,20 @@ def build_onboarding_data(
 
     rows: list[dict] = []
     error = ""
+    error_code = None
     hub_connected = False
+    # None means "could not be read": the page then neither reopens nor closes setup.
+    setup_completed: bool | None = None
     try:
         data = client.request("/api/connections")
         rows = [r for r in (data.get("connections") or []) if isinstance(r, dict)]
     except Exception as exc:  # noqa: BLE001 -- surfaced to the page as text
-        error = str(exc) or "Could not read connections."
+        error = str(exc) or "The background service did not answer."
+        error_code = getattr(exc, "code", None)
     if not error:
         try:
             setup = client.request("/api/setup/state").get("setup") or {}
+            setup_completed = bool(setup.get("completed"))
             spoke = setup.get("spokeConfig") or {}
             hub_connected = bool(spoke.get("enabled") and (spoke.get("hubConfigured") or spoke.get("hubUrl")))
         except Exception:  # noqa: BLE001 -- the hub flag alone degrades to False
@@ -443,15 +462,9 @@ def build_onboarding_data(
             row_state in {"externally_managed", "disabled"}
             or prof_state in {"externally_managed", "disabled"}
         )
-        active = bool(
-            row
-            and (
-                str(row.get("state") or "") in ACTIVE_STATES
-                or any(str(p.get("state") or "") in ACTIVE_PROFILE_STATES for p in profiles)
-            )
-        )
         det_profiles = _detected_profiles(row)
         has_folder = _has_data_folder(kind, eff_env, eff_home)
+        blocked = not has_folder and _data_folder_blocked(kind, eff_env, eff_home)
         has_row_folder = bool(
             (
                 default_prof
@@ -464,9 +477,24 @@ def build_onboarding_data(
             )
         )
         has_row_candidate = any(not p.get("sameAccountAs") for p in det_profiles)
+        profile_active = any(str(p.get("state") or "") in ACTIVE_PROFILE_STATES for p in profiles)
+        # Every supported tool starts out as "already_monitored", installed or not. That
+        # default says nothing about this PC, so it needs something of the tool's own.
+        present = bool(
+            detected.get(source) or has_folder or has_row_folder or det_profiles or profile_active
+        )
+        active = bool(
+            row
+            and not blocked
+            and (
+                (row_state in ACTIVE_STATES and (row_state != "already_monitored" or present))
+                or profile_active
+            )
+        )
         is_detected = bool(
             detected.get(source)
             or active
+            or blocked
             or has_folder
             or has_row_folder
             or det_profiles
@@ -496,6 +524,13 @@ def build_onboarding_data(
                 and not has_connectable_profile
             )
         )
+        detail = _tool_detail(row, is_detected, active, manual_only=manual_only)
+        if blocked and not active:
+            detail = BLOCKED_DETAIL
+            manual_only = static_manual_only
+        elif row_state == "already_monitored" and active and not (has_folder or has_row_folder):
+            # The program is here but has never written anything to read.
+            detail = "Found. Usage appears after you first use it."
         tools.append(
             {
                 "source": source,
@@ -508,7 +543,7 @@ def build_onboarding_data(
                 "canConnect": can_connect,
                 "location": _tool_location(row, profiles, kind, eff_env, eff_home),
                 "revision": _row_revision(row),
-                "detail": _tool_detail(row, is_detected, active, manual_only=manual_only),
+                "detail": detail,
                 "detectedProfiles": det_profiles,
             }
         )
@@ -537,9 +572,12 @@ def build_onboarding_data(
         "tools": tools,
         "apiSources": api_sources,
         "hubConnected": hub_connected,
+        "setupCompleted": setup_completed,
     }
     if error:
         payload["error"] = error
+        if error_code:
+            payload["code"] = error_code
     return payload
 
 # H11 settings
@@ -551,7 +589,7 @@ def demo_setup_scan_data() -> dict:
             {
                 "key": "claude-code",
                 "name": "Claude",
-                "plan": "Claude Max 20x",
+                "plan": "Claude Max",
                 "tool": "claude-code",
                 "usage": {"state": "ok", "text": "Reading ~/.claude"},
                 "meter": {"state": "ok", "text": "72% remaining (5h)", "detail": None, "fix": None},
@@ -567,7 +605,7 @@ def demo_setup_scan_data() -> dict:
                     "state": "unavailable",
                     "text": "No current reading",
                     "detail": "No reading yet.",
-                    "fix": "Finish a Codex turn. The meter comes from Codex's own session log.",
+                    "fix": "Use Codex once. Its limit is read from the session it saves.",
                 },
                 "consent": None,
             },
@@ -633,7 +671,7 @@ def demo_setup_scan_data() -> dict:
                 "source": "claude_local",
                 "state": "healthy",
                 "path": "~/.claude/projects",
-                "nextAction": "No action needed for usage. Quota availability and pricing are reported separately.",
+                "nextAction": "Nothing to do. Limits and prices are checked separately.",
                 "lastAttempt": "2026-11-16T12:00:00Z",
                 "lastSuccess": "2026-11-16T12:00:00Z",
                 "reason": None,
@@ -642,7 +680,7 @@ def demo_setup_scan_data() -> dict:
                 "source": "codex_local",
                 "state": "detected_without_history",
                 "path": "~/.codex/sessions",
-                "nextAction": "Complete a supported turn and recheck.",
+                "nextAction": "Use Codex once. Your usage shows up here within a minute.",
                 "lastAttempt": None,
                 "lastSuccess": None,
                 "reason": None,
@@ -653,7 +691,7 @@ def demo_setup_scan_data() -> dict:
                 "source": "claude_local",
                 "state": "healthy",
                 "path": "~/.claude/projects",
-                "nextAction": "No action needed for usage. Quota availability and pricing are reported separately.",
+                "nextAction": "Nothing to do. Limits and prices are checked separately.",
                 "lastAttempt": "2026-11-16T12:00:00Z",
                 "lastSuccess": "2026-11-16T12:00:00Z",
                 "reason": None,
@@ -662,7 +700,7 @@ def demo_setup_scan_data() -> dict:
                 "source": "codex_local",
                 "state": "detected_without_history",
                 "path": "~/.codex/sessions",
-                "nextAction": "Complete a supported turn and recheck.",
+                "nextAction": "Use Codex once. Your usage shows up here within a minute.",
                 "lastAttempt": None,
                 "lastSuccess": None,
                 "reason": None,
@@ -695,13 +733,15 @@ def build_setup_scan_data(client, *, demo: bool = False) -> dict:
     try:
         check = client.request("/api/setup/check")
     except Exception as exc:  # noqa: BLE001 -- surfaced to the UI
-        out = {"ok": False, "error": str(exc) or "Could not check this computer."}
+        out = {"ok": False, "error": str(exc) or "Could not check this PC."}
         code = getattr(exc, "code", None)
         if code:
             out["code"] = code
         return out
     if not isinstance(check, dict):
-        return {"ok": False, "error": "Could not check this computer."}
+        return {"ok": False, "error": "Could not check this PC."}
+
+    from spend_app.diagnostics import tool_label
 
     progress = _safe_setup_request(client, "/api/setup/progress")
     onboarding = _safe_setup_request(client, "/api/onboarding")
@@ -713,6 +753,7 @@ def build_setup_scan_data(client, *, demo: bool = False) -> dict:
     source_details = {
         str(item["source"]): {
             "source": str(item["source"]),
+            "name": tool_label(item["source"]),
             "state": item.get("state"),
             "path": item.get("path"),
             "nextAction": item.get("nextAction"),

@@ -1,124 +1,158 @@
-# Pricing, Plans & Value
+# Prices, plans and API value
 
-myBurnRate never invents a dollar amount. Every figure is billed-exact, a published-rate equivalent (`≈`), operator-configured subscription proration, a labeled forecast, or unavailable (`—`). Runtime authority is the effective-dated YAML catalog under `pricing/`, evaluated by `PricingEngine` (`effective_to` is exclusive).
+**API value** is what your recorded tokens would cost at the provider's public API prices. It is an estimate, not a bill. If you pay a monthly fee, you do not owe this amount.
+
+- [What the signs mean](#what-the-signs-mean)
+- [How the value is worked out](#methodology)
+- [What the value leaves out](#what-the-value-leaves-out)
+- [Prices that rest on an assumption](#prices-that-rest-on-an-assumption)
+- [Live prices](#live-prices)
+- [Plans and value](#plans-and-value)
+- [Price files](#price-files), for contributors
+
+## What the signs mean
+
+| You see | Meaning |
+| --- | --- |
+| `$12.50` | What the tokens would cost at public API prices. |
+| `$12.50+`, or **Subtotal** beside the total | Some usage has no known price or is incomplete. The real value is higher. |
+| `—` | Nothing in it has a price. This is not zero. |
+| `$0` | The usage really costs nothing, for example with a free model. |
+
+Some detailed views put `≈` before an amount that is worked out from a public price. The weekly picture you can copy uses `≥` instead of `+`.
+
+A price is missing? [What to do](troubleshooting.md#a-price-shows-)
 
 ## Methodology
 
-One rule produces every token count and API-equivalent dollar figure (HUD, hero total, burn rate, share card, analytics):
+1. **Each request counts once.** The app reads tokens per model request, as the tool recorded them. OpenCode records them per step.
+2. **Tokens are fresh input, cache reads, cache writes and output.** Reasoning tokens are part of the output and are not added twice.
+3. **The price is the one that was valid when the request finished.** A later price change does not alter older usage.
+4. **Long prompts and busy hours count.** Some providers charge more for the whole request above a prompt length, for example above 272,000 tokens at OpenAI. DeepSeek V4.1 Flash and V4 Pro cost twice as much from 01:00 to 04:00 and from 06:00 to 10:00 UTC, Monday to Friday. At DeepSeek itself, Chinese public holidays such as January 1, 2027 have no busy hours.
+5. **A special speed or place counts when the record names it.** That is Fast mode and US-only processing in Claude Code, and the speed set for a conversation in Codex 0.144.0 (July 9, 2026) and later: Fast, Ultrafast or Flex. Codex [does not write down every speed](#what-the-value-leaves-out). The app multiplies the normal price as the provider's page says and lists the usage as its own model, for example **GPT-6.2 Sol Fast**.
+6. **Cache reads and writes have their own prices.** Claude's 5-minute and 1-hour cache writes are priced separately. OpenAI cache writes cost 1.25 times fresh input.
+7. **A charge from the provider wins.** The app uses it instead of its own calculation when the source has one: OpenRouter through Traycer, Grok Build, Copilot CLI and the OpenAI and Anthropic organization reports.
+8. **A cost estimated by the tool itself is the last choice.** It is used only when there is no price for the model and the tokens are complete.
+9. **Nothing is guessed.** When part of a request is unknown, its tokens are shown and its value is not. A model without a price is never counted as `$0`.
 
-1. **Unit = one model request.** Claude Code and Codex record one request each; OpenCode a step; Grok Build per-call lines in `unified.jsonl` and completed turns in `updates.jsonl` (covered calls fold into the turn; incomplete turns keep their calls).
-2. **Tokens = fresh input + cache reads + cache writes + output.** Reasoning counts once, inside output: Claude, Codex, Grok, Antigravity and Copilot CLI already include it; OpenCode Go, DeepSeek API and OpenRouter in OpenCode report it separately, so it is added. Cache reads and 1-hour cache writes are subsets, never added twice.
-3. **Value = published API list price effective when the request ran,** with every modifier telemetry supports: long-context tiers per request (OpenAI > 272K, xAI ≥ 200K, Meta Muse Ember > 200K, Claude Haiku 5.5 > 100K), 5-minute vs. 1-hour cache-write rates, and weekday UTC peak hours (DeepSeek V4.1 Flash and V4 Pro: 01:00–04:00 and 06:00–10:00 UTC, Mon–Fri).
-4. **An authoritative provider charge wins over the card:** OpenRouter's billed cost via Traycer, OpenAI/Anthropic admin cost reports, Grok Build's `costUsdTicks` (1 USD = `10^10` ticks, summed per call before turn aggregation), and GitHub Copilot CLI's embedded `copilotUsage.totalNanoAiu` (1 USD = `10^11` nano-AIU). Qoder credit-only proxied calls (`qmodel_latest` → Qwen4 Max, `mmodel_latest` → MiniMax M4, `xmodel` → MiMo-V2.6-Pro) have zero token counts and value `original_credits` at Qoder's published credit-pack list rate (`$20 / 1,500 credits = $0.013333.../credit`) as a derived (`≈`) list-value equivalent while keeping `billable` / discounted `credits` distinct from list value.
-5. **A tool's own estimate never outranks a card.** OpenCode's per-step `cost` omits peak hours and is used only when no card exists and token telemetry is complete.
-6. **Missing components are never zero.** Incomplete observations keep measured tokens while value stays unavailable (an unknown cache split is never billed as fresh input). If other events in the window have reliable values the subtotal is a known floor (`≥`); if none do it is `—`. A genuine measured zero stays `$0`.
-7. **Revaluation and boundaries.** Adding a dated card revalues earlier unpriced events automatically. A request belongs to its completion instant; "Today" starts at local midnight (`SPEND_TIMEZONE`); rolling windows use elapsed UTC seconds.
+Qoder sometimes records credits and no tokens. The app values them at Qoder's list price of $20 for 1,500 credits.
 
-## Exact, derived, unpriced & `$0`
+**Today** starts at midnight in your time zone. When a missing price is added later, the usage it covers gets its value automatically.
 
-Invoice-exact spend (`usage_events.is_exact = 1`) needs **both** a `source` in `codex_local`, `openai_admin`, `claude_local`, `anthropic_admin` **and** a matching card with `exactness: exact`. Everything else priced from a card is **derived** (`≈`, a published-rate equivalent, not a bill). Owner-asserted cards (for example Codex preview IDs with no official price page) must set `exactness: derived`, `source_policy: owner-asserted` and a `source_note`.
+### What the value leaves out
 
-| State | Display |
+The app does not know about these, so the value of such a request is off:
+
+| Not included | What that does to the value |
 | --- | --- |
-| Priced + exact source + exact card | Plain currency |
-| Priced + derived card | `≈` published-rate equivalent |
-| Mixed priced + unpriced/incomplete | Known subtotal (`≥`) with unpriced models named |
-| Unpriced model / expired promo | Stored in `unpriced_usage_events`; `—`, never `$0` |
-| Measured zero (priced model, 0 tokens, or a real `$0` card) | `$0` |
+| Fast speed in other tools, and in older history whose files are gone | Too low. Fast costs 2 to 6 times the Standard price that the app uses. |
+| Fast speed that Codex does not write down: before version 0.144.0, in the first turn of a new conversation before version 0.163.0 (October 15, 2026), and when a tool sets the speed for a single turn | Too low, usually by half. Nothing in the file shows it, so there is no `≈`. |
+| Flex that a tool asked for in Codex before version 0.156.0 (September 22, 2026) | Too low, by half. Codex left it out of the request, but its file says Flex. |
+| Codex requests that asked for Fast and got Standard | Too high. OpenAI can move some Fast requests to Standard and bill them that way. Codex records only what it asked for, so these amounts have a `≈`. |
+| A speed without a published price, such as Flex for GPT-6.3 Astra | The app uses the Standard price and marks it `≈`. |
+| Batch and background discounts | Too high, by up to half. |
+| Surcharges for data residency at OpenAI, FedRAMP and Private Inference | Too low, by 10% to 40%. |
+| 12-hour cache writes at OpenAI | Too low. The app uses the 30-minute price, which is half. |
+| Claude Opus 4.6 and Sonnet 4.x prompts above 200,000 tokens before March 13, 2026 | Too low. The app uses the normal price. |
+| Fees for Gemini cache storage, Perplexity citations, search and other tools | Not counted. |
 
-Read-only audit of recorded model IDs and rate coverage (never migrates, never calls the network, never fills in a price):
+When the provider's own charge is used (rule 7), it already includes them.
 
-```powershell
-python -m spend_app.pricing_audit --database "C:\path\to\spend.db"
-```
+### Prices that rest on an assumption
 
-## What each field & cache metric means
+The official pages leave these open, so detailed views put `≈` before the amounts. Last checked on December 23, 2026.
 
-| Field | Includes | Excludes |
-| --- | --- | --- |
-| **Billed-exact / published-rate value** | YAML-priced or provider-billed usage | Subscription fees, forecasts |
-| **Today / burn rate / usage value** | Exact + published-rate usage | Subscription proration |
-| **Effective cost / 1M tokens** | Token classes with reliable pricing | Unpriced tokens, subscriptions |
-| **Cache hit rate** | `cache_read_input / total_input` | Incomplete telemetry (`—`, never estimated) |
-| **Cache savings** | Per-event no-cache counterfactual minus actual cached-input cost | Blended averages; `—` if any cached event is unpriced or incomplete |
-| **Forecast** | Labeled projection from paced usage | Complete projection when pricing is incomplete (becomes a known-spend floor) |
-
-Anthropic 5-minute and 1-hour cache writes use separate rates when reported. OpenAI cache writes follow the 1.25× uncached-input convention. A provider with no billed cache-write class stores `0` ("not billed", not "unknown").
-
-## Packaged price cards
-
-Each file under `pricing/` declares `provider`, `exactness` and effective-dated rows with an HTTPS `source_url` on an official provider host (aggregators and Requesty are never rate authorities). Read each file's `source_url` for current numbers.
-
-| File | Exactness | Coverage |
-| --- | --- | --- |
-| `openai.yaml` | exact | Codex Desktop, OpenAI Admin |
-| `anthropic.yaml` | exact | Claude Code, Anthropic Admin |
-| `openai-auto-review.yaml`, `openai-daybreak.yaml` | derived *(owner-asserted)* | Auto Review at the supplied rate and Daybreak Blue at the dated GPT-5.6 Sol rate |
-| `copilot.yaml` | derived | GitHub Copilot CLI metered rates (e.g. `copilot:mai-code-2-flash`); embedded `totalNanoAiu` takes precedence |
-| `deepseek.yaml` | derived | DeepSeek API (weekday UTC `peak_hours_utc` 2× on V4.1 Flash / V4 Pro) |
-| `google.yaml` | derived | Antigravity IDE & T3 ACP Gemini equivalents, including [Gemini Helium](https://ai.google.dev/gemini-api/docs/pricing#gemini-helium) (`gemini-4-helium` in Antigravity) from December 18, 2026 |
-| `inception.yaml` | derived | Inception Mercury |
-| `meta.yaml` | derived | Muse Code (`dev.meta.ai`, Ember 1.0 > 200K tier & Ember 1.1 flat list rate) |
-| `meta-wonder-full.yaml` | derived *(owner-asserted)* | Subscription-only Muse Wonder Full 1.0 estimated at regular Wonder 1.0 rates |
-| `opencode-go.yaml` | derived | OpenCode Go & Go Plus, including DeepSeek peak hours and the October 23, 2026 [Kimi K3 cache write](https://github.com/anomalyco/opencode/commit/0749dec67568a5a4dcc8ce42b2db5da8fe4ce6fa) and [Kimi K3.1 Pro launch rates](https://github.com/anomalyco/opencode/commit/755bbc743a497526262461852b52b0c7995e27d1) |
-| `openrouter.yaml` | derived | OpenRouter, MiniMax Agent, and Qoder model list rates (`qwen4-35b-a3b`, `minimax-m4`, etc.); promo rows close on `effective_to` |
-| `openrouter-deepseek-estimate.yaml` | derived *(owner-asserted)* | September 2026 DeepSeek V4.1 Flash requests without a routed charge, using DeepSeek's direct rates from launch |
-| `xai.yaml` | derived | SuperGrok / Grok Build at xAI API rates |
-| `xai-build.yaml` | derived *(owner-asserted)* | Grok 4.6 Build turns missing a charge from August 27 through September 21, 2026, at the observed base rate |
-| `zai.yaml` | derived | OpenCode / ZCode Z.AI Coding Plan (credits ≠ invoice USD) |
-| `cursor.yaml` | derived | Legacy backup compatibility only |
-
-The [OpenAI changelog](https://developers.openai.com/api/docs/changelog) dates GPT-5.6's launch to July 9, 2026, the Terra and Luna cuts to July 30, and the Sol promotion to August 21. Sol returned to standard pricing on November 30. When a source gives only a date, the catalog uses midnight UTC. A rate requires complete token data and a matching model ID. A session's last model alone cannot establish the model used by an earlier request.
-
-To add a price revision, follow [CONTRIBUTING.md](../CONTRIBUTING.md#adding-a-price-revision).
+- **Codex Auto-review:** OpenAI publishes no price for it. On July 30, 2026 it said that Auto-review moves from GPT-5.4 to GPT-5.6 Luna, so the app uses the price of those models. If OpenAI has changed the model since, the amount is wrong.
+- **DeepSeek holidays:** DeepSeek says that Chinese public holidays have no busy hours, but gives no dates. The app uses the days off that China's government announced for 2026 and 2027. OpenCode Go and OpenRouter do not mention holidays, so there the busy hours stay.
+- **Qwen3 Coder Flash, Qwen3.7 and Qwen Plus on OpenRouter:** Cached input costs 20% of the input price, or 10% when the tool set the cache itself. Records do not say which, so the app uses the 20% that OpenRouter lists. Cached input can be valued at up to twice its real price.
+- **Perplexity Sonar Deep Research:** Reasoning costs $3 per million tokens and the answer $8. The app counts both as output at $8, so the value is too high.
 
 ## Live prices
 
-Packaged cards are the starting point. Every 15 minutes a GitHub Action ([prices.yml](../.github/workflows/prices.yml)) reads the official price pages of Anthropic, OpenAI, Google, xAI, Z.AI, DeepSeek, OpenCode Go and OpenRouter and publishes the current cards as one file on this repository's `price-feed` branch. The app asks for that file every 15 minutes and prices with it, including usage that was waiting for a rate. Models without a machine-readable price page (Meta, Inception, Isoquant, Copilot) are watched for changes and reported for review.
+The app comes with a price list and keeps it up to date. It asks for the current list shortly after it starts and then every 15 minutes. The request carries no usage data. **Refresh pricing** asks at once.
 
-| Change on an official page | What the feed does |
+The list is made by a [GitHub workflow](../.github/workflows/prices.yml) in this repository. It is scheduled every 15 minutes, but GitHub runs it only a few times a day. A new price can take some hours to reach you.
+
+The workflow reads the official price pages of Anthropic, OpenAI, Google, xAI, Z.AI, DeepSeek, OpenCode Go and OpenRouter. Other providers are only watched, and a person updates their prices.
+
+| Change on a price page | What happens |
 | --- | --- |
-| New model | Priced from the moment the feed first reads it, never back-dated |
-| New price | Applied after two readings in a row agree, from the time of the first |
-| Price up or down more than 3×, free, or cached input above fresh input | Not applied; listed in a GitHub issue for review |
-| OpenRouter price | Applied when it moves at least 2% and the previous change is at least 7 days old |
-| Owner-asserted card, or a card with `automatic: false` | Never changed |
+| A new model | It has a price from the moment the workflow first reads it. Earlier usage of it stays without one. |
+| A changed price | It is used once two readings agree, from the time of the first. |
+| A price more than 3 times higher or lower, or a page that looks wrong | A person checks it first. |
+| An OpenRouter price | It is used when it moved at least 2%, stayed the same for 24 hours and last changed at least 7 days ago. |
+| A price the maintainers set by hand | It is never changed automatically. |
 
-The app checks the file by the same rules as a packaged card: official source hosts only, no overlapping dates, finite prices. It ignores a file built for an older release or missing more than 10% of the cards it shipped with. If a check fails or the computer is offline, the last good cards stay in force. Diagnostics shows when prices were last checked, and **Refresh pricing** checks at once.
+The app ignores a list that is older than its own release, misses many models or does not come from official pages. It then keeps the last good one. The same happens when you are offline. **Diagnostics** shows when prices were last checked.
 
-Set `BURNRATE_NO_PRICE_FEED=1` to use only the packaged cards. A custom `SPEND_PRICING_PATH` also turns the feed off, and `--demo` never uses it. Hosted Cloud prices with its packaged cards.
+Versions up to 0.6.42 cannot read a price with several prompt lengths from this list. They show `—` for those models.
 
-## Configured subscriptions
+To use only the prices in the app, set `BURNRATE_NO_PRICE_FEED=1`. [How to set it](configuration.md#environment-variables) Your own `SPEND_PRICING_PATH` turns live prices off too. The sample data never uses them.
 
-A fresh `burnrate init` seeds no subscriptions. Manage plans in **Settings → Plans** (or **Manage** on the Plans card), or by CLI:
+## Plans and value
+
+**Plans** puts the API value beside what your plans cost over the same days.
+
+`3.2× plan cost` means the usage would have cost 3.2 times the plan's price at API rates. It is not profit, and it is not money you saved. A `+` means some usage has no price, so the real number is higher.
+
+- A plan's cost is spread evenly over the days of its month, quarter or year. Halfway through the month, half the fee is counted.
+- Two plans that use the same source are compared together. OpenCode and ZCode share one source.
+- Usage outside the dates of any plan is not compared with a plan.
+- Reports from OpenAI Admin and Anthropic Admin are left out.
+- OpenRouter and DeepSeek are prepaid. They have no monthly fee, so they are not compared.
+
+### Add or change a plan
+
+Open **Settings → Plans**. The app suggests plans it recognizes. A price counts only after you confirm it.
+
+- **Change price** is for a new price from a date on. Earlier days keep the old one.
+- **Correct**, under **History**, fixes a mistake in the past. You see the effect before you save.
+- **End plan** stops counting it after the last active day. The plan moves to **Ended plans**. To reopen it, choose **Correct** and clear the last active day.
+
+Nothing here cancels or changes the subscription at the provider.
+
+With the [Python package](install.md#linux) you can do the same from the command line. The plan and price are examples.
 
 ```powershell
 burnrate subscription add --tool-key claude-code --name "Claude Code" --amount-usd 20 --cadence monthly --start-date 2026-09-01
 burnrate subscription list
-burnrate subscription apply --json '{"action": ...}'
 ```
 
-- **Terms.** Each plan has an ID, version and nonoverlapping effective-dated terms. `start_date` and `end_date` (last active day) are both **inclusive**: a term starting Sep 15 closes its predecessor on Sep 14, and ending a plan today moves it to **Ended plans** while keeping charges through today.
-- **Change price vs. Correct.** **Change price** is a real price change going forward and preserves earlier terms. **Correct** fixes a historical typo after a server-generated before/after preview with the affected-day count. Deletion is intentionally unavailable, and stale edits get a conflict until reloaded. **Correct** on an ended plan shows its last active day: keep it and the plan stays ended; empty it to reopen the plan (over the API, confirm with the `preview_token` of the preview's `reopen` entry).
-- **Not a cancellation.** Ending a plan here never cancels the vendor subscription. Pay-as-you-go balances (OpenRouter, DeepSeek) set `is_payg=1` and never get an invented cap.
-- **Hub adoption.** Signing in to a hub imports each dated local plan once so the hub owns shared plan history; later sign-ins keep hub edits and refresh linked local copies.
+When you connect to a sync server for the first time, your plans are copied to it. From then on the server's version counts.
 
-## Plans and value
+## Price files
 
-Plans & Value (`/api/subscriptions/value`, the desktop Plans tab) puts **calendar-prorated plan cost** beside **API-equivalent reference usage** over the same half-open UTC interval `[start_utc, end_utc)` in `SPEND_TIMEZONE`: `this_month` is local month start through `asOf` (never mixed with a full-month fee); `last_month` is the full previous local month.
+This part is for contributors. To add or correct a price, follow [Adding a price revision](../CONTRIBUTING.md#adding-a-price-revision).
 
-**Proration and grouping**
+Prices are YAML files in `pricing/`. Each row has a start date, and an end date that is not included. Each has a `source_url` on the provider's own site.
 
-- Exact `Decimal` proration: each local day contributes `daily_rate × (overlap_seconds / day_duration_seconds)` using the day's real length (23, 24 or 25 hours across DST). Daily rates divide by the actual days in the month, quarter or year (365/366).
-- Plans sharing inseparable telemetry form **one group**: **OpenCode and ZCode** share tool key `opencode`; legacy `cursor` plans group into `grok`. Group cost sums its accruals; each eligible event is matched to the **union** of active intervals and counted **once**. Usage outside any plan is **Unassigned / no configured plan**.
-- Excluded from the reference-value numerator: admin/invoice streams (`openai_admin`, `anthropic_admin`, `provider_cost_buckets`), plan fees, and unpriced or incomplete events.
+A price is `exact` or `derived`. An amount counts as exact only when the file is `exact` and the source is Codex, Claude Code, OpenAI Admin or Anthropic Admin. Everything else is derived, and so is any speed other than Standard in Codex. A price without an official page must be `exactness: derived` and `source_policy: owner-asserted`, with a `source_note` that explains it.
 
-**Reference-value multiple** = reference value ÷ positive configured accrued group cost, over the same interval. It is **not** ROI, cash saved, profit or a downgrade recommendation.
+| File | Exactness | Used for |
+| --- | --- | --- |
+| `openai.yaml` | exact | Codex, OpenAI Admin |
+| `anthropic.yaml` | exact | Claude Code, Anthropic Admin |
+| `openai-auto-review.yaml`, `openai-daybreak.yaml` | derived, owner-asserted | Codex Auto-review, Daybreak Blue and Red |
+| `copilot.yaml` | derived | GitHub Copilot CLI, when a call has no recorded charge |
+| `deepseek.yaml` | derived | DeepSeek API |
+| `google.yaml` | derived | Gemini models in Antigravity |
+| `inception.yaml` | derived | Inception Mercury, up to the end of its API on December 28, 2026. Usage until then keeps its value. |
+| `isoquant.yaml` | derived | Models hosted by Isoquant |
+| `meta.yaml` | derived | Muse Code |
+| `meta-wonder-full.yaml` | derived, owner-asserted | Muse Wonder Full 1.0, at the regular Wonder 1.0 price |
+| `opencode-go.yaml` | derived | OpenCode Go and Go Plus |
+| `opencode-zen.yaml` | derived | Models OpenCode records by a short name |
+| `openrouter.yaml` | derived | OpenRouter, MiniMax Agent and Qoder |
+| `openrouter-deepseek-estimate.yaml` | derived, owner-asserted | DeepSeek V4.1 Flash requests in September 2026 without a recorded charge |
+| `xai.yaml` | derived | Grok Build |
+| `xai-build.yaml` | derived, owner-asserted | Grok 4.6 Build turns from August 27 to September 21, 2026 without a recorded charge |
+| `zai.yaml` | derived | Z.AI Coding Plan in OpenCode and ZCode |
+| `cursor.yaml` | derived | Old backups only |
 
-| Condition | Display |
-| --- | --- |
-| Complete positive value ÷ complete positive cost | Exact ratio (`30.00×`) |
-| Partial positive value ÷ complete positive cost | Lower bound (`≥ 30.00×`) |
-| Zero/missing cost, no priced usage, or incompatible scope | Unavailable with reason; never `∞` or `0×` |
+When a page gives only a date, the price starts at midnight UTC. When a page changes without a date, the new price starts on the first day a copy of the page shows it, so usage from just before can be valued at the old one. Notes on single dates are in the YAML files.
 
-**Pricing coverage vs. collection evidence** are never collapsed. *Coverage*: how much of the recorded usage could be valued (complete, partial with named unpriced models, unavailable). *Evidence*: whether source health suggests history was actively captured (fresh, stale, partial, disabled, failing). Unrelated source failures never taint another group, and **Last month** health is a current snapshot, not proof of past completeness. Each group's **"Why this number?"** lists period bounds, contributing plans and accrual math, included tools, unpriced gaps, source freshness and the formula.
+To list recorded models that have no price, run this from the source code or the Python package. It only reads the database and never uses the network:
+
+```powershell
+python -m spend_app.pricing_audit --database "C:\path\to\BURNRATE\spend.db"
+```

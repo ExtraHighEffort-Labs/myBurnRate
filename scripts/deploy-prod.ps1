@@ -6,6 +6,7 @@ Fast, safe one-command production release & deploy pipeline for BURNRATE.
 With -PrepareCandidate, build and pin the reviewed release-branch image before
 opening a pull request. After the PR is merged and the owner pushes the signed
 version tag, run again to verify the release and optionally deploy it.
+A Git-checkout hub also needs BURNRATE_HUB_PREFLIGHT (see docs/self-hosting.md).
 #>
 [CmdletBinding()]
 param(
@@ -17,8 +18,8 @@ param(
     [switch]$SkipLocalChecks,
     [switch]$NoPublish,
     [switch]$DeployHub,
-    [ValidatePattern('^[\w.-]+$')]
-    [string]$HubHost = "tk-server",
+    [ValidatePattern('^[\w.-]*$')]
+    [string]$HubHost = "",
     [ValidatePattern('^(?:/[\w./-]+)?$')]
     [string]$HubComposeDir = "",
     [switch]$UpdateDesktop
@@ -26,6 +27,10 @@ param(
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
+
+if ($DeployHub -and -not $HubHost) {
+    throw "-DeployHub needs -HubHost: the ssh host or alias of your hub."
+}
 
 function Step([string]$Msg) {
     Write-Host "`n==> $Msg" -ForegroundColor Cyan
@@ -97,7 +102,7 @@ try {
         Step "Pinning deploy/hub/compose.yaml and preparing the release pull request"
         $composePath = Join-Path $repoRoot "deploy\hub\compose.yaml"
         $compose = Get-Content -Raw -Encoding UTF8 $composePath
-        $compose = [regex]::Replace($compose, "ghcr\.io/extrahigheffort/myburnrate-hub:[^\s}]+", "ghcr.io/extrahigheffort/$pinRef")
+        $compose = [regex]::Replace($compose, "ghcr\.io/extrahigheffort(?:-labs)?/myburnrate-hub:[^\s}]+", "ghcr.io/extrahigheffort-labs/$pinRef")
         $compose = [regex]::Replace($compose, "# The v[^\r\n]+ tag promotes this candidate digest to the [^\r\n]+ image\.", "# The $tag tag promotes this candidate digest to the $Version image.")
         [IO.File]::WriteAllText($composePath, $compose, [Text.UTF8Encoding]::new($false))
 
@@ -170,24 +175,26 @@ try {
         Step "Updating Hub server on $HubHost to $tag"
         if ($HubComposeDir) {
             $digest = ($pinRef -split '@', 2)[1]
-            $image = "ghcr.io/extrahigheffort/myburnrate-hub@$digest"
-            Invoke-Checked gh @("attestation", "verify", "oci://$image", "--repo", "ExtraHighEffort/myBurnRate",
-                "--signer-workflow", "ExtraHighEffort/myBurnRate/.github/workflows/hub-image.yml",
+            $image = "ghcr.io/extrahigheffort-labs/myburnrate-hub@$digest"
+            Invoke-Checked gh @("attestation", "verify", "oci://$image", "--repo", "ExtraHighEffort-Labs/myBurnRate",
+                "--signer-workflow", "ExtraHighEffort-Labs/myBurnRate/.github/workflows/hub-image.yml",
                 "--source-ref", "refs/tags/$tag", "--source-digest", $expectedCommit)
             $verify = ('sudo git -C /opt/burnrate fetch --no-tags origin refs/tags/{0}:refs/tags/{0} && sudo git -C /opt/burnrate -c gpg.ssh.allowedSignersFile=/etc/burnrate/release-allowed-signers -c gpg.minTrustLevel=fully verify-tag refs/tags/{0} && test "$(sudo git -C /opt/burnrate rev-parse --verify refs/tags/{0}^{{commit}})" = {1}' -f $tag,$expectedCommit)
-            # Only migrate the current or pinned historical namespace. Validate
-            # owners before any in-place edit and keep the destination fixed.
+            # Images before 0.6.40 were published under an earlier account name; the hash
+            # below is its SHA-256. Only that namespace and the current one may be
+            # replaced, and the new image always comes from the current account. Validate
+            # owners before any in-place edit.
             $pinCompose = @'
 owners=$(sed -nE 's#^.*ghcr[.]io/([a-z0-9-]+)/myburnrate-hub:.*#\1#p' compose.yaml | sort -u)
 test -n "$owners" || exit 1
 for owner in $owners; do
-    if [ "$owner" != extrahigheffort ]; then
+    if [ "$owner" != extrahigheffort-labs ] && [ "$owner" != extrahigheffort ]; then
         digest=$(printf '%s' "$owner" | sha256sum | cut -d' ' -f1)
         test "$digest" = 'e0e504bdeeed6ad40af71803879d87aa39093a76d006132c8e0e7abad255698b' || exit 1
     fi
 done
 for owner in $owners; do
-    sed -E -i "s#ghcr[.]io/$owner/myburnrate-hub:[^}]*#ghcr.io/extrahigheffort/RELEASE_PIN#g" compose.yaml || exit 1
+    sed -E -i "s#ghcr[.]io/$owner/myburnrate-hub:[^}]*#ghcr.io/extrahigheffort-labs/RELEASE_PIN#g" compose.yaml || exit 1
 done
 '@
             $pinCompose = $pinCompose.Replace('RELEASE_PIN', $pinRef).Replace("`r", '')
@@ -219,8 +226,8 @@ done
 
             $verifyWheel = "import sys; from pathlib import Path; from spend_app.native_update import verify_minisign_file; p=Path(sys.argv[1]); verify_minisign_file(p, Path(str(p)+'.sig').read_text(encoding='utf-8'), expected_file=p.name, expected_version=sys.argv[2])"
             Invoke-Checked $pyExe @("-I", "-c", $verifyWheel, $whlPath, $Version)
-            Invoke-Checked gh @("attestation", "verify", $whlPath, "--repo", "ExtraHighEffort/myBurnRate",
-                "--signer-workflow", "ExtraHighEffort/myBurnRate/.github/workflows/release.yml",
+            Invoke-Checked gh @("attestation", "verify", $whlPath, "--repo", "ExtraHighEffort-Labs/myBurnRate",
+                "--signer-workflow", "ExtraHighEffort-Labs/myBurnRate/.github/workflows/release.yml",
                 "--source-ref", "refs/tags/$tag", "--source-digest", $expectedCommit)
 
             # Stop running desktop & service cleanly

@@ -189,18 +189,18 @@ function planSourceEntry(source, scale) {
     value: compared ? value : null, fee: cost, scale, todo: "plan:" + key });
 }
 
-/* Without a price list, the plans the sources name themselves. */
+/* Without a price list, the plans the sources name themselves. A tool whose plan nobody named is still listed. */
 function namedPlans(providers) {
   const named = new Map();
   for (const p of providers) {
-    if (p.isPayg || p.remaining?.kind === "usage_only" || !p.plan) continue;
+    if (p.isPayg || p.remaining?.kind === "usage_only") continue;
     const name = p.profile ? `${p.name} · ${p.profile}` : p.name;
     if (!named.has(`${name}|${p.plan}`)) named.set(`${name}|${p.plan}`, { p, name });
   }
   const scale = Math.max(0, ...Array.from(named.values(), n => Number(n.p.valueUsd || 0)));
   return Array.from(named.values(), ({ p, name }) => {
     const value = Number(p.valueUsd || 0);
-    return planEntry({ logo: sizedLogo(p.key, 18), name, note: p.plan, value: value > 0 ? value : null, scale, todo: "tool:" + p.key,
+    return planEntry({ logo: sizedLogo(p.key, 18), name, note: p.plan || "Plan not recorded", value: value > 0 ? value : null, scale, todo: "tool:" + p.key,
       cost: value > 0 ? `<span class="cost">${esc(planMoney(value))}${p.complete === false ? "+" : ""}</span>` : "" });
   });
 }
@@ -290,7 +290,7 @@ function paintPlanSummary({ data, pending }, any) {
   } else if (!account) {
     say = value === null ? "Nothing to compare yet" : amount;
     unit = value === null ? "" : "of usage";
-    line = data.scope === "local-fallback" ? "Reconnect to the hub to compare plan costs." : "Select All computers to compare with plan costs.";
+    line = data.scope === "local-fallback" ? "Reconnect to your sync server to compare plan costs." : "Select All computers to compare with plan costs.";
   } else if (value > 0) {
     say = amount;
     unit = "of usage";

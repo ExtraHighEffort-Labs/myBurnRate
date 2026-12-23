@@ -224,6 +224,7 @@ def test_cloud_requires_newer_success(code, stamp, err, expected):
         _default_computer_name=lambda: "test",
         _resolve_hub_origin=lambda: (None, None),
         _owner_session_lock=threading.Lock(),
+        _cloud_used=False,
         _sync_status="error",
         _sync_error_code=code,
         _sync_error_message="Offline",

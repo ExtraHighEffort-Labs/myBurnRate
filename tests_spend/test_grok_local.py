@@ -176,7 +176,7 @@ def test_live_sessions_need_a_running_pid_and_carry_title_and_model(tmp_path: Pa
     project = sessions / "C%3A%5CDev%5CExampleProject"
     (project / SID).mkdir(parents=True)
     summary = project / SID / "summary.json"
-    summary.write_text(json.dumps({"info": {"id": SID, "cwd": "C:\\\\Dev\\\\ExampleProject"}, "session_summary": "Demo session", "current_model_id": "grok-4.6"}), encoding="utf-8")
+    summary.write_text(json.dumps({"info": {"id": SID, "cwd": "C:\\\\Dev\\\\ExampleProject"}, "generated_title": "Demo session", "title_is_manual": True, "current_model_id": "grok-4.6"}), encoding="utf-8")
     os.utime(summary, (now.timestamp(), now.timestamp()))
     active = tmp_path / "active_sessions.json"
     active.write_text(json.dumps([
@@ -313,7 +313,7 @@ def test_live_session_omits_model_when_current_model_id_is_missing(tmp_path: Pat
     assert live == [
         {
             "sessionId": SID,
-            "title": "Demo session",
+            "title": "Grok Build",
             "model": None,
             "startedAt": "2026-09-02T01:16:49.909310900Z",
         }

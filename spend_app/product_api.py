@@ -62,7 +62,7 @@ def product_router(settings, pricing=None):
             if hub_data is None or not isinstance(hub_data.get("plans"), list):
                 return JSONResponse(
                     {
-                        "error": "Connect to the hub and sign in as the owner to manage plans."
+                        "error": "Sign in to your sync server as the owner to manage plans."
                     },
                     status_code=503,
                 )
@@ -144,7 +144,7 @@ def product_router(settings, pricing=None):
             trusted = False
         if not trusted or request.headers.get("x-burnrate-request") != "1":
             return JSONResponse(
-                {"error": "Write rejected: use the configured BURNRATE origin"},
+                {"error": "Write rejected: use the configured myBurnRate origin"},
                 status_code=403,
             )
         if (

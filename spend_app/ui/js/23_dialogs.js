@@ -237,7 +237,7 @@ function remindersView() {
   const kinds = alertKinds();
   const words = { dry: "Before a limit runs out", threshold: "When a limit gets low" };
   const rows = kinds.map(k => `<label class="pay-line"><input type="checkbox" data-alert="${esc(k.key)}" ${k.on ? "checked" : ""} ${nf.pending.some(p => p.key === k.key) ? "disabled" : ""}><span>${esc(words[k.key] || k.label || k.key)}</span></label>`).join("");
-  return { title: "Run-out reminders", body: `<p>BURNRATE can send a Windows notification when a plan is forecast to run out before it refills.</p>
+  return { title: "Run-out reminders", body: `<p>myBurnRate can send a Windows notification when a plan is forecast to run out before it refills.</p>
     ${rows || `<p>${nf.status === "loading" ? "Reading your settings…" : "Reminders are not available on this computer."}</p>`}
     ${lead && gap && gap.from > forecast.now ? datum(`Next: ${lead.brief}`, "Out around " + hzWhen(gap.from)) : ""}
     ${nf.testStatus ? `<p role="status">${esc(nf.testStatus)}</p>` : ""}
@@ -378,7 +378,13 @@ const CARD_ACTIONS = {
   "plans-retry": () => loadPlanReport(true),
   simulate: openPauseTest,
   "apply-pause": applyPause,
-  "undo-pause": undoPause
+  "undo-pause": undoPause,
+  reload: () => loadUsage(true),
+  sample: openSampleData,
+  logs: openLogsFolder,
+  quit: () => window.quitApp(),
+  "recovery-file": showRecoveryFile,
+  "recovery-dismiss": dismissRecoveryNotice
 };
 document.addEventListener("click", e => {
   const el = e.target.closest("[data-do]");

@@ -42,7 +42,10 @@ Unicode true
 ; The older Tauri desktop app has its own entry ("BURNRATE"); this one must never touch it.
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\BURNRATENative"
 !define SETTINGS_KEY "Software\BURNRATE Native"
+!define TOAST_KEY "Software\Classes\AppUserModelId\ExtraHighEffort.myBurnRate"
 !define SHORTCUT_NAME "myBurnRate"
+; Opens the built-in sample data, for a look before connecting anything.
+!define DEMO_SHORTCUT_NAME "myBurnRate (sample data)"
 ; Shortcut name used by dev builds before the rename; removed on install and uninstall.
 !define LEGACY_SHORTCUT_NAME "BURNRATE Native"
 
@@ -184,15 +187,22 @@ Section "Install"
   Delete "$DESKTOP\${LEGACY_SHORTCUT_NAME}.lnk"
   CreateShortCut "$SMPROGRAMS\${SHORTCUT_NAME}.lnk" "$INSTDIR\${EXE_NAME}" "" "$INSTDIR\${EXE_NAME}" 0
   CreateShortCut "$DESKTOP\${SHORTCUT_NAME}.lnk" "$INSTDIR\${EXE_NAME}" "" "$INSTDIR\${EXE_NAME}" 0
+  ${If} $GuardAction != "Update" ; an in-app update leaves the Start menu as the person arranged it
+    CreateShortCut "$SMPROGRAMS\${DEMO_SHORTCUT_NAME}.lnk" "$INSTDIR\${EXE_NAME}" "--demo" "$INSTDIR\${EXE_NAME}" 0
+  ${EndIf}
+
+  ; Windows shows notifications under this name and icon (spend_app/notify.py).
+  WriteRegStr HKCU "${TOAST_KEY}" "DisplayName" "${APP_NAME}"
+  WriteRegStr HKCU "${TOAST_KEY}" "IconUri" "$INSTDIR\_internal\32x32.png"
 
   WriteRegStr HKCU "${SETTINGS_KEY}" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "${SETTINGS_KEY}" "Version" "${VERSION}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP_NAME}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "BURNRATE contributors"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "ExtraHighEffort"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\${EXE_NAME}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "URLInfoAbout" "https://github.com/ExtraHighEffort/myBurnRate"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "URLInfoAbout" "https://github.com/ExtraHighEffort-Labs/myBurnRate"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
@@ -220,7 +230,7 @@ Function un.DataPageCreate
   ${EndIf}
   ${NSD_CreateLabel} 0 0 100% 36u "Uninstalling removes the program and its shortcuts. Your usage history and settings stay in $LOCALAPPDATA\BURNRATE unless you tick the box below."
   Pop $0
-  ${NSD_CreateCheckbox} 0 44u 100% 24u "Also delete my ${APP_NAME} data (usage history, settings, logs). Other BURNRATE apps on this computer use the same data."
+  ${NSD_CreateCheckbox} 0 44u 100% 24u "Also delete my ${APP_NAME} data (usage history, settings, logs). Other myBurnRate apps on this computer use the same data."
   Pop $DeleteDataCheck
   nsDialogs::Show
 FunctionEnd
@@ -248,14 +258,21 @@ Section "Uninstall"
       Abort
     ${EndIf}
     ; Remove BURNRATE-owned OS Credential Manager entries while BURNRATE.exe is still present.
-    nsExec::Exec '"$INSTDIR\${EXE_NAME}" wipe --credentials --yes'
-    Pop $0
+    StrCpy $0 error
+    ${If} ${FileExists} "$INSTDIR\_internal\*.*" ; without it the app cannot start
+      nsExec::Exec '"$INSTDIR\${EXE_NAME}" wipe --credentials --yes'
+      Pop $0
+    ${EndIf}
+    ${If} $0 != 0
+      MessageBox MB_ICONEXCLAMATION|MB_OK "Your saved keys may still be on this computer. Open Credential Manager in Windows, choose Windows Credentials and remove the entries whose name contains BURNRATE/connections." /SD IDOK
+    ${EndIf}
     Delete "$LOCALAPPDATA\BURNRATE\spend.db"
     Delete "$LOCALAPPDATA\BURNRATE\spend.db-wal"
     Delete "$LOCALAPPDATA\BURNRATE\spend.db-shm"
     Delete "$LOCALAPPDATA\BURNRATE\spend.db.init.lock"
     Delete "$LOCALAPPDATA\BURNRATE\.env"
     Delete "$LOCALAPPDATA\BURNRATE\native-window.json"
+    Delete "$LOCALAPPDATA\BURNRATE\price-feed.json"
     RMDir /r "$LOCALAPPDATA\BURNRATE\.burnrate-auth"
     RMDir /r "$LOCALAPPDATA\BURNRATE\native-python"
     RMDir /r "$LOCALAPPDATA\BURNRATE\logs"
@@ -265,22 +282,46 @@ Section "Uninstall"
     RMDir /r "$LOCALAPPDATA\BURNRATE\updates"
     RMDir /r "$TEMP\burnrate-wv2-sessions"
     RMDir "$LOCALAPPDATA\BURNRATE"
+    RMDir "$APPDATA\antigravity-cli" ; the empty folder agy is started in
   ${EndIf}
+
+  ; Windows can hold files for a few seconds after the app has stopped, and then refuses to rename
+  ; their folder. So the app goes in one piece or stays in one piece, still registered, and can be
+  ; uninstalled again. It has to work then: only the app can remove its saved keys.
+  StrCpy $R4 0
+  ${Do}
+    RMDir /r "$INSTDIR\_internal.old"
+    Rename "$INSTDIR\_internal" "$INSTDIR\_internal.old"
+    RMDir /r "$INSTDIR\_internal.old"
+    ${IfNot} ${FileExists} "$INSTDIR\_internal\*.*"
+    ${AndIfNot} ${FileExists} "$INSTDIR\_internal.old\*.*"
+      ${Break}
+    ${EndIf}
+    IntOp $R4 $R4 + 1
+    ${If} $R4 >= 30
+      MessageBox MB_ICONSTOP|MB_OK "Some ${APP_NAME} files are still in use. Wait a minute, then uninstall it again." /SD IDOK
+      SetErrorLevel 2
+      Abort
+    ${EndIf}
+    Sleep 500
+  ${Loop}
 
   Delete "$SMPROGRAMS\${SHORTCUT_NAME}.lnk"
   Delete "$DESKTOP\${SHORTCUT_NAME}.lnk"
+  Delete "$SMPROGRAMS\${DEMO_SHORTCUT_NAME}.lnk"
   Delete "$SMPROGRAMS\${LEGACY_SHORTCUT_NAME}.lnk"
   Delete "$DESKTOP\${LEGACY_SHORTCUT_NAME}.lnk"
 
   ; Program files only, by name. The folder is removed only if nothing else is in it.
-  RMDir /r "$INSTDIR\_internal"
   Delete "$INSTDIR\${EXE_NAME}"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\NOTICE"
+  Delete "$INSTDIR\THIRD_PARTY_LICENSES.txt"
   Delete "$INSTDIR\${MARKER_NAME}"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
 
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   DeleteRegKey HKCU "${SETTINGS_KEY}"
+  DeleteRegKey HKCU "${TOAST_KEY}"
 SectionEnd

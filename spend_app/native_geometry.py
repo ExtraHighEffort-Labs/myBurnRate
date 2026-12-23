@@ -175,6 +175,32 @@ def plan_restore(
     return RestorePlan(width, height, (x, y))
 
 
+def plan_default(
+    rect: Rect | None, monitors: list[Monitor], dpi: int
+) -> RestorePlan:
+    """The first start: the default size in the middle of the free screen area.
+
+    ``rect`` is where Windows put the form, which picks the monitor. On a small
+    screen the size shrinks, so the tabs at the bottom never end up under the taskbar.
+    """
+    width, height = default_size_for(dpi)
+    monitor = _monitor_for(rect or Rect(0, 0, 0, 0), monitors)
+    if monitor is None:
+        return RestorePlan(width, height, None)
+    min_w, min_h = min_size_for(dpi)
+    work = monitor.work
+    width = max(min_w, min(width, work.width))
+    height = max(min_h, min(height, work.height))
+    return RestorePlan(
+        width,
+        height,
+        (
+            work.left + max(0, (work.width - width) // 2),
+            work.top + max(0, (work.height - height) // 2),
+        ),
+    )
+
+
 # --- the tab window: a position-only restore --------------------------------
 
 #: Gap between the tab and the work-area edge when it has no saved position.
@@ -395,26 +421,27 @@ def apply_before_show(native, plan: RestorePlan | None) -> None:
     if plan is None:
         return
     import System.Drawing  # type: ignore[import-not-found]
-    import System.Windows.Forms as WinForms  # type: ignore[import-not-found]
 
     native.Size = System.Drawing.Size(plan.width, plan.height)
     if plan.position is not None:
+        import System.Windows.Forms as WinForms  # type: ignore[import-not-found]
+
         native.StartPosition = WinForms.FormStartPosition.Manual
         native.Location = System.Drawing.Point(*plan.position)
         _set_window_pos(int(native.Handle.ToInt64()), plan)
 
 
 def apply_default_size(native) -> None:
-    """Give the form its true default size when nothing was saved.
+    """Give the form its true default size and place when nothing was saved.
 
     pywebview sizes the form while it still has a frame and then removes the
     frame, which leaves it smaller than asked (364x517 for 380x556). Call on
     the UI thread before ``Show``.
     """
-    import System.Drawing  # type: ignore[import-not-found]
-
-    width, height = default_size_for(window_dpi(int(native.Handle.ToInt64())))
-    native.Size = System.Drawing.Size(width, height)
+    hwnd = int(native.Handle.ToInt64())
+    apply_before_show(
+        native, plan_default(window_rect(hwnd), enum_monitors(), window_dpi(hwnd))
+    )
 
 
 def _set_window_pos(hwnd: int, plan: RestorePlan) -> None:

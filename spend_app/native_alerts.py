@@ -235,7 +235,7 @@ def evaluate_low_quota(
     return notifications, {"lanes": lanes}
 
 
-def tooltip_text(providers: list[dict], *, prefix: str = "BURNRATE") -> str:
+def tooltip_text(providers: list[dict], *, prefix: str = "myBurnRate") -> str:
     """Tray tooltip naming the tightest lane, e.g. ``BURNRATE - Claude Code 12% left (5h)``."""
     best_pct = None
     best_balance = None

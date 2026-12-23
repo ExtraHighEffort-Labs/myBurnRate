@@ -66,7 +66,7 @@ PROCEDURES: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
     },
     "update": {
         "README.md": (
-            ("Upgrade, uninstall & build from source",),
+            ("Update or remove",),
             ("Install & restart",),
         ),
         "docs/native-app.md": (
@@ -88,7 +88,6 @@ PROCEDURES: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             ("How to wipe",),
             ("burnrate wipe --credentials --data --yes",),
         ),
-        "README.md": ((), ("burnrate wipe --credentials --data --yes",)),
     },
     "troubleshooting recovery": {
         "docs/troubleshooting.md": (
@@ -244,7 +243,7 @@ def test_public_downloads_match_package_version() -> None:
     """A release must update its download buttons and its copyable examples together."""
     from spend_app import __version__
 
-    prefix = "https://github.com/ExtraHighEffort/myBurnRate/releases/download/"
+    prefix = "https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/"
     version = __version__
     installer = f"myBurnRate_{version}_x64-setup.exe"
     wheel = f"burnrate-{version}-py3-none-any.whl"

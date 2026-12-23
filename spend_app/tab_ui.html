@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>BURNRATE tab</title>
+<title>myBurnRate tab</title>
 <script>
 /* Same theme scheme as the full window: the host stamps the saved preference
    on <html>; "system" follows the OS; every payload then pins the app's
@@ -232,8 +232,8 @@ button.row:hover { background: var(--hover); border-radius: 6px; }
 </head>
 <body>
 <!--__BRAND_SPRITE__-->
-<div class="tab" id="tab" role="region" aria-label="BURNRATE corner pill">
-  <div class="home" id="home" title="Drag to move · Click to open BURNRATE">
+<div class="tab" id="tab" role="region" aria-label="myBurnRate corner pill">
+  <div class="home" id="home" title="Drag to move · Click to open myBurnRate">
     <span class="brand" id="mark" aria-hidden="true"></span>
     <span class="badge" id="badge" hidden></span>
   </div>
@@ -246,7 +246,7 @@ button.row:hover { background: var(--hover); border-radius: 6px; }
   </button>
   <button class="chip" id="chip" type="button" hidden></button>
 </div>
-<div class="card-wrap" id="cardWrap" hidden><div class="card" id="card" role="dialog" aria-label="BURNRATE overview"></div></div>
+<div class="card-wrap" id="cardWrap" hidden><div class="card" id="card" role="dialog" aria-label="myBurnRate overview"></div></div>
 <script>
 /*__BRAND_JS__*/
 (function () {
@@ -401,8 +401,8 @@ button.row:hover { background: var(--hover); border-radius: 6px; }
       parts.push("+" + next.more.count + (next.more.urgentCount ? " more including " + next.more.urgentCount + " urgent" : next.more.count === 1 ? " more tool" : " more tools"));
     }
     if (next.state === "loading") parts.push("Loading usage");
-    else if (next.state === "empty") parts.push("No limits yet, click to open BURNRATE");
-    return parts.join(" · ") || "Open BURNRATE";
+    else if (next.state === "empty") parts.push("No limits yet, click to open myBurnRate");
+    return parts.join(" · ") || "Open myBurnRate";
   }
 
   function render(next) {
@@ -565,7 +565,7 @@ button.row:hover { background: var(--hover); border-radius: 6px; }
         }
       }
     } else if (s.state === "empty") {
-      body = '<div class="card-empty">No provider limits connected yet. Open BURNRATE to add a source.</div>';
+      body = '<div class="card-empty">No provider limits connected yet. Open myBurnRate to add a source.</div>';
     }
 
     var pickerHtml = "";
@@ -595,8 +595,8 @@ button.row:hover { background: var(--hover); border-radius: 6px; }
 
     var spend = s.spend && s.spend.exact ? s.spend : null;
     var refLabel = refreshing ? "Refreshing\u2026" : "Refresh now";
-    var foot = '<div class="card-foot"><button class="foot-open" type="button" data-open="today" title="' + esc(spend && spend.meta ? spend.meta : "Open BURNRATE") + '">' +
-      (spend ? '<b class="ch-val">' + esc(s.spend.exact) + '</b><span class="ch-lbl">today</span>' : "<b>Open BURNRATE</b>") +
+    var foot = '<div class="card-foot"><button class="foot-open" type="button" data-open="today" title="' + esc(spend && spend.meta ? spend.meta : "Open myBurnRate") + '">' +
+      (spend ? '<b class="ch-val">' + esc(s.spend.exact) + '</b><span class="ch-lbl">today</span>' : "<b>Open myBurnRate</b>") +
       '<span class="mini-bars" aria-hidden="true">' + ((spend && spend.bars) || []).map(function (h) { return '<i style="height:' + Number(h) + '%"></i>'; }).join("") + "</span>" + NEXT_SVG + "</button>" +
       '<button class="foot-refresh' + (refreshing ? " spinning" : "") + '" type="button" data-refresh title="' + refLabel + '" aria-label="' + refLabel + '">' + REFRESH_SVG + "</button></div>";
     return errBanner + body + pickerHtml + foot;

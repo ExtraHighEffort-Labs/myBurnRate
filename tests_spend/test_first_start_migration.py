@@ -701,7 +701,7 @@ def test_health_check_reads_the_key_the_service_just_created(
     monkeypatch.setattr(
         "spend_app.local_access.read_local_key", lambda _db: None
     )
-    with pytest.raises(DesktopError, match="Another service"):
+    with pytest.raises(DesktopError, match="Another program is using port"):
         client._health_check(port)
 
 
@@ -744,7 +744,7 @@ def test_401_retry_never_sends_bearer_to_non_burnrate_listener(
 
         received.clear()
         key_path(settings.database_path).unlink(missing_ok=True)
-        with pytest.raises(DesktopError, match="Another service"):
+        with pytest.raises(DesktopError, match="Another program is using port"):
             client._health_check_pid(port)
         assert received, "expected at least one request"
         assert all(auth is None for _, auth in received), received
@@ -770,7 +770,7 @@ def test_401_retry_never_sends_bearer_to_non_burnrate_listener(
 
         received.clear()
         key_path(settings.database_path).unlink(missing_ok=True)
-        with pytest.raises(DesktopError, match="Another service"):
+        with pytest.raises(DesktopError, match="Another program is using port"):
             client._health_check_pid(port)
         assert received and all(auth is None for _, auth in received), received
     finally:

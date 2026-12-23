@@ -1,4 +1,4 @@
-# Isoquant API list prices, verified 2026-12-14.
+# Isoquant API list prices, verified 2026-12-22 on https://api.isoquant.ai/v1/models.
 # https://isoquant.ai/docs
 provider: isoquant
 exactness: derived
@@ -13,4 +13,28 @@ prices:
     cache_write_per_mtok: 0.00
     output_per_mtok: 0.37
     effective_from: 2026-11-14T00:00:00Z
+    effective_to: 2026-12-21T00:00:00Z
+    source_url: https://isoquant.ai/docs
+  - model_key: isoquant:deepseek-v4.1-flash-1017-fast
+    # The docs: this name, -1017 and -1214 now "all serve the same revision at the same price".
+    aliases:
+      - deepseek-v4.1-flash-1017-fast
+      - opencode:deepseek-v4.1-flash-1017-fast
+      - opencode:isoquant/deepseek-v4.1-flash-1017-fast
+      - isoquant:deepseek-v4.1-flash
+      - isoquant:deepseek-v4.1-flash-1017
+      - isoquant:deepseek-v4.1-flash-1214
+    input_per_mtok: 0.06
+    cached_input_per_mtok: 0.005
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.39
+    effective_from: 2026-12-21T00:00:00Z
+    source_url: https://isoquant.ai/docs
+  - model_key: isoquant:glm-5.3-flash
+    aliases: [opencode:isoquant/glm-5.3-flash]
+    input_per_mtok: 0.07
+    cached_input_per_mtok: 0.029
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.15
+    effective_from: 2026-12-22T00:00:00Z
     source_url: https://isoquant.ai/docs

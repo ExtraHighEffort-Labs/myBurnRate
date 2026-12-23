@@ -35,7 +35,14 @@ from spend_app.error_codes import (
 from spend_app.diagnostics import detect_local_sources
 from spend_app.plan_service import PlanConflict, PlanError, apply_mutation, effective_terms, list_plans
 from spend_app.pricing import PricingEngine
-from spend_app.setup_checks import collection_progress, consent_state, lane_rows, plan_suggestions, write_consent
+from spend_app.setup_checks import (
+    collection_progress,
+    consent_for_setup,
+    consent_key_for_lane,
+    lane_rows,
+    plan_suggestions,
+    write_consent,
+)
 from spend_app.subscription_transfer import (
     attach_sign_in_history,
     deferred_uploads,
@@ -54,6 +61,7 @@ from spend_app.sync import (
     expire_hub_proxy_cache,
     list_machines,
     post_to_configured_hub,
+    local_machine_renamed,
     rename_machine,
     sync_once,
 )
@@ -94,18 +102,23 @@ HARNESS_CATALOG = {
     "minimax_local": {"name": "MiniMax Agent", "tool": "minimax", "desc": "Local ~/.minimax runtime-state SQLite database"},
 }
 
+# US monthly prices on the providers' own pages, checked 2026-12-22. Keys stay: other computers send them.
 SUBSCRIPTION_PRESETS = (
-    {"key": "claude_max_20x", "tool_key": "claude-code", "name": "Claude Max 20x", "amount_usd": 200.0, "cadence": "monthly", "badge": "Anthropic"},
-    {"key": "claude_max", "tool_key": "claude-code", "name": "Claude Max 5x", "amount_usd": 100.0, "cadence": "monthly", "badge": "Anthropic"},
+    {"key": "claude_max_20x", "tool_key": "claude-code", "name": "Claude Ultra", "amount_usd": 200.0, "cadence": "monthly", "badge": "Anthropic"},
+    {"key": "claude_max", "tool_key": "claude-code", "name": "Claude Max", "amount_usd": 100.0, "cadence": "monthly", "badge": "Anthropic"},
     {"key": "claude_pro", "tool_key": "claude-code", "name": "Claude Pro", "amount_usd": 20.0, "cadence": "monthly", "badge": "Anthropic"},
-    {"key": "codex_pro", "tool_key": "codex", "name": "ChatGPT Pro", "amount_usd": 200.0, "cadence": "monthly", "badge": "OpenAI"},
+    {"key": "codex_pro_500", "tool_key": "codex", "name": "ChatGPT Pro 500", "amount_usd": 500.0, "cadence": "monthly", "badge": "OpenAI"},
+    {"key": "codex_pro", "tool_key": "codex", "name": "ChatGPT Pro 200", "amount_usd": 200.0, "cadence": "monthly", "badge": "OpenAI"},
+    {"key": "codex_pro_100", "tool_key": "codex", "name": "ChatGPT Pro 100", "amount_usd": 100.0, "cadence": "monthly", "badge": "OpenAI"},
     {"key": "codex_plus", "tool_key": "codex", "name": "ChatGPT Plus", "amount_usd": 20.0, "cadence": "monthly", "badge": "OpenAI"},
-    {"key": "grok_heavy", "tool_key": "grok", "name": "SuperGrok Heavy", "amount_usd": 300.0, "cadence": "monthly", "badge": "xAI"},
-    {"key": "grok_super", "tool_key": "grok", "name": "SuperGrok", "amount_usd": 30.0, "cadence": "monthly", "badge": "xAI"},
-    {"key": "zai_coding", "tool_key": "opencode", "name": "Z.AI Coding Plan", "amount_usd": 10.0, "cadence": "monthly", "badge": "Z.AI"},
+    {"key": "grok_heavy", "tool_key": "grok", "name": "Grok Ultra", "amount_usd": 200.0, "cadence": "monthly", "badge": "xAI"},
+    {"key": "grok_super", "tool_key": "grok", "name": "Grok Super", "amount_usd": 100.0, "cadence": "monthly", "badge": "xAI"},
+    {"key": "grok_premium", "tool_key": "grok", "name": "Grok Premium", "amount_usd": 30.0, "cadence": "monthly", "badge": "xAI"},
+    {"key": "zai_coding", "tool_key": "opencode", "name": "Z.AI Coding Plan Lite", "amount_usd": 18.0, "cadence": "monthly", "badge": "Z.AI"},
     {"key": "opencode_go", "tool_key": "opencode-go", "name": "OpenCode Go", "amount_usd": 10.0, "cadence": "monthly", "badge": "OpenCode"},
     {"key": "opencode_go_plus", "tool_key": "opencode-go", "name": "OpenCode Go Plus", "amount_usd": 40.0, "cadence": "monthly", "badge": "OpenCode"},
-    {"key": "google_ai_ultra", "tool_key": "antigravity", "name": "Google AI Ultra", "amount_usd": 249.99, "cadence": "monthly", "badge": "Google"},
+    {"key": "google_ai_ultra", "tool_key": "antigravity", "name": "Google AI Ultra 20x", "amount_usd": 199.99, "cadence": "monthly", "badge": "Google"},
+    {"key": "google_ai_ultra_5x", "tool_key": "antigravity", "name": "Google AI Ultra 5x", "amount_usd": 99.99, "cadence": "monthly", "badge": "Google"},
     {"key": "google_ai_pro", "tool_key": "antigravity", "name": "Google AI Pro", "amount_usd": 19.99, "cadence": "monthly", "badge": "Google"},
     {"key": "muse_power", "tool_key": "muse", "name": "Muse Code Power Usage", "amount_usd": 0.0, "cadence": "monthly", "badge": "Meta"},
 )
@@ -448,7 +461,7 @@ async def _bounded_json(request: Request, limit: int = 65536, *, require_mutatio
     if require_mutation_header and request.headers.get("x-burnrate-request") != "1":
         raise HTTPException(
             status_code=403,
-            detail="Request rejected: use the configured BURNRATE origin.",
+            detail="Request rejected: use the configured myBurnRate origin.",
         )
     content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if content_type != "application/json":
@@ -1321,7 +1334,7 @@ def _setup_request_refused(request: Request) -> JSONResponse | None:
     """
     if request.headers.get("x-burnrate-request") == "1":
         return None
-    return JSONResponse({"error": "Setup changes must come from the BURNRATE setup page."}, status_code=403)
+    return JSONResponse({"error": "Setup changes must come from the myBurnRate setup page."}, status_code=403)
 
 
 def _api_connections(settings) -> dict:
@@ -1395,7 +1408,7 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
                     "eventsCount": int(events_count),
                     "liveAgentsCount": int(agents_count),
                 },
-                "consent": consent_state(),
+                "consent": consent_for_setup(),
                 "apiConnections": _api_connections(settings),
                 "dashboard": dashboard_enabled(),
                 "minPasswordLength": MIN_PASSWORD_LENGTH,
@@ -1411,7 +1424,7 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
         with connect(settings.database_path) as connection:
             plans = plan_suggestions(connection, found["lanes"], settings.timezone)
         return JSONResponse(
-            {**found, "consent": consent_state(), "plans": plans, "checkedAt": utc_now()},
+            {**found, "consent": consent_for_setup(), "plans": plans, "checkedAt": utc_now()},
             headers={"Cache-Control": "no-store"},
         )
 
@@ -1430,14 +1443,18 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
             switches = body.get("switches") if isinstance(body, dict) else None
             if not isinstance(switches, dict) or not switches:
                 raise ValueError("Choose at least one setting to change.")
-            consent, warning = write_consent({str(key): bool(value) for key, value in switches.items()})
+            _changed, warning = write_consent({str(key): bool(value) for key, value in switches.items()})
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=422)
-        # Readers check these switches on every poll; make the next one due now.
+        # Readers check these switches on every poll; make the next one due now. A check that was off
+        # has asked nobody, so there is no pause to keep.
         from spend_app.quotas import nudge_quota_lanes
 
-        nudge_quota_lanes(settings.database_path, reset_failure_backoff=True)
-        return JSONResponse({"ok": True, "consent": consent, "warning": warning}, headers={"Cache-Control": "no-store"})
+        nudge_quota_lanes(settings.database_path, reset_failure_backoff=True,
+                          at_once=lambda lane: consent_key_for_lane(lane) in switches)
+        return JSONResponse(
+            {"ok": True, "consent": consent_for_setup(), "warning": warning}, headers={"Cache-Control": "no-store"}
+        )
 
     @router.get("/api/setup/notifications")
     def setup_notifications():
@@ -1471,8 +1488,7 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
         from starlette.concurrency import run_in_threadpool
 
         try:
-            await run_in_threadpool(show_toast, "BURNRATE notifications are on",
-                                    "You'll hear from BURNRATE when a plan nears its limit or a meter stops updating.",
+            await run_in_threadpool(show_toast, "Notifications are on", "This is how an alert looks",
                                     tag="burnrate-test")
         except (OSError, ValueError) as exc:
             return JSONResponse({"error": f"Windows did not show it: {exc}"}, status_code=502)
@@ -2387,7 +2403,7 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
             if not isinstance(body, dict):
                 raise ValueError("Expected a JSON object.")
             initialize(settings.database_path)
-            computer_name = str(body.get("computerName") or "").strip() or _default_computer_name()
+            sent_name = str(body.get("computerName") or "").strip()
             requested_role = body.get("role")
             preset_keys = [str(k) for k in (body.get("presetKeys") or []) if k]
             custom_plans = body.get("customPlans") if isinstance(body.get("customPlans"), list) else []
@@ -2395,6 +2411,8 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
 
             with connect(settings.database_path) as connection:
                 state = read_setup_state(connection)
+                # Done sends no name: the one chosen at sign-in stays.
+                computer_name = sent_name or str(state.get("computerName") or "").strip() or _default_computer_name()
                 if requested_role is not None:
                     role = str(requested_role).strip().lower()
                 elif state.get("spokeConfig", {}).get("enabled"):
@@ -2439,7 +2457,8 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
             if role == "spoke":
                 maybe_run_configured_spoke_sync(settings, pricing, reset_backoff=True)
 
-            rename_machine(settings.database_path, machine_id="local", name=computer_name)
+            if sent_name or not local_machine_renamed(settings.database_path):
+                rename_machine(settings.database_path, machine_id="local", name=computer_name)
             clear_hub_proxy_cache()
             aggregate.reset_memo()
             STREAM_BROKER.publish({"type": "setup_complete", "role": role})

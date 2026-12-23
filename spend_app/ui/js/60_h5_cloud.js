@@ -18,7 +18,7 @@ function h5ErrorGuidance(code) {
   if (c === "AUTH-101") return "Check them and try again.";
   if (c === "AUTH-102") return "Wait a moment and try again.";
   if (c === "AUTH-103") return "Switch to Sign in to use that account.";
-  if (c === "AUTH-104") return "Switch to Create account on a new hub.";
+  if (c === "AUTH-104") return "Switch to Create account on a new sync server.";
   if (c === "AUTH-105") return "Pick a longer password and try again.";
   if (c === "AUTH-106") return "Check the email address and try again.";
   if (c === "AUTH-107") return "Sign in again to continue.";
@@ -48,8 +48,8 @@ function h5NormalizeErr(res, fallbackMsg) {
 function h5SignOutHubNotToldErr() {
   return {
     code: "NET-001",
-    message: "Signed out on this computer, but your hub couldn't be reached.",
-    guidance: "Your hub still trusts this computer. It will be told when you next sign in here, or you can remove this computer from another one.",
+    message: "Signed out on this computer, but your sync server couldn't be reached.",
+    guidance: "The server still trusts this computer. It will be told when you next sign in here, or you can remove this computer from another one.",
   };
 }
 
@@ -158,8 +158,8 @@ function h5AccountContextData() {
     || ""
   ).trim();
   const syncErrMap = {
-    hub_unreachable: "Could not reach the hub",
-    hub_rejected: "Hub rejected this computer's sync credential",
+    hub_unreachable: "Could not reach the sync server",
+    hub_rejected: "This computer was signed out of sync",
     sync_failed: "Sync failed",
   };
   const syncCodeMap = {
@@ -250,6 +250,18 @@ function h5MachinesListHtml(machines, currentMachineId, canRemove, noAnim = fals
   </div>`;
 }
 
+/* myBurnRate Cloud is offered only where it exists: its address was set for this app, or an account is in use here. */
+function h5CloudOffered() {
+  return apiHas("cloud_login") && [state.settingsData, state.onboarding?.data].some(data =>
+    data && (data.cloudAvailable || data.hubMode === "cloud" || data.setup?.spokeConfig?.hubMode === "cloud"));
+}
+
+const syncServerName = () => h5IsCloudMode() ? "myBurnRate Cloud" : "your sync server";
+
+const h5SignedOutHint = isCloud => isCloud
+  ? "Everything stays local by default. Sign in optionally to sync usage across your computers."
+  : "To see usage from several computers together, run your own sync server and sign in to it here. Without one, everything stays on this computer.";
+
 function h5IsCloudMode(context = "settings") {
   const sData = state.settingsData || {};
   const obData = (state.onboarding && state.onboarding.data) || {};
@@ -261,6 +273,7 @@ function h5IsCloudMode(context = "settings") {
       || (obData.setup && obData.setup.spokeConfig && obData.setup.spokeConfig.hubMode);
     return mode === "cloud";
   }
+  if (!h5CloudOffered()) return false;
   if (state.cloudTarget === "cloud") return true;
   if (state.cloudTarget === "self_hosted") return false;
   const detected = sData.hubMode
@@ -268,7 +281,7 @@ function h5IsCloudMode(context = "settings") {
     || (sData.setup && sData.setup.spokeConfig && sData.setup.spokeConfig.hubMode)
     || (obData.setup && obData.setup.spokeConfig && obData.setup.spokeConfig.hubMode)
     || "cloud";
-  return detected === "cloud" && apiHas("cloud_login");
+  return detected === "cloud";
 }
 
 function h5SyncSegThumbs(root, animate = true) {
@@ -449,8 +462,8 @@ function h5SignedOutStageHtml(ctx) {
 
   return `
     <form class="h5-form hub-form cloud-stage" autocomplete="off" novalidate data-hub-account-ctx="${esc(ctx)}">
-      ${!isCloud && !hubHost && state.cloudTarget === "self_hosted" ? `<div class="h5-field">
-        <label for="${prefix}customHubUrlInput">Self-hosted hub address</label>
+      ${!isCloud && !hubHost ? `<div class="h5-field">
+        <label for="${prefix}customHubUrlInput">Sync server address</label>
         <input class="text-input" id="${prefix}customHubUrlInput" type="url" autocomplete="off" spellcheck="false" placeholder="hub.example.com" value="${esc(state.customHubUrl || "")}" oninput="state.customHubUrl=this.value"/>
       </div>` : ""}
       ${isCloud && mode === "pair" ? `
@@ -490,8 +503,8 @@ function h5SignedOutStageHtml(ctx) {
           <input class="text-input" id="${idPass}" type="password" autocomplete="new-password" placeholder="At least 12 characters" value="${esc(state.accountDraft.password || "")}" oninput="h5UpdateDraft('password', this.value)"/>
         </div>
         ${!isCloud && mode === "register" ? `<div class="h5-field">
-          <label for="${idSetup}">Hub setup token</label>
-          <input class="text-input" id="${idSetup}" type="password" autocomplete="off"/>
+          <label for="${idSetup}">Setup token</label>
+          <input class="text-input" id="${idSetup}" type="password" autocomplete="off" placeholder="From your sync server's installation"/>
         </div>` : ""}
         ${!(isCloud && mode === "register") ? `<div class="h5-field">
           <label for="${idComp}">This computer's name</label>
@@ -505,7 +518,7 @@ function h5SignedOutStageHtml(ctx) {
         </div>
       `)}
     </form>
-    ${!isCloud ? '<div class="h5-hint">Forgot your password? It can be reset on the hub server.</div>' : ""}`;
+    ${!isCloud ? '<div class="h5-hint">Forgot your password? It can be reset on the sync server itself.</div>' : ""}`;
 }
 
 function h5HubAccountHtml(context = "settings") {
@@ -536,7 +549,7 @@ function h5HubAccountHtml(context = "settings") {
     const pairOpen = !!(state.cloudPairCodeIssued && state.cloudPairCodeIssued.code);
     return `
       <div class="h5-head" data-cloud-signed-in="1">
-        <span class="card-title">${isCloud ? "myBurnRate Cloud" : "Hub account"}</span>
+        <span class="card-title">${isCloud ? "myBurnRate Cloud" : "Sync account"}</span>
         <span class="state-badge ${badgeCls}">${badgeLabel}</span>
       </div>
       <div class="h5-hint" data-cloud-slot="email">Signed in as ${esc(info.email || "account owner")}</div>
@@ -545,7 +558,7 @@ function h5HubAccountHtml(context = "settings") {
       <div data-cloud-slot="err">${errBanner}</div>
       ${showEmailMigrate ? `
         <form autocomplete="off" novalidate onsubmit="event.preventDefault();submitAccountEmail()" class="h5-pw-form">
-          <div class="h5-hint">Add an email address to your hub account so password resets work cleanly.</div>
+          <div class="h5-hint">Add an email address to your account so a password reset can reach you.</div>
           <input class="text-input" id="migrateEmailInput" type="email" autocomplete="off" spellcheck="false" placeholder="Email address"/>
           <input class="text-input" id="migrateEmailPassword" type="password" autocomplete="current-password" placeholder="Confirm current password"/>
           <div class="h5-actions">
@@ -578,26 +591,26 @@ function h5HubAccountHtml(context = "settings") {
 
   const inReset = isCloud && state.cloudResetOpen;
   const authBusy = !!(state.accountBusy || state.cloudResetBusy);
-  const targetToggleHtml = apiHas("cloud_login") ? `
+  const targetToggleHtml = h5CloudOffered() ? `
     <div class="h5-seg" data-seg-group="server" role="tablist" aria-label="Sync server" ${inReset ? "hidden" : ""}>
       <span class="h5-seg-thumb" aria-hidden="true"></span>
       <button class="h5-seg-btn ${isCloud ? "on" : ""}" id="${prefix}targetCloud" type="button" onclick="setCloudTarget('cloud')" ${authBusy ? "disabled" : ""}>myBurnRate Cloud</button>
-      <button class="h5-seg-btn ${!isCloud ? "on" : ""}" id="${prefix}targetSelfHosted" type="button" onclick="setCloudTarget('self_hosted')" ${authBusy ? "disabled" : ""}>Self-hosted hub</button>
+      <button class="h5-seg-btn ${!isCloud ? "on" : ""}" id="${prefix}targetSelfHosted" type="button" onclick="setCloudTarget('self_hosted')" ${authBusy ? "disabled" : ""}>Your own server</button>
     </div>` : "";
 
   return `
     <div class="h5-head" data-cloud-signed-in="0" data-cloud-ctx="${esc(ctx)}">
-      <span class="card-title" data-cloud-slot="title">${inReset ? "Reset cloud password" : (isCloud ? "myBurnRate Cloud" : "Hub account")}</span>
+      <span class="card-title" data-cloud-slot="title">${inReset ? "Reset cloud password" : (isCloud ? "myBurnRate Cloud" : "Sync account")}</span>
       <span class="state-badge" data-cloud-slot="badge">${inReset ? "Cloud" : "Not signed in"}</span>
     </div>
-    <div class="h5-hint" data-cloud-slot="sub" ${inReset || state.accountError ? "hidden" : ""}>Everything stays local by default. Sign in optionally to sync usage across your computers.</div>
+    <div class="h5-hint" data-cloud-slot="sub" ${inReset || state.accountError ? "hidden" : ""}>${h5SignedOutHint(isCloud)}</div>
     ${targetToggleHtml}
-    <div class="h5-hint" data-cloud-slot="hubhost" ${!isCloud && hubHost && !inReset ? "" : "hidden"}>${hubHost ? `Hub ${esc(hubHost)}` : ""}</div>
+    <div class="h5-hint" data-cloud-slot="hubhost" ${!isCloud && hubHost && !inReset ? "" : "hidden"}>${hubHost ? `Sync server ${esc(hubHost)}` : ""}</div>
     <div class="h5-seg" data-seg-group="mode" role="tablist" aria-label="Account mode" ${inReset ? "hidden" : ""}>
       <span class="h5-seg-thumb" aria-hidden="true"></span>
       <button class="h5-seg-btn ${mode === "login" ? "on" : ""}" id="${prefix}authMode_login" type="button" role="tab" aria-selected="${mode === "login"}" onclick="setAccountAuthMode('login')" ${authBusy ? "disabled" : ""}>Sign in</button>
       <button class="h5-seg-btn ${mode === "register" ? "on" : ""}" id="${prefix}authMode_register" type="button" role="tab" aria-selected="${mode === "register"}" onclick="setAccountAuthMode('register')" ${authBusy ? "disabled" : ""}>Create account</button>
-      ${apiHas("cloud_login") ? `<button class="h5-seg-btn ${mode === "pair" ? "on" : ""}" id="${prefix}authMode_pair" type="button" role="tab" aria-selected="${mode === "pair"}" ${isCloud ? "" : "hidden"} onclick="setAccountAuthMode('pair')" ${authBusy ? "disabled" : ""}>Pair with code</button>` : ""}
+      ${h5CloudOffered() ? `<button class="h5-seg-btn ${mode === "pair" ? "on" : ""}" id="${prefix}authMode_pair" type="button" role="tab" aria-selected="${mode === "pair"}" ${isCloud ? "" : "hidden"} onclick="setAccountAuthMode('pair')" ${authBusy ? "disabled" : ""}>Pair with code</button>` : ""}
     </div>
     <div data-cloud-slot="err">${!inReset && state.accountError ? h5RenderErrBanner(state.accountError) : ""}</div>
     <div data-cloud-slot="form">${h5SignedOutStageHtml(ctx)}</div>
@@ -624,9 +637,12 @@ function h5PatchSignedOutCard(card, { stageChanged = true } = {}) {
   const errEl = card.querySelector('[data-cloud-slot="err"]');
   const formEl = card.querySelector('[data-cloud-slot="form"]');
 
-  if (titleEl) titleEl.textContent = inReset ? "Reset cloud password" : (isCloud ? "myBurnRate Cloud" : "Hub account");
+  if (titleEl) titleEl.textContent = inReset ? "Reset cloud password" : (isCloud ? "myBurnRate Cloud" : "Sync account");
   if (badgeEl) badgeEl.textContent = inReset ? "Cloud" : "Not signed in";
-  if (subEl) subEl.hidden = !!(inReset || state.accountError);
+  if (subEl) {
+    subEl.hidden = !!(inReset || state.accountError);
+    subEl.textContent = h5SignedOutHint(isCloud);
+  }
   if (hostEl) hostEl.hidden = !(!isCloud && hubHost && !inReset);
 
   if (serverSeg) {
@@ -789,7 +805,7 @@ function h5RenderAccountSurfaces(opts = {}) {
       renderSettingsBody();
     }
   }
-  if (!state.report || !getNormalizedProviders(state.report).length) {
+  if (setupShown()) {
     const obCard = document.querySelector("#providerList .h5-ob-account");
     if (!full && obCard && h5PatchSignedOutCard(obCard, { stageChanged: opts.stageChanged !== false })) {
       // Patched smoothly in place without wiping onboarding DOM
@@ -1037,7 +1053,7 @@ function h5ClearStaleSyncErrors({ standalone = false } = {}) {
       rep.sync.circuitOpen = false;
       rep.sync.nextRetrySeconds = null;
     }
-    if (rep.warning && /sign in|rejected|until the hub reconnects|could not reach|reconnect your hub/i.test(String(rep.warning))) {
+    if (rep.warning && /sign in|rejected|until the hub reconnects|until your sync server is back|could not reach|reconnect your hub|check your sync server/i.test(String(rep.warning))) {
       rep.warning = "";
     }
   };
@@ -1314,6 +1330,12 @@ window.submitHubAccount = async function(context = "settings") {
   const setupToken = document.getElementById(idSetup)?.value ?? "";
   state.accountDraft = { email, password, computerName };
 
+  if (!isCloud && !customUrl && document.getElementById(prefix + "customHubUrlInput")) {
+    state.accountError = { code: "", message: "Enter your sync server's address first." };
+    h5RenderAccountSurfaces({ stageChanged: false });
+    document.getElementById(prefix + "customHubUrlInput")?.focus();
+    return;
+  }
   if (!email) {
     state.accountError = { code: "AUTH-106", message: "Enter a valid email address." };
     h5RenderAccountSurfaces({ stageChanged: false });
@@ -1565,7 +1587,7 @@ window.h5ConfirmRemoveComputer = async function(id) {
       if (Array.isArray(nextMachines) && state.onboarding && state.onboarding.data) {
         state.onboarding.data = Object.assign({}, state.onboarding.data, { machines: nextMachines });
         state.onboarding.sig = onboardingSig(state.onboarding.data);
-        if (!state.report || !getNormalizedProviders(state.report).length) {
+        if (setupShown()) {
           rebuildOnboarding({ force: true });
         }
       }

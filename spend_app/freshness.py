@@ -292,6 +292,7 @@ def _source_issues(connection, now: datetime) -> list[dict]:
 
 def _lane_issues(connection, now: datetime) -> list[dict]:
     from spend_app import reading_age
+    from spend_app.codex_quota import SESSION, without_session_limit
 
     issues = []
     rows = connection.execute(
@@ -301,6 +302,7 @@ def _lane_issues(connection, now: datetime) -> list[dict]:
         "ON latest.provider_key=q.provider_key AND latest.limit_key=q.limit_key AND latest.polled=q.polled_at "
         "WHERE q.source NOT LIKE 'sync:%'"
     ).fetchall()
+    gone = without_session_limit(connection, {row[0] for row in rows if row[1] == SESSION})
     seen = set()
     used_here: set[str] | None = None
     for provider, limit, label, unit, resets_at, polled_at, observed_at in rows:
@@ -308,6 +310,8 @@ def _lane_issues(connection, now: datetime) -> list[dict]:
         if (provider, limit) in seen or unit == "unavailable" or provider == "cursor":
             continue
         seen.add((provider, limit))
+        if limit == SESSION and provider in gone:
+            continue  # the plan no longer has this limit
         polled = _parse(polled_at)
         reset = _parse(resets_at)
         if polled is None or (reset is not None and reset <= now):
@@ -467,29 +471,29 @@ def _sync_state(
         sync["usageLegacyConflicts"] = conflicts
         issues.append({"kind": "sync", "key": "hub-recovery", "name": "Usage recovery", "short": "Usage recovery",
                        "state": "stale", "severity": "warn", "ageSeconds": age,
-                       "detail": "The hub kept its accepted usage and retained conflicting legacy changes for recovery."})
+                       "detail": "Some older changes did not match your sync server. It kept its own numbers and saved the others."})
     elif sync["usageChangesPending"] and not refused:
-        issues.append({"kind": "sync", "key": "hub-upgrade", "name": "Hub update", "short": "Hub update",
+        issues.append({"kind": "sync", "key": "hub-upgrade", "name": "Sync server update", "short": "Sync server update",
                        "state": "stale", "severity": "warn", "ageSeconds": age,
-                       "detail": "Update the hub to receive usage corrections and deletions. They remain queued on this computer."})
+                       "detail": "Update your sync server so it can take corrections and deletions. They wait on this computer until then."})
     # Sync runs after each ingest pass; judge its age only once a pass could have run.
     settled = heartbeat_state["uptimeSeconds"] > SYNC_STALE_AFTER_SECONDS
     if error or (settled and (age is None or age > SYNC_STALE_AFTER_SECONDS)):
         if last_error == "hub_rejected":
-            detail = "This computer's sync session was rejected by its hub. Sign in again to reconnect."
+            detail = "This computer was signed out of sync. Sign in again to continue."
         elif refused:
-            detail = ("The hub did not accept this computer's usage: its record of this computer is out of step, "
-                      "for example after the hub was restored from a backup. Figures from here are not reaching "
-                      "the dashboard. If this stays, sign out of the hub on this computer, then sign back in.")
+            detail = ("Your sync server did not accept this computer's usage. This can happen after the server was "
+                      "restored from a backup. Your usage is saved here, but other computers do not see it. "
+                      "If this stays, sign out of sync on this computer, then sign in again.")
         elif error:
-            detail = "This computer could not reach its hub; figures from here are not reaching the dashboard."
+            detail = "This computer could not reach your sync server. Your usage is saved here and will sync later."
         else:
-            detail = "This computer has not synced with its hub recently."
+            detail = "This computer has not synced recently."
         issues.append({
             "kind": "sync",
             "key": "hub",
-            "name": "Hub sync",
-            "short": "Hub sync",
+            "name": "Sync",
+            "short": "Sync",
             "state": "failed" if error else "stale",
             "severity": "alarm" if (last_error == "hub_rejected" or age is None or age > SYNC_STALE_AFTER_SECONDS) else "warn",
             "ageSeconds": age,
@@ -563,7 +567,7 @@ def report(settings, now: datetime | None = None, *, background: bool = True,
         age = beat["lastPassAgeSeconds"]
         issues.append({"kind": "ingest", "key": "local-ingest", "name": "Collection", "short": "Collection", "state": "stalled",
                        "severity": "alarm", "ageSeconds": age,
-                       "detail": "No local collection pass has finished recently; the watchdog restarts the service."})
+                       "detail": "No local collection pass has finished recently. If this stays, restart the service."})
     if include_history and beat["passes"] < 2 and not beat["stalled"]:
         # The first pass after a start re-reads every store and can take
         # minutes, so sources it reached early, or has not reached yet, look
@@ -588,8 +592,8 @@ def report(settings, now: datetime | None = None, *, background: bool = True,
         hub = {"version": remote, "build": remote_build, "matches": matches}
         if matches is False:
             # Informational: figures stay current, but the hub lacks this build's fixes.
-            issues.append({"kind": "version", "key": "hub", "name": "Hub version", "short": "Hub version", "state": "mismatch", "severity": "info",
-                           "ageSeconds": None, "detail": f"Hub runs {remote_build or remote + ' (an older build)'}; this computer runs {local_build}. "
+            issues.append({"kind": "version", "key": "hub", "name": "Sync server version", "short": "Sync server version", "state": "mismatch", "severity": "info",
+                           "ageSeconds": None, "detail": f"Your sync server runs {remote_build or remote + ' (an older build)'}; this computer runs {local_build}. "
                                                          "Update it with: burnrate hub update"})
     from spend_app.connection_secrets import has_revoke_retention_warning, pending_revoke_count
 
@@ -603,7 +607,7 @@ def report(settings, now: datetime | None = None, *, background: bool = True,
             "state": "warn",
             "severity": "warn",
             "ageSeconds": None,
-            "detail": "Revoked credential cleanup could not be saved to the keychain and remains queued in memory until the hub is reached (APP-903).",
+            "detail": "An old sign-in could not be removed yet. It is removed when your sync server can be reached. Leave myBurnRate open until then (APP-903).",
         })
     severities = {item["severity"] for item in issues}
     severity = "alarm" if "alarm" in severities else "warn" if "warn" in severities else "ok"

@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import importlib.metadata
 import importlib.util
 import json
+import os
 import re
 import shlex
 import sys
+import tomllib
 import types
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -175,6 +178,134 @@ def test_the_spec_ships_what_the_service_reads() -> None:
     assert "spend_web" not in spec
     entry = (ROOT / "packaging" / "burnrate_native.py").read_text(encoding="utf-8")
     assert "multiprocessing.freeze_support()" in entry
+
+
+def _licence_module(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "packaging"))
+    import third_party_licenses
+
+    return third_party_licenses
+
+
+def _fake_dist(site: Path, name: str, files: dict[str, str]) -> None:
+    info = f"{name}-1.0.dist-info"
+    files = {**files, f"{info}/METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n"}
+    for path, text in files.items():
+        (site / path).parent.mkdir(parents=True, exist_ok=True)
+        (site / path).write_text(text, encoding="utf-8")
+    (site / info / "RECORD").write_text("".join(f"{path},,\n" for path in files), encoding="utf-8")
+
+
+def test_the_licence_list_covers_every_bundled_file_or_stops_the_build(tmp_path, monkeypatch) -> None:
+    licences = _licence_module(monkeypatch)
+    site, base, work = tmp_path / "site", tmp_path / "python", tmp_path / "work"
+    for folder in (site, base, work):
+        folder.mkdir()
+    (base / "os.py").write_text("", encoding="utf-8")
+    (base / "libcrypto-3.dll").write_bytes(b"")
+    _fake_dist(site, "good", {"good.py": "", "good-1.0.dist-info/licenses/LICENSE": "Copyright Good\n"})
+    _fake_dist(site, "bare", {"bare.py": "", "bare_new.dll": ""})
+    _fake_dist(site, "proxy_tools", {"proxy_tools.py": ""})
+    _fake_dist(site, "pywebview", {"Microsoft.Web.WebView2.Core.dll": "", "pywebview-1.0.dist-info/LICENSE": "BSD\n"})
+    _fake_dist(
+        site,
+        "pyinstaller",
+        {
+            "PyInstaller/loader/pyiboot01_bootstrap.py": "",
+            "PyInstaller/compat.py": "",
+            "pyinstaller-1.0.dist-info/licenses/COPYING.txt": "Bootloader Exception\n",
+        },
+    )
+    (site / "stray.py").write_text("", encoding="utf-8")
+    monkeypatch.setattr(licences, "_python", lambda _base: [licences.Component("Python", texts=[("LICENSE.txt", "PSF\n")])])
+
+    def collect(*paths: Path):
+        rows = [(path.name, str(path), "PYMODULE") for path in paths]
+        for name, value in (("PYZ-00.toc", ("x.pyz", rows)), ("PKG-00.toc", ("x.pkg", [])), ("COLLECT-00.toc", ([],))):
+            (work / name).write_text(repr(value), encoding="utf-8")
+        return licences.collect(work, site_dirs=[site], base=base, own=tmp_path / "repo")
+
+    parts = collect(
+        base / "os.py",
+        base / "libcrypto-3.dll",
+        site / "good.py",
+        site / "proxy_tools.py",
+        site / "Microsoft.Web.WebView2.Core.dll",
+        site / "PyInstaller/loader/pyiboot01_bootstrap.py",
+    )
+    text = licences.render(parts, "1.2.3")
+    assert [part.name for part in parts] == [
+        "Python", "Microsoft Edge WebView2 SDK", "good", "proxy_tools", "pyinstaller",
+    ]
+    for expected in ("myBurnRate 1.2.3", "Copyright Good", "Armin Ronacher", "Microsoft Corporation", "Bootloader Exception"):
+        assert expected in text
+    assert "the GPL does not apply to myBurnRate" in text
+    # The bootloader is in every build, even when no PyInstaller module is listed.
+    assert "pyinstaller" in [part.name for part in collect(base / "os.py")]
+
+    for path, reason in (
+        (site / "bare.py", "bare 1.0 is in the bundle but has no licence text"),
+        (site / "bare_new.dll", "bare_new.dll"),
+        (site / "stray.py", "stray.py"),
+        (tmp_path / "elsewhere" / "tool.py", "tool.py"),
+        (site / "PyInstaller/compat.py", "is GPL and must not ship"),
+    ):
+        with pytest.raises(licences.LicenseError, match=re.escape(reason)):
+            collect(path)
+
+
+def test_every_package_of_the_native_build_has_a_licence_text(monkeypatch) -> None:
+    """Finds a new dependency without a licence here, not in the release build."""
+    licences = _licence_module(monkeypatch)
+    names = re.findall(r"^([A-Za-z0-9._-]+)==", (ROOT / "requirements-build.txt").read_text(encoding="utf-8"), re.M)
+    assert "fastapi" in names and "pywebview" in names
+    checked = 0
+    for name in names:
+        try:
+            dist = importlib.metadata.distribution(name)
+        except importlib.metadata.PackageNotFoundError:
+            continue  # another platform's dependency, or a smaller test environment
+        assert all(text.strip() for _name, text in licences._package(dist).texts), name
+        checked += 1
+    assert checked > 20
+
+    folder = ROOT / "packaging" / "licenses"
+    assert {path.name for path in folder.iterdir()} == set(licences.UPSTREAM)
+    for file, words in {
+        "cpython-license.rst": "Stefan Krah",
+        "expat-copying.txt": "Expat maintainers",
+        "libffi-license.txt": "Red Hat",
+        "libtommath-license.txt": "public domain",
+        "openssl-license.txt": "Apache License",
+        "sqlite-license.md": "Public Domain",
+        "webview2-sdk-license.txt": "Microsoft Corporation",
+        "xz-copying.txt": "liblzma is in the public domain",
+        "zlib-license.txt": "Mark Adler",
+    }.items():
+        assert words in licences._upstream(file)[1], file
+
+
+def test_package_metadata_names_the_licence_and_where_to_get_help() -> None:
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert project["name"] == "burnrate"  # the updater checks the wheel's file name
+    assert project["license"] == "Apache-2.0"
+    # PyPI refuses a licence classifier next to an SPDX licence.
+    assert not [row for row in project["classifiers"] if row.startswith("License ::")]
+    assert "spend_app/fonts/OFL.txt" in project["license-files"]
+    for file in project["license-files"]:
+        assert (ROOT / file).is_file(), file
+    assert {"Homepage", "Documentation", "Repository", "Issues", "Changelog"} <= set(project["urls"])
+
+
+def test_the_fonts_carry_their_licence() -> None:
+    fonts = ROOT / "spend_app" / "fonts"
+    licence = (fonts / "OFL.txt").read_text(encoding="utf-8")
+    assert "SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007" in licence
+    assert "OTHER DEALINGS IN THE FONT SOFTWARE." in licence
+    notice = (ROOT / "NOTICE").read_text(encoding="utf-8")
+    assert len(list(fonts.glob("*.woff2"))) == 3
+    for project in ("The Inter Project Authors", "The JetBrains Mono Project Authors", "The Manrope Project Authors"):
+        assert project in licence and project in notice
 
 
 def test_b1_docker_context_copy_sources_admitted_and_omit_spend_web() -> None:
@@ -358,3 +489,58 @@ def test_the_update_feed_points_each_platform_at_its_signed_bundle(tmp_path: Pat
     (tmp_path / (name + ".sig")).unlink()
     with pytest.raises(SystemExit, match="no update signature"):
         module.build_native_feed(tmp_path, tag="v0.5.0", repo="owner/repo")
+
+
+def test_the_installed_program_accepts_the_uninstallers_wipe_command(monkeypatch) -> None:
+    """The uninstaller removes saved keys with `BURNRATE.exe wipe`; it used to become `burnrate desktop wipe`, an error."""
+    import runpy
+
+    seen = []
+    monkeypatch.setattr("spend_app.cli.main", lambda: seen.append(sys.argv[1:]) or 0)
+    entry = runpy.run_path(str(ROOT / "packaging" / "burnrate_native.py"))["main"]
+    installer = (ROOT / "packaging" / "burnrate-native.nsi").read_text(encoding="utf-8")
+    (command,) = re.findall(r"""nsExec::Exec '"\$INSTDIR\\\$\{EXE_NAME\}" ([^']+)'""", installer)
+    for arguments in (command.split(), ["--demo"], []):
+        monkeypatch.setattr(sys, "argv", ["BURNRATE.exe", *arguments])
+        assert entry() == 0
+    assert seen == [["wipe", "--credentials", "--yes"], ["desktop", "--demo"], ["desktop"]]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows registry")
+def test_notifications_carry_the_apps_name_and_logo(monkeypatch, tmp_path) -> None:
+    import winreg
+
+    from spend_app import notify
+
+    installer = (ROOT / "packaging" / "burnrate-native.nsi").read_text(encoding="utf-8")
+    (key,) = re.findall(r'!define TOAST_KEY "([^"]+)"', installer)
+    assert key == "Software\\Classes\\AppUserModelId\\" + notify.APP_ID
+    assert installer.count('WriteRegStr HKCU "${TOAST_KEY}"') == 2 and 'DeleteRegKey HKCU "${TOAST_KEY}"' in installer
+    icon = re.search(r'"IconUri" "\$INSTDIR\\_internal\\([^"]+)"', installer)[1]
+    for picture in (icon, "128x128.png"):
+        assert f'"{picture}"' in (ROOT / "packaging" / "burnrate-native.spec").read_text(encoding="utf-8")
+        assert (ROOT / "pyproject.toml").read_text(encoding="utf-8").count(f'"assets/icons/{picture}" = ') == 2
+
+    # The Python package has no installer, so the app registers itself. An installed app's values stay.
+    monkeypatch.setattr(notify, "APP_ID", f"ExtraHighEffort.myBurnRate.Test.{os.getpid()}")
+    path = rf"Software\Classes\AppUserModelId\{notify.APP_ID}"
+
+    def saved(name):
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as opened:
+            return winreg.QueryValueEx(opened, name)[0]
+
+    installed = tmp_path / "installed.png"
+    installed.write_bytes(b"")
+    try:
+        assert notify._register()
+        assert saved("DisplayName") == "myBurnRate" and Path(saved("IconUri")) == ROOT / "assets" / "icons" / icon
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as opened:
+            winreg.SetValueEx(opened, "IconUri", 0, winreg.REG_SZ, str(installed))
+        assert notify._register() and Path(saved("IconUri")) == installed
+        installed.unlink()  # an app that has moved
+        assert notify._register() and Path(saved("IconUri")) == ROOT / "assets" / "icons" / icon
+    finally:
+        removed = notify.unregister()
+    assert removed and not notify.unregister()  # ``burnrate wipe --data`` leaves nothing behind
+    scripts = (ROOT / "scripts" / "BurnrateRuntime.ps1").read_text(encoding="utf-8")
+    assert f"'HKCU:\\{key}'" in scripts

@@ -280,10 +280,7 @@ def test_source_toast_wording_once_per_episode_quiet_and_switch():
     }
     [condition] = notify.source_conditions([stall], NOW)
     assert condition["titles"]["source"] == "Antigravity isn't being recorded"
-    assert condition["body"] == (
-        "It was used at 3:40 PM, but BURNRATE has recorded "
-        "nothing from it since 2:30 PM."
-    )
+    assert condition["bodies"]["source"] == "Last recorded 2:30 PM"
     state = notify._blank()
     assert state["kinds"]["source"] is True
     [note] = notify.decide([condition], state, now=NOW, quiet=False)
@@ -312,10 +309,7 @@ def test_store_gone_toast_wording():
     }
     [condition] = notify.source_conditions([gone], at(9))
     assert condition["titles"]["source"] == "Traycer's data folder is gone"
-    assert (
-        condition["body"]
-        == "Since 9:30 PM yesterday, its usage is no longer being collected."
-    )
+    assert condition["bodies"]["source"] == "Not recorded since 9:30 PM yesterday"
 
 
 def test_diagnostics_states(db_path, monkeypatch):
@@ -340,6 +334,29 @@ def test_diagnostics_states(db_path, monkeypatch):
     assert "recorded nothing" in reports["codex_local"]["reason"]
     assert reports["traycer_local"]["state"] == "store_gone"
     assert "missing since" in reports["traycer_local"]["reason"]
+
+
+def test_opening_qoder_without_sending_anything_is_not_use(tmp_path):
+    import os
+
+    session = tmp_path / "projects" / "work" / "session.jsonl"
+    session.parent.mkdir(parents=True)
+    session.write_text('{"type":"assistant"}' + " " * 2000, encoding="utf-8")
+    replied = NOW.timestamp() - 7200
+    os.utime(session, (replied, replied))
+    opened = session.with_name("opened.jsonl")
+    opened.write_text('{"type":"active-leaf","leafUuid":null}\n', encoding="utf-8")
+    binding = {"location": str(tmp_path)}
+    usage_evidence.clear_cache()
+    try:
+        found = usage_evidence.probe_source("qoder_local", binding)
+        assert found["newest_input_at"] == datetime.fromtimestamp(replied, UTC)
+        session.unlink()
+        usage_evidence.clear_cache()
+        found = usage_evidence.probe_source("qoder_local", binding)
+        assert found["exists"] and found["newest_input_at"] is None
+    finally:
+        usage_evidence.clear_cache()
 
 
 def test_walk_probe_and_table_max_probe(tmp_path):
@@ -423,10 +440,7 @@ def test_source_toast_multi_day_wording():
         "last_recorded_at": at(14, 30, day=day_one),
     }
     [condition] = notify.source_conditions([stall], at(16, 30))
-    assert condition["body"] == (
-        "It was used at 3:40 PM yesterday, but BURNRATE has recorded "
-        "nothing from it since Dec 9 at 2:30 PM."
-    )
+    assert condition["bodies"]["source"] == "Last recorded Dec 9 at 2:30 PM"
 
 
 def test_diagnostics_reason_uses_multi_day_wording(db_path, monkeypatch):

@@ -22,10 +22,9 @@ def test_capacity_inventory_ordering_payg_and_activity_states(summary_payload: d
     for provider in ("claude-code", "grok", "codex", "opencode", "openrouter"):
         assert provider in by_key, provider
     assert "cursor" not in by_key
-    assert by_key["claude-code"]["plan"] == "Claude Max"
-    assert by_key["grok"]["plan"] == "SuperGrok Heavy"
-    assert by_key["codex"]["plan"] == "ChatGPT Pro"
-    assert by_key["opencode"]["plan"] == "Max"
+    # Codex has a recorded plan. The others have none and no tool named one, so their cards claim none.
+    assert {key: by_key[key]["plan"] for key in ("claude-code", "grok", "codex", "opencode")} == {
+        "claude-code": None, "grok": None, "codex": "Example Codex plan", "opencode": None}
     assert by_key["openrouter"]["plan"] in {"Pay as you go", "Pay-as-you-go", "pay as you go"}
 
     claude_keys = {row["limitKey"] for row in by_key["claude-code"]["rows"]}

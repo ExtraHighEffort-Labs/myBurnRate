@@ -239,6 +239,15 @@ def _ignore_user_env(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _installation_from_before_the_question(monkeypatch):
+    """Plan checks without a value of their own are on, as in an updated installation.
+
+    What a new installation does is in test_ask_first.py.
+    """
+    monkeypatch.setenv("BURNRATE_PLAN_CHECKS", "on")
+
+
+@pytest.fixture(autouse=True)
 def _no_desktop_notifications(monkeypatch):
     """Only the desktop service sends Windows toasts; a test never does."""
     monkeypatch.delenv("BURNRATE_DESKTOP_NOTIFICATIONS", raising=False)

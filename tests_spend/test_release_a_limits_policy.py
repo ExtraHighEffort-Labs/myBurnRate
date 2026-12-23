@@ -86,6 +86,7 @@ def test_scheduled_quota_polling_denies_native_lanes(poisoned, tmp_path, monkeyp
     monkeypatch.delenv("BURNRATE_ENABLE_CURSOR_USAGE_SERVICE", raising=False)
     monkeypatch.delenv("BURNRATE_ENABLE_ZAI_QUOTA", raising=False)
     monkeypatch.delenv("BURNRATE_ENABLE_OPENCODE_GO_QUOTA", raising=False)
+    monkeypatch.setenv("BURNRATE_PLAN_CHECKS", "ask")
     database = tmp_path / "spend.db"
     # A fresh lane scheduler: the module-global one may still owe back-off
     # from an earlier test's polls.
@@ -101,8 +102,8 @@ def test_scheduled_quota_polling_denies_native_lanes(poisoned, tmp_path, monkeyp
             "SELECT provider_key, label FROM quotas WHERE polled_at=?", (NOW,)
         ).fetchall()
     labels = {provider: label for provider, label in rows}
-    # Denial copy is actionable: names the consent variable, no class names.
-    assert "BURNRATE_ENABLE_ZAI_QUOTA" in labels.get("opencode", "")
+    # Denial copy is actionable: says where the switch is, no class names.
+    assert "Settings → Sources" in labels.get("opencode", "")
     assert "cursor" not in labels
     assert "Exception" not in " ".join(labels.values())
 

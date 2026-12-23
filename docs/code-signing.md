@@ -2,34 +2,60 @@
 
 ## What is signed
 
-The Windows installer and the managed Python wheel each carry a **minisign update signature**. myBurnRate checks the signed filename, size, SHA-256 digest and signature with the public key bundled in the app. A failed check stops the update.
+| File | Update signature (minisign) | Windows publisher signature (Authenticode) |
+| --- | --- | --- |
+| Windows installer | Yes | Not yet |
+| `BURNRATE.exe` inside the installer | Covered by the installer's signature | Not yet |
+| Python package (wheel) | Yes | Does not apply |
 
-**Windows publisher status** — The 0.6.41 installer has no Authenticode signature. Windows may show an unknown publisher. Check [the download and its build provenance](install.md#verify-a-download) before running it.
+The app checks the update signature before it installs an update. The public key is built into the app. A file that fails the check is not installed.
 
-The [release workflow](../.github/workflows/release.yml) includes optional signing through [SignPath.io](https://about.signpath.io/) and [SignPath Foundation](https://signpath.org/). When configured, a human approves each request. The workflow verifies the returned installer and signs its final bytes with the updater key. The executable inside the installer has a separate signing configuration.
+The Windows publisher signature is missing, so Windows may warn about an unknown publisher. [What the warnings mean](install.md#windows). Before you run a downloaded installer, [check the file](install.md#verify-a-download).
+
+The [release workflow](../.github/workflows/release.yml) has a step for signing through [SignPath Foundation](https://signpath.org/), which signs open-source projects for free with [SignPath.io](https://about.signpath.io/). The step is skipped until signing is set up. When it runs, a person approves every signing request.
 
 ## Team roles
 
 | Role | Members |
 | --- | --- |
-| Committers, reviewers and approvers (approve each signing request) | [ExtraHighEffort](https://github.com/ExtraHighEffort) |
+| Committers, reviewers and approvers | [ExtraHighEffort](https://github.com/ExtraHighEffort) |
 
-Everyone else contributes by pull request, reviewed by a committer. Everyone with a role uses multi-factor authentication for GitHub and SignPath.
+Everyone else contributes through pull requests, which a committer reviews. An approver must approve each signing request. Everyone with a role uses multi-factor authentication for GitHub and SignPath.
 
-## Privacy
+## Privacy and network use
 
-This program transfers nothing to other networked systems unless the person using it asks, except:
+myBurnRate has no analytics and does not send usage records unless the user connects it to a sync server. These requests happen without the user asking for each one:
 
-- **Update checks.** An installed native app asks GitHub Releases for `native-latest.json` once after start, then daily (`BURNRATE_NO_UPDATE_CHECK=1` turns it off). No usage data is sent.
-- **Connections the person sets up:** a hub they run, provider keys they paste in, and sign-in-reuse switches; each contacts only its own allowlisted host.
+- **Prices.** The app downloads a price list from GitHub every 15 minutes. It sends its version. `BURNRATE_NO_PRICE_FEED=1` turns this off.
+- **Updates.** An installed Windows copy asks GitHub for the latest version after start and then daily. It sends its version. It installs nothing until the user presses a button. `BURNRATE_NO_UPDATE_CHECK=1` turns this off.
+- **Microsoft WebView2.** Windows' own browser component draws the window. It can send diagnostic data and SmartScreen checks to Microsoft.
 
-The full data flow is in the [privacy notes](privacy.md#update-checks-native-app).
+These happen only after the user sets them up: sync to a server the user chooses, and balance or cost checks with a key the user adds.
+
+**Plan limits** need the user's yes on a new installation. The app can ask Z.AI, OpenCode Go or Muse Code how much of the plan is left, with the sign-in that tool saved on the computer. It can also run the `agy` or `traycer` command for the same purpose, with that command's own sign-in. Setup asks once, and each of the five has a switch in **Settings → Sources**. An installation updated from 0.6.42 or earlier, where they were on, keeps them on.
+
+The [privacy page](privacy.md#what-leaves-your-computer) lists every address, what is sent and how to stop it. The installer puts nothing outside the user's own account. [How to remove everything](privacy.md#how-to-wipe).
+
+## What a signed app accepts as an update
+
+Every update must pass the minisign check. The signature also covers the installer's exact file name, so a renamed or swapped file fails.
+
+If the running app has a Windows publisher signature, the new installer must have a valid one from the same publisher. A signed app never replaces itself with an unsigned one. This is a second check, not the main one. All projects signed by SignPath Foundation share one publisher name, so a matching name does not prove that the installer is ours.
+
+To check a download yourself, use the commands in [Verify a download](install.md#verify-a-download).
+
+## Known limits
+
+- The SignPath step signs only the installer. `BURNRATE.exe` inside it stays unsigned unless the configuration below is extended. A local build with a certificate or Azure Trusted Signing signs both.
+- `uninstall.exe` is never signed. The installer creates it on the user's computer.
 
 ## Setting up signing (maintainers)
 
-1. Apply at <https://signpath.org/apply> for `ExtraHighEffort/myBurnRate`.
-2. In SignPath, create project slug `myBurnRate`, link the predefined **GitHub.com** trusted build system, and install the SignPath GitHub App on the repository.
-3. Give the project this artifact configuration (the workflow uploads the installer zipped):
+Read the [SignPath Foundation terms](https://signpath.org/terms) first. They cover network use, what the installer must show and what the project's home page must say.
+
+1. Apply at <https://signpath.org/apply> for `ExtraHighEffort-Labs/myBurnRate`.
+2. In SignPath, create a project with the slug `myBurnRate`. Link the **GitHub.com** trusted build system and install the SignPath GitHub App on the repository.
+3. Give the project this artifact configuration. The workflow uploads the installer inside a zip file.
 
    ```xml
    <?xml version="1.0" encoding="utf-8"?>
@@ -42,33 +68,23 @@ The full data flow is in the [privacy notes](privacy.md#update-checks-native-app
    </artifact-configuration>
    ```
 
-4. Create a signing policy (for example `release-signing`) that requires manual approval, plus a CI user with submitter rights and an API token.
-5. In GitHub repository settings add the secret `SIGNPATH_API_TOKEN` and the variables `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG` (`myBurnRate`) and `SIGNPATH_SIGNING_POLICY_SLUG`. The release signing job runs once `SIGNPATH_ORGANIZATION_ID` is set; until then it is skipped and the installer ships unsigned.
+4. Create a signing policy, for example `release-signing`, that needs a person's approval. Create a CI user that may submit requests, and an API token for it.
+5. In the GitHub repository settings, add the secret `SIGNPATH_API_TOKEN` and the variables `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG` and `SIGNPATH_SIGNING_POLICY_SLUG`. The step runs once `SIGNPATH_ORGANIZATION_ID` is set.
+6. Add the credit line from the SignPath terms to this page, and link this page from the README under the words "Code signing policy".
 
 ## Signing a local native build
 
-`packaging/build_native.py` signs `BURNRATE.exe` before packaging and the installer after, with `signtool`, when exactly one method below is configured. Signatures use SHA-256 and an RFC 3161 timestamp and are verified afterwards. With none configured the build is unsigned and says so; `--require-signature` makes it fail instead.
+`packaging/build_native.py` signs `BURNRATE.exe` before packaging and the installer after it is built. Set up exactly one method. With none, the build is unsigned and says so. With `--require-signature` it fails instead.
 
 | Method | Variables |
 | --- | --- |
-| Certificate in the Windows store | `BURNRATE_SIGN_THUMBPRINT` (40 hex; `BURNRATE_SIGN_MACHINE_STORE=1` for the machine store) |
+| Certificate in the Windows store | `BURNRATE_SIGN_THUMBPRINT` (40 hex characters). Add `BURNRATE_SIGN_MACHINE_STORE=1` for the machine store |
 | PFX file | `BURNRATE_SIGN_PFX` and `BURNRATE_SIGN_PFX_PASSWORD` |
-| Azure Trusted Signing | `BURNRATE_SIGN_AZURE_DLIB` (`Azure.CodeSigning.Dlib.dll`), `BURNRATE_SIGN_AZURE_METADATA` (metadata JSON), plus the usual `AZURE_*` identity variables |
-
-Optional: `BURNRATE_SIGNTOOL` (path to `signtool.exe`; else PATH and the Windows SDK are searched) and `BURNRATE_SIGN_TIMESTAMP_URL`. The PFX password is read from the environment only, never put on a command line or printed; the PFX is imported through PowerShell, used by thumbprint and removed again.
+| Azure Trusted Signing | `BURNRATE_SIGN_AZURE_DLIB` (path to `Azure.CodeSigning.Dlib.dll`), `BURNRATE_SIGN_AZURE_METADATA` (path to the metadata JSON) and the usual `AZURE_*` sign-in variables |
 
 ```powershell
 $env:BURNRATE_SIGN_THUMBPRINT = "<thumbprint>"
 python packaging/build_native.py --require-installer --require-signature
 ```
 
-## Known limits
-
-- In the SignPath path only the installer is signed; the nested `BURNRATE.exe` is not unless the artifact configuration is extended. A local build with a certificate or Azure Trusted Signing signs both.
-- `uninstall.exe` is never signed: NSIS generates it on the user's computer at install time.
-
-## What a signed app accepts as an update
-
-If the running `BURNRATE.exe` is Authenticode-signed, the updater installs only an update whose installer is validly signed by the same publisher, so an update never turns a signed app into an unsigned one. That match is secondary: SignPath Foundation certificates share one subject across projects, so a matching subject does not prove an installer is BURNRATE's. The primary control is the minisign check against the update key pinned in the app, which also binds the signature to the exact installer file name.
-
-To verify a download yourself, see the `gh attestation verify` and `sha256sum -c` commands in the [README](../README.md#install).
+Signatures use SHA-256 and a timestamp, and are checked after signing. `BURNRATE_SIGNTOOL` sets the path to `signtool.exe` if it is not on PATH or in the Windows SDK. `BURNRATE_SIGN_TIMESTAMP_URL` sets another timestamp server. The PFX password is read from the environment only. It is never put on a command line or printed. The PFX is imported for the build, then removed from the certificate store.

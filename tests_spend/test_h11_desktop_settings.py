@@ -16,7 +16,10 @@ Covers:
 from __future__ import annotations
 
 import json
+import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import ClassVar
 
 import httpx
@@ -29,6 +32,7 @@ from spend_app.notify import KINDS
 from spend_app.wealthfront_window import DesktopBridge
 from tests_spend.test_api import make_settings
 from tests_spend.test_wealthfront_ui import (
+    DEFAULT_ONBOARDING,
     FAST,
     browser,
     build_page,
@@ -309,6 +313,7 @@ def test_build_setup_scan_data_combines_check_progress_and_onboarding():
     codex_detail = result["sourceDetails"]["codex_local"]
     assert codex_detail == {
         "source": "codex_local",
+        "name": "Codex",
         "state": "detected_without_history",
         "path": "~/.codex/sessions",
         "nextAction": "Complete a supported turn and recheck.",
@@ -335,11 +340,11 @@ def test_build_setup_scan_data_degrades_when_setup_check_fails():
 
     blank_err_client = _FakeBridgeClient({"/api/setup/check": RuntimeError("")})
     res2 = build_setup_scan_data(blank_err_client, demo=False)
-    assert res2 == {"ok": False, "error": "Could not check this computer."}
+    assert res2 == {"ok": False, "error": "Could not check this PC."}
 
     non_dict_client = _FakeBridgeClient({"/api/setup/check": ["not-a-dict"]})
     res3 = build_setup_scan_data(non_dict_client, demo=False)
-    assert res3 == {"ok": False, "error": "Could not check this computer."}
+    assert res3 == {"ok": False, "error": "Could not check this PC."}
 
 
 def test_build_setup_scan_data_degrades_gracefully_when_progress_or_onboarding_fail():
@@ -699,6 +704,128 @@ def test_bridge_complete_and_defer_onboarding(tmp_path):
     assert demo_bridge.defer_onboarding() == {"ok": True, "setup": {}}
 
 
+class _SampleProcess:
+    """Stands in for the second window. ``alive`` is what a real one answers."""
+
+    def __init__(self, alive: bool = True):
+        self.alive = alive
+
+    def poll(self):
+        return None if self.alive else 1
+
+    def wait(self, timeout=None):
+        if self.alive:
+            raise subprocess.TimeoutExpired("sample", timeout)
+        return 1
+
+
+def test_bridge_opens_sample_data_in_a_second_window(tmp_path, monkeypatch):
+    from spend_app.wealthfront import host, ops_bridge
+
+    started: list[list[str]] = []
+    focused: list[bool] = []
+    window = _SampleProcess()
+    monkeypatch.setattr(host, "focus_sample_window", lambda: focused.append(True))
+    monkeypatch.setattr(
+        ops_bridge.subprocess, "Popen", lambda command, **_kw: started.append(command) or window
+    )
+    bridge = _bridge(tmp_path)
+    assert bridge.open_sample_data() == {"ok": True, "alreadyOpen": False}
+    assert started == [host.sample_window_command()]
+    assert started[0][-1] == "--demo"
+
+    # A second click brings the open window forward. It does not start another one.
+    assert bridge.open_sample_data() == {"ok": True, "alreadyOpen": True}
+    assert len(started) == 1 and focused == [True]
+
+    # A window that closes at once is a failure, not "opened".
+    window.alive = False
+    failed = {"ok": False, "error": "Could not open the sample data window. Try again."}
+    assert bridge.open_sample_data() == failed
+    monkeypatch.setattr(ops_bridge.subprocess, "Popen", lambda *_a, **_kw: (_ for _ in ()).throw(OSError()))
+    assert bridge.open_sample_data() == failed
+    assert _bridge(tmp_path, demo=True).open_sample_data()["ok"] is False
+
+
+def test_sample_window_command_fits_the_installed_app_and_the_wheel(monkeypatch):
+    from spend_app.wealthfront import host
+
+    monkeypatch.setattr(host.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(host.sys, "executable", "C:/Apps/BURNRATE/BURNRATE.exe")
+    assert host.sample_window_command() == ["C:/Apps/BURNRATE/BURNRATE.exe", "--demo"]
+    monkeypatch.delattr(host.sys, "frozen", raising=False)
+    monkeypatch.undo()
+    command = host.sample_window_command()
+    assert command[1:] == ["-I", "-m", "spend_app", "desktop", "--demo"]
+    assert Path(command[0]).is_file()
+
+
+def test_bridge_opens_the_logs_folder_this_app_writes_to(tmp_path, monkeypatch):
+    from spend_app.wealthfront import ops_bridge
+
+    opened: list[Path] = []
+    monkeypatch.setattr(ops_bridge, "_open_folder", opened.append)
+    client = _FakeBridgeClient()
+    client.settings = SimpleNamespace(logs_path=tmp_path / "logs", database_path=tmp_path / "spend.db")
+    bridge = _bridge(tmp_path, client)
+    assert bridge.open_logs_folder() == {"ok": True}
+    assert opened == [tmp_path / "logs"] and opened[0].is_dir()
+
+    def fail(_folder):
+        raise OSError("no file manager")
+
+    monkeypatch.setattr(ops_bridge, "_open_folder", fail)
+    # The person can still find it by hand.
+    assert bridge.open_logs_folder() == {
+        "ok": False,
+        "error": f"Could not open the logs folder. It is here: {tmp_path / 'logs'}",
+    }
+    assert _bridge(tmp_path, demo=True).open_logs_folder()["ok"] is False
+
+
+def test_bridge_shows_a_database_recovery_once(tmp_path, monkeypatch):
+    from spend_app import db
+    from spend_app.wealthfront import ops_bridge
+
+    path = tmp_path / "spend.db"
+    db.initialize(path)
+    at = datetime.now(UTC).isoformat()
+    kept = tmp_path / "backups" / "corrupt-20261222T100000Z"
+    kept.mkdir(parents=True)
+    receipt = {
+        "recovered": True,
+        "action": "restored_backup",
+        "quarantineDir": str(kept),
+        "restoredFrom": "auto-20261220T081500Z.db",
+        "at": at,
+    }
+    with db.connect(path) as connection:
+        connection.execute(
+            "INSERT INTO app_meta(key, value) VALUES('db_recovery.last', ?)", (json.dumps(receipt),)
+        )
+    client = _FakeBridgeClient()
+    client.settings = SimpleNamespace(database_path=path)
+    bridge = _bridge(tmp_path, client)
+    assert bridge.get_recovery_notice() == {
+        "ok": True,
+        "notice": {
+            "id": at,
+            "kind": "restored",
+            "backupAt": "2026-12-20T08:15:00+00:00",
+            "hasFile": True,
+        },
+    }
+    opened: list[Path] = []
+    monkeypatch.setattr(ops_bridge, "_open_folder", opened.append)
+    assert bridge.show_recovery_file() == {"ok": True} and opened == [kept]
+
+    assert bridge.dismiss_recovery_notice("")["ok"] is False
+    assert bridge.dismiss_recovery_notice(at) == {"ok": True}
+    # Also after a restart of the app.
+    assert _bridge(tmp_path, client).get_recovery_notice() == {"ok": True, "notice": None}
+    assert _bridge(tmp_path, client, demo=True).get_recovery_notice() == {"ok": True, "notice": None}
+
+
 def test_bridge_get_and_set_notification_settings(tmp_path):
     prefs_path = tmp_path / "prefs-notify.json"
     client = _FakeBridgeClient(
@@ -827,7 +954,7 @@ def test_bridge_send_test_notification_and_502_guidance(tmp_path):
     )
     assert guidance_bridge.send_test_notification() == {
         "ok": False,
-        "error": "Windows did not show the test notification. Check Windows notification settings for BURNRATE.",
+        "error": "Windows did not show the test notification. Check Windows notification settings for myBurnRate.",
     }
 
     # Non-502 HUB-501 or other DesktopError falls through to _h11_error
@@ -994,6 +1121,8 @@ def _json_for_script(obj: object) -> str:
 
 def _h11_scan_fixture() -> dict:
     data = demo_setup_scan_data()
+    for switch in data["consent"]:
+        switch["found"] = True
     data["sourceDetails"]["codex_local"] = {
         "source": "codex_local",
         "state": "detected_without_history",
@@ -1008,6 +1137,9 @@ def _h11_scan_fixture() -> dict:
         data["sourceDetails"]["claude_local"],
         data["sourceDetails"]["codex_local"],
     ]
+    sources = {"claude-code": "claude_local", "codex": "codex_local"}
+    for lane in data["lanes"]:
+        lane["source"] = sources.get(lane["key"], "opencode_local")
     return data
 
 
@@ -1139,26 +1271,36 @@ def _h11_api_js(
     """
 
 
+H11_ONBOARDING = {
+    "ok": True,
+    "tools": [
+        {"source": "claude_local", "name": "Claude Code", "brand": "claude", "detected": True, "active": True,
+         "detail": "Reading usage"},
+        {"source": "codex_local", "name": "Codex", "brand": "codex", "detected": True, "active": True,
+         "detail": "Reading usage"},
+        {"source": "opencode_local", "name": "OpenCode", "brand": "opencode", "detected": True, "active": True,
+         "detail": "Reading usage"},
+        {"source": "cursor_local", "name": "Cursor", "brand": "cursor", "detected": False, "active": False,
+         "detail": "Not found on this PC"},
+    ],
+    "apiSources": [],
+    "hubConnected": False,
+    "setupCompleted": False,
+}
+
+
 ONBOARDING_H11_PROBE = """
-await until(() => document.querySelector('#providerList .ob .h11-scan-body'));
+await until(() => document.querySelector('#providerList .ob [data-ob-complete]'));
 await wait(40);
 const list = document.getElementById('providerList');
-const text = list.textContent.replace(/\\s+/g, ' ');
+const rows = () => Object.fromEntries([...list.querySelectorAll('.ob-item')].map(row => [
+  row.querySelector('.source-name').textContent,
+  [row.querySelector('.state-badge')?.textContent, ...[...row.querySelectorAll('.source-meta')].map(el => el.textContent)]]));
 const out = {
-  hasWhatWeFound: text.includes('What we found'),
-  hasLanes: ['Claude', 'Codex', 'Z.AI', 'OpenCode Go'].every(n => text.includes(n)),
-  fixHints: [...list.querySelectorAll('.h11-fix-hint')].map(el => el.textContent.trim()),
-  hasUsageOnly: text.includes('Also reading usage from') && text.includes('Cursor') && text.includes('~/.cursor'),
-  hasNotFound: text.includes('Not installed on this computer: Antigravity, Muse.'),
-  hasSourceDetails: {
-    claudeHealthy: text.includes('claude_local') && text.includes('Healthy'),
-    codexDetectedNoHistory: text.includes('codex_local')
-      && text.includes('No usage yet')
-      && text.includes('Installed on this computer, waiting for recorded usage.')
-      && text.includes('Complete a supported turn and recheck.'),
-    hasReason: text.includes('no_session_files_yet'),
-    hasTimestamps: text.includes('Last attempt:') && text.includes('Last success:'),
-  },
+  title: list.querySelector('.ob-title').textContent,
+  rows: rows(),
+  doneNote: document.getElementById('obDoneNote').textContent,
+  primaries: [...list.querySelectorAll('.btn-primary')].filter(el => el.checkVisibility()).map(el => el.textContent),
 };
 
 // Toggle opencode_go consent ON -> set_setup_consent("opencode_go", true)
@@ -1179,7 +1321,11 @@ await wait(30);
 out.zaiAfterRevert = document.getElementById('ob_consent_zai').getAttribute('aria-checked');
 out.consentErrStatus = (document.getElementById('obScanStatus') || {}).textContent || '';
 
-// Shared H5 Hub account form inside .h11-ob-account
+// The shared account form is folded away until someone has a second computer.
+const more = list.querySelector('[data-ob-more="sync"]');
+out.accountFolded = !more.open;
+more.open = true;
+await wait(30);
 const obAcct = list.querySelector('.h11-ob-account');
 out.hasSharedHubForm = !!(
   obAcct
@@ -1193,23 +1339,30 @@ out.hasSharedHubForm = !!(
 obAcct.querySelector('#ob_authMode_register').click();
 await wait(30);
 out.obCreateBtnText = (document.getElementById('obHubSignInBtn') || {}).textContent?.trim() || '';
+out.accountStaysOpen = list.querySelector('[data-ob-more="sync"]').open;
 document.getElementById('ob_authMode_login').click();
 await wait(30);
 
-// Defer onboarding ("Set up later")
-list.querySelector('[data-ob-defer]').click();
-await until(() => window.__calls.some(c => c[0] === 'defer_onboarding'));
-await wait(30);
-out.deferStatus = (document.getElementById('obScanStatus') || {}).textContent || '';
-out.deferToast = document.getElementById('toast').textContent;
-
-// Complete onboarding ("Complete setup")
-const usageCallsBefore = window.__calls.filter(c => c[0] === 'fetch_usage').length;
+// Done that could not be saved says so and keeps the screen.
+window.__completeFail = 'The service is restarting. Try again.';
 list.querySelector('[data-ob-complete]').click();
 await until(() => window.__calls.some(c => c[0] === 'complete_onboarding'));
+await wait(30);
+out.failed = { status: document.getElementById('obScanStatus').textContent, still: !!list.querySelector('[data-ob-complete]') };
+
+// Done closes setup, says when usage appears, and leaves the keyboard on the new title.
+window.__completeFail = '';
+list.querySelector('[data-ob-complete]').focus();
+list.querySelector('[data-ob-complete]').click();
+await until(() => list.querySelector('[data-ob-view="waiting"]'));
 await wait(40);
 out.completeCalls = window.__calls.filter(c => c[0] === 'complete_onboarding');
-out.completeToast = document.getElementById('toast').textContent;
+out.after = {
+  title: list.querySelector('.ob-title').textContent,
+  lede: list.querySelector('.ob-lede').textContent,
+  done: !!list.querySelector('[data-ob-complete]'),
+  focus: document.activeElement === list.querySelector('.ob-title'),
+};
 out.usageReloaded = window.__usageCallsAfterComplete >= 1;
 report(out);
 """
@@ -1217,7 +1370,7 @@ report(out);
 
 @needs_chrome
 @browser
-def test_h11_onboarding_scan_consent_hub_complete_and_defer(tmp_path: Path):
+def test_h11_onboarding_tools_consent_hub_and_done(tmp_path: Path):
     extra = """
     window.__usageCallsAfterComplete = 0;
     var origFetch = api.fetch_usage;
@@ -1227,38 +1380,53 @@ def test_h11_onboarding_scan_consent_hub_complete_and_defer(tmp_path: Path):
       }
       return origFetch.apply(this, arguments);
     };
+    var origComplete = api.complete_onboarding;
+    api.complete_onboarding = async function (name) {
+      var res = await origComplete(name);
+      return window.__completeFail ? { ok: false, error: window.__completeFail } : res;
+    };
     """
     html = build_page(
         pref="light",
         report=empty_report(),
         init={"demo": False},
+        onboarding=H11_ONBOARDING,
         api_js=_h11_api_js(extra_js=extra),
         probe=ONBOARDING_H11_PROBE,
         extra_css=FAST,
     )
     r = probe(html, 380, tmp_path, height=960)
-    assert r["hasWhatWeFound"] is True
-    assert r["hasLanes"] is True
-    assert any("Codex" in h for h in r["fixHints"])
-    assert r["hasUsageOnly"] is True
-    assert r["hasNotFound"] is True
-    assert r["hasSourceDetails"] == {
-        "claudeHealthy": True,
-        "codexDetectedNoHistory": True,
-        "hasReason": True,
-        "hasTimestamps": True,
+    assert r["title"] == "3 AI tools found on this PC"
+    assert r["rows"] == {
+        "Claude Code": ["Connected", "Reading usage", "Limit: 72% remaining (5h)"],
+        # No usage yet, so there is no limit to talk about either.
+        "Codex": ["Connected", "No usage yet. It appears after you next use it."],
+        "OpenCode": [
+            "Connected",
+            "Reading usage",
+            "Z.AI limit: Held on previous reading",
+            "OpenCode Go limit: Sign in to OpenCode with your Console account.",
+        ],
     }
+    assert r["doneNote"] == "Reading your usage now. It appears here in about a minute."
+    assert r["primaries"] == ["Done"]
     assert r["goCheckedBefore"] == "false"
     assert r["goCheckedAfter"] == "true"
     assert r["zaiBefore"] == "true"
     assert r["zaiAfterRevert"] == "true"
     assert r["consentErrStatus"] == "Could not save consent preference."
+    assert r["accountFolded"] is True
     assert r["hasSharedHubForm"] is True
     assert r["obCreateBtnText"] == "Create account"
-    assert "Settings" in r["deferStatus"]
-    assert r["deferToast"] == "Setup paused"
-    assert r["completeCalls"] == [["complete_onboarding", ""]]
-    assert r["completeToast"] == "Setup complete"
+    assert r["accountStaysOpen"] is True
+    assert r["failed"] == {"status": "The service is restarting. Try again.", "still": True}
+    assert r["completeCalls"] == [["complete_onboarding", ""]] * 2
+    assert r["after"] == {
+        "title": "You\u2019re all set",
+        "lede": "Reading your usage now. It appears here in about a minute.",
+        "done": False,
+        "focus": True,
+    }
     assert r["usageReloaded"] is True
 
 
@@ -1340,10 +1508,15 @@ await wait(40);
 const card = document.getElementById('h11SourcesScanCard');
 const out = {
   hasCard: !!card,
-  hasTitle: card.querySelector('.card-title').textContent.trim() === 'Tool scan & status',
-  hasRecheckBtn: !!document.getElementById('srcScanBtn'),
-  hasCodexFix: card.textContent.includes('Finish a Codex turn'),
+  title: card.querySelector('.card-title').textContent.trim(),
+  button: document.getElementById('srcScanBtn').textContent,
+  hasCodexFix: card.textContent.includes('Use Codex once.'),
 };
+const text = card.textContent.replace(/\\s+/g, ' ');
+out.lanes = ['Claude', 'Codex', 'Z.AI', 'OpenCode Go'].every(n => text.includes(n));
+out.usageOnly = text.includes('Also reading usage from') && text.includes('Cursor') && text.includes('~/.cursor');
+out.notFound = text.includes('No usage found on this PC for Antigravity, Muse.');
+out.health = [...card.querySelectorAll('.h11-source-health')].map(el => el.textContent.replace(/\\s+/g, ' ').trim());
 
 document.getElementById('srcScanBtn').click();
 await until(() => window.__calls.some(c => c[0] === 'run_setup_scan'));
@@ -1375,9 +1548,15 @@ def test_h11_settings_sources_scan_card_recheck_and_consent(tmp_path: Path):
     )
     r = probe(html, 380, tmp_path, height=900)
     assert r["hasCard"] is True
-    assert r["hasTitle"] is True
-    assert r["hasRecheckBtn"] is True
+    assert r["title"] == "Tools on this PC"
+    assert r["button"] == "Check again"
     assert r["hasCodexFix"] is True
+    assert r["lanes"] is True
+    assert r["usageOnly"] is True
+    assert r["notFound"] is True
+    claude, codex = r["health"]
+    assert claude.startswith("claude_local Healthy") and "Last read " in claude
+    assert codex.startswith("codex_local No usage yet") and codex.endswith("Not read yet")
     assert r["statusAfterScan"] == "Checked 2 tools."
     assert r["consentBefore"] == "false"
     assert r["consentAfter"] == "true"
@@ -1478,7 +1657,7 @@ def test_h11_general_notifications_and_diagnostics_clipboard_success(tmp_path: P
         "isErr": True,
     }
     assert r["testOk"] == {
-        "text": "Sent. If nothing appeared, check Windows notification settings for BURNRATE.",
+        "text": "Sent. If nothing appeared, check Windows notification settings for myBurnRate.",
         "isOk": True,
         "isErr": False,
     }
@@ -1618,24 +1797,19 @@ const checkClean = (root) => ({
 });
 
 // 1. Onboarding .ob XSS surface
-await until(() => document.querySelector('#providerList .ob .h11-scan-body'));
+await until(() => document.querySelector('#providerList .ob [data-consent-key]'));
 await wait(40);
 const list = document.getElementById('providerList');
 const obText = list.textContent;
 const out = {
   onboardingClean: checkClean(list),
   onboardingLiterals: {
-    laneName: obText.includes('Lane ' + pImg),
-    lanePlan: obText.includes('Plan ' + pScript),
-    usageText: obText.includes('Usage ' + pQuotes),
+    toolName: obText.includes('Tool ' + pImg),
+    toolDetail: obText.includes('Found ' + pScript),
+    otherTool: obText.includes('Other ' + pImg),
     meterFix: obText.includes('Fix ' + pImg),
     consentLabel: obText.includes('Consent ' + pImg),
     consentDetail: obText.includes('Detail ' + pScript),
-    usageOnlyPath: obText.includes('C:/' + pImg),
-    notFound: obText.includes('Missing ' + pScript),
-    sourcePath: obText.includes('~/.src/' + pImg),
-    sourceReason: obText.includes('Reason ' + pQuotes),
-    sourceNextAction: obText.includes('Next ' + pScript),
   },
 };
 
@@ -1652,6 +1826,18 @@ await until(() => document.querySelector('#h11SourcesScanCard .h11-scan-body'));
 await wait(40);
 const sheet = document.getElementById('sheetBody');
 out.sourcesClean = checkClean(sheet);
+const srcText = sheet.textContent;
+out.sourcesLiterals = {
+  laneName: srcText.includes('Lane ' + pImg),
+  lanePlan: srcText.includes('Plan ' + pScript),
+  usageText: srcText.includes('Usage ' + pQuotes),
+  meterFix: srcText.includes('Fix ' + pImg),
+  usageOnlyPath: srcText.includes('C:/' + pImg),
+  notFound: srcText.includes('Missing ' + pScript),
+  sourcePath: srcText.includes('~/.src/' + pImg),
+  sourceReason: srcText.includes('Reason ' + pQuotes),
+  sourceNextAction: srcText.includes('Next ' + pScript),
+};
 
 // 3. Settings -> General (notifications + diagnostics)
 await setSettingsTab('general');
@@ -1693,6 +1879,7 @@ def test_h11_xss_escaping_across_all_surfaces(tmp_path: Path):
         "lanes": [
             {
                 "key": f"lane-{p_quotes}",
+                "source": f"tool-{p_quotes}",
                 "name": f"Lane {p_img}",
                 "plan": f"Plan {p_script}",
                 "tool": f"tool-{p_img}",
@@ -1721,6 +1908,7 @@ def test_h11_xss_escaping_across_all_surfaces(tmp_path: Path):
                 "label": f"Consent {p_img}",
                 "detail": f"Detail {p_script}",
                 "enabled": False,
+                "found": True,
             }
         ],
         "sources": [
@@ -1744,12 +1932,20 @@ def test_h11_xss_escaping_across_all_surfaces(tmp_path: Path):
             {"key": f"k-{p_quotes}", "label": f"Alert {p_img} {p_quotes}", "on": True}
         ],
     }
+    xss_tools = [
+        {"source": f"tool-{p_quotes}", "name": f"Tool {p_img}", "brand": p_img, "detected": True,
+         "active": True, "detail": f"Found {p_script}"},
+        {"source": "other", "name": f"Other {p_img}", "detected": False, "active": False, "detail": ""},
+    ]
     extra = f"""
     api.set_setup_consent = async function (k, e) {{
       return {{ ok: false, error: {_json_for_script("Err " + p_img)} }};
     }};
     window.__testNotifResp = {{ ok: false, error: {_json_for_script("TestErr " + p_script)} }};
     window.__syncResp = {{ ok: false, code: "SYNC-201", error: {_json_for_script("SyncFail " + p_img)} }};
+    api.get_onboarding_data = async function () {{
+      return {_json_for_script({"ok": True, "tools": xss_tools, "apiSources": [], "hubConnected": False})};
+    }};
     """
     html = build_page(
         pref="light",
@@ -1781,6 +1977,7 @@ def test_h11_xss_escaping_across_all_surfaces(tmp_path: Path):
     assert r["afterConsentErrClean"] == clean_expected
     assert r["consentErrLiteral"] is True
     assert r["sourcesClean"] == clean_expected
+    assert all(r["sourcesLiterals"].values()), r["sourcesLiterals"]
     assert r["generalClean"] == clean_expected
     assert all(r["generalLiterals"].values()), r["generalLiterals"]
     assert r["computersClean"] == clean_expected
@@ -1823,7 +2020,8 @@ report(out);
 
 
 OB_OVERFLOW_PROBE = """
-await until(() => document.querySelector('#providerList .ob .h11-scan-body'));
+await until(() => document.querySelector('#providerList .ob [data-ob-complete]'));
+document.querySelectorAll('#providerList details').forEach(more => { more.open = true; });
 await wait(40);
 const ob = document.querySelector('#providerList .ob');
 const obRect = ob.getBoundingClientRect();
@@ -1852,7 +2050,7 @@ for (const el of [ob, ...ob.querySelectorAll('*')]) {
     });
   }
 }
-const rowDiffs = [...ob.querySelectorAll('.h11-scan-row')].map(row => {
+const rowDiffs = [...ob.querySelectorAll('.ob-item, .h11-consent-row')].map(row => {
   const rowRect = row.getBoundingClientRect();
   const parentRect = row.parentElement.getBoundingClientRect();
   return Math.abs(rowRect.width - parentRect.width);
@@ -1876,6 +2074,7 @@ def test_h11_onboarding_no_horizontal_overflow_at_narrow_widths(
         pref="light",
         report=empty_report(),
         init={"demo": False},
+        onboarding={**DEFAULT_ONBOARDING, "tools": H11_ONBOARDING["tools"]},
         api_js=_h11_api_js(scan=_h11_scan_fixture()),
         probe=OB_OVERFLOW_PROBE,
         extra_css=FAST,
@@ -1917,5 +2116,5 @@ def test_h11_utf8_emdash_and_arrow_preserved_in_python_and_ui_html(tmp_path: Pat
 
     ui_html = load_ui_html()
     assert "—" in ui_html
-    assert "Settings → Sources." in ui_html
+    assert "Copied ✓" in ui_html
     assert "Found ?" not in ui_html

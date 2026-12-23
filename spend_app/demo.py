@@ -149,7 +149,7 @@ def seed(database_path: Path, *, now: datetime | None = None, days: int = 30) ->
 
     month_start = now.date().replace(day=1).isoformat()
     with connect(database_path) as connection:
-        for tool, name, amount in (("claude-code", "Claude Max 20x", 200.0), ("codex", "ChatGPT Pro", 200.0),
+        for tool, name, amount in (("claude-code", "Claude Max", 100.0), ("codex", "ChatGPT Pro", 200.0),
                                    ("opencode-go", "OpenCode Go", 10.0)):
             add_subscription(connection, tool_key=tool, name=name, amount_usd=amount, cadence="monthly",
                              start_date=month_start, end_date=None)
@@ -203,8 +203,8 @@ def seed(database_path: Path, *, now: datetime | None = None, days: int = 30) ->
 
 
 AGENTS = (
-    ("claude:demo-live-1", "Claude Code · northwind-web", "claude-opus-5-5"),
-    ("codex:demo-live-2", "Codex · contoso-api", "gpt-6.1-sol"),
+    ("claude:demo-live-1", "Claude Code", "claude-opus-5-5"),
+    ("codex:demo-live-2", "Codex", "gpt-6.1-sol"),
 )
 
 
@@ -265,7 +265,7 @@ def run(*, port: int = DEMO_PORT, data_root: Path | None = None, open_browser: b
 
     app = create_app(load_settings(), enable_scheduler=False)
     del open_browser
-    print(f"BURNRATE demo API listening on http://127.0.0.1:{port}/api/spend", flush=True)
+    print(f"myBurnRate demo API listening on http://127.0.0.1:{port}/api/spend", flush=True)
     print(f"Open the desktop app with: burnrate desktop --demo   Demo data: {root}   Stop: Ctrl+C", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
     return 0

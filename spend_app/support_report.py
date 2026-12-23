@@ -67,7 +67,7 @@ def build_report(settings, *, now: datetime | None = None, log_dir: Path | None 
     from spend_app.build import build_id
     from spend_app.db import connect, initialize
     from spend_app.freshness import report
-    from spend_app.setup_checks import consent_state
+    from spend_app.setup_checks import CONSENT_SWITCHES, consent_key_for_lane, consent_state
     from spend_app.setup_wizard import read_setup_state
 
     now = now or datetime.now(UTC)
@@ -85,7 +85,7 @@ def build_report(settings, *, now: datetime | None = None, log_dir: Path | None 
             "ON latest.id = q.id ORDER BY q.provider_key, q.limit_key"
         ).fetchall()
 
-    out = ["BURNRATE diagnostics", f"Generated {now.astimezone(UTC).replace(microsecond=0).isoformat()}", ""]
+    out = ["myBurnRate diagnostics", f"Generated {now.astimezone(UTC).replace(microsecond=0).isoformat()}", ""]
     hub = fresh.get("hub") or {}
     sync = fresh.get("sync") or {}
     out += [
@@ -108,12 +108,21 @@ def build_report(settings, *, now: datetime | None = None, log_dir: Path | None 
     for item in issues:
         out.append(f"- [{item.get('severity')}] {item.get('name')}: {item.get('state')}"
                    f"{'' if item.get('ageSeconds') is None else ', ' + _age(item.get('ageSeconds'))} — {item.get('detail') or ''}")
+    switches = consent_state()
+    waiting = {item["key"]: item["waiting"] for item in switches}
     out += ["", "## Meters (newest reading per window)"]
     for provider, limit, unit, pct, used, polled_at, source in meters:
+        if unit == "unavailable" and waiting.get(consent_key_for_lane(provider)):
+            out.append(f"- {provider} {limit}: waiting for your OK, not read yet")
+            continue
         value = f"{pct:.0f}%" if pct is not None else (f"{used} {unit}" if used is not None else unit)
         out.append(f"- {provider} {limit}: {value}, read {polled_at} via {source}")
     out += ["", "## Sign-in reuse switches"]
-    out += [f"- {item['label']}: {'on' if item.get('enabled') else 'off'}" for item in consent_state()]
+    for item, switch in zip(switches, CONSENT_SWITCHES, strict=True):
+        answer = "on" if item["enabled"] else "off"
+        if item["waiting"]:
+            answer = f"waiting for your OK (turn it on in Settings → Sources, or set {switch['env'][0]}=1)"
+        out.append(f"- {item['label']}: {answer}")
     out += ["", f"## Recent failed runs ({len(failed)})"]
     out += [_failed_run(*row) for row in failed]
     if log_dir is None:

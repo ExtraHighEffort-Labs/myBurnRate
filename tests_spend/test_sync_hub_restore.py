@@ -608,7 +608,7 @@ def test_other_sync_failure_clears_the_refusal_notice(spoke, monkeypatch):
     assert not config.get("usageRefused")
     _status, notices = sync_notices(spoke)
     assert [notice["key"] for notice in notices] == ["hub"]
-    assert "could not reach its hub" in notices[0]["detail"]
+    assert "could not reach your sync server" in notices[0]["detail"]
 
 
 def test_one_shot_cli_sync_exits_nonzero_when_the_hub_refuses(

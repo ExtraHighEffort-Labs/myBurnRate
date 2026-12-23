@@ -157,7 +157,7 @@ def test_native_client_rejects_non_api_paths_without_network(tmp_path, monkeypat
         raise AssertionError("HTTP client must not be created")
 
     monkeypatch.setattr(desktop.httpx, "Client", unexpected)
-    with pytest.raises(ValueError, match="Only local BURNRATE API"):
+    with pytest.raises(ValueError, match="Only local myBurnRate API"):
         _client(tmp_path).request("https://example.invalid/api/spend/usage")
 
 
@@ -337,7 +337,7 @@ def test_service_health_refuses_another_process_without_spawning(tmp_path, monke
             "must not spawn over a foreign local service"
         ),
     )
-    with pytest.raises(DesktopError, match="Another service"):
+    with pytest.raises(DesktopError, match="Another program is using port"):
         _client(tmp_path).ensure_service()
     request = FakeHttpClient.instances[0]
     assert request.calls[0][1] == "http://127.0.0.1:17331/healthz?supervisor=1"
@@ -590,6 +590,47 @@ def _headless_window():
     return app
 
 
+def test_basic_window_and_its_frame_fit_the_free_screen_area(monkeypatch):
+    from types import SimpleNamespace
+
+    from spend_app import native_theme
+    from spend_app.native_geometry import Monitor, Rect
+
+    calls = []
+    root = SimpleNamespace(
+        tk=SimpleNamespace(call=lambda *_: 96 / 72),
+        winfo_screenwidth=lambda: 1024,
+        winfo_screenheight=lambda: 768,
+        geometry=calls.append,
+        minsize=lambda *size: calls.append(size),
+    )
+    work = Rect(0, 0, 1024, 720)
+    monkeypatch.setattr(native_theme, "enum_monitors", lambda: [Monitor(Rect(0, 0, 1024, 768), work, True)])
+    native_theme.size_window(root, 640, 800, 580, 620)
+    assert calls == ["640x678+192+1", (580, 620)]  # 678 and a 40 pixel frame end at 719
+
+    calls.clear()
+    monkeypatch.setattr(native_theme, "enum_monitors", lambda: [])  # macOS and Linux place it themselves
+    native_theme.size_window(root, 640, 800, 580, 620)
+    assert calls == ["640x678", (580, 620)]
+
+
+def test_basic_window_counts_one_computer_in_the_singular():
+    app = _headless_window()
+    app.compact = True
+    app.report = {
+        "total": {"tokens": 10},
+        "tools": [{"organization": False}],
+        "machines": [{"id": "laptop-a"}],
+    }
+    app._paint_summary()
+    assert app.count.text == "10 tokens · 1 tool · 1 computer"
+    app.report["machines"].append({"id": "laptop-b"})
+    app.report["tools"].clear()
+    app._paint_summary()
+    assert app.count.text == "10 tokens · 0 tools · 2 computers"
+
+
 def test_selected_machine_id_survives_rename_removal_and_duplicate_labels():
     app = _headless_window()
 
@@ -833,7 +874,7 @@ def test_wealthfront_bridge_hub_account_sign_in_and_spoke_sync(tmp_path, monkeyp
     from spend_app.wealthfront_window import DesktopBridge, load_ui_html
 
     html = load_ui_html()
-    assert "Hub account" in html
+    assert "Sync account" in html
     assert "submitHubAccount" in html
 
     demo_bridge = DesktopBridge(DemoClient(), demo=True)

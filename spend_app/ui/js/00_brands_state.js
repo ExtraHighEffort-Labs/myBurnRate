@@ -164,6 +164,7 @@ const state = {
   providerOrder: [],
   dismissedPlans: [],
   demo: false,
+  setupOpen: false,
   report: null,
   displayedUsd: 0,
   suppressNextClick: false,

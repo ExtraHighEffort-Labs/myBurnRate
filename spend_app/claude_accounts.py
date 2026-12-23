@@ -90,6 +90,8 @@ def plan_name(state: dict) -> str | None:
     account = state.get("oauthAccount")
     tier = str(account.get("organizationRateLimitTier") or "") if isinstance(account, dict) else ""
     tier = tier.lower()
+    if "20x" in tier or "ultra" in tier:
+        return "Claude Ultra"  # Max 20x until Anthropic renamed it
     if "max" in tier:
         return "Claude Max"
     if "pro" in tier:

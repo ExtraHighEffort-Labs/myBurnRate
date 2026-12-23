@@ -181,7 +181,7 @@ def test_pure_module_import_and_legacy_sanitizer_surface():
     ("adaptive cadence", "Collection deferred to the established cadence."),
     ("2 quarantined record(s) with synthetic context", "2 quarantined record(s)"),
     ("pricing gap", "Some model pricing is unavailable; measured usage remains available."),
-    ("permission denied", "Access to local usage metadata was denied."),
+    ("permission denied", "myBurnRate was not allowed to read Codex's folder."),
     ("redacted provider failure", "redacted provider failure"),
     ("raw response /tmp/synthetic/private", "The latest source attempt reported a problem; other sources continue independently."),
 ])

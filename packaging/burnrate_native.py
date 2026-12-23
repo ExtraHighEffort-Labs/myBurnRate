@@ -21,7 +21,8 @@ def main() -> int:
     # default action. No embedded web renderer or browser process is used.
     from spend_app.cli import main as cli_main
 
-    sys.argv = ["burnrate", "desktop", *arguments]
+    # The uninstaller runs `BURNRATE.exe wipe --credentials --yes` before it removes the files.
+    sys.argv = ["burnrate", *([] if arguments[:1] == ["wipe"] else ["desktop"]), *arguments]
     return cli_main()
 
 

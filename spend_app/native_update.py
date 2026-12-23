@@ -36,14 +36,16 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from spend_app.child_environment import child_environment
+from spend_app.config import saved_environment
 from typing import Any, BinaryIO, Protocol
 from urllib.parse import urljoin, urlsplit
 
 # Keep the original release location pinned for installed clients.
 REPO = "ExtraHighEffort/myBurnRate"
 ORG_REPO = "ExtraHighEffort-Labs/myBurnRate"
-# Recognize the exact retired owner in old manifests without embedding their name.
-# Never send requests there, even if the old account name is reused.
+# SHA-256 of the account name that published releases before 0.6.40. We accept that
+# owner only in old manifests and their links, and always download from the current
+# repository, so nobody gains anything by taking over the old name.
 _LEGACY_OWNER_SHA256 = "e0e504bdeeed6ad40af71803879d87aa39093a76d006132c8e0e7abad255698b"
 FEED_URL = f"https://github.com/{ORG_REPO}/releases/latest/download/native-latest.json"
 BRIDGE_FEED_URL = f"https://github.com/{REPO}/releases/latest/download/native-latest.json"
@@ -815,6 +817,7 @@ def _launch_detached(path: Path, args: list[str]) -> None:
         flags = 0x08000000 | 0x00000200  # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
     subprocess.Popen(
         [str(path), *args],
+        env=saved_environment(),  # the updated app starts from here
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -1000,7 +1003,7 @@ class Updater:
     def check(self, timeout: float = 10.0) -> dict[str, Any]:
         try:
             if _enabled(self._environ().get(OPT_OUT_ENV)):
-                return self._result()
+                return self._result(turnedOff=True)
             feed = self._read_feed(timeout)
             if not is_newer(feed.version, self.current_version()):
                 return self._result(pageUrl=f"{feed.releases_url}/latest")
@@ -1055,12 +1058,12 @@ class Updater:
             raise UpdateError("Update checks are turned off on this computer.")
         if not self.can_auto_update():
             raise UpdateError(
-                "This copy of BURNRATE cannot update itself. Download the new version instead."
+                "This copy of myBurnRate cannot update itself. Download the new version instead."
             )
         self._report(progress, "checking", None)
         feed = self._read_feed(15.0)
         if not is_newer(feed.version, self.current_version()):
-            raise UpdateError("BURNRATE is already up to date.")
+            raise UpdateError("myBurnRate is already up to date.")
 
         if self.kind() == "wheel":
             return self._install_wheel(feed, progress)
@@ -1281,7 +1284,9 @@ def _describe(exc: Exception, fallback: str) -> str:
     name = type(exc).__name__
     if "Timeout" in name:
         return "GitHub did not answer in time. Try again in a moment."
-    if "Connect" in name or "Network" in name or isinstance(exc, OSError):
+    # httpx reports a cut download as a protocol or read error; all of them are transport errors.
+    transport = any(base.__name__ == "TransportError" for base in type(exc).__mro__)
+    if transport or "Connect" in name or "Network" in name or isinstance(exc, OSError):
         return "Could not reach GitHub. Check your connection."
     return fallback
 

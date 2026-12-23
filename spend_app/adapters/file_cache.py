@@ -95,12 +95,19 @@ def ingest_jsonl(
     prepare_calls=None,
     missing_session_issue: str | None = None,
     reject_session=None,
+    rejected: dict | None = None,
+    note_rejected=None,
     track_duplicates: bool = False,
     codex_archives: bool = False,
     codex_append: bool = False,
     extra_result=None,
 ) -> dict:
-    """Shared file-cache ingest loop for local JSONL transcript collectors."""
+    """Shared file-cache ingest loop for local JSONL transcript collectors.
+
+    ``reject_session`` returns a reason number for a session that is left out on
+    purpose. ``rejected`` keeps it per file, so ``note_rejected`` still gets the
+    whole count on a pass that opens none of those files.
+    """
     from spend_app.adapters.common import persist_rows
     from spend_app.adapters.event_identity import reconcile
     from spend_app.connection_paths import APPROVED_ROOT, _resolve, adapter_files, cache_identity, file_signature, stat_path
@@ -108,7 +115,8 @@ def ingest_jsonl(
     from spend_app.timeutil import iso_utc as _iso
 
     initialize(database_path)
-    warm(database_path, source, signatures, counts)
+    warm(database_path, source, signatures, counts, rejected)
+    rejections: dict[int, int] = {}
     reader = None
     if codex_append:
         from spend_app.adapters.codex_append import AppendReader
@@ -119,7 +127,7 @@ def ingest_jsonl(
     batch: dict[str, list] = {"usage_rows": [], "observations": [], "session_rows": [], "pending": [], "empty": []}
     results: list[dict] = []
 
-    def flush() -> None:
+    def flush(final: bool = False) -> None:
         usage_rows, observations, session_rows = batch["usage_rows"], batch["observations"], batch["session_rows"]
         pending, empty = batch["pending"], batch["empty"]
         call_counts = {}
@@ -142,7 +150,9 @@ def ingest_jsonl(
                     ended_at=session["ended_at"],
                     model_key=session["model_key"],
                 )
-            save(connection, source, [*cacheable(), *((key, signature, 0, 0) for key, signature in empty)])
+            save(connection, source, [*cacheable(), *((key, signature, 0, reason) for key, signature, reason in empty)])
+            if final and note_rejected is not None:
+                note_rejected(connection, rejections)
             if call_counts or (prepare_calls and quarantined):
                 from spend_app.usage_coverage import remember_read
                 remember_read(connection, source, **call_counts, readIssues=quarantined)
@@ -200,6 +210,8 @@ def ingest_jsonl(
         if cached == signature:
             skipped_files += 1
             confirmed_events += counts.get(cache_key, 0)
+            if rejected and (reason := rejected.get(cache_key)):
+                rejections[reason] = rejections.get(reason, 0) + 1
             continue
         try:
             retained = 0
@@ -221,11 +233,17 @@ def ingest_jsonl(
         quarantined += health.quarantined + health.skipped
         if health.partial:
             issues.append(f"{issue_prefix}_partial_source_metadata")
-        if not session or (reject_session is not None and reject_session(session, issues)):
+        reason = reject_session(session, issues) if session and reject_session is not None else 0
+        if rejected is not None:
+            rejected.pop(cache_key, None)
+        if not session or reason:
             if not session and missing_session_issue:
                 issues.append(missing_session_issue)
+            if reason and rejected is not None:
+                rejected[cache_key] = reason
+                rejections[reason] = rejections.get(reason, 0) + 1
             signatures[cache_key] = signature
-            batch["empty"].append((cache_key, signature))
+            batch["empty"].append((cache_key, signature, reason))
             continue
         parsed_files += 1
         if track_duplicates:
@@ -254,7 +272,7 @@ def ingest_jsonl(
         if batched and len(batch["usage_rows"]) >= BATCH_EVENTS:
             flush()
     # Always once more: records this pass's run, sessions and remaining files.
-    flush()
+    flush(final=True)
     result = merge_results(results)
     if reader is not None:
         result.update(filesResumed=reader.resumed, bytesDecoded=reader.decoded, prefixBytesVerified=reader.verified)

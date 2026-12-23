@@ -24,7 +24,8 @@ from spend_app.connection_paths import stat_path
 from spend_app.source_health import SourceHealth, parse_jsonl_record
 
 MIN_BYTES = 64 * 1024
-_MAX_ACTIVE = 12
+# Sub-agents write their own rollouts. A rollout that loses its place here is decoded in full again.
+_MAX_ACTIVE = 24
 _MAX_KEYS = 131072
 _BLOCK = 1024 * 1024
 

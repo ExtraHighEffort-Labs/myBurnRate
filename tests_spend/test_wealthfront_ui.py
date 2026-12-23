@@ -684,12 +684,14 @@ def test_onboarding_has_no_small_text_and_shows_inline_error(tmp_path):
 ONBOARDING_PROBE = """
 await until(() => document.querySelector('.ob-group'));
 const out = {};
-out.title = document.getElementById('providersTitle').textContent;
+out.title = document.querySelector('.ob-title').textContent;
+out.titles = document.getElementById('providersHead').checkVisibility();
 out.restingParts = ['ovAxis', 'ovZoom', 'paceGauge', 'ovDecision'].filter(id => document.getElementById(id).checkVisibility()).length + document.getElementById('ovSay').textContent;
 out.groups = [...document.querySelectorAll('.ob-label span:first-child')].map(e => e.textContent);
 out.tools = [...document.querySelectorAll('.ob-item')].slice(0, 3).map(e => [
-  e.querySelector('.source-name').textContent, e.querySelector('.state-badge').textContent.trim(),
-  !!e.querySelector('svg use'), e.querySelector('.ob-row').classList.contains('is-missing')]);
+  e.querySelector('.source-name').textContent, e.querySelector('.state-badge')?.textContent.trim() ?? null,
+  !!e.querySelector('svg use')]);
+out.others = document.querySelector('[data-ob-more=tools]').textContent.replace(/\\s+/g, ' ').trim();
 out.hubLink = document.querySelector('[data-ob-hub]').textContent;
 out.panelHidden = document.getElementById('obPanel_openrouter').hidden;
 document.querySelector('[data-ob-toggle=openrouter]').click();
@@ -719,14 +721,13 @@ def test_onboarding_guides_the_first_run(tmp_path):
         pref="dark", report=empty_report(), probe=ONBOARDING_PROBE, extra_css=FAST
     )
     result = probe(html, 380, tmp_path, height=900)
-    assert result["title"] == "Get started" and result["restingParts"] == "0"
-    assert result["groups"] == ["Found on this computer", "Add an API balance"]
-    assert result["tools"] == [
-        ["Claude Code", "Tracking", True, False],
-        ["Codex", "Detected", True, False],
-        ["OpenCode", "Not found", True, True],
-    ]
-    assert result["hubLink"] == "Sign in to your hub"
+    assert result["title"] == "2 AI tools found on this PC" and result["titles"] is False
+    assert result["restingParts"] == "0"
+    # Only what is on this PC gets a row. The rest is one folded line.
+    assert result["groups"] == ["Your tools"]
+    assert result["tools"][:2] == [["Claude Code", "Connected", True], ["Codex", "Found", True]]
+    assert result["others"].startswith("Other tools it can read") and "OpenCode" in result["others"]
+    assert result["hubLink"] == "Connect this one"
     assert result["panelHidden"] is True
     assert (
         result["type"] == "password"
@@ -773,17 +774,28 @@ def test_onboarding_success_refreshes_usage(tmp_path):
 
 
 FALLBACK_PROBE = """
-await until(() => document.querySelector('#providerList .empty-state'));
+await until(() => document.querySelector('#providerList .empty-state, #providerList [data-ob-view=failed]'));
 await wait(50);
-report({ text: document.getElementById('providerList').textContent.replace(/\\s+/g, ' ').trim(),
-         button: !!document.querySelector('#providerList .empty-state button'), ob: !!document.querySelector('.ob') });
+const text = () => document.getElementById('providerList').textContent.replace(/\\s+/g, ' ').trim();
+const out = { text: text(), button: !!document.querySelector('#providerList .empty-state button'), ob: !!document.querySelector('.ob') };
+const retry = document.querySelector('[data-ob-retry]');
+if (retry) {
+  out.alert = document.querySelector('#providerList [role=alert]').textContent;
+  window.pywebview.api.get_onboarding_data = async function () { return { ok: true, tools: [], apiSources: [], hubConnected: false }; };
+  retry.focus();
+  retry.click();
+  await until(() => document.querySelector('[data-ob-view=empty]'));
+  out.after = document.querySelector('.ob-title').textContent;
+  out.focus = document.activeElement.className;
+}
+report(out);
 """
 
 
 @needs_chrome
 @browser
 @pytest.mark.parametrize("variant", ["missing", "failing", "bad-shape"])
-def test_onboarding_falls_back_to_the_plain_message(tmp_path, variant):
+def test_onboarding_shows_the_real_reason_and_a_retry(tmp_path, variant):
     onboarding = None if variant == "missing" else DEFAULT_ONBOARDING
     api_js = {
         "missing": "",
@@ -799,8 +811,349 @@ def test_onboarding_falls_back_to_the_plain_message(tmp_path, variant):
         extra_css=FAST,
     )
     result = probe(html, 380, tmp_path, height=700)
-    assert result["text"] == "No AI providers connected yet. Connect a source"
-    assert result["button"] is True and result["ob"] is False
+    if variant == "missing":
+        assert result["text"] == "No AI providers connected yet. Connect a source"
+        assert result["button"] is True and result["ob"] is False
+        return
+    assert "Connect a source" not in result["text"] and "Could not check your tools" in result["text"]
+    assert result["alert"] == ("nope" if variant == "bad-shape" else "The background service did not answer.")
+    assert result["after"] == "No supported AI tool found on this PC" and result["focus"] == "ob-title"
+
+
+NOTHING_FOUND = {
+    "ok": True,
+    "tools": [{**tool, "detected": False, "active": False} for tool in DEFAULT_ONBOARDING["tools"]],
+    "apiSources": [],
+    "hubConnected": False,
+    "setupCompleted": False,
+}
+
+FIRST_RUN_API = """
+api.run_setup_scan = async function () { window.__calls.push(["run_setup_scan"]); return { ok: true, started: "2026-12-22T10:00:00Z" }; };
+api.open_sample_data = async function () { window.__calls.push(["open_sample_data"]); return { ok: true, alreadyOpen: false }; };
+api.open_logs_folder = async function () { window.__calls.push(["open_logs_folder"]); return { ok: true }; };
+api.restart_service = async function () { window.__calls.push(["restart_service"]); return { ok: true }; };
+api.complete_onboarding = async function () { window.__calls.push(["complete_onboarding"]); return { ok: true, setup: { completed: true } }; };
+"""
+
+NOTHING_FOUND_PROBE = """
+await until(() => document.querySelector('[data-ob-view=empty]'));
+await wait(30);
+const list = document.getElementById('providerList');
+const seen = el => el.checkVisibility();
+const out = {
+  title: list.querySelector('.ob-title').textContent,
+  buttons: [...list.querySelectorAll('.ob-choices button')].map(b => [b.textContent, b.className]),
+  rows: list.querySelectorAll('.ob-item').length,
+  hero: document.getElementById('heroValue').textContent,
+  live: document.getElementById('liveText').textContent,
+  gauge: seen(document.getElementById('paceGauge')),
+  sums: [...document.querySelectorAll('.app-shell *')].filter(el => !el.children.length && seen(el)).map(el => el.textContent)
+    .filter(text => /\\$0\\.00|1\\.0x|1\\.0×/.test(text)),
+};
+list.querySelector('[data-do=sample]').click();
+await until(() => window.__calls.some(c => c[0] === 'open_sample_data'));
+await wait(20);
+out.sampleToast = document.getElementById('toast').textContent;
+list.querySelector('[data-ob-scan]').focus();
+list.querySelector('[data-ob-scan]').click();
+await until(() => (document.getElementById('obScanStatus') || {}).textContent?.startsWith('Checked at'));
+await wait(20);
+out.checked = document.getElementById('obScanStatus').textContent;
+out.checkFocus = document.activeElement.hasAttribute('data-ob-scan');
+list.querySelector('[data-ob-folder]').click();
+await until(() => state.settingsOpen);
+out.folder = state.settingsTab;
+report(out);
+"""
+
+
+@needs_chrome
+@browser
+def test_first_run_with_no_tool_says_so_and_offers_three_ways_on(tmp_path):
+    html = build_page(
+        pref="light",
+        report=empty_report(),
+        init={"demo": False},
+        onboarding=NOTHING_FOUND,
+        settings=SETTINGS_FIXTURE,
+        api_js=FIRST_RUN_API,
+        probe=NOTHING_FOUND_PROBE,
+        extra_css=FAST,
+    )
+    r = probe(html, 380, tmp_path, height=700)
+    assert r["title"] == "No supported AI tool found on this PC"
+    assert r["buttons"] == [
+        ["Check again", "btn-primary"],
+        ["Choose a folder", "btn-secondary"],
+        ["See it with sample data", "btn-secondary"],
+    ]
+    # Nothing that looks measured: no tool or limit rows, no $0.00, no pace, no "Live".
+    assert r["rows"] == 0 and r["sums"] == [] and r["gauge"] is False
+    assert r["hero"] == "\u2014" and r["live"] == "No data yet"
+    assert r["sampleToast"] == "Sample data opened in its own window."
+    assert r["checked"].endswith("Nothing found yet.") and r["checkFocus"] is True
+    assert r["folder"] == "sources"
+
+
+READING_PROBE = """
+await until(() => document.querySelector('[data-ob-view=setup]'));
+const tool = (source, active) => ({ source, name: source, detected: true, active });
+const [a, b] = [tool('codex_local', true), tool('claude_local', true)];
+const off = tool('grok_local', false);
+const failed = { sourceDetails: { codex_local: { state: 'failed' } } };
+report({
+  one: onboardingReadingText([a], null), two: onboardingReadingText([a, b], null),
+  some: onboardingReadingText([a, off], null), none: onboardingReadingText([off], null), failed: onboardingReadingText([a], failed),
+  hero: document.querySelector('.ob-hero, .ob').textContent.replace(/\\s+/g, ' ').trim(),
+  agy: [false, true].map(found => {
+    state.onboarding.data.scan = { ok: true, consent: [{ key: 'agy', label: 'Read Antigravity limits', enabled: true, found }] };
+    return onboardingHtml().includes('Read Antigravity limits');
+  }),
+  updates: [false, true].map(turnedOff => {
+    state.updateInfo = normalizeUpdate({ ok: true, current: '1.0', turnedOff });
+    state.updateCheck = { status: 'done', error: '' };
+    return new DOMParser().parseFromString(updatesHtml(), 'text/html').querySelector('.setting-note').textContent;
+  }),
+});
+"""
+
+
+@needs_chrome
+@browser
+def test_setup_claims_to_be_finished_only_when_every_tool_is_read(tmp_path):
+    html = build_page(pref="light", report=empty_report(), init={"demo": False}, onboarding=DEFAULT_ONBOARDING,
+                      settings=SETTINGS_FIXTURE, api_js=FIRST_RUN_API, probe=READING_PROBE, extra_css=FAST)
+    r = probe(html, 380, tmp_path, height=700)
+    assert r["one"] == "myBurnRate reads its usage from files on this PC. There is nothing else to set up."
+    assert r["two"] == "myBurnRate reads their usage from files on this PC. There is nothing else to set up."
+    assert r["some"].endswith("1 of these tools is not being read yet. See below what to do.")
+    assert r["none"] == r["failed"] == "myBurnRate is not reading it yet. See below what to do."
+    assert "nothing else to set up" not in r["hero"]  # Codex was found but is not connected
+    # The agy command can be here without Antigravity. Its switch shows only when it is.
+    assert r["agy"] == [False, True]
+    assert r["updates"] == ["You\u2019re up to date.", "Update checks are turned off on this computer."]
+
+
+DONE_PROBE = """
+await until(() => document.querySelector('[data-ob-complete]'));
+const list = document.getElementById('providerList');
+const shown = () => ({ setup: !!list.querySelector('.ob'), done: !!list.querySelector('[data-ob-complete]'),
+  title: list.querySelector('.ob-title')?.textContent ?? null, note: document.getElementById('obDoneNote')?.textContent ?? null });
+const out = { first: shown() };
+// The first usage arrives while someone is still reading: the screen stays, and says so.
+window.__report = window.__full;
+await loadUsage(true);
+await wait(40);
+out.arrived = shown();
+list.querySelector('[data-ob-complete]').focus();
+list.querySelector('[data-ob-complete]').click();
+await until(() => document.querySelector('.provider-row'));
+await wait(40);
+out.after = shown();
+out.focus = document.activeElement.id;
+out.calls = window.__calls.filter(c => c[0] === 'complete_onboarding').length;
+// The next refresh does not bring it back.
+await loadUsage(true);
+await wait(40);
+out.later = shown();
+report(out);
+"""
+
+
+@needs_chrome
+@browser
+@pytest.mark.parametrize("finished", [False, True])
+def test_setup_stays_until_done_and_never_returns(tmp_path, finished):
+    api_js = (
+        FIRST_RUN_API
+        + f"window.__full = {json.dumps(demo_report())};"
+        + "api.fetch_usage = async function () { return { ok: true, report: window.__report || REPORT }; };"
+    )
+    onboarding = {**DEFAULT_ONBOARDING, "setupCompleted": finished}
+    if finished:
+        # After a restart: what is still missing is said, without asking for Done again.
+        script = """
+await until(() => document.querySelector('[data-ob-view=waiting]'));
+const list = document.getElementById('providerList');
+const out = { title: list.querySelector('.ob-title').textContent, done: !!list.querySelector('[data-ob-complete]') };
+window.__report = window.__full;
+await loadUsage(true);
+await until(() => document.querySelector('.provider-row'));
+report({ ...out, setup: !!list.querySelector('.ob') });
+"""
+    else:
+        script = DONE_PROBE
+    html = build_page(
+        pref="dark",
+        report=empty_report(),
+        init={"demo": False},
+        onboarding=onboarding,
+        api_js=api_js,
+        probe=script,
+        extra_css=FAST,
+    )
+    r = probe(html, 440, tmp_path, height=700)
+    if finished:
+        assert r == {"title": "You\u2019re all set", "done": False, "setup": False}
+        return
+    title = "2 AI tools found on this PC"
+    waiting = "Reading your usage now. It appears here in about a minute."
+    assert r["first"] == {"setup": True, "done": True, "title": title, "note": waiting}
+    assert r["arrived"] == {
+        "setup": True, "done": True, "title": title, "note": "Your usage is in. Select Done to see it.",
+    }
+    gone = {"setup": False, "done": False, "title": None, "note": None}
+    assert r["after"] == gone and r["later"] == gone
+    assert r["focus"] == "ovSay" and r["calls"] == 1
+
+
+START_FAILED_PROBE = """
+await until(() => document.querySelector('[data-ob-view=failed]') || !document.getElementById('errorBanner').hidden);
+await wait(60);
+const seen = [...document.querySelectorAll('button')].filter(b => b.checkVisibility()
+  && /Restart service|Open logs folder|Try again/.test(b.textContent));
+const out = {
+  buttons: seen.map(b => b.textContent),
+  said: [...document.querySelectorAll('#errorBanner, #providerList')].filter(el => el.checkVisibility()).map(el => el.textContent).join(' '),
+  hero: document.getElementById('heroValue').textContent,
+};
+seen.find(b => /logs/.test(b.textContent)).click();
+await until(() => window.__calls.some(c => c[0] === 'open_logs_folder'));
+seen.find(b => /Restart/.test(b.textContent)).click();
+await until(() => window.__calls.some(c => c[0] === 'restart_service'));
+report(out);
+"""
+
+
+@needs_chrome
+@browser
+@pytest.mark.parametrize("scope", ["everything", "setup"])
+def test_a_service_that_will_not_start_offers_restart_and_the_logs(tmp_path, scope):
+    failure = json.dumps(
+        {"ok": False, "code": "APP-901", "error": "myBurnRate could not start its background service. Press Restart."}
+    )
+    api_js = FIRST_RUN_API + f"api.get_onboarding_data = async function () {{ return {failure}; }};"
+    if scope == "everything":
+        api_js += f"api.fetch_usage = async function () {{ return {failure}; }};"
+    html = build_page(
+        pref="light",
+        report=empty_report(),
+        init={"demo": False},
+        api_js=api_js,
+        probe=START_FAILED_PROBE,
+        extra_css=FAST,
+    )
+    r = probe(html, 380, tmp_path, height=700)
+    # One set of buttons, whichever part of the page reports the failure.
+    assert sorted(r["buttons"]) == sorted(set(r["buttons"]))
+    assert {"Restart service", "Open logs folder"} <= set(r["buttons"])
+    assert "could not start its background service" in r["said"]
+    assert "$0.00" not in r["hero"]
+
+
+SERVER_CHOICE_PROBE = """
+await until(() => document.querySelector('.provider-row'));
+await openSettings('computers');
+await until(() => document.getElementById('hubAccountUser'));
+const card = document.getElementById('h5AccountCard');
+const out = { cloud: /cloud/i.test(card.textContent), choice: !!document.getElementById('targetCloud'),
+              address: !!document.getElementById('customHubUrlInput') };
+if (out.address) {
+  document.getElementById('hubAccountUser').value = 'owner@example.com';
+  document.getElementById('hubAccountPass').value = 'long-valid-password-123';
+  document.getElementById('hubSignInBtn').click();
+  await until(() => card.querySelector('.h5-err'));
+  out.error = card.querySelector('.h5-err').textContent.trim();
+  out.focus = document.activeElement.id;
+}
+report(out);
+"""
+
+
+@needs_chrome
+@browser
+@pytest.mark.parametrize("available", [False, True])
+def test_cloud_sign_in_shows_only_where_cloud_exists(tmp_path, available):
+    settings = {
+        **SETTINGS_FIXTURE,
+        "hasOwnerSession": False,
+        "accountEmail": "",
+        "hubMode": "cloud" if available else "self_hosted",
+        "cloudAvailable": available,
+        "setup": {},
+    }
+    html = build_page(
+        pref="light",
+        init={"demo": False},
+        settings=settings,
+        api_js="api.sign_in = async function () { return { ok: true }; }; api.cloud_login = async function () { return { ok: true }; };",
+        probe=SERVER_CHOICE_PROBE,
+        extra_css=FAST,
+    )
+    r = probe(html, 380, tmp_path, height=800)
+    if available:
+        assert r == {"cloud": True, "choice": True, "address": False}
+    else:
+        assert r == {
+            "cloud": False,
+            "choice": False,
+            "address": True,
+            "error": "Enter your sync server's address first.",
+            "focus": "customHubUrlInput",
+        }
+
+
+RECOVERY_NOTICE_PROBE = """
+await until(() => document.getElementById('recoveryNotice').classList.contains('visible'));
+const banner = document.getElementById('recoveryNotice');
+const out = { text: banner.querySelector('.notice-text').textContent,
+              buttons: [...banner.querySelectorAll('button')].map(b => b.textContent) };
+// A refresh does not repaint it away.
+await loadUsage(true);
+await wait(30);
+out.stays = banner.classList.contains('visible');
+banner.querySelector('[data-do=recovery-dismiss]').focus();
+banner.querySelector('[data-do=recovery-dismiss]').click();
+await until(() => !banner.classList.contains('visible'));
+out.dismissed = window.__calls.filter(c => c[0] === 'dismiss_recovery_notice');
+out.left = banner.textContent;
+out.focus = document.activeElement.id;
+report(out);
+"""
+
+
+@needs_chrome
+@browser
+@pytest.mark.parametrize("kind", ["restored", "fresh"])
+def test_a_replaced_database_is_said_once_with_what_to_check(tmp_path, kind):
+    notice = {
+        "id": "2026-12-22T10:00:00Z",
+        "kind": kind,
+        "backupAt": "2026-12-20T08:15:00+00:00" if kind == "restored" else None,
+        "hasFile": True,
+    }
+    html = build_page(
+        pref="dark",
+        init={"demo": False},
+        api_js=f"""
+        api.get_recovery_notice = async function () {{ return {{ ok: true, notice: {json.dumps(notice)} }}; }};
+        api.dismiss_recovery_notice = async function (id) {{ window.__calls.push(["dismiss_recovery_notice", id]); return {{ ok: true }}; }};
+        """,
+        probe=RECOVERY_NOTICE_PROBE,
+        extra_css=FAST,
+    )
+    r = probe(html, 380, tmp_path, height=700)
+    assert r["text"].startswith("Your usage database was damaged")
+    if kind == "restored":
+        assert "restored the backup from December 20" in r["text"]
+        assert r["buttons"] == ["Open Settings", "Dismiss"]
+    else:
+        assert "no usable backup" in r["text"] and "plans and prices again" in r["text"]
+        assert r["buttons"] == ["Open Settings", "Show the file", "Dismiss"]
+    assert r["stays"] is True
+    assert r["dismissed"] == [["dismiss_recovery_notice", notice["id"]]]
+    assert r["left"] == "" and r["focus"] == "refreshBtn"
 
 
 ESCAPE_PROBE = """
@@ -1122,10 +1475,10 @@ await openSettings('general'); await wait(60);
 const out = {};
 const text = () => document.getElementById('sheetBody').textContent.replace(/\\s+/g, ' ');
 out.initial = { tray: !!document.getElementById('sw_tray'), alerts: !!document.getElementById('sw_alerts'), quit: !!document.getElementById('quitBtn'),
-                version: text().includes('Version 0.5.4'), note: text().includes('keeps BURNRATE in the tray'),
+                version: text().includes('Version 0.5.4'), note: text().includes('keeps myBurnRate in the tray'),
                 alertsHelp: text().includes('Warn when a plan or balance is about to run out') };
 document.getElementById('sw_tray').focus(); document.getElementById('sw_tray').click(); await wait(30);
-out.trayAfter = [document.getElementById('sw_tray').getAttribute('aria-checked'), !text().includes('keeps BURNRATE in the tray')];
+out.trayAfter = [document.getElementById('sw_tray').getAttribute('aria-checked'), !text().includes('keeps myBurnRate in the tray')];
 document.getElementById('sw_alerts').focus(); document.getElementById('sw_alerts').click(); await wait(30);
 out.alertsAfter = document.getElementById('sw_alerts').getAttribute('aria-checked');
 out.focusKept = document.activeElement.id;
@@ -1136,7 +1489,7 @@ out.themeLight = document.documentElement.dataset.theme;
 await checkForUpdates(); await wait(30);
 out.update = { text: text().includes('Version 0.6.0 available'), install: !!document.getElementById('updInstallBtn'), dot: document.getElementById('settingsBtn').classList.contains('has-update') };
 document.getElementById('updInstallBtn').click(); await wait(60);
-out.restarting = text().includes('Restarting BURNRATE');
+out.restarting = text().includes('Restarting myBurnRate');
 out.calls = window.__calls.map(c => c[0] + ':' + c.slice(1).join(','));
 document.getElementById('quitBtn').click();
 out.quit = window.__calls.some(c => c[0] === 'quit_app');
@@ -1317,7 +1670,8 @@ def test_first_run_hero_is_honest_when_nothing_is_recorded(tmp_path):
     # Nothing recorded is not a missing timeline: no bars, no times, and no claim that a timeline is gone.
     assert r["drawn"] == 0 and r["axis"] == "" and r["units"] is True
     assert r["noTimeline"] is False
-    assert r["hero"] == "$0.00"
+    # Not $0.00: nothing was measured.
+    assert r["hero"] == "\u2014"
 
 
 FORMS_PROBE = """

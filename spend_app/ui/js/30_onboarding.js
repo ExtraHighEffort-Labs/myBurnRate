@@ -1,4 +1,4 @@
-/* ---------- Guided first run: shown instead of the provider list when nothing is connected ---------- */
+/* ---------- Guided first run: what is on this PC, until Done. Afterwards only while there is no usage to show. ---------- */
 const ONBOARD_STALE_MS = 8000;
 const ONBOARD_RETRY_MS = 30000;
 state.onboarding = {
@@ -10,9 +10,14 @@ state.onboarding = {
   fetchedAt: 0,
   sig: "",
   renderedSig: null,
+  renderedUsage: false,
   renderedStatus: "",
   expanded: null,
-  moreOpen: false,
+  pinned: false,
+  seenUsage: false,
+  open: { tools: false, api: false, sync: false },
+  checkedAt: 0,
+  sampleBusy: false,
   busy: false,
   connectAllBusy: false,
   connectingSource: "",
@@ -22,6 +27,8 @@ state.onboarding = {
   pendingRebuild: false,
   pointerInAccount: false,
   error: "",
+  loadError: "",
+  loadCode: "",
   draft: { source: "", value: "" }
 };
 
@@ -41,6 +48,10 @@ const OB_UNDRAFTED_INPUT_IDS = [
   "ob_cloudResetNewPass",
   "ob_cloudResetDisconnect",
 ];
+
+const reportHasTools = () => !!state.report && getNormalizedProviders(state.report).length > 0;
+/* Setup that is being read stays up when the first usage arrives. Only Done closes it. */
+const setupShown = () => state.onboarding.pinned || !reportHasTools();
 
 function onboardingSig(data) {
   if (!data || typeof data !== "object") return "";
@@ -151,6 +162,7 @@ async function loadOnboarding(opts = {}) {
   const run = (async () => {
     let next = null;
     let scanRes = null;
+    let failure = { error: "The background service did not answer." };
     const scanRead = ++state.setupScan.readId;
     const consentRevision = state.setupScan.consentRevision;
     try {
@@ -160,6 +172,7 @@ async function loadOnboarding(opts = {}) {
       ]);
       const res = obSettled.status === "fulfilled" ? obSettled.value : null;
       if (res && res.ok && (Array.isArray(res.tools) || Array.isArray(res.apiSources))) next = res;
+      else if (res && res.error) failure = res;
       scanRes = scanSettled.status === "fulfilled" ? scanSettled.value : null;
     } catch (err) { next = null; }
     if (scanRead !== state.setupScan.readId) {
@@ -183,12 +196,14 @@ async function loadOnboarding(opts = {}) {
     }
     ob.fetchedAt = Date.now();
     const sig = onboardingSig(next);
-    const changed = ob.status !== (next ? "ready" : "failed") || sig !== ob.sig;
+    const loadError = next ? "" : String(failure.error);
+    const changed = ob.status !== (next ? "ready" : "failed") || sig !== ob.sig || loadError !== ob.loadError;
+    ob.loadError = loadError;
+    ob.loadCode = next ? "" : String(failure.code || "");
     ob.data = next;
     ob.sig = sig;
     ob.status = next ? "ready" : "failed";
-    const stillEmpty = !state.report || !getNormalizedProviders(state.report).length;
-    if (changed && stillEmpty) rebuildOnboarding();
+    if (changed && setupShown()) rebuildOnboarding();
     if (needsRefetch) {
       return loadOnboarding({ force: true });
     }
@@ -210,9 +225,9 @@ function renderOnboarding() {
     loadOnboarding();
   }
   const mounted = !!document.querySelector("#providerList .ob, #providerList .empty-state");
-  if (mounted && ob.status === "loading" && ob.data) return;
+  if (mounted && ob.status === "loading" && (ob.data || ob.loadError)) return;
   if (mounted && (ob.expanded || ob.busy || ob.connectAllBusy || ob.connectingSource || ob.planBusyKey)) return;
-  if (mounted && ob.renderedStatus === ob.status && ob.renderedSig === ob.sig) return;
+  if (mounted && ob.renderedStatus === ob.status && ob.renderedSig === ob.sig && ob.renderedUsage === reportHasTools()) return;
   if (mounted && formTyping) {
     ob.pendingRebuild = true;
     return;
@@ -235,37 +250,96 @@ function eligibleDetectedProfilesFor(t) {
   return t.detectedProfiles.filter(p => p && !p.sameAccountAs && (p.candidateId || p.folder));
 }
 
+function onboardingScan() {
+  const data = state.onboarding.data;
+  return (data && data.scan) || (apiHas("get_setup_scan") ? state.setupScan.data : null);
+}
+
+function onboardingFoundTools() {
+  const tools = state.onboarding.data && state.onboarding.data.tools;
+  return (Array.isArray(tools) ? tools : []).filter(t => t.detected || t.active);
+}
+
+/* Which screen: "failed", "loading", "empty" (nothing to read from), "setup" (until Done) or "waiting" (Done, no usage yet). */
+function onboardingView() {
+  const { data, status, pinned } = state.onboarding;
+  if (status === "failed") return "failed";
+  if (!data) return "loading";
+  const connected = data.hubConnected || (data.apiSources || []).some(a => a.connected);
+  if (!connected && !reportHasTools() && !onboardingFoundTools().length) return "empty";
+  return data.setupCompleted === true && !pinned ? "waiting" : "setup";
+}
+
+/* "first": found, and being read for the first time. "none": read, but it has not been used yet. */
+function onboardingHistory(t, scan) {
+  if (!scan || !scan.ok) return "";
+  // The check can be older than the usage: what is in came from the only tool there is.
+  if (reportHasTools() && onboardingFoundTools().filter(tool => tool.active).length === 1) return "";
+  const row = [...(scan.lanes || []), ...(scan.usageOnly || [])].find(item => (item.source || item.key) === t.source);
+  if (!row || row.usage?.state === "missing") return "none";
+  const state = scan.sourceDetails?.[t.source]?.state;
+  if (["not_checked", "awaiting_ingest", "reading"].includes(state)) return "first";
+  return state === "detected_without_history" || row.usage?.state === "waiting" ? "none" : "";
+}
+
+/* When usage will appear. The same sentence before and after Done. */
+function onboardingUsageNote(tools, scan) {
+  const active = tools.filter(t => t.active);
+  if (!active.length) {
+    if (tools.length) return "Connect a tool to see its usage here.";
+    return "Your numbers appear here within a few minutes.";
+  }
+  if (active.some(t => onboardingHistory(t, scan) !== "none")) {
+    return "Reading your usage now. It appears here in about a minute.";
+  }
+  const names = active.map(t => t.name || t.source);
+  return `Usage appears here after you next use ${names.length > 3 ? "one of these tools" : new Intl.ListFormat("en", { type: "disjunction" }).format(names)}.`;
+}
+
 function onboardingToolRowHtml(t) {
   const ob = state.onboarding;
-  const st = t.active ? ["Tracking", "ok"] : t.detected ? ["Detected", "accent"] : ["Not found", ""];
-  const fallback = t.active
-    ? "Usage is being recorded"
-    : t.detected
-      ? (t.manualOnly ? "Found on this PC — import manually in Settings" : "Installed on this computer")
-      : "Not found on this computer";
-  const eligibleProfiles = eligibleDetectedProfilesFor(t);
-  const profilesCount = eligibleProfiles.length;
-  const detailText = (t.detail || fallback) + (profilesCount > 0 ? ` · +${profilesCount} ${profilesCount === 1 ? "profile" : "profiles"} detected` : "");
+  const scan = onboardingScan();
+  const source = scan?.sourceDetails?.[t.source] || {};
+  const profilesCount = eligibleDetectedProfilesFor(t).length;
   const canConnectDefault = !!t.canConnect && apiHas("connect_source");
   const canConnectProfiles = !t.canConnect && !t.manualOnly && profilesCount > 0 && apiHas("add_profile");
-  const canQuickConnect = canConnectDefault || canConnectProfiles;
-  const connectingThis = ob.connectingSource === t.source;
-  const btnLabel = connectingThis
+  const trouble = t.active && ["failed", "stalled", "store_gone"].includes(source.state);
+  let badge = ["Found", ""];
+  let detail = t.detail || "Found on this PC";
+  if (trouble) {
+    badge = H11_HEALTH_BADGES[source.state];
+    detail = source.nextAction || source.reason || detail;
+  } else if (t.active) {
+    badge = ["Connected", "ok"];
+    const history = onboardingHistory(t, scan);
+    if (history === "first") detail = "Reading its usage for the first time";
+    else if (history === "none" && detail === "Reading usage") detail = "No usage yet. It appears after you next use it.";
+  }
+  if (profilesCount) detail += ` · ${profilesCount} more ${profilesCount === 1 ? "profile" : "profiles"} found`;
+  const btnLabel = ob.connectingSource === t.source
     ? "Connecting…"
     : (canConnectProfiles && t.active
       ? (profilesCount === 1 ? "Add profile" : `Add ${profilesCount} profiles`)
       : "Connect");
+  const showsUsage = row => row.source === t.source && !["missing", "waiting"].includes(row.usage?.state);
+  const limits = t.active ? (scan?.lanes || []).filter(showsUsage) : [];
+  const limitLines = limits.map(row => {
+    const meter = row.meter || {};
+    const text = ["ok", "held", "off"].includes(meter.state) ? meter.text : meter.fix || meter.detail || "No reading yet";
+    return `<div class="source-meta">${esc(limits.length > 1 ? `${row.name} limit` : "Limit")}: ${esc(text)}</div>`;
+  }).join("");
   return `
     <div class="ob-item">
-      <div class="ob-row ${t.detected || t.active ? "" : "is-missing"}">
+      <div class="ob-row">
         ${logoHtml(t.brand || t.source, "source-logo")}
         <div class="source-info">
           <div class="source-name">${esc(t.name || t.source)}</div>
-          <div class="source-meta">${esc(detailText)}</div>
+          <div class="source-meta">${esc(detail)}</div>
+          ${limitLines}
         </div>
         <div class="ob-row-right">
-          <span class="state-badge ${st[1]}">${st[0]}</span>
-          ${canQuickConnect ? `<button class="btn-secondary ob-quick-connect" type="button" data-ob-connect-source="${esc(t.source)}" ${ob.connectAllBusy || ob.connectingSource ? "disabled" : ""}>${btnLabel}</button>` : ""}
+          ${t.active || !canConnectDefault ? `<span class="state-badge ${badge[1]}">${badge[0]}</span>` : ""}
+          ${canConnectDefault || canConnectProfiles ? `<button class="btn-secondary ob-quick-connect" type="button" data-ob-connect-source="${esc(t.source)}" aria-label="${esc(`${btnLabel} · ${t.name || t.source}`)}" ${ob.connectAllBusy || ob.connectingSource ? "disabled" : ""}>${btnLabel}</button>` : ""}
         </div>
       </div>
     </div>`;
@@ -320,54 +394,38 @@ function onboardingPlanCardsHtml(scan) {
     </div>`;
 }
 
-function onboardingHtml() {
-  const ob = state.onboarding;
-  const hero = `
+function onboardingHeroHtml(title, lede, symbol = "search") {
+  return `
     <div class="ob-hero">
-      <span class="ob-mark" aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
-      </span>
-      <div class="ob-title">Let&#8217;s find your AI usage</div>
-      <div class="ob-lede">BURNRATE reads usage from the AI tools on this computer, and can follow API balances too.</div>
+      <span class="ob-mark" aria-hidden="true">${icon(symbol, 20)}</span>
+      <h3 class="ob-title" tabindex="-1">${esc(title)}</h3>
+      ${lede ? `<p class="ob-lede">${esc(lede)}</p>` : ""}
     </div>`;
-  if (!ob.data) {
-    return `<div class="ob">${hero}<div class="ob-loading" role="status">Looking for AI tools on this computer…</div></div>`;
-  }
-  const d = ob.data;
-  const tools = Array.isArray(d.tools) ? d.tools : [];
-  const apis = Array.isArray(d.apiSources) ? d.apiSources : [];
-  const found = tools.filter(t => t.detected || t.active).length;
-  const connectable = tools.filter(t => t.canConnect);
-  const profileOnlyConnectable = tools.filter(
-    t => !t.canConnect && !t.manualOnly && eligibleDetectedProfilesFor(t).length > 0
-  );
-  const eligibleProfileCount = tools.reduce(
-    (sum, t) => sum + (t && !t.manualOnly ? eligibleDetectedProfilesFor(t).length : 0),
-    0
-  );
-  const connectAllCount = connectable.length + eligibleProfileCount;
-  const manualDetected = tools.filter(t => t.manualOnly && t.detected && !t.active && !t.canConnect);
-  const scanQuickTools = [...connectable, ...profileOnlyConnectable, ...manualDetected];
-  const visibleTools = tools.filter(t => t.headline !== false || t.detected || t.active);
-  const moreTools = tools.filter(t => t.headline === false && !t.detected && !t.active);
+}
 
-  const connectAllBar = connectAllCount > 0 && apiHas("connect_all_detected")
-    ? `<div class="ob-connect-all-bar">
-         <button class="btn-primary" id="obConnectAllBtn" type="button" data-ob-connect-all ${ob.connectAllBusy || ob.connectingSource ? "disabled" : ""}>
-           ${ob.connectAllBusy ? "Connecting…" : `Connect all detected (${connectAllCount})`}
-         </button>
-       </div>`
-    : "";
+function onboardingMoreHtml(key, summary, body) {
+  return `
+    <details class="ob-more-tools" data-ob-more="${key}"${state.onboarding.open[key] ? " open" : ""}>
+      <summary data-ob-more-summary="${key}"><span>${esc(summary)}</span>${OB_CHEVRON}</summary>
+      ${body}
+    </details>`;
+}
 
-  const toolRows = visibleTools.map(onboardingToolRowHtml).join("");
-  const moreToolsHtml = moreTools.length
-    ? `<details class="ob-more-tools"${ob.moreOpen ? " open" : ""}>
-         <summary data-ob-more-summary="1">More supported tools (${moreTools.length})</summary>
-         <div class="ob-list">${moreTools.map(onboardingToolRowHtml).join("")}</div>
-       </details>`
-    : "";
+function onboardingScanButtonHtml(primary) {
+  if (!apiHas("run_setup_scan")) return "";
+  const busy = state.setupScan.scanning || state.setupScan.pollTimer;
+  // aria-disabled keeps the keyboard focus on the button while the check runs.
+  return `<button class="${primary ? "btn-primary" : "btn-secondary"}" type="button" data-ob-scan aria-disabled="${!!busy}">${busy ? "Checking…" : "Check again"}</button>`;
+}
 
-  const apiRows = apis.map(a => {
+const onboardingSampleButtonHtml = () => apiHas("open_sample_data")
+  ? `<button class="btn-secondary" type="button" data-do="sample" aria-disabled="${state.onboarding.sampleBusy}">See it with sample data</button>` : "";
+
+const onboardingApiMeta = source => /_admin$/.test(source) ? "Usage and cost" : "Balance";
+
+function onboardingApiRowsHtml(apis) {
+  const ob = state.onboarding;
+  return apis.map(a => {
     const src = esc(a.source);
     const open = ob.expanded === a.source;
     const draft = ob.draft.source === a.source ? ob.draft.value : "";
@@ -378,7 +436,7 @@ function onboardingHtml() {
             ${logoHtml(a.brand || a.source, "source-logo")}
             <div class="source-info">
               <div class="source-name">${esc(a.name || a.source)}</div>
-              <div class="source-meta">API balance</div>
+              <div class="source-meta">${onboardingApiMeta(a.source)}</div>
             </div>
             <span class="state-badge ok">Connected</span>
           </div>
@@ -390,7 +448,7 @@ function onboardingHtml() {
           ${logoHtml(a.brand || a.source, "source-logo")}
           <div class="source-info">
             <div class="source-name">${esc(a.name || a.source)}</div>
-            <div class="source-meta">API balance</div>
+            <div class="source-meta">${onboardingApiMeta(a.source)}</div>
           </div>
           <span class="ob-cta">${open ? "Cancel" : "Add key"}</span>
           ${OB_CHEVRON}
@@ -406,72 +464,186 @@ function onboardingHtml() {
         </form>
       </div>`;
   }).join("");
+}
 
-  const hub = d.hubConnected
-    ? `Hub connected. <button class="ob-link" type="button" data-ob-hub>Manage</button>`
-    : `Using BURNRATE on another computer? <button class="ob-link" type="button" data-ob-hub>Sign in to your hub</button>`;
+/* The optional parts, folded away: other tools, API accounts, more computers. */
+function onboardingExtrasHtml(scan) {
+  const { data } = state.onboarding;
+  const apis = Array.isArray(data.apiSources) ? data.apiSources : [];
+  const others = (Array.isArray(data.tools) ? data.tools : []).filter(t => !t.detected && !t.active);
+  const hub = data.hubConnected
+    ? `This PC is connected to your sync server. <button class="ob-link" type="button" data-ob-hub>Manage</button>`
+    : `Using myBurnRate on another computer? <button class="ob-link" type="button" data-ob-hub>Connect this one</button>`;
+  return `
+    <div class="ob-extras">
+      ${apis.length ? onboardingMoreHtml("api", "Add an API account", `<div class="ob-list">${onboardingApiRowsHtml(apis)}</div>`) : ""}
+      ${scan && scan.ok ? onboardingMoreHtml("sync", data.hubConnected ? "Your other computers" : "Use more than one computer",
+        `<div class="h11-ob-account h5-ob-account">${h5HubAccountHtml("onboarding")}</div>`) : ""}
+      ${others.length ? onboardingMoreHtml("tools", onboardingFoundTools().length ? "Other tools it can read" : "Tools it can read",
+        `<p class="ob-help">${esc(new Intl.ListFormat("en").format(others.map(t => t.name || t.source)))}. A tool shows up here by itself once you have used it on this PC.</p>`) : ""}
+    </div>
+    ${scan && scan.ok ? "" : `<div class="ob-foot">${hub}</div>`}`;
+}
 
-  /* H11 settings */
-  const scan = d.scan || (apiHas("get_setup_scan") ? state.setupScan.data : null);
-  const plansHtml = onboardingPlanCardsHtml(scan);
-  if (scan && scan.ok) {
-    const ss = state.setupScan;
-    const scanBusy = !!ss.scanning || !!ss.pollTimer;
-    const statusText = ss.error || ss.progressText || "";
-    const statusCls = ss.error ? "err" : "";
-    /* <!-- H5 --> */
-    const hubAccountCard = `
-      <div class="h11-ob-account h5-ob-account">
-        ${h5HubAccountHtml("onboarding")}
-      </div>`;
-    /* <!-- /H5 --> */
-    const obFootActions = `
-      <div class="h11-ob-actions">
-        <button class="btn-ghost" type="button" data-ob-defer ${ss.deferBusy ? "disabled" : ""}>${ss.deferBusy ? "Saving…" : "Set up later"}</button>
-        <button class="btn-primary" type="button" data-ob-complete ${ss.completeBusy ? "disabled" : ""}>${ss.completeBusy ? "Finishing…" : "Complete setup"}</button>
-      </div>`;
-    return `
-      <div class="ob">
-        ${hero}
-        <div class="ob-group">
-          <div class="ob-label">
-            <span>What we found</span>
-            ${apiHas("run_setup_scan") ? `<button class="btn-secondary" type="button" data-ob-scan ${scanBusy ? "disabled" : ""}>${scanBusy ? "Scanning…" : "Recheck"}</button>` : `<span class="ob-count">${found} detected</span>`}
-          </div>
-          ${statusText ? `<div class="h11-status-line ${statusCls}" id="obScanStatus" role="status">${esc(statusText)}</div>` : ""}
-          ${connectAllBar}
-          ${scanQuickTools.length > 0 ? `<div class="ob-list">${scanQuickTools.map(onboardingToolRowHtml).join("")}</div>` : ""}
-          ${h11ScanBodyHtml(scan, "ob")}
-          ${moreToolsHtml}
+function onboardingEmptyHtml(scan) {
+  const ss = state.setupScan;
+  const { checkedAt } = state.onboarding;
+  const at = checkedAt && new Date(checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const busy = ss.scanning || ss.pollTimer;
+  const status = ss.error || (busy ? "Checking this PC…" : at ? `Checked at ${at}. Nothing found yet.` : "");
+  return `
+    <div class="ob is-centered" data-ob-view="empty">
+      ${onboardingHeroHtml("No supported AI tool found on this PC",
+        "myBurnRate reads usage from Claude Code, Codex, OpenCode, Grok Build and others. Install one and use it once, then check again.")}
+      <div class="ob-choices">
+        ${onboardingScanButtonHtml(true)}
+        <button class="btn-secondary" type="button" data-ob-folder>Choose a folder</button>
+        ${onboardingSampleButtonHtml()}
+      </div>
+      ${status ? `<div class="h11-status-line ${ss.error ? "err" : ""}" id="obScanStatus">${esc(status)}</div>` : ""}
+      ${onboardingUnanswered(scan).length ? onboardingQuestionHtml(scan) : ""}
+      ${onboardingExtrasHtml(scan)}
+    </div>`;
+}
+
+function onboardingFailedHtml() {
+  const { loadError, loadCode } = state.onboarding;
+  const restart = loadCode === "APP-901" && apiHas("restart_service");
+  return `
+    <div class="ob is-centered" data-ob-view="failed">
+      ${onboardingHeroHtml("Could not check your tools", "", "info")}
+      <p class="ob-error" role="alert">${esc(loadError)}</p>
+      <div class="ob-choices">
+        ${restart ? '<button class="btn-primary" type="button" data-recovery-action="restart_service">Restart service</button>' : ""}
+        <button class="${restart ? "btn-secondary" : "btn-primary"}" type="button" data-ob-retry>Try again</button>
+        ${logsButtonHtml()}
+      </div>
+    </div>`;
+}
+
+/* The checks that use another tool's sign-in or command. Only those of a tool that is here. */
+const onboardingConsent = scan => scan?.ok ? h11VisibleConsent(scan).filter(item => item.found) : [];
+/* A new installation asks before it uses one of them. These have no answer yet. */
+const onboardingUnanswered = scan => onboardingConsent(scan).filter(item => item.waiting);
+
+function onboardingQuestionHtml(scan) {
+  const all = onboardingConsent(scan);
+  const open = onboardingUnanswered(scan).length;
+  const some = open < all.length;
+  const [yes, no] = open === 1 ? (some ? ["Turn the other one on", "Keep it off"] : ["Turn it on", "Keep it off"])
+    : some ? [`Turn on the other ${open}`, "Keep them off"] : [`Turn on all ${open}`, "Keep them off"];
+  return `
+    <section class="ob-ask" aria-labelledby="obAskTitle">
+      <h4 class="ob-ask-title" id="obAskTitle">Show how much is left of ${all.length === 1 ? "this plan" : "these plans"} too?</h4>
+      <p class="ob-note">For this, myBurnRate uses a sign-in or command that another tool already has on this PC, and asks the plan\u2019s provider. ${some
+        ? "What is off stays unused."
+        : "It has not done that yet."} You can change this at any time in Settings \u2192 Sources.</p>
+      <div class="ob-ask-answers">
+        <button class="btn-secondary" type="button" data-ob-answer="on">${yes}</button>
+        <button class="btn-secondary" type="button" data-ob-answer="off">${no}</button>
+      </div>
+      ${all.map(info => h11ConsentSwitchHtml({ ...info, waiting: false }, "ob")).join("")}
+    </section>`;
+}
+
+async function answerOnboardingQuestion(enabled) {
+  const keys = onboardingUnanswered(onboardingScan()).map(item => item.key);
+  if (!keys.length || !apiHas("set_setup_consents")) return;
+  const saved = await h11SaveConsent(keys, enabled);
+  announce(!saved ? state.setupScan.error
+    : enabled ? "Turned on. The first readings take a moment." : "Kept off. You can turn them on later in Settings, Sources.");
+}
+
+/* Usage can be in before setup is on screen: files are quick to read. Setup that is not done and still
+   has its question comes first all the same, so the question is not lost behind Overview. */
+async function askBeforeOverview() {
+  const ob = state.onboarding;
+  await loadOnboarding();
+  if (!ob.data || !onboardingScan()?.ok) return;
+  state.setupOpen = false;
+  if (ob.data.setupCompleted !== false || !onboardingUnanswered(onboardingScan()).length) return;
+  ob.pinned = true;
+  if (state.report) renderReport(state.report);
+}
+
+/* What Setup says under its title. "Nothing else to set up" only when every tool is being read. */
+function onboardingReadingText(tools, scan) {
+  const read = tools.filter(t => t.active && !["failed", "stalled", "store_gone"].includes(scan?.sourceDetails?.[t.source]?.state)).length;
+  if (read === tools.length) return `myBurnRate reads ${read === 1 ? "its" : "their"} usage from files on this PC. ${onboardingUnanswered(scan).length
+    ? "There is one question below." : "There is nothing else to set up."}`;
+  if (!read) return `myBurnRate is not reading ${tools.length === 1 ? "it" : "them"} yet. See below what to do.`;
+  const left = tools.length - read;
+  return `myBurnRate reads usage from files on this PC. ${left} of these tools ${left === 1 ? "is" : "are"} not being read yet. See below what to do.`;
+}
+
+function onboardingHtml() {
+  const ob = state.onboarding;
+  const view = onboardingView();
+  if (view === "loading") {
+    return `<div class="ob is-centered">${onboardingHeroHtml("Looking for your AI tools", "")}<div class="ob-loading" role="status">Checking this PC…</div></div>`;
+  }
+  if (view === "failed") return ob.loadError ? onboardingFailedHtml() : onboardingFallbackHtml();
+  const scan = onboardingScan();
+  if (view === "empty") return onboardingEmptyHtml(scan);
+
+  const ss = state.setupScan;
+  const tools = onboardingFoundTools();
+  const connectAllCount = tools.reduce(
+    (sum, t) => sum + (t.canConnect ? 1 : 0) + (t.manualOnly ? 0 : eligibleDetectedProfilesFor(t).length),
+    0
+  );
+  const connectAll = connectAllCount > 1 && apiHas("connect_all_detected")
+    ? `<button class="btn-secondary" id="obConnectAllBtn" type="button" data-ob-connect-all ${ob.connectAllBusy || ob.connectingSource ? "disabled" : ""}>${ob.connectAllBusy ? "Connecting…" : `Connect all (${connectAllCount})`}</button>`
+    : "";
+  const consent = onboardingConsent(scan);
+  const status = ss.error || ss.progressText || "";
+  const note = onboardingUsageNote(tools, scan);
+  const found = tools.length
+    ? `
+      <div class="ob-group">
+        <div class="ob-label">
+          <span>Your tools</span>
+          <div class="ob-row-right">${connectAll}${onboardingScanButtonHtml(false)}</div>
         </div>
-        ${plansHtml}
-        ${apis.length ? `
-          <div class="ob-group">
-            <div class="ob-label"><span>Add an API balance</span></div>
-            <div class="ob-list">${apiRows}</div>
-          </div>` : ""}
-        ${hubAccountCard}
-        ${obFootActions}
+        ${status ? `<div class="h11-status-line ${ss.error ? "err" : ""}" id="obScanStatus">${esc(status)}</div>` : ""}
+        <div class="ob-list">${tools.map(onboardingToolRowHtml).join("")}</div>
+      </div>`
+    : status ? `<div class="h11-status-line ${ss.error ? "err" : ""}" id="obScanStatus">${esc(status)}</div>` : "";
+  const asks = view === "setup" && onboardingUnanswered(scan).length > 0;
+  const consentHtml = asks ? onboardingQuestionHtml(scan) : consent.length
+    ? `<div class="ob-group"><div class="ob-label"><span tabindex="-1" data-ob-consent>Read limits with a saved sign-in</span></div>${consent.map(info => h11ConsentSwitchHtml(info, "ob")).join("")}</div>`
+    : "";
+
+  if (view === "waiting") {
+    const connect = tools.length && !tools.some(t => t.active);
+    return `
+      <div class="ob" data-ob-view="waiting">
+        ${onboardingHeroHtml(connect ? "No tool is connected yet" : "You\u2019re all set", note, connect ? "search" : "check")}
+        ${found}
+        ${onboardingSampleButtonHtml() ? `<div class="ob-choices">${onboardingSampleButtonHtml()}</div>` : ""}
+        ${consentHtml}
+        ${onboardingPlanCardsHtml(scan)}
+        ${onboardingExtrasHtml(scan)}
       </div>`;
   }
-
+  const count = tools.length;
   return `
-    <div class="ob">
-      ${hero}
-      ${tools.length ? `
-        <div class="ob-group">
-          <div class="ob-label"><span>Found on this computer</span><span class="ob-count">${found} detected</span></div>
-          ${connectAllBar}
-          <div class="ob-list">${toolRows}</div>
-          ${moreToolsHtml}
+    <div class="ob" data-ob-view="setup">
+      ${onboardingHeroHtml(
+        count ? `${count} AI ${count === 1 ? "tool" : "tools"} found on this PC` : "Your account is connected",
+        count ? onboardingReadingText(tools, scan) : "",
+        "check"
+      )}
+      ${found}
+      ${consentHtml}
+      ${apiHas("complete_onboarding") ? `
+        <div class="ob-done">
+          <p class="ob-note" id="obDoneNote">${esc([reportHasTools() ? "Your usage is in. Select Done to see it." : note,
+            asks ? "What you have not turned on above stays off." : ""].filter(Boolean).join(" "))}</p>
+          <button class="btn-primary" type="button" data-ob-complete aria-describedby="obDoneNote" aria-disabled="${!!ss.completeBusy}">${ss.completeBusy ? "Saving…" : "Done"}</button>
         </div>` : ""}
-      ${plansHtml}
-      ${apis.length ? `
-        <div class="ob-group">
-          <div class="ob-label"><span>Add an API balance</span></div>
-          <div class="ob-list">${apiRows}</div>
-        </div>` : ""}
-      <div class="ob-foot">${hub}</div>
+      ${onboardingPlanCardsHtml(scan)}
+      ${onboardingExtrasHtml(scan)}
     </div>`;
 }
 
@@ -485,8 +657,6 @@ function rebuildOnboarding(opts = {}) {
     return;
   }
   ob.pendingRebuild = false;
-  const existingMore = list.querySelector(".ob-more-tools");
-  if (existingMore) ob.moreOpen = !!existingMore.open;
   const active = document.activeElement;
   let refocus = null;
   let activeSelStart = null;
@@ -496,14 +666,18 @@ function rebuildOnboarding(opts = {}) {
     else if (active.dataset.obConnect) refocus = `[data-ob-connect="${CSS.escape(active.dataset.obConnect)}"]`;
     else if (active.dataset.obConnectSource) refocus = `[data-ob-connect-source="${CSS.escape(active.dataset.obConnectSource)}"]`;
     else if (active.dataset.obConnectAll !== undefined) refocus = "[data-ob-connect-all]";
-    else if (active.dataset.obMoreSummary !== undefined) refocus = '[data-ob-more-summary="1"]';
+    else if (active.dataset.obMoreSummary) refocus = `[data-ob-more-summary="${active.dataset.obMoreSummary}"]`;
     else if (active.dataset.obPlanPrice) refocus = `[data-ob-plan-price="${CSS.escape(active.dataset.obPlanPrice)}"]`;
     else if (active.dataset.obPlanConfirm) refocus = `[data-ob-plan-confirm="${CSS.escape(active.dataset.obPlanConfirm)}"]`;
     else if (active.dataset.obPlanDismiss) refocus = `[data-ob-plan-dismiss="${CSS.escape(active.dataset.obPlanDismiss)}"]`;
     else if (active.dataset.consentKey) refocus = `[data-consent-key="${CSS.escape(active.dataset.consentKey)}"]`;
+    else if (active.dataset.obAnswer) refocus = `[data-ob-answer="${active.dataset.obAnswer}"], [data-ob-consent]`;
+    else if (active.dataset.obConsent !== undefined) refocus = "[data-ob-consent], [data-ob-answer]";
     else if (active.dataset.obScan !== undefined) refocus = "[data-ob-scan]";
     else if (active.dataset.obComplete !== undefined) refocus = "[data-ob-complete]";
-    else if (active.dataset.obDefer !== undefined) refocus = "[data-ob-defer]";
+    else if (active.dataset.obRetry !== undefined) refocus = "[data-ob-retry]";
+    else if (active.dataset.obFolder !== undefined) refocus = "[data-ob-folder]";
+    else if (active.dataset.do) refocus = `[data-do="${CSS.escape(active.dataset.do)}"]`;
     else if (active.dataset.obHub !== undefined) refocus = "[data-ob-hub]";
     else if (active.id) refocus = "#" + CSS.escape(active.id);
     try {
@@ -545,7 +719,13 @@ function rebuildOnboarding(opts = {}) {
   if (ob.status !== "ready" && ob.status !== "failed" && !ob.data && !ob.fetching && list.querySelector(".h5-ob-account")) {
     return;
   }
-  list.innerHTML = ob.status === "failed" ? onboardingFallbackHtml() : onboardingHtml();
+  // Someone who is setting up keeps this screen, also when their first usage arrives meanwhile.
+  if (ob.data && ob.data.setupCompleted === false && !ob.seenUsage && onboardingView() === "setup") {
+    ob.pinned = true;
+    state.setupOpen = false;
+  }
+  const hadFocus = list.contains(active);
+  list.innerHTML = onboardingHtml();
   if (savedAccountInputs.size > 0) {
     for (const [id, snap] of savedAccountInputs.entries()) {
       const nextEl = list.querySelector("#" + CSS.escape(id));
@@ -560,16 +740,17 @@ function rebuildOnboarding(opts = {}) {
   }
   ob.renderedSig = ob.sig;
   ob.renderedStatus = ob.status;
+  ob.renderedUsage = reportHasTools();
   const obAcct = list.querySelector(".h5-ob-account");
   if (obAcct) h5SyncSegThumbs(obAcct, false);
-  const nextMore = list.querySelector(".ob-more-tools");
-  if (nextMore) {
-    nextMore.addEventListener("toggle", () => {
-      ob.moreOpen = !!nextMore.open;
+  list.querySelectorAll("[data-ob-more]").forEach(more => {
+    more.addEventListener("toggle", () => {
+      ob.open[more.dataset.obMore] = more.open;
+      if (more.open && more.dataset.obMore === "sync") h5SyncSegThumbs(more, false);
     });
-  }
-  if (refocus) {
-    const el = list.querySelector(refocus);
+  });
+  if (hadFocus) {
+    const el = (refocus && list.querySelector(refocus)) || list.querySelector(".ob-title");
     if (el && !el.disabled) {
       el.focus();
       if (el.classList.contains("ob-key")) {
@@ -581,9 +762,43 @@ function rebuildOnboarding(opts = {}) {
   }
 }
 
+async function retryOnboarding() {
+  if (state.onboarding.fetching) return;
+  const pending = loadOnboarding({ force: true });
+  rebuildOnboarding({ force: true });
+  await pending;
+  rebuildOnboarding({ force: true });
+  announce(state.onboarding.loadError || "Your tools were checked.");
+}
+
+/* The app's own sample data, in a second window. This window and its database stay as they are. */
+async function openSampleData() {
+  const ob = state.onboarding;
+  if (ob.sampleBusy || !apiHas("open_sample_data")) return;
+  ob.sampleBusy = true;
+  showToast("Opening a window with sample data…");
+  let res = null;
+  try { res = await window.pywebview.api.open_sample_data(); } catch (err) { res = null; }
+  ob.sampleBusy = false;
+  const said = !res?.ok ? res?.error || "Could not open the sample data window. Try again."
+    : res.alreadyOpen ? "The sample data window is already open." : "Sample data opened in its own window.";
+  showToast(said);
+  announce(said);
+}
+
+const logsButtonHtml = () => apiHas("open_logs_folder")
+  ? '<button class="btn-secondary recovery-btn" type="button" data-do="logs">Open logs folder</button>' : "";
+
+async function openLogsFolder() {
+  let res = null;
+  try { res = await window.pywebview.api.open_logs_folder(); } catch (err) { res = null; }
+  if (!res?.ok) showToast(res?.error || "Could not open the logs folder.");
+}
+
 function toggleOnboardingSource(source) {
   const ob = state.onboarding;
   ob.expanded = ob.expanded === source ? null : source;
+  ob.open.api = true;
   ob.error = "";
   ob.draft = { source: "", value: "" };
   rebuildOnboarding({ force: true });
@@ -615,7 +830,7 @@ async function connectOnboardingSource(source) {
   try {
     res = await window.pywebview.api.connect_source(source, true, key, entry.revision ?? 0);
   } catch (err) {
-    res = { ok: false, error: "Could not reach BURNRATE to test that key." };
+    res = { ok: false, error: "The background service did not answer. Try again in a few seconds." };
   }
   ob.busy = false;
   if (res && res.ok) {
@@ -626,9 +841,9 @@ async function connectOnboardingSource(source) {
     showToast(`${entry.name || "Source"} connected`);
     announce(`${entry.name || "Source"} connected`);
     await loadUsage(true);
-    if (!state.report || !getNormalizedProviders(state.report).length) {
+    if (setupShown()) {
       if (ob.fetching || ob.status !== "ready") await loadOnboarding();
-      if ((!state.report || !getNormalizedProviders(state.report).length) && (ob.status === "ready" || ob.status === "failed")) {
+      if (setupShown() && (ob.status === "ready" || ob.status === "failed")) {
         rebuildOnboarding({ force: true });
       }
     }
@@ -676,7 +891,7 @@ async function connectAllDetectedTools() {
     }
   } finally {
     ob.connectAllBusy = false;
-    if ((!state.report || !getNormalizedProviders(state.report).length) && (ob.status === "ready" || ob.status === "failed")) {
+    if (setupShown() && (ob.status === "ready" || ob.status === "failed")) {
       rebuildOnboarding({ force: true });
     }
   }
@@ -756,7 +971,7 @@ async function connectDetectedLocalTool(source) {
     }
   } finally {
     ob.connectingSource = "";
-    if ((!state.report || !getNormalizedProviders(state.report).length) && (ob.status === "ready" || ob.status === "failed")) {
+    if (setupShown() && (ob.status === "ready" || ob.status === "failed")) {
       rebuildOnboarding({ force: true });
     }
   }
@@ -816,7 +1031,7 @@ async function confirmOnboardingPlan(laneKey) {
     }
   } finally {
     ob.planBusyKey = "";
-    if ((!state.report || !getNormalizedProviders(state.report).length) && (ob.status === "ready" || ob.status === "failed")) {
+    if (setupShown() && (ob.status === "ready" || ob.status === "failed")) {
       rebuildOnboarding({ force: true });
     }
   }
@@ -859,8 +1074,11 @@ function bindOnboarding() {
     const planDismiss = e.target.closest("[data-ob-plan-dismiss]");
     if (planDismiss) { releasePointerBeforeAction(); dismissOnboardingPlan(planDismiss.dataset.obPlanDismiss); return; }
     if (e.target.closest("[data-ob-scan]")) { releasePointerBeforeAction(); h11RunSetupScan(); return; }
+    const answer = e.target.closest("[data-ob-answer]");
+    if (answer) { releasePointerBeforeAction(); answerOnboardingQuestion(answer.dataset.obAnswer === "on"); return; }
     if (e.target.closest("[data-ob-complete]")) { releasePointerBeforeAction(); h11CompleteOnboarding(); return; }
-    if (e.target.closest("[data-ob-defer]")) { releasePointerBeforeAction(); h11DeferOnboarding(); return; }
+    if (e.target.closest("[data-ob-retry]")) { releasePointerBeforeAction(); retryOnboarding(); return; }
+    if (e.target.closest("[data-ob-folder]")) { releasePointerBeforeAction(); openSettings("sources"); return; }
     if (e.target.closest("[data-ob-hub]")) openSettings("computers");
   });
   const markAccountFieldDirty = (target) => {
@@ -876,8 +1094,7 @@ function bindOnboarding() {
   const flushPendingRebuildIfSafe = () => {
     if (!state.onboarding.pendingRebuild) return;
     if (onboardingAccountFormActive()) return;
-    const stillEmpty = !state.report || !getNormalizedProviders(state.report).length;
-    if (stillEmpty) rebuildOnboarding();
+    if (setupShown()) rebuildOnboarding();
     else state.onboarding.pendingRebuild = false;
   };
   const markPointerInOnboarding = (e) => {

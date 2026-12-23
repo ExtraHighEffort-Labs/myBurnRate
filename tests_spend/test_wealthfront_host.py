@@ -497,11 +497,11 @@ def test_input_state_is_not_mutated():
 def test_tooltip_names_the_tightest_lane_and_fits_the_limit():
     providers = [quota("a", 40, name="Codex"), quota("b", 12, name="Claude Code")]
     assert (
-        native_alerts.tooltip_text(providers) == "BURNRATE - Claude Code 12% left (5h)"
+        native_alerts.tooltip_text(providers) == "myBurnRate - Claude Code 12% left (5h)"
     )
-    assert native_alerts.tooltip_text([]) == "BURNRATE"
+    assert native_alerts.tooltip_text([]) == "myBurnRate"
     assert native_alerts.tooltip_text([balance("openrouter", 15.84)]) == (
-        "BURNRATE - Openrouter $15.84 left"
+        "myBurnRate - Openrouter $15.84 left"
     )
     low = native_alerts.tooltip_text([quota("a", 60), balance("deepseek", 2.0)])
     assert "Deepseek $2.00 left" in low
@@ -528,7 +528,7 @@ def test_watcher_respects_the_preference_persists_state_and_never_repeats(tmp_pa
 
     watcher = make()
     assert watcher.run_once() == [] and store.read() == {}
-    assert tooltips[-1] == "BURNRATE - Codex 5% left (5h)"  # tooltip still updates
+    assert tooltips[-1] == "myBurnRate - Codex 5% left (5h)"  # tooltip still updates
     enabled["on"] = True
     assert [n["level"] for n in watcher.run_once()] == ["critical"]
     assert watcher.run_once() == []
@@ -730,7 +730,7 @@ def test_onboarding_separates_detected_from_active_and_lists_api_sources(tmp_pat
         True,
         False,
     )
-    assert tools["codex_local"]["detail"] == "Found on this PC, not connected yet"
+    assert tools["codex_local"]["detail"] == "Found. Not connected yet."
     assert (tools["opencode_local"]["detected"], tools["opencode_local"]["active"]) == (
         False,
         False,
@@ -780,7 +780,8 @@ def test_onboarding_probe_uses_existence_only_and_honours_env_overrides(
     }
 
 
-def test_onboarding_reports_hub_only_when_enabled_with_a_url():
+def test_onboarding_reports_hub_only_when_enabled_with_a_url(tmp_path):
+    (tmp_path / ".claude").mkdir()
     base = [row("claude_local", "Claude Code", "jsonl", "already_monitored")]
     for setup, expected in (
         ({"spokeConfig": {"enabled": True, "hubUrl": ""}}, False),
@@ -791,21 +792,80 @@ def test_onboarding_reports_hub_only_when_enabled_with_a_url():
             ConnectionsClient(base, setup),
             which=lambda _n: None,
             env={},
-            home=Path("nope"),
+            home=tmp_path,
         )
         assert data["hubConnected"] is expected
         assert data["tools"][0]["active"] is True  # already_monitored counts as active
+        assert data["tools"][0]["detail"] == "Reading usage"
+
+
+def test_onboarding_finds_nothing_on_a_pc_without_supported_tools(tmp_path):
+    """Every tool starts as "already_monitored"; that alone must not claim it is installed."""
+    rows = [
+        row(source, name, "jsonl", "already_monitored", location=f"~/{source}", profiles=[
+            {"key": "default", "location": f"~/{source}", "state": "not_found", "revision": 0}
+        ])
+        for source, name, *_rest in native_onboarding.LOCAL_TOOLS
+    ]
+    data = native_onboarding.build_onboarding_data(
+        ConnectionsClient(rows, {}), which=lambda _n: None, env={}, home=tmp_path
+    )
+    assert [t["source"] for t in data["tools"] if t["detected"] or t["active"]] == []
+    assert {t["detail"] for t in data["tools"]} == {"Not found on this PC"}
+
+
+def test_onboarding_says_when_a_tool_was_found_but_never_used(tmp_path):
+    rows = [row("codex_local", "Codex", "jsonl", "already_monitored", location="~/.codex/sessions")]
+    data = native_onboarding.build_onboarding_data(
+        ConnectionsClient(rows, {}), which={"codex": "C:/bin/codex.exe"}.get, env={}, home=tmp_path
+    )
+    codex = next(t for t in data["tools"] if t["source"] == "codex_local")
+    assert codex["detected"] is True and codex["canConnect"] is False
+    assert codex["detail"] == "Found. Usage appears after you first use it."
+
+
+def test_onboarding_reports_a_blocked_folder_as_found(tmp_path, monkeypatch):
+    blocked = tmp_path / ".codex"
+    real_stat = Path.stat
+
+    def stat(self, **kwargs):
+        if self == blocked:
+            raise PermissionError(5, "Access is denied")
+        return real_stat(self, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", stat)
+    rows = [row("codex_local", "Codex", "jsonl", "already_monitored")]
+    data = native_onboarding.build_onboarding_data(
+        ConnectionsClient(rows, {}), which=lambda _n: None, env={}, home=tmp_path
+    )
+    codex = next(t for t in data["tools"] if t["source"] == "codex_local")
+    assert (codex["detected"], codex["active"], codex["canConnect"]) == (True, False, False)
+    assert codex["detail"] == "Found, but Windows blocked access to its folder."
+
+
+def test_onboarding_reports_whether_setup_was_finished(tmp_path):
+    for setup, expected in (({"completed": True}, True), ({}, False)):
+        data = native_onboarding.build_onboarding_data(
+            ConnectionsClient([], setup), which=lambda _n: None, env={}, home=tmp_path
+        )
+        assert data["setupCompleted"] is expected
+    failing = ConnectionsClient([], fail=DesktopError("The background service did not answer."))
+    data = native_onboarding.build_onboarding_data(
+        failing, which=lambda _n: None, env={}, home=tmp_path
+    )
+    assert data["setupCompleted"] is None
 
 
 def test_onboarding_error_path_still_returns_the_local_probe_and_never_raises(tmp_path):
     (tmp_path / ".claude").mkdir()
     client = ConnectionsClient(
-        [], fail=DesktopError("The local tracker is unavailable.")
+        [], fail=DesktopError("The local tracker is unavailable.", 503, code="APP-901")
     )
     data = native_onboarding.build_onboarding_data(
         client, which=lambda _n: None, env={}, home=tmp_path
     )
     assert data["ok"] is False and "unavailable" in data["error"]
+    assert data["code"] == "APP-901"  # the page offers Restart for it
     assert data["apiSources"] == [] and data["hubConnected"] is False
     assert [t["detected"] for t in data["tools"]] == [
         True,
@@ -1250,6 +1310,15 @@ def test_second_launch_unhides_a_tray_hidden_window(monkeypatch):
     assert host_module._focus_existing_window("BURNRATE") is False
     assert shown == []
 
+    # A folder window called BURNRATE, open while the program is started from it, is not the app.
+    def folder_class(_h, buffer, _size):
+        buffer.value = "CabinetWClass"
+        return len(buffer.value)
+
+    monkeypatch.setattr(User32, "GetClassNameW", staticmethod(folder_class))
+    assert host_module._focus_existing_window("BURNRATE") is False
+    assert shown == []
+
 
 # --- automatic update checks -------------------------------------------------
 
@@ -1422,7 +1491,7 @@ def test_host_starts_the_checker_only_for_real_installer_runs(monkeypatch, tmp_p
     assert len(started) == 1
     host._notify_update("0.6.0")
     title, kwargs = notes[-1]
-    assert title == "BURNRATE 0.6.0 is available"
+    assert title == "myBurnRate 0.6.0 is available"
     kwargs["on_click"]()  # clicking it shows the window and opens Settings -> General
     assert host.window.calls[-1] == "show"
     assert ("openSettings", "general") in notes
@@ -1468,7 +1537,7 @@ def test_first_hide_shows_one_hint_ever_and_clicking_it_shows_the_window(tmp_pat
     bridge, host = make_hint_host(tmp_path)
     assert bridge.close_window()["hidden"] is True
     ((title, message, kwargs),) = host.tray.notes
-    assert title == "BURNRATE is still running"
+    assert title == "myBurnRate is still running"
     assert message == (
         "It keeps tracking in the notification area. Right-click the icon to quit."
     )

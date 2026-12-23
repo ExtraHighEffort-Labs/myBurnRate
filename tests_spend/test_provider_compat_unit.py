@@ -553,6 +553,18 @@ def test_codex_tui_originator_is_ingested():
     assert len(events) == 1
 
 
+@pytest.mark.parametrize("origin", [
+    "codex_vscode", "codex-app-server", "codex-app-server-sdk", "codex_mcp_server", "codex_python_sdk", "codex-cli", "Codex Web",
+])
+def test_every_openai_client_is_ingested(origin):
+    """The VS Code extension writes codex_vscode; everything done with it was left out of the ledger."""
+    session, events, _ = reduce_codex([codex_meta(originator=origin, source="vscode"),
+                                       {"type": "turn_context", "payload": {"model": "gpt-test"}},
+                                       codex_usage(1, last=usage(10))])
+    assert session["supported_origin"]
+    assert len(events) == 1
+
+
 def test_codex_total_only_does_not_invent_input_components():
     _, events, _ = reduce_codex([codex_meta(), codex_usage(1, total={"total_tokens": 17})])
     assert len(events) == 1

@@ -28,8 +28,8 @@ import httpx
 _DEFAULT_HTTPX_CLIENT = httpx.Client
 
 from spend_app import native_theme as theme
-from spend_app import schema_handoff
-from spend_app.config import Settings, load_settings, load_user_env
+from spend_app import schema_handoff, webview2_runtime
+from spend_app.config import SETTINGS_FILE_ENV, Settings, load_settings, load_user_env, saved_environment, settings_file
 from spend_app.error_codes import HUB_PROTOCOL_VERSION, format_error, map_http_error
 from spend_app.native_frame import NativeFrame
 from spend_app.native_prefs import store_for
@@ -53,6 +53,10 @@ PERIOD_LABELS = {
     "month": "This month",
     "all": "All time",
 }
+
+
+def _counted(number: int, noun: str) -> str:
+    return f"{number} {noun}" + ("" if number == 1 else "s")
 
 
 def tokens(value) -> str:
@@ -86,6 +90,23 @@ class DesktopError(RuntimeError):
         super().__init__(message)
         self.status_code = status_code
         self.code = code
+
+
+# What a person sees when the background service cannot be used. Each one ends in
+# something the page offers: Restart, or the logs folder.
+SERVICE_NOT_RESPONDING = "The background service is not responding. Press Restart."
+SERVICE_STARTING = "Still starting. This can take a minute on the first run."
+SERVICE_START_FAILED = (
+    "myBurnRate could not start its background service. Press Restart. "
+    "If that fails, open the logs folder."
+)
+
+
+def _port_busy_text(port: int) -> str:
+    return (
+        f"Another program is using port {port}, so myBurnRate could not start. "
+        "Restart your PC, or close that program, then press Restart."
+    )
 
 
 class SourceMutation:
@@ -882,7 +903,7 @@ class NativeClient:
                         if self.base_url == target_base and self._session_token == cached:
                             self._session_token = None
                     raise DesktopError(
-                        "Local BURNRATE service identity could not be verified.",
+                        SERVICE_NOT_RESPONDING,
                         code="APP-901",
                     )
                 return cached
@@ -895,7 +916,7 @@ class NativeClient:
             )
             if not bearer_allowed:
                 raise DesktopError(
-                    "Local BURNRATE service identity could not be verified.",
+                    SERVICE_NOT_RESPONDING,
                     code="APP-901",
                 )
             if real_http or self._has_ownership_files():
@@ -910,7 +931,7 @@ class NativeClient:
                     )
                 if not unauth:
                     raise DesktopError(
-                        "Local BURNRATE service identity could not be verified.",
+                        SERVICE_NOT_RESPONDING,
                         code="APP-901",
                     )
 
@@ -940,7 +961,7 @@ class NativeClient:
 
     def request(self, path: str, body: dict | None = None) -> dict:
         if not path.startswith("/api/"):
-            raise ValueError("Only local BURNRATE API paths are supported")
+            raise ValueError("Only local myBurnRate API paths are supported")
         with self._state_lock:
             base_url = self.base_url
         headers = {"Origin": base_url, "X-BURNRATE-Request": "1"}
@@ -1116,8 +1137,8 @@ class NativeClient:
                     code="APP-902",
                 )
             raise DesktopError(
-                "An older BURNRATE background service is still running. "
-                "Quit the old app and stop the old service, then reopen BURNRATE.",
+                "An older myBurnRate background service is still running. "
+                "Quit the old app and stop the old service, then reopen myBurnRate.",
                 code="APP-901",
             )
 
@@ -1194,14 +1215,10 @@ class NativeClient:
                         if unauth is None:
                             return None
                         if not unauth:
-                            raise DesktopError(
-                                "Another service is using BURNRATE's local port."
-                            )
+                            raise DesktopError(_port_busy_text(port))
                         self._validate_protocol_version(protocol)
                         if not self._allow_bearer_for_port(port):
-                            raise DesktopError(
-                                "Another service is using BURNRATE's local port."
-                            )
+                            raise DesktopError(_port_busy_text(port))
                         options = {"headers": {"Authorization": "Bearer " + key}}
                     else:
                         options = {}
@@ -1215,9 +1232,7 @@ class NativeClient:
                             continue
                     break
                 if result.status_code != 200:
-                    raise DesktopError(
-                        "Another service is using BURNRATE's local port."
-                    )
+                    raise DesktopError(_port_busy_text(port))
                 data = result.json()
                 if (
                     not isinstance(data, dict)
@@ -1226,9 +1241,7 @@ class NativeClient:
                     or type(data.get("pid")) is not int
                     or data["pid"] <= 0
                 ):
-                    raise DesktopError(
-                        "Another service is using BURNRATE's local port."
-                    )
+                    raise DesktopError(_port_busy_text(port))
                 self._validate_protocol_version(data.get("protocolVersion"))
                 return data["pid"]
         except (httpx.ConnectError, httpx.ConnectTimeout):
@@ -1237,7 +1250,7 @@ class NativeClient:
             raise
         except (httpx.HTTPError, ValueError):
             raise DesktopError(
-                "BURNRATE's local tracker is not answering correctly."
+                SERVICE_NOT_RESPONDING
             ) from None
 
     def _health_check(self, port: int) -> bool:
@@ -1476,7 +1489,7 @@ class NativeClient:
                 if tracker.hard_deadline is not None and now >= tracker.hard_deadline:
                     self._clear_start_state()
                     raise DesktopError(
-                        "The tracker is taking longer to start. Please retry shortly."
+                        SERVICE_STARTING
                     )
                 self._clear_start_state()
                 return False
@@ -1491,11 +1504,23 @@ class NativeClient:
             if tracker.hard_deadline is not None and time.monotonic() >= tracker.hard_deadline:
                 self._clear_start_state()
                 raise DesktopError(
-                    "The tracker is taking longer to start. Please retry shortly."
+                    SERVICE_STARTING
                 )
             time.sleep(0.25)
 
     def ensure_service(self) -> None:
+        try:
+            self._start_or_adopt_service()
+        except DesktopError as exc:
+            # The start code below tells "ours, but wrong" (coded) from "not ours, try the
+            # next port" (no code). Whoever is waiting for the service only needs to know
+            # that it is not running, which is what offers Restart and the logs folder.
+            # One that is still starting is running, so it keeps its own words and no code.
+            if exc.code is None and str(exc) != SERVICE_STARTING:
+                exc.code = "APP-901"
+            raise
+
+    def _start_or_adopt_service(self) -> None:
         with self._lifecycle_lock:
             self._clear_start_state()
             original_port = self.port
@@ -1540,11 +1565,12 @@ class NativeClient:
             while True:
                 tried_ports.add(self.port)
                 env = dict(
-                    os.environ,
+                    saved_environment(),
                     BURNRATE_PORT=str(self.port),
                     BURNRATE_DATA_ROOT=str(self.settings.database_path.parent),
                     SPEND_DATABASE_PATH=str(self.settings.database_path),
                 )
+                env[SETTINGS_FILE_ENV] = str(settings_file())
                 if getattr(sys, "frozen", False):
                     command = [sys.executable, "--service", "--port", str(self.port)]
                 else:
@@ -1652,7 +1678,7 @@ class NativeClient:
                             self._set_port(original_port)
                         self._clear_start_state()
                         raise DesktopError(
-                            "The tracker could not start. See BURNRATE's dashboard.log."
+                            SERVICE_START_FAILED
                         )
                     time.sleep(0.25)
 
@@ -1672,9 +1698,7 @@ class NativeClient:
                         continue
                     if self.port != original_port:
                         self._set_port(original_port)
-                    raise foreign_error or DesktopError(
-                        "Another service is using BURNRATE's local port."
-                    )
+                    raise foreign_error or DesktopError(_port_busy_text(self.port))
 
                 break
 
@@ -1682,7 +1706,7 @@ class NativeClient:
                 self._set_port(original_port)
             self._clear_start_state()
             raise DesktopError(
-                "The tracker is taking longer to start. Please retry shortly."
+                SERVICE_STARTING
             )
 
     def restart_service(self) -> dict:
@@ -1731,7 +1755,7 @@ class NativeClient:
                         )
                         return {
                             "ok": False,
-                            "error": "The existing BURNRATE service did not stop in time.",
+                            "error": "The existing myBurnRate service did not stop in time.",
                         }
                 else:
                     if cmdline is None and not _pid_is_running(pid):
@@ -1765,7 +1789,7 @@ class NativeClient:
                             )
                             return {
                                 "ok": False,
-                                "error": "The existing BURNRATE service did not stop in time.",
+                                "error": "The existing myBurnRate service did not stop in time.",
                             }
                     else:
                         if cmdline is not None or _pid_is_running(file_pid):
@@ -1831,18 +1855,18 @@ _DEMO_TOOLS = {
     "codex": ("Codex", "ChatGPT Pro"),
     "opencode": ("OpenCode", "Z.AI Coding Plan"),
     "muse": ("Muse Code", "Power Usage"),
-    "grok": ("Grok Build", "SuperGrok"),
+    "grok": ("Grok Build", "Grok Premium"),
     "antigravity": ("Antigravity", "Google AI"),
     "openrouter": ("OpenRouter", "Pay as you go"),
     "qoder": ("Qoder", "Credits"),
 }
 # Tool, plan, dollars a month. The two Claude plans draw on the same recorded usage, like two real accounts do.
 _DEMO_PLANS = (
-    ("claude-code", "Claude Max 20x", 200),
-    ("claude-code", "Claude Max 5x", 100),
+    ("claude-code", "Claude Max", 100),
+    ("claude-code", "Claude Pro", 20),
     ("codex", "ChatGPT Pro", 200),
     ("opencode", "Z.AI Coding Plan", 80),
-    ("grok", "SuperGrok", 30),
+    ("grok", "Grok Premium", 30),
     ("muse", "Muse Code Power Usage", 20),
     ("antigravity", "Google AI Pro", 20),
     ("copilot", "Copilot Pro", 10),
@@ -1942,7 +1966,7 @@ def demo_report(period="today", machine="all") -> dict:
             "unpricedEvents": 0,
         },
         "tools": rows,
-        "timezone": "UTC",
+        "timezone": None,  # the page then uses the viewer's own
         "generatedAt": now.isoformat(),
         "activeFrom": (now - timedelta(hours=span_hours)).isoformat(),
         "rate": {
@@ -2026,7 +2050,7 @@ def demo_runs(period="today", start=None, end=None, **filters) -> dict:
         "periodLabel": PERIOD_LABELS[period],
         "from": (first or now - span).isoformat(),
         "to": (last or now).isoformat(),
-        "timezone": "UTC",
+        "timezone": None,
         "generatedAt": now.isoformat(),
         "machine": "all",
         "scope": "all-computers",
@@ -2050,7 +2074,7 @@ def _demo_series(
             bucket_tok = total_tokens - running_tok
         running_usd = round(running_usd + bucket_usd, 2)
         running_tok += bucket_tok
-        end = now - timedelta(hours=step * (len(weights) - idx - 1))
+        end = (now - timedelta(hours=step * (len(weights) - idx - 1))).astimezone()  # the reader's own clock
         label = (
             end.strftime("%I:%M %p").lstrip("0")
             if period == "today"
@@ -2134,7 +2158,7 @@ def demo_hud() -> dict:
                 "providerKey": "claude-code-work",
                 "title": "Claude Code · Work",
                 "accountLabel": "Work",
-                "plan": "Claude Max",
+                "plan": "Claude Pro",
                 "inUse": False,
                 "rows": [
                     {
@@ -2233,7 +2257,7 @@ def demo_hud() -> dict:
             {
                 "providerKey": "grok",
                 "title": "Grok Build",
-                "plan": "SuperGrok",
+                "plan": "Grok Premium",
                 "inUse": False,
                 "rows": [
                     {
@@ -2893,7 +2917,7 @@ class UsageWindow:
         )
         self.computer = tk.StringVar(value="All computers")
         self.topmost = tk.BooleanVar(value=bool(saved.get("topmost", False)))
-        root.title("BURNRATE" + (" · Sample data" if demo else ""))
+        root.title("myBurnRate" + (" · Sample data" if demo else ""))
         theme.size_window(root, 640, 800, 580, 620)
         root.attributes("-topmost", self.topmost.get())
         resource_root = Path(__file__).resolve().parents[1]
@@ -3144,7 +3168,7 @@ class UsageWindow:
         self.count.configure(
             text="Selected computer unavailable"
             if data.get("scope") == "unavailable"
-            else f"{tokens(data['total'].get('tokens'))} tokens · {len(ordinary)} tools · {computers} computers"
+            else f"{tokens(data['total'].get('tokens'))} tokens · {_counted(len(ordinary), 'tool')} · {_counted(computers, 'computer')}"
             if self.compact
             else "Measured tokens, valued at API rates."
         )
@@ -3564,7 +3588,7 @@ class SettingsWindow:
         from tkinter import filedialog, messagebox, ttk
 
         tk = app.tk
-        window.title("BURNRATE Settings")
+        window.title("myBurnRate Settings")
         window.transient(app.root)
         window.attributes("-topmost", app.topmost.get())
         theme.size_window(window, 650, 620, 580, 520)
@@ -3634,7 +3658,7 @@ class SettingsWindow:
         def failure(exc):
             if window.winfo_exists():
                 messagebox.showerror(
-                    "BURNRATE",
+                    "myBurnRate",
                     str(exc)
                     if isinstance(exc, DesktopError)
                     else "Could not complete this action.",
@@ -3753,7 +3777,7 @@ class SettingsWindow:
                 ttk.Button(form, text="Browse…", command=browse).pack(anchor="w")
             ttk.Label(
                 form,
-                text="Connecting permits BURNRATE to read usage from this source.",
+                text="Connecting permits myBurnRate to read usage from this source.",
                 wraplength=480,
                 style="CardCaption.TLabel",
             ).pack(anchor="w", pady=10)
@@ -3894,7 +3918,7 @@ class SettingsWindow:
         ).pack(anchor="w", pady=(0, 14))
         ttk.Label(
             general,
-            text="Collection continues in the background when this window closes. Reopen BURNRATE to see usage.",
+            text="Collection continues in the background when this window closes. Reopen myBurnRate to see usage.",
             wraplength=500,
             style="CardCaption.TLabel",
         ).pack(anchor="w")
@@ -3976,6 +4000,12 @@ def main(
                         demo=demo,
                         smoke_test=smoke_test,
                     )
+                except webview2_runtime.WebView2Missing as exc:
+                    if smoke_test:  # nobody is there to answer
+                        print(exc, file=sys.stderr)
+                        return 1
+                    if not webview2_runtime.offer_basic_window():
+                        return 0
                 except WebViewException:
                     pass
     if sys.platform == "win32":
@@ -4041,7 +4071,7 @@ def main(
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(description="BURNRATE native usage window")
+    parser = argparse.ArgumentParser(description="myBurnRate native usage window")
     parser.add_argument("--demo", action="store_true")
     parser.add_argument("--port", type=int)
     options = parser.parse_args()

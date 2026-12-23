@@ -169,7 +169,7 @@ function readTool(prov, summary, now, twin = false) {
   const tool = {
     key: String(prov.key || ""), name, profile: profile || "Primary", prov, summary, limits,
     blind: windows.some(w => !measured(w) && !limitPool(w.limitKey)),
-    level: currentUrgency(prov), inUse: !!prov.inUse, left: summary.head, readable: summary.head !== "—",
+    level: currentUrgency(prov), inUse: !!prov.inUse, left: summary.head, readable: summary.head !== "—" && summary.head !== NOT_ON,
     label: name + short, brief: (TOOL_BRIEF[name] || name) + short, cell: cellName(name, short.trim()),
     paused: false, gaps: [], partial: [], sure: false, natural: Infinity
   };
@@ -324,6 +324,8 @@ function paintAlerts() {
 const dialPoint = (deg, r) => [64 + Math.cos(deg * Math.PI / 180) * r, 64 + Math.sin(deg * Math.PI / 180) * r].map(n => n.toFixed(2));
 
 function paintGauge() {
+  // Turning a dial means nothing until some tool's pace has been measured.
+  document.getElementById("paceGauge").hidden = !forecast.tools.some(t => t.sure || t.gaps.length);
   const part = (forecast.pace - 0.5) / 1.5;
   const ticks = Array.from({ length: 49 }, (_, i) => {
     const deg = 147 + i * 246 / 48;
@@ -536,7 +538,7 @@ function readAt(minute, driver = null) {
       input.setAttribute("aria-valuetext", `${at}, ${text}`);
     } else if (el.classList.contains("provider-item")) {
       const speed = { standard: "Standard", fast: "Fast", ultrafast: "Ultrafast" }[tool.prov.configuredSpeed];
-      el.firstElementChild.setAttribute("aria-label", [tool.label, text === "—" ? "No reading" : text, minute ? at : "", tool.inUse ? "active now" : "",
+      el.firstElementChild.setAttribute("aria-label", [tool.label, text === "—" ? "No reading" : text === NOT_ON ? "Not turned on" : text, minute ? at : "", tool.inUse ? "active now" : "",
         LIMIT_TAGS[tool.level] || "", speed ? `${speed} speed` : ""].filter(Boolean).join(", "));
     }
   }
@@ -553,7 +555,14 @@ function paintOverview() {
   } else {
     forecast.cover = "";
     if (forecast.tools.some(t => t.readable)) sayOverview("No plan limits to forecast", "Balances and usage are listed below.", "list");
-    else sayOverview("Waiting for readings", 'Limits show here as each source reports. <button type="button" class="link-btn" data-do="add-source">Add a source</button>', "list");
+    else if (state.report?.quotaStatus === "unavailable") sayOverview("No limits right now", "Your usage is still being recorded.", "list");
+    else {
+      // One that is not turned on will not report a limit, so only the others are worth waiting for.
+      const due = forecast.tools.filter(t => t.left !== NOT_ON);
+      const names = (due.length ? due : forecast.tools).map(t => t.label);
+      if (names.length && !due.length) sayOverview("No limits to show yet", `${esc(names.length > 2 ? "These plan checks are" : names.join(" and ") + (names.length > 1 ? " are" : " is"))} not turned on. <button type="button" class="link-btn" data-do="add-source">Open Sources</button>`, "list");
+      else sayOverview("No limits to show yet", `They appear after ${esc(names.length > 2 ? "a tool" : names.join(" or "))} reports one. <button type="button" class="link-btn" data-do="add-source">Add a source</button>`, "list");
+    }
   }
   paintAlerts();
   paintCells(forecast.lead ? paintLanes() : []);
@@ -712,7 +721,7 @@ function paintCashStrip(data) {
   const total = shown?.total || {};
   const spent = finiteOrNull(total.valueUsd);
   const tokens = finiteOrNull(total.tokens) || 0;
-  strip.hidden = !data || data.scope === "unavailable" || !(spent > 0 || tokens > 0 || today);
+  strip.hidden = !data || data.scope === "unavailable" || !(spent > 0 || tokens > 0 || (today && reportHasTools()));
   if (strip.hidden) return;
   strip.dataset.period = today ? "today" : data.period || state.period;
   const words = { today: "today", week: "in the last 7 days", month: "this month", all: "all time" }[strip.dataset.period] || "";

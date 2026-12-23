@@ -54,7 +54,7 @@ def _reference(monkeypatch, *args, **kwargs):
 
 
 @pytest.mark.parametrize("zone", ["UTC", "America/New_York", "Asia/Kathmandu"])
-@pytest.mark.parametrize("window", ["1d", "1w", "30d", "all"])
+@pytest.mark.parametrize("window", ["1h", "3h", "6h", "12h", "1d", "1w", "30d", "all"])
 @pytest.mark.parametrize("tool,machine", [("all", "all"), ("antigravity", "ws-a")])
 def test_every_report_field_including_machine_aliases_and_session_counts(
     tmp_path, pricing_engine, monkeypatch, zone, window, tool, machine
@@ -71,6 +71,54 @@ def test_every_report_field_including_machine_aliases_and_session_counts(
     expected = _reference(monkeypatch, path, pricing_engine, **kwargs)
     assert _reports(path, pricing_engine, **kwargs) == expected
     assert _reports(path, pricing_engine, **kwargs) == expected
+
+
+@pytest.mark.parametrize("zone", ["UTC", "America/New_York", "Asia/Kathmandu"])
+@pytest.mark.parametrize("tool,machine", [("all", "all"), ("all", "ws-a"), ("antigravity", "all"), ("codex", "local")])
+def test_todays_total_is_the_same_without_loading_the_replies(tmp_path, pricing_engine, monkeypatch, zone, tool, machine):
+    path = tmp_path / "today.db"
+    _seed_three_day_db(path)
+    now = BASE_TIME + timedelta(days=3, minutes=9)
+
+    def today(start):
+        with db.connect_readonly(path) as connection, agg._report_snapshot(connection):
+            parts = agg._tracked_value(connection, pricing_engine, start, now, tool, zone, machine=machine)
+        return (parts.priced, parts.published, parts.subscriptions, parts.complete, parts.tokens, parts.records,
+                parts.valued_records, set(parts.session_ids), parts.unpriced_models, parts.unpriced_tokens)
+
+    for start in (now - timedelta(hours=26), now - timedelta(hours=9, minutes=31), now - timedelta(minutes=4)):
+        with monkeypatch.context() as m:
+            agg.reset_memo()
+            m.setattr(agg, "_usage_slices", lambda *a, **kw: None)
+            expected = today(start)
+        agg.reset_memo()
+        with monkeypatch.context() as m:
+            m.setattr(agg, "_enriched_usage", lambda *a, **kw: pytest.fail("loaded individual replies"))
+            assert today(start) == expected
+            assert today(start) == expected
+
+
+@pytest.mark.parametrize("shared", [{"source": "cursor_csv", "tool_key": "cursor"}, {"organization_scope": "org-1"}])
+def test_rows_reconciled_over_the_whole_range_are_read_once(tmp_path, pricing_engine, monkeypatch, shared):
+    path = tmp_path / "shared.db"
+    _seed_three_day_db(path)
+    now = BASE_TIME + timedelta(days=3, minutes=9)
+    start = now - timedelta(hours=9, minutes=31)
+    with db.connect(path) as c:
+        changed = c.execute(
+            f"UPDATE usage_events SET {','.join(f'{column}=?' for column in shared)} WHERE id=("
+            "SELECT max(id) FROM usage_events WHERE occurred_epoch_us >= ? AND occurred_epoch_us < ?)",
+            (*shared.values(), epoch_micros(start), epoch_micros(now))).rowcount
+    assert changed == 1
+    agg.reset_memo()
+    reads = []
+    original = agg._load_enriched
+    monkeypatch.setattr(agg, "_load_enriched", lambda *a: reads.append(a[2:4]) or original(*a))
+    with db.connect_readonly(path) as c:
+        for _ in range(2):
+            events, staged = agg._enriched_usage(c, pricing_engine, start, now)
+            assert (events, staged) == original(c, pricing_engine, start, now, "all", "all")
+    assert reads == [(start, now)] * 2
 
 
 def test_only_affected_hours_reload_and_rollbacks_never_escape(

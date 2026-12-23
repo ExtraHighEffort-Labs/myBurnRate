@@ -116,7 +116,7 @@ def test_claude_default_only_with_and_without_sample(tmp_path: Path) -> None:
             location=str(claude_dir / "projects"),
             key="default",
             account_digest=_sha256("acct-claude-default"),
-            plan="Claude Max",
+            plan="Claude Ultra",
             has_sample=False,
             is_default=True,
             candidate_id=_sha256("acct-claude-default"),
@@ -323,7 +323,7 @@ def test_claude_extra_folders_and_env_dirs(tmp_path: Path) -> None:
     env = {"BURNRATE_CLAUDE_ACCOUNT_DIRS": os.pathsep.join([str(ext_a), str(ext_b)])}
     found = detect("claude_local", home=home, environ=env)
     assert [(c.key, c.is_default, c.plan, c.has_sample, c.account_digest) for c in found] == [
-        ("default", True, "Claude Max", False, _sha256("uuid-default")),
+        ("default", True, "Claude Ultra", False, _sha256("uuid-default")),
         ("claude-code-work", False, "Claude Pro", True, _sha256("uuid-work")),
         ("claude-code-client-a", False, "Claude Team", False, _sha256("uuid-ext-a")),
         ("claude-code-team-b", False, "Claude Enterprise", False, _sha256("uuid-ext-b")),

@@ -161,7 +161,7 @@ def main():
     from spend_app.integration_policy import require
     require("claude_statusline_snapshot")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--database", required=True, help="BURNRATE database path; this command never opens the database")
+    parser.add_argument("--database", required=True, help="myBurnRate database path; this command never opens the database")
     args = parser.parse_args()
     raw = sys.stdin.buffer.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:

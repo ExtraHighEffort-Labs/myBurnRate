@@ -333,7 +333,7 @@ def test_both_hub_services_share_a_complete_image_override() -> None:
     services = yaml.safe_load((ROOT / "deploy/hub/compose.yaml").read_text(encoding="utf-8"))["services"]
     image = services["hub"]["image"]
     assert services["publish-check"]["image"] == image
-    assert re.fullmatch(r"\$\{BURNRATE_HUB_IMAGE:-ghcr\.io/extrahigheffort/myburnrate-hub:[^{}\s]+\}", image)
+    assert re.fullmatch(r"\$\{BURNRATE_HUB_IMAGE:-ghcr\.io/extrahigheffort-labs/myburnrate-hub:[^{}\s]+\}", image)
 
 
 def test_compose_image_pin_rule_rejects_tag_only_on_dated_changelog_or_version_mismatch() -> None:

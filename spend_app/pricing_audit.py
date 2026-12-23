@@ -15,7 +15,7 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
-from spend_app.pricing import PricingEngine, UnpricedModelError
+from spend_app.pricing import PricingEngine, UnpricedModelError, card_key
 from spend_app.timeutil import epoch_micros, parse_utc
 
 REASON_MESSAGES = {
@@ -68,7 +68,7 @@ def _model_reasons(model, counts, current, known_models):
     else:
         if not current["currentRate"]:
             reasons.append(_reason("missing_current_rate", max(0, missing)))
-        if missing and model in known_models:
+        if missing and card_key(known_models, model) in known_models:
             reasons.append(_reason("missing_historical_rate", missing))
     for field, code in (
         ("incompleteRecords", "incomplete_telemetry"),
@@ -116,6 +116,7 @@ def coverage_by_source(
     }
 
     def has_rate(model, epoch):
+        model = card_key(by_model, model)
         if epoch is None or model not in by_model:
             return 0
         index = bisect_right(starts[model], epoch) - 1

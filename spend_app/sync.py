@@ -539,6 +539,12 @@ def revoke_machine(
     return {"machines": machines}
 
 
+def local_machine_renamed(database_path: Path) -> bool:
+    """Whether someone gave this computer a name other than the one it starts with."""
+    with connect(database_path) as connection:
+        return _read_state(connection).get("hub_name") != _default_hub_name()
+
+
 def rename_machine(
     database_path: Path, *, machine_id: str, name: str, now: datetime | None = None, actor=None, source: str | None = None
 ) -> dict:
@@ -2720,7 +2726,8 @@ def _mask_expired_hub_quotas(data: dict, now: datetime) -> dict:
     (capacity rows and /api/spend/limits windows) without inferring a zero.
     Returns a copy; the cached Hub payload is never mutated.
     """
-    from spend_app.codex_quota import UNDATED_TRACKED_MAX_AGE, timestamp
+    from spend_app.codex_quota import SESSION, UNDATED_TRACKED_MAX_AGE, timestamp
+    from spend_app.quotas import without_limit
 
     def expired(value, *, provider_key: object = None, row: dict | None = None) -> bool:
         reset = timestamp(value)
@@ -2734,12 +2741,31 @@ def _mask_expired_hub_quotas(data: dict, now: datetime) -> dict:
         anchor = observed or polled
         return anchor is not None and (now - anchor) > UNDATED_TRACKED_MAX_AGE
 
+    def no_limit(card_key: object, row: object) -> bool:
+        """A five-hour row for a plan without that limit. A newer Hub leaves these out itself.
+
+        Codex reports the window only on plans that have it, so a finished one says nothing about
+        today (codex_quota.mask_expired_synced). Claude says so in the row.
+        """
+        if not isinstance(row, dict) or row.get("limitKey") != SESSION:
+            return False
+        return without_limit(row) or (str(card_key or "").split("-")[0] == "codex"
+                                      and (row.get("unit") == "unavailable" or expired(row.get("resetsAt"))))
+
     result = dict(data)
     if isinstance(data.get("capacity"), list):
         cards = []
         for card in data["capacity"]:
             rows = card.get("rows") if isinstance(card, dict) else None
             provider_key = card.get("providerKey") if isinstance(card, dict) else None
+            if isinstance(rows, list) and any(no_limit(provider_key, row) for row in rows):
+                rows = [{**row} if isinstance(row, dict) else row for row in rows if not no_limit(provider_key, row)]
+                card = {**card, "rows": rows}
+                if rows and not card.get("isPayg") and not any(isinstance(row, dict) and row.get("isPrimary") for row in rows):
+                    # The row left out led the card.
+                    first = next((row for row in rows if isinstance(row, dict)), {})
+                    first["isPrimary"] = True
+                    card["primaryPct"] = card["peakPct"] = first.get("pct")
             if not isinstance(rows, list) or not any(
                 isinstance(row, dict) and not row.get("isPayg") and row.get("unit") != "unavailable"
                 and expired(row.get("resetsAt"), provider_key=provider_key, row=row)

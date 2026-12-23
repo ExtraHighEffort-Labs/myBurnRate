@@ -1,120 +1,217 @@
 # Privacy
 
-BURNRATE is local-first. The listener binds to `127.0.0.1`. Quota meters can read existing sign-ins and contact the provider when their switch is on. Pairing a computer enables metadata sync to the hub you configure. This page is the disclosure; [providers.md](providers.md) has hosts and file patterns.
+myBurnRate reads the usage records your AI coding tools already keep on your computer. It saves token counts, times, model names and project names in a database on the same computer. It does not send prompts, code or usage records anywhere, unless you connect the computer to a sync server you choose.
 
-## What SQLite stores
+It does go online by default. It downloads model prices and looks for updates. It can also ask some providers how much of your plan is left. Five of those [plan checks](#plan-checks) use a sign-in or command another tool already has on your computer. A new installation leaves them off until you say yes. If you updated from 0.6.42 or earlier, the ones that were on stay on. The [full list](#what-leaves-your-computer) shows every address and how to stop each one.
 
-Column-level, in the BURNRATE database only:
+There is no myBurnRate account, no analytics and no crash reporting to us.
 
-| Kind | Fields |
-| --- | --- |
-| Identity | `source`, `tool_key`, `model_key`, opaque `session_id` / `raw_id`, project **name** (folder basename) |
-| Live cards | `agent_runs.name` may hold a harness session title on the originating computer; a paired hub stores the fixed tool label |
-| Time | `occurred_at`, `ingested_at`, quota `resets_at`, session start/end |
-| Tokens | `input_tokens`, `cached_input_tokens`, `cache_write_tokens`, `cache_write_1h_tokens`, `output_tokens`, optional `reasoning_tokens`, `unclassified_tokens` |
-| Money | optional `cost_usd`, YAML `computed_cost_usd`, `is_exact`, subscription amounts you entered |
-| Coverage | `telemetry_complete`, priced/unpriced flags, gap issue codes |
-| Quota | `used`, `allowance`, `unit`, `pct`, `is_payg`; NULL when unknown |
-| Operations | ingest `status`, redacted `error`, event counts |
-| Hub access | Owner account, password and credential hashes, paired computers, audit action/target/outcome, caller address for relevant audit events |
+## What it reads
 
-## What a paired computer sends to its hub
+The app only reads these files. It never changes another tool's records. `~` is your user folder.
 
-| Data | Fields |
-| --- | --- |
-| Computer | Display name (may start as the host name), OS label, persistent device ID |
-| Usage and sessions | Source, tool, model, project/folder name, opaque event and session IDs, times, token counts, coverage flags, reported or calculated costs |
-| Activity | Opaque run ID, fixed tool label, model, state, start/last-seen times |
-| Provider billing | Provider/organization and bucket identifiers, project/model/line item, period, amount, reported time |
-| Quotas | Provider, limit, label, used/allowed, unit, percentage, pay-as-you-go flag, reset and poll times, reading source |
-| Sync progress | Journal positions and proofs, including event IDs for acknowledging changes or deletions |
-| Account and plan actions | Sign-in or registration inputs (HTTPS, to the selected hub); plan IDs, names, dates, amounts, cadence and terms during owner plan sync |
-
-Session titles stay in the desktop's local activity store. An upgraded hub replaces titles received from older desktops and cleans its active database; existing backup archives follow their own retention.
-
-## What is excluded from usage records and sync
-
-- Prompts, responses, reasoning text, diffs, attachments; tool names with arguments or results
-- File contents, source code, clipboard
-- Environment variables, `.env` values, API keys, OAuth refresh tokens, CSRF tokens
-- Raw admin API bodies, trajectory JSON, Composer documents
-- Credential-shaped strings (`bearer`, `basic`, `sk-…`, `x-api-key`, `Authorization`, `zai_…`, `xai-…`, `or-v1-…`, JWTs) are stripped before `ingest_runs.error` is written
-
-Some adapters parse a larger record in memory (a Claude JSONL line, a Traycer projection, an Antigravity trajectory) and keep only the metadata above.
-
-## Local file access
-
-Harness stores are read-only: SQLite via `file:<path>?mode=ro` plus `PRAGMA query_only=ON` (also the Claude, OpenCode, quota and saved-profile readers, pricing audit and subscription-upgrade reader); JSONL, logs and CSV opened for read. Nothing is written to Codex, Claude, OpenCode, ZCode, Grok, Traycer or Antigravity files.
-
-Discovery reads only metadata: Claude account IDs, plan tiers and cached usage from `.claude.json` (never sign-in tokens or credential files); Codex `tokens.account_id` from `~/.codex*/auth.json`; OpenCode `opencode.db` / `auth.json` key metadata, hashed with an install-scoped HMAC-SHA256 key and never shown in API JSON. Claude meters come from cached plan usage or the Traycer CLI.
-
-The Traycer CLI (`profile-rate-limits`, `agent list`) is a local process spawn that captures stdout JSON and feeds no prompts. Its internal side effects are outside BURNRATE's control; it is **experimental** and off with `BURNRATE_ENABLE_TRAYCER_CLI=0`.
-
-## Network
-
-Z.AI, OpenCode Go and Muse quota meters are on by default, each with its own switch in Sources or the per-user `.env`; reused-sign-in meters need an existing local sign-in. Other lanes need their own configuration or a running local tool.
-
-| When | Host | Credential |
+| Tool | Where it looks | What it takes |
 | --- | --- | --- |
-| `OPENAI_ADMIN_KEY` set | `api.openai.com` | Bearer admin key |
-| `ANTHROPIC_ADMIN_KEY` set | `api.anthropic.com` | `x-api-key` |
-| `OPENROUTER_MANAGEMENT_KEY` set | `openrouter.ai` | dedicated management key |
-| DeepSeek balance account connected or `DEEPSEEK_BALANCE_KEY` set | `api.deepseek.com` | dedicated balance key |
-| Z.AI quota enabled by default with `BURNRATE_ENABLE_ZAI_QUOTA` | `api.z.ai` | existing Coding Plan key found in OpenCode/ZCode, `~/.config/glm-acp-agent/credentials.json`, or `Z_AI_API_KEY` |
-| OpenCode Go quota enabled by default with `BURNRATE_ENABLE_OPENCODE_GO_QUOTA` | `opencode.ai` | OpenCode Console key from the selected profile |
-| Muse quota enabled by default with `BURNRATE_ENABLE_MUSE_QUOTA` | `api.meta.ai` (`POST /muse-code/key` every 30–300s) | saved Muse Code session (`~/.config/muse/auth.json`) |
-| Antigravity running (experimental) | `127.0.0.1` over HTTPS on its local language-server port | ephemeral localhost CSRF |
-| Traycer installed and `BURNRATE_ENABLE_TRAYCER_CLI` not `0` | Local Traycer CLI process | Traycer manages its own sign-in |
-| Hub paired or sign-in requested | The HTTPS origin of your configured hub | Machine bearer for sync; owner credentials for account actions |
-| Live prices, every 15 minutes ([details](#live-prices)) | `raw.githubusercontent.com` | None |
-| Native update checks and release asset downloads | `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | Release requests and app version identifier |
+| Codex | `~/.codex`: `sessions`, `archived_sessions`, `state_5.sqlite`, `thread_history_1.sqlite`, `config.toml` | Tokens, model, times, limits, speed |
+| Codex | `~/.codex/auth.json` | The account ID only, to tell accounts apart |
+| Claude Code | `~/.claude/projects`, `~/.claude/transcripts`, `~/.claude/session-env` | Tokens, model, times, speed, whether a request stayed in the US, running sessions |
+| Claude Code | `~/.claude.json` | Account ID, plan and the last limits Claude Code saved |
+| Claude Desktop | `plan-usage-history.json` in Claude's app data folder | Saved limits |
+| OpenCode | `~/.local/share/opencode`: `opencode.db`, `storage/message` | Tokens, model, times, cost |
+| OpenCode | `~/.local/share/opencode`: `auth.json` and the credential table in `opencode.db` | Z.AI and OpenCode Go keys, for the plan checks below |
+| ZCode | `~/.zcode/cli/db/db.sqlite`, `~/.zcode/projects` | Tokens, model, times |
+| ZCode | `~/.zcode/v2/config.json` | The Z.AI Coding Plan key |
+| glm-acp-agent | `~/.config/glm-acp-agent/credentials.json` | The Z.AI key |
+| Grok Build | `~/.grok`: `logs/unified.jsonl`, `sessions`, `active_sessions.json` | Tokens, model, times, limits, running sessions |
+| Muse Code | `~/.local/share/muse` | Tokens, model, times |
+| Muse Code | `~/.config/muse/auth.json` | The saved sign-in token |
+| Antigravity | `%APPDATA%\Antigravity\logs\main.log` and the app's own command line | The local address and temporary token of the running app |
+| Antigravity | T3 Code's copies in `~/.t3/userdata`, and `~/BURNRATE-imports/antigravity` if you made it | Tokens, model, times |
+| GitHub Copilot CLI | `~/.copilot/session-state` | Tokens, model, times |
+| Qoder | `~/.qoder/projects` | Tokens, credits, model, times |
+| MiniMax Agent | `~/.minimax/v2/sqlite/runtime-state.sqlite` | Tokens, model, times |
+| Traycer | `~/.traycer`: app database, chat databases, saved Claude account files | Tokens, model, times, account ID, plan and limits |
 
-Empty admin keys skip with a named reason, exit 0 and are never logged. Credential-bearing clients set `trust_env=False` so `HTTP_PROXY` cannot redirect secrets. BURNRATE never posts prompts or chat completions to a model endpoint.
+- **Extra profiles.** The app also looks for folders such as `~/.codex-work`, `~/.claude-work` and `~/.opencode-work`. If a tool's own setting moves its folder, the app follows it. You can add or turn off folders in **Settings → Sources**.
+- **Project names.** The app looks for a `.git` entry above a session's folder to find the project's name. It does not read your code.
+- **Running tools.** It checks the list of running programs to see which tools are open.
+- **Saved keys and sign-ins.** A new installation reads the ones of OpenCode, ZCode, glm-acp-agent and Muse Code only after you turn on their [plan check](#plan-checks).
 
-## Live prices
+**Your prompts pass through memory.** Session files mix token counts with the conversation. The app has to open those files to find the counts. It keeps the counts and drops the rest. Every database is opened read-only.
 
-- **What is sent.** Every 15 minutes the app requests `price-feed/price-feed.json` from `raw.githubusercontent.com` under `ExtraHighEffort-Labs/myBurnRate`. If the file is missing (HTTP 404), it asks `ExtraHighEffort/myBurnRate`. Each request identifies the app version. A cached ETag goes only to the source that issued it. No usage, model names, account or computer details are sent. GitHub sees your IP address.
-- **What is stored.** The last good price list, as `price-feed.json` beside the database.
-- **Turn it off.** `BURNRATE_NO_PRICE_FEED=1` stops the request; the cards packaged with the app apply.
+**Helper files beside a database.** SQLite, the format of these databases, can leave two small files beside a database the app has read. Their names end in `-shm` and `-wal`. They contain nothing from your conversations, and SQLite normally removes them the next time the tool uses the database.
 
-## Update checks (native app)
+## What it saves
 
-- **Who checks.** Only a copy installed with `myBurnRate_<version>_x64-setup.exe` checks on its own, about a minute after start and daily. Portable zip, source install, `--demo` and the smoke test contact GitHub only if you press **Check for updates** in Settings → General.
-- **What is sent.** The app requests `releases/latest/download/native-latest.json` over HTTPS from `github.com/ExtraHighEffort-Labs/myBurnRate`. Only an initial HTTP 404 causes a second request to `github.com/ExtraHighEffort/myBurnRate`. GitHub may redirect to its asset hosts. GitHub receives the app version and your IP address.
-- **Installing is separate.** Nothing is downloaded or run until you click **Install & restart**. The installer is checked (size, SHA-256, signature against a key built into the app, and for a signed app the publisher's Authenticode signature) before it starts.
-- **Turn it off.** `BURNRATE_NO_UPDATE_CHECK=1` stops all update contact, automatic or manual.
+Everything is in one folder:
 
-## Bind and browser
+- Windows: `%LOCALAPPDATA%\BURNRATE`
+- Linux: `~/.local/share/BURNRATE`
 
-- Listener: `127.0.0.1:17331`, never `0.0.0.0`. No third-party analytics, Google Fonts CDN, or browser calls to provider APIs.
-- CSP (`default-src 'none'`) and standard security headers are on; no HTML is served over HTTP. The desktop app reads persisted SQLite (or the hub's copy on a paired spoke), not live probes; only explicit refresh actions poll quota collectors.
-
-Tailscale Serve is an operator choice, never enabled by BURNRATE; Funnel is not a feature. See [self-hosting.md](self-hosting.md#with-tailscale-serve-instead-of-caddy).
-
-## Credentials
-
-| Rule | Detail |
+| Saved | Details |
 | --- | --- |
-| Provider keys | In-app keys use the OS credential store; keys in the per-user `.env` stay plaintext there |
-| Paired credentials | Machine token and owner session live in the OS credential store and go only to their issuing hub origin |
-| Never in SQLite | Not in `usage_events`, `quotas` or `ingest_runs` |
-| Never in API JSON | Including `/api/spend/limits` errors (redacted) |
-| Never in doctor output | Secrets are not echoed |
-| OpenRouter | Inference key ≠ `OPENROUTER_MANAGEMENT_KEY` |
-| Claude | Cached plan usage and account metadata, Desktop history and the Traycer CLI; sign-in tokens and credential files are outside the read path |
+| `spend.db` | The database described below |
+| `backups\` | Automatic copies of the database. The newest five are kept |
+| `logs\` | Service logs of limited size. Known key formats, email addresses and your user name in home paths are removed |
+| `.env` | Settings, and any keys you typed into it yourself |
+| `.burnrate-auth\` | The key the window uses to talk to the local service |
+| `price-feed.json` | The last downloaded price list |
+| `native-window.json` | Window position and display choices |
+| `updates\`, `snapshots\`, `run\`, `native-python\` | Update files, safety copies, process details and the app's own Python if you installed that way |
 
-`GET /api/spend/limits` serves persisted snapshots only; live polling runs in the scheduler or on `POST /api/spend/quotas/refresh`. Local `agent_runs.name` titles pass through `redact()`, non-live (`no_data`) rows expire after 24 hours, and `BURNRATE_HIDE_LOCAL_TITLES=1` stores fixed tool labels locally too.
+The app also creates two folders elsewhere. `%TEMP%\burnrate-wv2-sessions` holds the window's browser profile. `%APPDATA%\antigravity-cli` is the working folder the app gives Antigravity's `agy` command. It appears only if you have `agy`.
+
+On Windows the app also saves its name and the path of its icon in the registry, so that notifications carry them. The key is `HKEY_CURRENT_USER\Software\Classes\AppUserModelId\ExtraHighEffort.myBurnRate`. The uninstaller and `burnrate wipe --data` remove it. If you used a portable copy, delete the key yourself.
+
+The database holds:
+
+- **Usage.** Tool, model, time, token counts, cost, a session ID and the project's name. The project's name is the repository or folder name, not its path.
+- **Limits.** Percentages, amounts and reset times. Readings and prepaid balances are kept for 30 days. The last five of each are kept longer, and the balances of a provider you disconnected for 90 days.
+- **Running sessions.** Model, state, start time and a name. The name is a fixed label such as "Claude Code". A name you typed yourself with `/rename` in Grok Build, or in Traycer, is kept. Names a tool made from your prompt are not. The row goes away soon after the session ends, and within 24 hours at the latest. Set `BURNRATE_HIDE_LOCAL_TITLES=1` to save the fixed label only.
+- **Your plans.** Names, prices and dates.
+- **File locations.** The full path of each session file it has read, so it can skip unchanged files, and the folders you chose.
+- **Accounts.** A hash of each provider account ID or key, to tell accounts apart. If you sign in to a sync server, your email address and this computer's name.
+
+Versions before 0.6.43 could save session names made from your prompts. The first check after you update clears them from the database. Older automatic backups can still hold them until five newer ones have replaced them. To remove them sooner, delete the files in `backups\`. The app makes a new backup each day.
+
+Keys you add in the app are not in this folder. They go to Windows Credential Manager or the Linux Secret Service. Keys you put in `.env` are plain text in that file.
+
+## What leaves your computer
+
+To use a variable from these tables, add it to `.env` in the data folder. Then choose **Quit** in the tray menu, [stop the background service](troubleshooting.md#stop-the-background-service) and open the app again. Closing the window is not enough, because the service keeps its old settings. To stop a request before it ever happens, create that file before you open the app for the first time.
+
+### On by default
+
+| Address | When | What is sent | How to stop it |
+| --- | --- | --- | --- |
+| `raw.githubusercontent.com` | 45 seconds after start, then every 15 minutes | App version. No sign-in. See [live prices](#live-prices) | `BURNRATE_NO_PRICE_FEED=1` |
+| `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | About a minute after start, then daily | App version. No sign-in. See [update checks](#update-checks-native-app) | `BURNRATE_NO_UPDATE_CHECK=1` |
+| Microsoft, through WebView2 | While the window is open | Diagnostic data and safety checks. See [the window](#the-window) | Partly, in Windows settings |
+
+Every service you reach, here and below, sees your IP address.
+
+### Plan checks
+
+These five ask how much of a plan is left. Each uses a sign-in or command another tool already has on your computer.
+
+| Address | When | What is sent | Variable |
+| --- | --- | --- | --- |
+| `api.z.ai` | Every 30 seconds in use, otherwise every 5 minutes, if a key is found | The Coding Plan key saved by OpenCode, ZCode or glm-acp-agent, or in `Z_AI_API_KEY` | `BURNRATE_ENABLE_ZAI_QUOTA` |
+| `opencode.ai` | Same | The OpenCode Console or Go key saved by OpenCode, or in `OPENCODE_API_KEY`. A Console key is sent even if you have no Go plan | `BURNRATE_ENABLE_OPENCODE_GO_QUOTA` |
+| `api.meta.ai` | Same | The sign-in saved by Muse Code | `BURNRATE_ENABLE_MUSE_QUOTA` |
+| Google, through the `agy` command | About every 5 minutes, if `agy` is installed | `agy` uses its own sign-in, which the app never reads | `BURNRATE_ENABLE_AGY_QUOTA` |
+| Traycer, through the `traycer` command | While a chat looks active, and when Claude or Grok limits are missing, if Traycer is installed | `traycer` uses its own sign-in, which the app never reads | `BURNRATE_ENABLE_TRAYCER_CLI` |
+
+- **New installation:** all five are off. Setup asks once about the tools it found, and until you say yes the app reads no sign-in for them, starts no command and contacts nobody. A tool you install later stays off too. Turn it on in **Settings → Sources**.
+- **Updated from 0.6.42 or earlier:** what was on stays on, and what you turned off stays off. Those versions turned all five on by themselves.
+- **To change one on Windows,** use its switch in **Settings → Sources**. It works at once. Turning a tool off as a usage source does not turn off its plan check.
+- **On Linux** the basic window has no switches and shows no limits. A new installation makes none of these checks unless you set a variable to `1`. After an update from 0.6.42 or earlier the background service goes on as before. Set the variables to `0`, or set `BURNRATE_USAGE_ONLY=1`, to stop all five.
+- A plan check sends the key and asks for limits. It sends no usage, prompts or project names. It does not start a model request.
+- `agy` and `traycer` are other companies' programs. The app gives them no prompts, but cannot control what else they send.
+- Keys go only to the address in the table. The app does not follow redirects with them and ignores proxy settings for these requests.
+
+The app also talks to `127.0.0.1`, which is your own computer. The window uses it to reach the service. The app uses it to ask a running Antigravity app about its sessions, and about its limits as part of the `agy` check.
+
+### Only if you set it up
+
+| Address | When | What is sent | How to stop it |
+| --- | --- | --- | --- |
+| `openrouter.ai` | Every 1 to 5 minutes after you add a key | Your OpenRouter management key | Disconnect it in **Settings → Sources** |
+| `api.deepseek.com` | Same | Your DeepSeek key | Same |
+| `api.openai.com` | One test, then every 15 minutes after you add an admin key | Your organization admin key | Same |
+| `api.anthropic.com` | Same | Your organization admin key | Same |
+| Your sync server | While you are signed in | [Your usage records](#sync) | Sign out in **Settings → Computers** |
+
+If a key came from `.env`, remove it there, [stop the background service](troubleshooting.md#stop-the-background-service) and open the app again.
+
+### Live prices
+
+The app downloads `price-feed.json` from this project's GitHub repository. It asks `ExtraHighEffort-Labs/myBurnRate` first, then `ExtraHighEffort/myBurnRate` if the file is not found. The request holds the app's version and a cache tag. It does not say which models you use. With the feed off, the app uses the prices it came with.
+
+### Update checks (native app)
+
+Only a copy installed with the Windows installer checks by itself. Other copies, and sample data, check only when you press **Check for updates**.
+
+The app asks GitHub for `native-latest.json`, first under `ExtraHighEffort-Labs/myBurnRate`, then under `ExtraHighEffort/myBurnRate` if the file is not found. Nothing is downloaded or run until you press **Install & restart**. The app then checks the file's name, size, SHA-256 and [signature](code-signing.md#what-a-signed-app-accepts-as-an-update).
+
+`BURNRATE_NO_UPDATE_CHECK=1` stops the button as well.
+
+### The window
+
+On Windows, the window is drawn by Microsoft Edge WebView2, a part of Windows. The page inside it is a local file and is blocked from loading anything from the internet. WebView2 itself can send data to Microsoft:
+
+- **Diagnostic data and crash reports.** You can turn off the optional part in Windows under **Settings → Privacy & security → Diagnostics & feedback**. Required data is still sent.
+- **Microsoft Defender SmartScreen.** It is on in the app's window. It collects information and sends it to Microsoft, as described in the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement).
+
+Microsoft lists the details in [Data and privacy in WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy).
+
+### Sync
+
+Sync is off until you sign in to a server, for example [one you run yourself](self-hosting.md). There is no public myBurnRate server today. A signed-in computer sends:
+
+- its name, operating system and a device ID. The name starts as the computer's own name, and you can change it
+- usage: tool, model, project name, session ID, times, token counts and costs
+- limits and reset times
+- running sessions, always with a fixed label instead of a name
+- organization costs, if you added an admin key
+- the plans you entered, and your email and password when you sign in
+
+It does not send session names, file paths, provider keys, prompts or code. The server's owner can see everything in the list.
+
+Updating a server also replaces any session names that older computers sent. Its old backups are not changed.
+
+## What it never reads or stores
+
+- **Claude's sign-in.** The app does not open Claude's credentials file or keychain entry.
+- **Browser cookies** and your clipboard.
+- **Prompts, replies, reasoning, diffs, attachments, code and tool calls.** The app sees them in session files, as described above. It does not save, log or send them.
+- **Provider keys in the database, logs or API answers.** Text that looks like a key is removed from error messages before they are saved.
+
+If you find a case where this is not true, [report it as a security problem](../SECURITY.md#reporting-a-vulnerability).
+
+## What other people on the PC can see
+
+- **Another Windows account** cannot open the data folder. On Windows, only you, the system and administrators have access. On Linux, only you do. An administrator can read everything in it.
+- **Someone using your account** can open the app and the data folder. So can any program you run.
+- **Someone looking at your screen** can see project names, spending and limits in the window, the mini monitor and notifications.
+- **Other computers** cannot reach the service. It listens on `127.0.0.1` only, and requests need the key in `.burnrate-auth`. Without the key, a program on your computer can learn only that myBurnRate is running and which version of its sync protocol it uses.
+
+**Copy diagnostics** puts a report on your clipboard and sends nothing. Read it before you paste it anywhere. Paths outside your user folder are not removed.
 
 ## How to wipe
 
-1. Stop BURNRATE (the `burnrate` process, or `scripts/stop-burnrate.ps1` / `scripts/uninstall-burnrate.ps1`).
-2. Run `burnrate wipe --credentials --data --yes`. It deletes BURNRATE-owned Credential Manager / Keychain secrets, the local database, `.burnrate-auth\access.key`, logs, backups and `%TEMP%\burnrate-wv2-sessions`.
-3. Windows: ticking **Also delete my myBurnRate data** in the uninstaller, or `scripts/uninstall-burnrate.ps1 -PurgeData`, clears those credentials, `%LOCALAPPDATA%\BURNRATE` and the temp sessions. Uninstalling without them keeps your data.
-4. Hub, one computer: `burnrate machines delete-data --id <id> --confirm <id>` (or `POST /api/machines/{id}/data/delete`) deletes a revoked computer's usage, sessions, quotas and gaps (`PRAGMA secure_delete = ON` + `VACUUM`); a minimal revocation tombstone stays in `machines.v1`.
-   - BURNRATE's own copies in `backups/` (daily `auto-verified-*`, pre-update and pre-repair copies) still hold those rows, so the delete removes them and takes one fresh verified backup; recovery then restores a copy without that data.
-   - `--keep-backup` / `keep_backup=true` saves a pre-delete copy to `backups/before-machine-data-delete-*/`. Recovery never reads it, and it stays until retention (newest 5 BURNRATE-made backups) removes it. Without the option, copies kept by earlier deletes are removed too.
-   - Not touched: files you put in `backups/` under your own names, `backups/corrupt-*`, and copies elsewhere (your exports, Docker snapshots, cloud snapshot folders); remove those yourself. The output lists any backup that could not be removed. Cloud mode applies the same rule to each user's `backups/` folder.
-   - Remove the hub owner account and sessions locally with `burnrate hub delete-owner <email> --yes`.
-5. Cloud mode (off until you sign in via Settings): each verified user's metadata lives in an isolated `users/<user_id>/spend.db`. Signup, password reset and email change use 6-digit codes sent via Resend; extra computers pair with one-time 8-character codes (`br_cs_*` / `br_cm_*` tokens in your OS keychain). Deleting your account in Settings (`POST /api/cloud/account/delete`) immediately removes your rows, sessions, machine tokens and database; local usage on your computers is untouched.
+Wiping myBurnRate does not touch the history kept by Codex, Claude Code or your other tools.
 
-Deleting BURNRATE's database does not delete Codex, Claude or other harness history; those files were only read.
+### Windows installer
+
+1. If you sync, sign out in **Settings → Computers**, so the server forgets this computer's sign-in.
+2. Uninstall from Windows Settings and tick **Also delete my myBurnRate data**. This removes the data folder and the keys you saved in the app. Without the tick, both stay.
+3. If `%LOCALAPPDATA%\BURNRATE` is still there, it holds files the app did not make or could not remove. Look inside, then delete it.
+
+The uninstaller of version 0.6.42 and older leaves saved keys behind. A newer one says so if it could not remove them. Open Credential Manager in Windows, choose **Windows Credentials** and remove the entries whose name contains `BURNRATE/connections`.
+
+### Python package
+
+1. Close the app and stop any `burnrate` process.
+2. Run `burnrate wipe --credentials --data --yes`. It removes saved keys, the database, settings, logs, backups, update files, the window's browser profile and the registry key for notifications.
+3. Delete what is left in the data folder, and `%APPDATA%\antigravity-cli` on Windows.
+
+If you installed from source on Windows, `scripts/uninstall-burnrate.ps1 -PurgeData` does steps 1 and 2 and removes the whole data folder.
+
+### One computer's data on your own server
+
+Revoke the computer, then run this on the server. With Docker, put `docker compose exec hub` in front.
+
+```sh
+burnrate machines delete-data --id <id> --confirm <id>
+```
+
+It deletes that computer's usage, sessions, limits and price gaps. It also deletes the server's own backups that hold them, then makes one fresh backup. A short record that the computer was revoked stays.
+
+- `--keep-backup` saves a copy from before the delete in `backups/before-machine-data-delete-*/`. It stays until five newer backups replace it.
+- Files you put in `backups/` yourself, `backups/corrupt-*`, exports and Docker or cloud snapshots are not touched. Remove those yourself. The command lists any backup it could not remove.
+- To remove the owner account, run `burnrate hub delete-owner <email> --yes` on the server.
+
+### An account on a multi-user server
+
+Delete the account in **Settings → Computers**. The server removes your records, sign-ins, connected computers and database at once. Usage saved on your own computers stays. The server's owner may still have [backups](cloud-deployment.md#3-continuous-backups--per-user-snapshots).

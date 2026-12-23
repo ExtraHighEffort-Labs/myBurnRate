@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import importlib
 import os
+import sqlite3
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -123,35 +125,148 @@ class Settings:
     logs_path: Path = field(default_factory=default_logs_path)
 
 
+# The plan checks: everything Settings -> Sources can turn on and off (setup_checks.CONSENT_SWITCHES).
+SOURCE_SWITCHES = (
+    "BURNRATE_ENABLE_ZAI_QUOTA", "BURNRATE_ENABLE_OPENCODE_GO_QUOTA", "BURNRATE_ENABLE_MUSE_QUOTA",
+    "BURNRATE_ENABLE_AGY_QUOTA", "BURNRATE_ENABLE_TRAYCER_CLI",
+)
+# What a plan check without a value of its own does. "ask": a new installation, so it waits until the
+# person turns it on. "on": an installation from 0.6.42 or earlier, where it was on and stays on.
+# load_user_env finds out once and keeps the answer in the settings file. A database made by a new
+# installation says so under the same name in app_meta, for the day the settings file is gone.
+PLAN_CHECKS_ENV = "BURNRATE_PLAN_CHECKS"
+PLAN_CHECKS_KEY = "plan_checks"
+# The desktop app tells its service which settings file it uses. With SPEND_DATABASE_PATH set, or with
+# BURNRATE_DATA_ROOT inside the file, the service would otherwise save its switches in another one.
+SETTINGS_FILE_ENV = "BURNRATE_SETTINGS_FILE"
+# The files load_user_env read, the one that counts first.
+_SETTINGS_FILES: list[Path] = []
+# Names whose value came from a settings file, not from the environment the person set.
+_FROM_SETTINGS_FILE: set[str] = set()
+
+
+def settings_file() -> Path:
+    """The file the settings are read from and saved in."""
+    return _SETTINGS_FILES[0] if _SETTINGS_FILES else default_app_dir() / ".env"
+
+
+def _saved_settings() -> dict[str, str]:
+    saved: dict[str, str] = {}
+    for path in reversed(_SETTINGS_FILES or [settings_file()]):
+        saved.update({name: value for name, value in dotenv_values(path).items() if value is not None})
+    return saved
+
+
+def _database_says(path: Path) -> tuple[str, bool]:
+    """"ask" for a database a new installation made, "on" for an earlier one, and whether that is certain."""
+    try:
+        with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True, timeout=2)) as database:
+            if database.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_meta'").fetchone() is None:
+                return "ask", False
+            keys = {key for key, in database.execute(
+                "SELECT key FROM app_meta WHERE key IN (?, 'schema_version')", (PLAN_CHECKS_KEY,))}
+            # Without a version it is still being made, and says which kind it is when that is done.
+            return ("on", True) if keys == {"schema_version"} else ("ask", PLAN_CHECKS_KEY in keys)
+    except (OSError, ValueError, sqlite3.Error):
+        # A damaged database is not a new installation: losing limits without a word is the worse mistake.
+        return "on", False
+
+
+def _find_plan_checks() -> tuple[str, bool]:
+    """What PLAN_CHECKS_ENV should say here, and whether that is certain enough to keep."""
+    def has_data(path: Path) -> bool:
+        try:
+            return path.stat().st_size > 0
+        except OSError:
+            return False
+
+    places = (default_database_path(), default_app_dir() / "spend.db", settings_file().parent / "spend.db")
+    earlier = next((path for path in places if has_data(path)), None)
+    if earlier is not None:
+        # The app and its service can both be on their first start. Each keeps the answer before it
+        # makes a database, so with a database there the file is worth a second look.
+        kept = _saved_settings().get(PLAN_CHECKS_ENV)
+        return (kept, True) if kept else _database_says(earlier)
+    # A database kept somewhere else can be on a drive that is not connected now, and it can be an earlier
+    # installation's. So the answer is only for this run. A new database says itself that it is new.
+    return "ask", default_database_path().parent == settings_file().parent
+
+
+def new_installation_asks(*, certain: bool = False) -> bool:
+    """Whether this is a new installation, which asks first. ``certain``: not only for this run, the file says so too."""
+    def says_ask(settings) -> bool:
+        return settings.get(PLAN_CHECKS_ENV, "").strip().lower() == "ask"
+
+    return not demo_mode() and says_ask(os.environ) and (not certain or says_ask(_saved_settings()))
+
+
+def _keep_line(name: str, value: str) -> bool:
+    """Add one line at the end of the settings file. Appended, so two first starts cannot cut each other's file."""
+    try:
+        settings_file().parent.mkdir(parents=True, exist_ok=True)
+        with settings_file().open("ab+") as file:
+            if file.seek(0, os.SEEK_END):
+                file.seek(-1, os.SEEK_END)
+                if file.read(1) not in (b"\n", b"\r"):
+                    file.write(b"\n")
+            file.write(f"{name}={value}\n".encode())
+        return True
+    except OSError:
+        return False
+
+
 def load_user_env() -> None:
     """Load per-user settings from the data root; called by the service and CLI entrypoints."""
     if "PYTEST_CURRENT_TEST" in os.environ:
         return
-    env_file = default_app_dir() / ".env"
-    if not env_file.exists():
-        try:
-            env_file.parent.mkdir(parents=True, exist_ok=True)
-            env_file.write_text(
-                "BURNRATE_ENABLE_ZAI_QUOTA=1\n"
-                "BURNRATE_ENABLE_OPENCODE_GO_QUOTA=1\n"
-                "BURNRATE_ENABLE_MUSE_QUOTA=1\n",
-                encoding="utf-8",
-            )
-        except OSError:
-            pass
+    first = not _SETTINGS_FILES
+    if first:
+        _SETTINGS_FILES.append(Path(os.getenv(SETTINGS_FILE_ENV, "").strip() or default_app_dir() / ".env"))
+    env_file = settings_file()
+    given = dict(os.environ)
+    load_dotenv(env_file, override=False)
+    # Up to 0.6.42 the service kept its own file next to the database.
+    beside_data = default_app_dir() / ".env"
+    if first and beside_data != env_file and beside_data.is_file():
+        _SETTINGS_FILES.append(beside_data)
+        load_dotenv(beside_data, override=False)
+    if not os.environ.get(PLAN_CHECKS_ENV, "").strip():
+        found, certain = _find_plan_checks()
+        os.environ[PLAN_CHECKS_ENV] = found
+        # Without certainty a program this one starts is not told, so it looks for itself.
+        if certain and PLAN_CHECKS_ENV not in _saved_settings() and not _keep_line(PLAN_CHECKS_ENV, found):
+            given[PLAN_CHECKS_ENV] = found  # it cannot read this in the file, so it has to be told
     if os.name != "nt":
         try:
             os.chmod(env_file.parent, 0o700)
             os.chmod(env_file, 0o600)
         except OSError:
             pass
-    load_dotenv(env_file, override=False)
-    for key in (
-        "BURNRATE_ENABLE_ZAI_QUOTA",
-        "BURNRATE_ENABLE_OPENCODE_GO_QUOTA",
-        "BURNRATE_ENABLE_MUSE_QUOTA",
-    ):
-        os.environ.setdefault(key, "1")
+    saved = _saved_settings()
+    if first:
+        # A source stays off when it is off in either place. An update hands the new app the
+        # environment of the old one, which can still say 1 for a source switched off since.
+        for key in SOURCE_SWITCHES:
+            if saved.get(key, "").strip().lower() in {"0", "false", "no", "off"}:
+                os.environ[key] = saved[key]
+    # An app that started this one hands on the settings it read, so the same value counts as saved too.
+    _FROM_SETTINGS_FILE.update(
+        name for name, value in os.environ.items() if name not in given or saved.get(name) == value
+    )
+
+
+def saved_environment() -> dict[str, str]:
+    """This process's environment for a program it starts, with the settings file as it is now.
+
+    The service saves a switch in the file. An inherited value wins over the file, so handing on
+    the one read at start would turn a source back on that was switched off since.
+    """
+    environment = {name: value for name, value in os.environ.items() if name not in _FROM_SETTINGS_FILE}
+    if _FROM_SETTINGS_FILE:
+        environment.update({
+            name: value for name, value in _saved_settings().items() if name in _FROM_SETTINGS_FILE
+        })
+    return environment
 
 
 def builtin_hub_url() -> str:
@@ -192,6 +307,15 @@ def cloud_hub_url() -> str:
 
         return hub_origin(override)
     return DEFAULT_CLOUD_URL
+
+
+def cloud_offered() -> bool:
+    """Whether signing in to myBurnRate Cloud may be offered to someone who has no account.
+
+    The built-in address is not in service, so Cloud shows up only where its
+    address was set on purpose.
+    """
+    return bool(os.getenv(CLOUD_URL_ENV, "").strip())
 
 
 def resolve_hub_url() -> str:

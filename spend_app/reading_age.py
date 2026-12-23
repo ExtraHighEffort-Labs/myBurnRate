@@ -16,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
+from spend_app.integration_policy import not_turned_on
 from spend_app.provider_urgency import profile_family
 from spend_app.timeutil import parse_utc
 
@@ -106,9 +107,13 @@ def newest(rows: Sequence[dict], now: datetime | None = None) -> dict | None:
     observation times existed. Comparing a known observation time with
     another row's poll time would rank a computer in use, whose cache may be
     half an hour old, below an idle one that polled a minute ago.
+
+    A computer where nobody turned the check on knows nothing about the limit.
+    What it says never hides what another computer says.
     """
     if not rows:
         return None
+    rows = [row for row in rows if not not_turned_on(row)] or rows
     # Each time is parsed once: this runs for every limit on every HUD read.
     readings = [row for row in rows if row.get("unit") != "unavailable"]
     ranks = []

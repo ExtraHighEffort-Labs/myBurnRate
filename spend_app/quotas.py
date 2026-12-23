@@ -19,7 +19,7 @@ from spend_app.db import (
     upsert_quota,
     utc_now,
 )
-from spend_app.integration_policy import PolicyDenied
+from spend_app.integration_policy import PolicyDenied, check_state
 from spend_app.limits import (
     _antigravity_active_sessions,
     _antigravity_limits_uncached,
@@ -40,7 +40,9 @@ from spend_app.limits import (
     _traycer_profile_rate_limits,
     _zai_limits_uncached,
     _zcode_active_sessions,
+    agy_quota_enabled,
 )
+from spend_app.sync_privacy import ACTIVITY_TOOLS, clear_stored_session_names
 
 
 UNAVAILABLE_UNIT = "unavailable"
@@ -97,6 +99,10 @@ PROVIDER_SOURCES = {
 # Lanes that report an account balance from a key connected in BURNRATE.
 BALANCE_SOURCES = ("openrouter", "deepseek")
 
+# Stored as the reason of a five-hour row: this plan has no such limit, so no card shows it and
+# it does not make the tool's forecast unknown. It also retires the plan's earlier readings.
+NO_SESSION_LIMIT = "This plan has no 5-hour limit."
+NO_GO_PLAN = "OpenCode has no Go plan for this sign-in."
 REQUIRED_LIMITS: dict[str, tuple[tuple[str, str], ...]] = {
     "codex": (("weekly", "Codex weekly window"),),
     "claude-code": (("5h", "Claude 5-hour window"), ("weekly", "Claude weekly window")),
@@ -160,8 +166,8 @@ THROTTLED_STATUS = 429
 FAILURE_BACKOFF_MIN_SECONDS = 30.0
 FAILURE_BACKOFF_MAX_SECONDS = 600.0
 QUOTA_LANE_TIMEOUT_SECONDS = 20.0
-QUOTA_LANE_TIMEOUT_REASON = "Quota poll timed out for this lane; it will retry after backoff."
-QUOTA_COLLECTION_FAILED_REASON = "Quota collection failed for this lane; it will retry on the next tick."
+QUOTA_LANE_TIMEOUT_REASON = "This limit check took too long. It will try again by itself."
+QUOTA_COLLECTION_FAILED_REASON = "Could not get this limit. It will try again by itself."
 # A poll whose readings could not be saved (database locked) is retried this
 # soon instead of waiting out the lane's whole interval.
 RETRY_AFTER_FAILED_SAVE_SECONDS = 60
@@ -284,6 +290,7 @@ class QuotaLaneScheduler:
         provider_key: str | None = None,
         *,
         reset_failure_backoff: bool = False,
+        at_once: Callable[[str], bool] = lambda _key: False,
     ) -> None:
         if provider_key:
             targets = [provider_key]
@@ -301,7 +308,7 @@ class QuotaLaneScheduler:
         immediate_keys: set[str] = set()
         active_intervals: dict[str, float] = {}
         for key in targets:
-            if key in {"codex", "grok", "antigravity"} or _is_codex_profile_key(key):
+            if key in {"codex", "grok", "antigravity"} or at_once(key) or _is_codex_profile_key(key):
                 immediate_keys.add(key)
             else:
                 active_interval, _ = self.lane_cadence(key)
@@ -421,8 +428,12 @@ def nudge_quota_lanes(
     provider_key: str | None = None,
     *,
     reset_failure_backoff: bool = False,
+    at_once: Callable[[str], bool] = lambda _key: False,
 ) -> None:
-    """Wake due quota lanes and clear local telemetry caches when new activity/usage lands."""
+    """Wake due quota lanes and clear local telemetry caches when new activity/usage lands.
+
+    ``at_once`` picks lanes that need not keep their distance from the last poll.
+    """
     try:
         from spend_app import claude_accounts, opencode_profiles
         from spend_app.limits import _CACHE, _CACHE_LOCK
@@ -469,7 +480,7 @@ def nudge_quota_lanes(
     with _DATABASE_LANES_LOCK:
         scheduler = _DATABASE_LANES.get(db_key)
     if scheduler is not None:
-        scheduler.nudge(provider_key, reset_failure_backoff=reset_failure_backoff)
+        scheduler.nudge(provider_key, reset_failure_backoff=reset_failure_backoff, at_once=at_once)
 
 
 def _recent_active_tools_and_runs(
@@ -580,7 +591,7 @@ def _apply_throttle(samples: list[QuotaSample], payload: dict) -> list[QuotaSamp
         throttled.append(
             replace(
                 sample,
-                reason=f"{reason} Provider rate-limited this lane (HTTP 429); polling backs off.",
+                reason=f"{reason} The provider asked to wait before the next check (HTTP 429). It will try again by itself.",
                 throttle_seconds=wait,
             )
         )
@@ -765,7 +776,7 @@ def claude_quota_samples(
         source=source,
         unavailable_detail="Claude provider quota is unavailable.",
         missing_reasons={
-            "5h": "Claude quota omitted the 5-hour percentage.",
+            "5h": NO_SESSION_LIMIT if payload.get("noSessionLimit") else "Claude quota omitted the 5-hour percentage.",
             "weekly": "Claude quota omitted the weekly percentage.",
         },
         observed_at=observed_at,
@@ -851,7 +862,7 @@ def codex_quota_samples(
             weekly = window
             break
     used_pct = _number(weekly.get("usedPct")) if isinstance(weekly, dict) else None
-    from spend_app.codex_quota import freshness_reason
+    from spend_app.codex_quota import SESSION, freshness_reason
     reason = freshness_reason(payload.get("observedAt"), _window_reset(weekly) if weekly else None, now or datetime.now(UTC))
     if used_pct is None or not 0 <= used_pct <= 100 or reason or not payload.get("scope"):
         if provider_key != "codex":
@@ -865,7 +876,7 @@ def codex_quota_samples(
                 reason or "The local Codex snapshot had no verified weekly rate-limit window/scope.",
             )
         ]
-    return [
+    samples = [
         QuotaSample(
             provider_key=provider_key,
             limit_key="weekly",
@@ -879,6 +890,13 @@ def codex_quota_samples(
             scope=payload["scope"],
         )
     ]
+    # Only on plans that have one; a plan without it gets no row, not an empty one.
+    session = next((w for w in payload["windows"] if isinstance(w, dict) and w.get("key") == SESSION), None)
+    session_pct = _number(session.get("usedPct")) if session else None
+    if session_pct is not None and 0 <= session_pct <= 100:
+        samples.append(replace(samples[0], limit_key=SESSION, label="Codex 5-hour window", pct=session_pct,
+                               resets_at=_window_reset(session)))
+    return samples
 
 
 def muse_quota_samples(payload: dict, *, source: str) -> list[QuotaSample]:
@@ -901,7 +919,8 @@ OPENCODE_GO_WINDOWS = (
 
 
 def opencode_go_quota_samples(payload: dict, *, source: str, provider_key: str = "opencode-go") -> list[QuotaSample]:
-    # No consent, no Go subscription, or nothing reported: no card at all.
+    # Turned off, no Go subscription, or nothing reported: no card at all. An installation that asks
+    # first sends "waiting" instead, so the card can say why it is empty.
     if payload.get("status") in {"absent", "unavailable"}:
         return []
     return _pct_window_samples(
@@ -912,6 +931,20 @@ def opencode_go_quota_samples(payload: dict, *, source: str, provider_key: str =
         unavailable_detail="OpenCode Go usage is unavailable.",
         missing_template="OpenCode Go omitted the {label}.",
     )
+
+
+def _after_waiting(connection) -> list[QuotaSample]:
+    """OpenCode Go without a plan has no card, but one that said it was waiting must not go on saying so."""
+    from spend_app.integration_policy import not_turned_on
+
+    row = connection.execute(
+        "SELECT label, unit FROM quotas WHERE provider_key='opencode-go' AND source NOT LIKE 'sync:%' "
+        "ORDER BY polled_at DESC, id DESC LIMIT 1"
+    ).fetchone()
+    if row is None or not not_turned_on(dict(row)):
+        return []
+    source = PROVIDER_SOURCES["opencode-go"]
+    return [_unavailable("opencode-go", key, label, source, NO_GO_PLAN) for key, label in OPENCODE_GO_WINDOWS]
 
 
 def zai_quota_samples(payload: dict, *, source: str) -> list[QuotaSample]:
@@ -1071,6 +1104,8 @@ def _claude_quota_collector() -> list[QuotaSample]:
                 }, "traycer_profile"
             except Exception:
                 return cached, "claude_code_cache"
+        # Claude Desktop's history does not say which plan it is; the profile does.
+        desktop = {**desktop, "plan": cached.get("plan")}
         return _copy_quota_resets(desktop, _claude_reset_donor()), "claude_desktop_history"
 
     # The lane scheduler owns the cadence; the short cache only coalesces a
@@ -1438,9 +1473,11 @@ def default_quota_collectors(
     # Antigravity goes through the official CLI (each probe spawns a
     # language server), so its collector caches for the full 5-minute
     # cadence instead of the usual 10 s; a manual Refresh wakes the lane
-    # and the loader's own 60 s floor still applies.
+    # and the loader's own 60 s floor still applies. Each answer has its own
+    # cache entry, so turning agy off or on shows at the next poll.
     result["antigravity"] = lambda: _collect(
-        "antigravity_quota_poll", 300, _antigravity_limits_uncached,
+        "antigravity_quota_poll" if agy_quota_enabled() else "antigravity_quota_poll:" + check_state("antigravity_cli"),
+        300, _antigravity_limits_uncached,
         antigravity_quota_samples, "antigravity_local_rpc",
     )
     result.update({
@@ -1630,6 +1667,7 @@ def _persist_quota_sample(
         paced.append(sample)
     if (
         sample.unit == "unavailable"
+        and sample.reason != NO_SESSION_LIMIT  # a fact about the plan, not a failed poll
         and latest is not None
         and latest["unit"] != "unavailable"
         and (
@@ -1788,6 +1826,8 @@ def poll_quotas(
                             provider_key,
                             "Managed location grants usage only. Activity/quota at custom locations are not supported; no default profile was read.",
                         )
+                    if not samples and provider_key == "opencode-go":
+                        samples = _after_waiting(connection)
                     for sample in samples:
                         w_delta, s_delta = _persist_quota_sample(
                             connection, sample, polled_at, paced, allow_resets_guard=(collectors is None)
@@ -1838,22 +1878,22 @@ def poll_quotas(
 
 def agent_run_records(activity: dict) -> list[AgentRunRecord]:
     specs = (
-        ("activeAgents", "chatId", "traycer", "Untitled agent", AGENT_LIVE_STATE, "startedAt"),
-        ("unmeteredTurns", "chatId", "traycer", "Untitled agent", AGENT_NO_DATA_STATE, "stoppedAt"),
-        ("grokSessions", "sessionId", "grok", "Grok Build session", AGENT_LIVE_STATE, "startedAt"),
-        ("codexSessions", "sessionId", "codex", "Codex task", AGENT_LIVE_STATE, "lastSeenAt"),
-        ("claudeSessions", "sessionId", "claude", "Claude session", AGENT_LIVE_STATE, "lastSeenAt"),
-        ("zcodeSessions", "sessionId", "zcode", "Zcode session", AGENT_LIVE_STATE, "lastSeenAt"),
-        ("antigravitySessions", "sessionId", "antigravity", "Antigravity session", AGENT_LIVE_STATE, "lastSeenAt"),
+        ("activeAgents", "chatId", "traycer", AGENT_LIVE_STATE, "startedAt"),
+        ("unmeteredTurns", "chatId", "traycer", AGENT_NO_DATA_STATE, "stoppedAt"),
+        ("grokSessions", "sessionId", "grok", AGENT_LIVE_STATE, "startedAt"),
+        ("codexSessions", "sessionId", "codex", AGENT_LIVE_STATE, "lastSeenAt"),
+        ("claudeSessions", "sessionId", "claude", AGENT_LIVE_STATE, "lastSeenAt"),
+        ("zcodeSessions", "sessionId", "zcode", AGENT_LIVE_STATE, "lastSeenAt"),
+        ("antigravitySessions", "sessionId", "antigravity", AGENT_LIVE_STATE, "lastSeenAt"),
     )
     records: list[AgentRunRecord] = []
-    for activity_key, id_field, prefix, default_name, state, last_seen_field in specs:
+    for activity_key, id_field, prefix, state, last_seen_field in specs:
         for item in activity.get(activity_key) or []:
             record = _build_run_record(
                 item,
                 id_field=id_field,
                 prefix=prefix,
-                default_name=default_name,
+                default_name=ACTIVITY_TOOLS[prefix],
                 state=state,
                 last_seen_field=last_seen_field,
             )
@@ -1957,6 +1997,8 @@ def poll_activity(
     path = Path(database_path)
     polled_at = (now or utc_now)()
     initialize(path)
+    with lock_for(path):
+        clear_stored_session_names(path)
     if collector is None and os.getenv("BURNRATE_CENTRAL_SERVER", "").strip().lower() in {"1", "true", "yes"}:
         return {
             "polledAt": polled_at,
@@ -2010,3 +2052,8 @@ def split_quota_label(label: str) -> tuple[str, str | None]:
         name, reason = label.split(LABEL_REASON_SEPARATOR, 1)
         return name, reason
     return label, None
+
+
+def without_limit(row: dict) -> bool:
+    """True for the row that says its plan has no such limit."""
+    return row.get("unit") == UNAVAILABLE_UNIT and split_quota_label(str(row.get("label") or ""))[1] == NO_SESSION_LIMIT

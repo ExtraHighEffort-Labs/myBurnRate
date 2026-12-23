@@ -612,6 +612,7 @@ def test_the_form_gets_its_true_default_size(monkeypatch):
     import types
 
     sizes = []
+    monkeypatch.setattr(native_geometry, "enum_monitors", lambda: [])
     drawing = types.ModuleType("System.Drawing")
     drawing.Size = lambda w, h: sizes.append((w, h)) or (w, h)
     system = types.ModuleType("System")
@@ -622,6 +623,24 @@ def test_the_form_gets_its_true_default_size(monkeypatch):
     native = types.SimpleNamespace(Handle=types.SimpleNamespace(ToInt64=lambda: 9))
     native_geometry.apply_default_size(native)
     assert sizes == [(660, 960)] and native.Size == (660, 960)
+
+
+def test_the_first_window_fits_the_free_screen_area():
+    Rect, Monitor = native_geometry.Rect, native_geometry.Monitor
+    small = Monitor(Rect(0, 0, 1366, 768), Rect(0, 0, 1366, 720), True)
+    side = Monitor(Rect(1366, 0, 3286, 1080), Rect(1366, 0, 3286, 1040))
+    where = Rect(104, 104, 484, 660)
+
+    # Windows put it at 104, so the tabs at the bottom were under the taskbar.
+    plan = native_geometry.plan_default(where, [small, side], 96)
+    assert (plan.width, plan.height, plan.position) == (440, 640, (463, 40))
+    # At 125% the default is taller than the screen: it shrinks.
+    plan = native_geometry.plan_default(where, [small, side], 120)
+    assert (plan.width, plan.height, plan.position) == (550, 720, (408, 0))
+    # It stays on the monitor Windows chose.
+    plan = native_geometry.plan_default(Rect(1500, 104, 1880, 660), [small, side], 96)
+    assert plan.position == (1366 + 740, 200)
+    assert native_geometry.plan_default(None, [], 96).position is None
 
 
 def test_a_refresh_that_widens_the_tab_widens_an_open_card_window_too(host):

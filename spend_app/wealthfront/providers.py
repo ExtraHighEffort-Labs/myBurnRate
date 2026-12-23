@@ -211,6 +211,8 @@ _DEFAULT_KEY_TO_SOURCE = {
 
 _AUTH_ERROR_PHRASES = (
     "rejected the key",
+    "did not accept the key",
+    "did not accept this key",
     "rejected the credential",
     "credential or its read scope",
     "authentication failed",

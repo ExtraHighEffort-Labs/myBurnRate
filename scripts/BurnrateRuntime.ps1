@@ -1283,6 +1283,8 @@ function Uninstall-BurnrateDashboard {
             Remove-Item -LiteralPath $wv2Temp -Recurse -Force -ErrorAction SilentlyContinue
             Write-Host "Purged $wv2Temp"
         }
+        # The name and icon Windows shows on notifications (spend_app/notify.py).
+        Remove-Item -LiteralPath 'HKCU:\Software\Classes\AppUserModelId\ExtraHighEffort.myBurnRate' -Recurse -Force -ErrorAction SilentlyContinue
         return
     }
     Write-Host "Database kept at $dbPath (pass -PurgeData to delete)."

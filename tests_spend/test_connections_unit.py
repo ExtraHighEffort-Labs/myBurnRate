@@ -136,6 +136,22 @@ def test_old_completion_and_empty_unpriced_states(service):
     assert service.store.read()["bindings"]["codex_local"]["state"] == "waiting_activity"
 
 
+def test_sessions_left_out_on_purpose_are_explained_and_need_no_attention(service):
+    service.mutate(body())
+    note = "3 sessions started by Traycer are left out."
+    result = {"status": "partial", "eventsSeen": 0, "issues": ["codex_unsupported_originator"], "leftOut": [note]}
+    service.completion("codex_local", 1, result)
+    record = service.store.read()["bindings"]["codex_local"]
+    assert record["state"] == "waiting_activity"
+    assert record["detail"] == "Connected. Usage appears after you next use it. " + note
+    # A real problem in the same pass is still reported, without the internal code of the other one.
+    service.completion("codex_local", 1, {**result, "eventsSeen": 2, "issues": [*result["issues"], "codex_file_malformed"]})
+    record = service.store.read()["bindings"]["codex_local"]
+    assert record["state"] == "receiving_usage"
+    assert "Some records need attention: codex file malformed." in record["detail"]
+    assert "originator" not in record["detail"] and record["detail"].endswith(note)
+
+
 def test_discovery_bounded_catalog_ambiguity_and_no_secret_reads(service):
     service.mutate(body(location="C:/different"))
     service.vault.get = Mock(side_effect=AssertionError("secret read"))
@@ -230,7 +246,7 @@ def test_home_normalization_unicode_spaces_and_identity():
 @pytest.mark.skipif(os.name != "nt", reason="Windows path semantics")
 def test_permission_failure_is_friendly():
     with patch.object(Path, "resolve", side_effect=PermissionError("private path")):
-        with pytest.raises(LocationError, match="Permission denied"):
+        with pytest.raises(LocationError, match="Access to this folder was blocked"):
             normalize("C:/fake/sessions", REGISTRY.get("codex_local").connection)
 
 
@@ -252,7 +268,7 @@ def test_cross_origin_and_payload_guards():
     assert asyncio.run(payload(request())) == {}
 
 
-@pytest.mark.parametrize("status,reason", [(401, "Key rejected"), (403, "Key rejected"), (429, "rate limited"), (500, "unavailable")])
+@pytest.mark.parametrize("status,reason", [(401, "did not accept this key"), (403, "did not accept this key"), (429, "Too many tries for now"), (500, "could not be tested right now")])
 def test_provider_test_single_request_redacted(status, reason, monkeypatch):
     response = Mock(status_code=status)
     response.__enter__ = Mock(return_value=response)

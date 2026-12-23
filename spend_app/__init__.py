@@ -1,3 +1,3 @@
 """BURNRATE local-first AI usage and cost dashboard."""
 
-__version__ = "0.6.42"
+__version__ = "0.6.43"

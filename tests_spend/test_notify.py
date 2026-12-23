@@ -19,6 +19,11 @@ NOW = datetime(2026, 10, 26, 12, 0, tzinfo=UTC)
 PREFS = {"threshold": 90, "overrides": {}, "quietStart": "22:00", "quietEnd": "07:00"}
 
 
+@pytest.fixture(autouse=True)
+def no_registry_writes(monkeypatch) -> None:
+    monkeypatch.setattr(notify, "_register", lambda: True)
+
+
 def iso(moment: datetime) -> str:
     return moment.isoformat().replace("+00:00", "Z")
 
@@ -41,7 +46,7 @@ def test_a_window_notifies_once_and_again_after_it_resets() -> None:
     [note] = notify.decide(notify.plan_conditions(cards, PREFS, NOW), state, now=NOW, quiet=False)
     assert note["kind"] == "threshold"
     assert note["title"] == "Claude Code: weekly window at 91%"
-    assert note["body"] == "Resets in 2 days."
+    assert note["body"] == "Resets in 2 days"
     assert notify.decide(notify.plan_conditions([plan(95, resets=reset)], PREFS, NOW), state, now=NOW, quiet=False) == []
     later = reset + timedelta(hours=1)
     next_window = [plan(92, resets=later + timedelta(days=7))]
@@ -55,9 +60,17 @@ def test_a_run_out_before_the_reset_leads_and_is_sent_once_with_the_level() -> N
     [note] = notify.decide(notify.plan_conditions([plan(92, resets=reset, forecast=forecast)], PREFS, NOW),
                            state, now=NOW, quiet=False)
     assert note["kind"] == "dry"
-    assert note["title"] == "Claude Code: weekly window will run out before it resets"
-    assert note["body"] == "92% used. At the current pace it runs out in 6 h, 24 h before it resets. Resets in 30 h."
+    assert note["title"] == "Claude Code runs out in 6 h"
+    assert note["body"] == "Weekly window at 92%, resets in 30 h"
     assert sorted(key.split("|")[0] for key in state["fired"]) == ["dry", "threshold"]
+
+
+def test_a_limit_for_one_model_does_not_say_that_the_whole_tool_runs_out() -> None:
+    forecast = {"state": "dry", "projectedRunDry": iso(NOW + timedelta(hours=6))}
+    card = plan(88, resets=NOW + timedelta(days=3), forecast=forecast, limit="weekly-fable")
+    card["rows"][0]["label"] = "Claude Code Fable weekly"
+    [note] = notify.decide(notify.plan_conditions([card], PREFS, NOW), fresh_state(), now=NOW, quiet=False)
+    assert (note["title"], note["body"]) == ("Claude Code: Fable weekly runs out in 6 h", "88% used, resets in 3 days")
 
 
 def test_early_forecasts_wait_for_half_the_window() -> None:
@@ -92,7 +105,7 @@ def test_a_held_meter_notifies_per_stretch_but_an_app_closed_on_purpose_does_not
     assert notify.health_conditions(report) == []
     report = {"issues": [lane("codex:weekly", 3700), closed]}
     [note] = notify.decide(notify.health_conditions(report), state, now=NOW, quiet=False)
-    assert note["title"] == "Codex weekly meter has not updated for 1 h"
+    assert note["title"] == "Codex weekly: no update for 1 h"
     assert notify.decide(notify.health_conditions(report), state, now=NOW, quiet=False) == []
     # Recovered, then stuck again: a new stretch.
     assert notify.decide([], state, now=NOW, quiet=False) == [] and state["fired"] == {}
@@ -103,8 +116,10 @@ def test_hub_sync_notifies_after_fifteen_minutes_of_failing() -> None:
     sync = {"kind": "sync", "key": "hub", "name": "Hub sync", "state": "failed", "ageSeconds": 600, "detail": "Could not reach the hub."}
     assert notify.health_conditions({"issues": [sync]}) == []
     [condition] = notify.health_conditions({"issues": [{**sync, "ageSeconds": 1200}]})
-    assert condition["titles"]["sync"] == "Hub sync is failing"
-    assert condition["body"] == "Could not reach the hub. Last sync 20 min ago."
+    assert condition["titles"]["sync"] == "Sync is failing"
+    assert condition["bodies"]["sync"] == "Last sync 20 min ago"
+    [never] = notify.health_conditions({"issues": [{**sync, "ageSeconds": None}]})
+    assert never["bodies"]["sync"] == "This computer has not synced yet"
 
 
 @pytest.fixture
@@ -159,7 +174,7 @@ def test_macos_and_linux_notifications_pass_the_text_as_arguments(monkeypatch) -
     assert macos[:7] == ["osascript", "-e", "on run argv", "-e",
                          "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run"]
     assert macos[7:] == [title, "Resets soon"]
-    assert linux == ["/usr/bin/notify-send", "--app-name=BURNRATE", title, "Resets soon"]
+    assert linux == ["/usr/bin/notify-send", "--app-name=myBurnRate", title, "Resets soon"]
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows toasts")
@@ -177,7 +192,13 @@ def test_the_toast_text_travels_outside_the_script(monkeypatch) -> None:
     script = base64.b64decode(args[-1]).decode("utf-16-le")
     assert args[-2] == "-EncodedCommand" and "Remove-Item" not in script and "SecurityElement" in script
     assert kwargs["env"]["BURNRATE_TOAST_TITLE"] == title
+    assert kwargs["env"]["BURNRATE_TOAST_APP"] == notify.APP_ID
+    assert Path(kwargs["env"]["BURNRATE_TOAST_LOGO"]) == ROOT / "assets" / "icons" / "128x128.png"
     assert "BURNRATE_TOAST_URL" not in kwargs["env"]
     assert "activationType" not in script and "BURNRATE_TOAST_URL" not in script
     with pytest.raises(OSError):
         notify.show_toast("x", "y", run=lambda *a, **k: SimpleNamespace(returncode=1, stdout="", stderr="denied"))
+    # A computer that refuses the registration still shows the notification.
+    monkeypatch.setattr(notify, "_register", lambda: False)
+    notify.show_toast("x", "y", run=fake_run)
+    assert calls[-1][1]["env"]["BURNRATE_TOAST_APP"] == notify.FALLBACK_APP_ID

@@ -44,13 +44,27 @@ def test_balance_reader_reads_the_usd_balance_and_keeps_the_key_out(monkeypatch)
 def test_rejected_key_and_cny_only_balance_explain_themselves(monkeypatch) -> None:
     monkeypatch.setattr(limits.httpx, "get", lambda url, **kwargs: reply(401))
     rejected = limits._deepseek_balance_uncached("sk-bad")
-    assert rejected["status"] == "error" and "rejected the key" in rejected["detail"]
+    assert rejected["status"] == "error" and "did not accept the key" in rejected["detail"]
     [sample] = deepseek_quota_samples(rejected)
-    assert sample.unit == "unavailable" and "rejected the key" in sample.reason
+    assert sample.unit == "unavailable" and "did not accept the key" in sample.reason
 
     monkeypatch.setattr(limits.httpx, "get", lambda url, **kwargs: reply(200, {"balance_infos": [
         {"currency": "CNY", "total_balance": "80.00"}]}))
     assert "CNY" in limits._deepseek_balance_uncached("sk-cny")["detail"]
+
+
+def test_a_failed_lookup_says_what_failed_without_code_names(monkeypatch) -> None:
+    def offline(url, **kwargs):
+        raise httpx.ConnectError("getaddrinfo failed")
+
+    monkeypatch.setattr(limits.httpx, "get", offline)
+    assert limits._deepseek_balance_uncached("sk-any")["detail"] == (
+        "Could not reach DeepSeek. It will try again by itself."
+    )
+    monkeypatch.setattr(limits.httpx, "get", lambda url, **kwargs: reply(503))
+    assert limits._deepseek_balance_uncached("sk-any")["detail"] == (
+        "DeepSeek answered with an error (503). It will try again by itself."
+    )
 
 
 def test_no_connected_key_means_no_card_and_no_request(monkeypatch) -> None:

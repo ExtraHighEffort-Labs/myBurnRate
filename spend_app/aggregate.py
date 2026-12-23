@@ -42,6 +42,7 @@ from spend_app.pricing import (
     UnpricedModelError,
     pricing_digest,
     snapshot_pricing as _snapshot_pricing,
+    split_served,
 )
 from spend_app.capacity_forecast import (
     BALANCE_PROVIDERS,
@@ -53,7 +54,7 @@ from spend_app.capacity_forecast import (
     pace_fingerprint,
     read_forecast_view,
 )
-from spend_app.quotas import REQUIRED_LIMITS, split_quota_label
+from spend_app.quotas import REQUIRED_LIMITS, split_quota_label, without_limit
 from spend_app.plan_service import effective_terms, monthly_equivalent as _monthly_equivalent, plan_has_ended
 from spend_app.plans_value_groups import canonical_tool_key as _subscription_tool_key, profile_family_tool_key
 from spend_app.plans_value_periods import accrue_term_cost
@@ -81,7 +82,7 @@ _MEMO_ENTRY_LIMITS = {
 _MEMO_BUDGETS = {
     "cloud_snapshot": 32 * 1024 * 1024,
     "cloud_live_hour": 200000,
-    "enriched_hour": 24000,
+    "enriched_hour": 8000,
     "usage_slice": 1250000,
     "detail_slice": 150000,
     "native_slice": 1800000,
@@ -452,29 +453,30 @@ TOOL_COLORS = {
     "qoder": "#0d9488",
     "minimax": "#e11d48",
 }
+# A plan is named by _name_plans, from what is recorded or reported here. Never assume one.
 PROVIDER_META = {
     "claude-code": {
         "providerKey": "claude-code",
         "providerName": "Claude Code",
-        "plan": "Claude Max",
+        "plan": None,
         "isPayg": False,
     },
     "grok": {
         "providerKey": "grok",
         "providerName": "Grok Build",
-        "plan": "SuperGrok Heavy",
+        "plan": None,
         "isPayg": False,
     },
     "codex": {
         "providerKey": "codex",
         "providerName": "Codex",
-        "plan": "ChatGPT Pro",
+        "plan": None,
         "isPayg": False,
     },
     "opencode": {
         "providerKey": "opencode",
         "providerName": "Z.AI Coding Plan",
-        "plan": "Max",
+        "plan": None,
         "isPayg": False,
     },
     "openrouter": {
@@ -498,19 +500,19 @@ PROVIDER_META = {
     "muse": {
         "providerKey": "muse",
         "providerName": "Muse Code",
-        "plan": "Power Usage",
+        "plan": None,
         "isPayg": False,
     },
     "opencode-go": {
         "providerKey": "opencode-go",
         "providerName": "OpenCode Go",
-        "plan": "Go",
+        "plan": None,
         "isPayg": False,
     },
     "antigravity": {
         "providerKey": "antigravity",
         "providerName": "Antigravity",
-        "plan": "Google AI",
+        "plan": None,
         "isPayg": False,
     },
 }
@@ -608,6 +610,7 @@ MODEL_NAMES = {
     "isoquant:deepseek-v4.1-flash-1017-fast": "Isoquant DeepSeek V4.1 Flash Fast",
     "opencode:deepseek-v4.1-flash-1017-fast": "Isoquant DeepSeek V4.1 Flash Fast",
 }
+_SERVED_NAMES = {"fast": "Fast", "ultrafast": "Ultrafast", "flex": "Flex", "us": "US only"}
 MODEL_REPORTING_ALIASES = {
     # Flash vs Flash High is a thinking/effort label on the same model.
     # Combine them for reporting while the raw events keep their original key.
@@ -639,6 +642,7 @@ COVERAGE_TARGETS = (
 )
 CAPACITY_LIMIT_ORDER = {
     "claude-code": ("5h", "weekly", "weekly-fable"),
+    "codex": ("weekly", "5h"),  # every plan has the weekly one
     "antigravity": ("gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly"),
     "opencode": ("5h", "weekly"),
     "muse": ("5h", "weekly"),
@@ -656,6 +660,9 @@ MIX_KEYS = (
 def display_model(model_key: str) -> str:
     if model_key in MODEL_NAMES:
         return MODEL_NAMES[model_key]
+    base, served = split_served(model_key)
+    if served:
+        return " ".join([display_model(base), *(_SERVED_NAMES[how] for how in served)])
     if model_key.startswith("cursor:"):
         return "Cursor " + model_key.split(":", 1)[1].replace("-", " ").title()
     if model_key.startswith("opencode:"):
@@ -753,7 +760,7 @@ class TrackedParts:
     tokens: int = 0
     records: int = 0
     valued_records: int = 0
-    session_ids: set[str] = field(default_factory=set)
+    session_ids: set[str] | tuple[str, ...] = field(default_factory=set)
     # model_key -> rows lacking a price or enough telemetry to value. Non-empty implies
     # complete is False; surfaced so the UI can name what is missing instead
     # of hiding the known total.
@@ -1170,6 +1177,19 @@ def _shared_candidate(event):
     return bool(event.get("organization_scope")) or event.get("source") in _CURSOR_EVENT_SOURCE_SET
 
 
+def _has_shared_candidates(connection, start: datetime, end: datetime) -> bool:
+    """Whether the range holds a row that ``_shared_candidate`` accepts, for any tool or computer."""
+    sources = sorted(_CURSOR_EVENT_SOURCE_SET)
+    return any(
+        connection.execute(
+            f"SELECT EXISTS(SELECT 1 FROM {table} WHERE occurred_epoch_us >= ? AND occurred_epoch_us < ? "
+            f"AND (organization_scope <> '' OR source IN ({','.join('?' for _ in sources)})))",
+            (epoch_micros(start), epoch_micros(end), *sources),
+        ).fetchone()[0]
+        for table in ("usage_events", "unpriced_usage_events")
+    )
+
+
 def _epoch_params(start: datetime, end: datetime, tool: str) -> list[object]:
     params: list[object] = [epoch_micros(start), epoch_micros(end)]
     if tool != "all":
@@ -1212,7 +1232,8 @@ def _coverage_inventory(connection, observations=None) -> list[dict]:
     ]
     observed: dict[tuple[str, str], dict] = {}
     for row in observed_rows:
-        model_key = reporting_model_key(row["model_key"])
+        # A request at another speed or location is still a request to the same model.
+        model_key = split_served(reporting_model_key(row["model_key"]))[0]
         identity = (row["tool_key"], model_key)
         current = observed.get(identity)
         if current is None:
@@ -1518,7 +1539,10 @@ def _try_price_event(pricing: PricingEngine, event: dict) -> Decimal | None:
 
 _ENRICH_CACHE: OrderedDict[tuple[tuple, str], dict] = OrderedDict()
 _ENRICH_CACHE_LOCK = threading.Lock()
-_ENRICH_CACHE_MAX = 16384
+# Valuing a reply again takes about 10 microseconds. Keeping one takes about 3 KB, so only enough
+# are kept for the unfinished hour that every refresh reads again.
+_ENRICH_CACHE_MAX = 2048
+_ENRICH_CACHE_BATCH = 1024
 
 
 def _clear_enrich_cache() -> None:
@@ -1575,7 +1599,7 @@ def _enrich(events: list[dict], pricing: PricingEngine, _authority=None, *, _cac
     """
     del _authority  # retained in the signature for caller compatibility
     pricing = _snapshot_pricing(pricing)
-    if _cache and len(events) <= 4096:
+    if _cache and len(events) <= _ENRICH_CACHE_BATCH:
         digest = pricing_digest(pricing)
         return [_enrich_one(tuple(event.items()), pricing, digest) for event in events]
     output = []
@@ -1685,6 +1709,8 @@ def _tracked_from_loaded(
 
 
 _SETTLED_WINDOW_MAX = timedelta(hours=48)
+# Short ranges that are added up from hourly groups. The shorter ones read their few replies directly.
+_HOURLY_WINDOWS = frozenset({"3h", "6h", "12h", "1d"})
 _REPORT_DB: ContextVar[sqlite3.Connection | None] = ContextVar("usage_report_snapshot", default=None)
 
 
@@ -1756,6 +1782,10 @@ def _enriched_usage_in_snapshot(connection, pricing: PricingEngine, start: datet
     identity = _connection_identity(connection)
     if not identity or not has_usage_cache_revisions(connection):
         return _load_enriched(connection, pricing, start, end, tool, machine)
+    # Asked before any hour is loaded. Those rows are reconciled over the whole range, so the hours
+    # would be read and then thrown away on every refresh.
+    if _has_shared_candidates(connection, start, end):
+        return _load_enriched(connection, pricing, start, end, tool, machine)
     revisions = dict(usage_cache_revision(connection, first, last))
     base_key = (identity, pricing_digest(pricing))
 
@@ -1776,11 +1806,6 @@ def _enriched_usage_in_snapshot(connection, pricing: PricingEngine, start: datet
         *(hour(first + timedelta(hours=index)) for index in range(hours)),
         _load_enriched(connection, pricing, last, end, tool, machine),
     ]
-    # Checked before filtering: a kept hour is loaded for every tool and machine, so its own
-    # reconciliation could differ from a filtered read's.
-    if any(_shared_candidate(row)
-           for part in parts for rows in part for row in rows):
-        return _load_enriched(connection, pricing, start, end, tool, machine)
     return ([event for part in parts for event in part[0] if keep(event)],
             [event for part in parts for event in part[1] if keep(event)])
 
@@ -1936,6 +1961,11 @@ def _group_slice(connection, pricing, start, end, machine, zone, sessions):
                     group.add(event, zone)
     except _SharedIdentity:
         return None
+    for groups in tables:
+        for group in groups.values():
+            # A finished group is only read, and there are thousands of them. A set takes
+            # several times the room of a tuple with the same names.
+            group.parts.session_ids = tuple(group.parts.session_ids)
     return tables
 
 
@@ -2042,13 +2072,23 @@ def _tracked_value(
     cap_date: date | None = None,
     machine: str = "all",
 ) -> TrackedParts:
-    enriched, enriched_unpriced = _enriched_usage(connection, pricing, start, end, tool, machine)
     subscriptions, by_tool = _subscription_cost(
         connection, start, end, timezone, cap_date=cap_date
     )
     if tool != "all":
         subscription_tool = _subscription_tool_key(tool)
         subscriptions = by_tool.get(subscription_tool, Decimal(0))
+    # The hourly groups the summary keeps already hold these totals. Loading the replies
+    # themselves kept a day of them in memory only to add up a few numbers.
+    slices = _usage_slices(connection, pricing, start, end, machine, ZoneInfo(timezone), day=True)
+    if slices is not None:
+        parts = TrackedParts(subscriptions=subscriptions)
+        for _begin, groups in slices:
+            for (_model, group_tool), group in groups.items():
+                if tool in ("all", group_tool):
+                    _combine_parts(parts, group.parts)
+        return parts
+    enriched, enriched_unpriced = _enriched_usage(connection, pricing, start, end, tool, machine)
     return _tracked_from_loaded(
         enriched=enriched,
         subscriptions=subscriptions,
@@ -2501,6 +2541,7 @@ def _capacity_limit_rank(provider_key: str, limit_key: str) -> int:
     order = CAPACITY_LIMIT_ORDER.get(provider_key) or (
         CAPACITY_LIMIT_ORDER["claude-code"] if provider_key.startswith("claude-code-")
         else CAPACITY_LIMIT_ORDER["opencode-go"] if provider_key.startswith("opencode-go-")
+        else CAPACITY_LIMIT_ORDER["codex"] if provider_key.startswith("codex-")
         else ()
     )
     try:
@@ -2585,6 +2626,28 @@ def _compute_providers_in_use(connection, now: datetime) -> set[str]:
     return keys
 
 
+def _name_plans(cards: list[dict], connection, now: datetime) -> None:
+    """Name each card's plan: the one recorded for the tool, else the one its own quota reading named.
+
+    Without either the card names none. Two recorded plans for one tool name neither, because
+    nothing says which of them this card is.
+    """
+    from spend_app.plan_service import effective_terms
+    from spend_app.setup_checks import reported_plan
+
+    unnamed = [card for card in cards if not card.get("plan") and not card.get("isPayg")]
+    if not unnamed:
+        return
+    today = now.date().isoformat()
+    recorded: dict[str, set[str]] = defaultdict(set)
+    for term in effective_terms(connection):
+        if term["start_date"] <= today and (not term["end_date"] or str(term["end_date"]) >= today):
+            recorded[_subscription_tool_key(str(term["tool_key"]))].add(str(term["name"]))
+    for card in unnamed:
+        names = recorded.get(card["providerKey"], set())
+        card["plan"] = next(iter(names)) if len(names) == 1 else reported_plan(card["providerKey"])
+
+
 def _capacity_from_rows(
     rows: list[dict],
     *,
@@ -2637,7 +2700,10 @@ def _capacity_from_rows(
         latest[key] = chosen
     grouped: dict[str, list[dict]] = defaultdict(list)
     payg: dict[str, bool] = {}
-    for (provider_key, _limit_key), row in latest.items():
+    no_such_limit = {lane for lane, row in latest.items() if without_limit(row)}
+    for (provider_key, limit_key), row in latest.items():
+        if (provider_key, limit_key) in no_such_limit:
+            continue
         mtd = month_to_date.get(provider_key)
         public = _quota_row(row, now, month_to_date=mtd, tool_active=provider_key in (active or ()))
         public["order"] = _capacity_limit_rank(provider_key, public["limitKey"])
@@ -2651,7 +2717,7 @@ def _capacity_from_rows(
         required = REQUIRED_LIMITS.get(provider_key, ())
         have = {row["limitKey"] for row in grouped[provider_key]}
         for limit_key, label in required:
-            if limit_key not in have:
+            if limit_key not in have and (provider_key, limit_key) not in no_such_limit:
                 public = _unavailable_limit_row(provider_key, limit_key, label)
                 public["order"] = _capacity_limit_rank(provider_key, limit_key)
                 public["isPrimary"] = public["order"] == 0
@@ -3636,7 +3702,7 @@ def aggregate_summary(
         today_start = datetime.combine(local_now.date(), time.min, zone).astimezone(UTC)
         slices = _usage_slices(
             connection, pricing, window.start, window.end, machine, zone, cuts=[*bucket_starts, today_start],
-            day=window.key == "1d",
+            day=window.key in _HOURLY_WINDOWS,
         )
         enriched, enriched_unpriced = (
             _enriched_usage(connection, pricing, window.start, window.end, tool, machine)
@@ -3817,6 +3883,7 @@ def aggregate_summary(
         active_tools = active_provider_keys(connection, now)
         capacity = _capacity_from_rows(quota_rows, now=now, month_to_date=month_usage,
                                        in_use=providers_in_use(connection, now), active=active_tools)
+        _name_plans(capacity, connection, now)
         _attach_observed_grok_routes(capacity, connection)
         apply_forecasts(
             capacity,
@@ -4214,7 +4281,7 @@ def _entity_measurements(connection, pricing, window, machine, zone, buckets, se
     detail = _DetailSlice()
     slices = _usage_slices(
         connection, pricing, window.start, window.end, machine, zone,
-        cuts=[*starts, month_start], detail=selection, day=window.key == "1d",
+        cuts=[*starts, month_start], detail=selection, day=window.key in _HOURLY_WINDOWS,
     )
     if slices is not None:
         month = defaultdict(Decimal) if window.start <= month_start else None
@@ -4323,6 +4390,7 @@ def aggregate_entity(
                 entity_tool or "": entity_month_usage.get(entity_tool or "", Decimal(0))
             },
         )
+        _name_plans(capacity, connection, now)
         provider_key = entity_tool or key
         provider_card = next((card for card in capacity if card["providerKey"] == provider_key), None)
         if provider_card is None:

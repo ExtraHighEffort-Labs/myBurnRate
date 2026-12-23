@@ -185,7 +185,7 @@ def test_tray_menu_items_and_handlers():
     from spend_app import native_tray
 
     source = inspect.getsource(native_tray.TrayController.create)
-    assert '"Open BURNRATE"' in source and '"Show tab"' in source
+    assert '"Open myBurnRate"' in source and '"Show tab"' in source
 
 
 def test_closing_the_tab_parks_in_the_tray_or_quits():
@@ -476,7 +476,7 @@ def test_run_webview_creates_the_hidden_always_on_top_tab(monkeypatch, tmp_path)
     fake = install_fake_webview(monkeypatch, tmp_path)
     assert ww.run_webview(DemoClient(), demo=True, smoke_test=True) == 0
     main, tab = fake.windows
-    assert main.title.startswith("BURNRATE") and tab.title == "BURNRATE tab"
+    assert main.title == "myBurnRate · Sample data" and tab.title == "myBurnRate tab"
     assert tab.kwargs["hidden"] is True and tab.kwargs["on_top"] is True
     assert tab.kwargs["frameless"] is True and tab.kwargs["resizable"] is False
     assert tab.kwargs["height"] == tab_window.TAB_HEIGHT
