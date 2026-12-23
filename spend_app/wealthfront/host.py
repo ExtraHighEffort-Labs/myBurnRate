@@ -96,6 +96,43 @@ def _win32_kernel32():
     return kernel32
 
 
+#: The sample window's own title, so nobody takes its numbers for theirs.
+SAMPLE_WINDOW_TITLE = "BURNRATE · Sample data"
+
+
+def sample_window_command() -> list[str]:
+    """How this build starts itself with sample data (``--demo`` reads and saves nothing)."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--demo"]
+    python = Path(sys.executable)
+    windowless = python.with_name("pythonw.exe") if sys.platform == "win32" else python
+    return [
+        str(windowless if windowless.is_file() else python),
+        "-I",
+        "-m",
+        "spend_app",
+        "desktop",
+        "--demo",
+    ]
+
+
+def focus_sample_window() -> bool:
+    """Bring an open sample data window forward."""
+    if sys.platform != "win32":
+        return False
+    try:
+        user32 = _win32_user32()
+        hwnd = user32.FindWindowW(None, SAMPLE_WINDOW_TITLE)
+        if not hwnd:
+            return False
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        user32.SetForegroundWindow(hwnd)
+        return True
+    except (OSError, AttributeError):
+        return False
+
+
 def _focus_existing_window(title: str) -> bool:
     """Bring a running BURNRATE window forward, un-hiding it from the tray.
 
@@ -989,7 +1026,7 @@ def run_webview(
     html = _wf_attr("load_ui_html", load_ui_html)(
         bridge.theme, glass=_wf_attr("glass_for_first_paint", glass_for_first_paint)(bridge)
     )
-    title = "BURNRATE" + (" · Sample data" if demo else "")
+    title = SAMPLE_WINDOW_TITLE if demo else "BURNRATE"
     window = webview.create_window(
         title,
         html=html,

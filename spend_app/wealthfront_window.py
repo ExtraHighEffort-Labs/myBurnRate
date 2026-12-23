@@ -202,6 +202,9 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         self._service_alerts: tuple[float, bool] | None = None
         self._notification_lock = threading.Lock()
         self._consent_lock = threading.Lock()
+        self._cloud_used = False
+        self._sample_lock = threading.Lock()
+        self._sample_process = None  # the open sample data window, if any
         self._suggested_plan_requests: dict[tuple, dict] = {}
         self._last_update_info: dict | None = None
         self._health_cache: tuple[float, dict | None] | None = None
@@ -732,7 +735,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             LOGGER.debug("Onboarding data failed", exc_info=True)
             return {
                 "ok": False,
-                "error": "Could not read connections.",
+                "error": "The background service did not answer.",
                 "tools": [],
                 "apiSources": [],
                 "hubConnected": False,

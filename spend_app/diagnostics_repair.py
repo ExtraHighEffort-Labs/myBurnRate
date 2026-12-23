@@ -22,7 +22,7 @@ from pathlib import Path
 
 import yaml
 
-from spend_app import __version__, db, pricing_audit, pricing_refresh
+from spend_app import __version__, db, pricing_audit, pricing_refresh, recovery_notice
 from spend_app.config import default_logs_path
 from spend_app.connection_paths import is_name_surrogate
 from spend_app.local_access import protect_file
@@ -309,7 +309,7 @@ def _check_database(
                 "id": "database",
                 "name": "Local database",
                 "status": "fail",
-                "detail": "Database integrity check could not complete.",
+                "detail": "The usage database could not be checked. Try again in a minute.",
             },
             db_size,
             None,
@@ -322,24 +322,19 @@ def _check_database(
                 "id": "database",
                 "name": "Local database",
                 "status": "fail",
-                "detail": "Database integrity check failed.",
+                "detail": "The usage database is damaged. Restart the service to repair it.",
             },
             db_size,
             last_recovery,
             False,
         )
 
-    detail = f"Integrity OK ({_fmt_bytes(db_size)})."
-    if last_recovery is not None:
-        action = str(last_recovery.get("action") or "recovered")
-        when = str(last_recovery.get("at") or "unknown time")
-        detail = f"Integrity OK ({_fmt_bytes(db_size)}); last recovery {action} at {when}."
     return (
         {
             "id": "database",
             "name": "Local database",
             "status": "ok",
-            "detail": detail,
+            "detail": recovery_notice.health_detail(last_recovery, _fmt_bytes(db_size)),
         },
         db_size,
         last_recovery,

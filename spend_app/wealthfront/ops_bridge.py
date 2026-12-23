@@ -5,7 +5,9 @@ from __future__ import annotations
 import base64
 import logging
 import math
+import os
 import re
+import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -57,6 +59,21 @@ def _is_local_only_machines(machines: list | None) -> bool:
         if isinstance(item, dict)
     ]
     return not ids or all(mid == "local" for mid in ids)
+
+
+def _open_folder(folder: Path) -> None:
+    """Show ``folder`` in the system's file manager."""
+    if sys.platform == "win32":
+        os.startfile(str(folder))  # noqa: S606 -- a folder this app made, never page input
+        return
+    opener = "open" if sys.platform == "darwin" else "xdg-open"
+    subprocess.Popen(
+        [opener, str(folder)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
 
 
 class _OpsBridgeMixin:
@@ -217,6 +234,92 @@ class _OpsBridgeMixin:
                 "setup": self._client.request("/api/setup/defer", {}).get("setup") or {},
             }
         )
+
+    # -- first run and recovery -------------------------------------------
+
+    def open_sample_data(self) -> dict:
+        """Open a second window with sample data. It never touches the real database."""
+        if self._demo:
+            return {"ok": False, "error": "This window already shows sample data."}
+        from spend_app.platform_paths import NO_WINDOW
+        from spend_app.wealthfront.host import focus_sample_window, sample_window_command
+
+        failed = {"ok": False, "error": "Could not open the sample data window. Try again."}
+        with self._sample_lock:
+            running = self._sample_process
+            if running is not None and running.poll() is None:
+                focus_sample_window()
+                return {"ok": True, "alreadyOpen": True}
+            try:
+                process = subprocess.Popen(
+                    sample_window_command(),
+                    cwd=str(Path(__file__).resolve().parents[2]),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=NO_WINDOW,
+                    start_new_session=sys.platform != "win32",
+                )
+            except (OSError, ValueError):
+                LOGGER.warning("Sample data window did not start", exc_info=True)
+                return failed
+            self._sample_process = process
+        try:
+            exit_code = process.wait(timeout=1.0)
+        except subprocess.TimeoutExpired:
+            return {"ok": True, "alreadyOpen": False}
+        LOGGER.warning("Sample data window closed right away (exit code %s)", exit_code)
+        return failed
+
+    def open_logs_folder(self) -> dict:
+        if self._demo:
+            return {"ok": False, "error": "Sample data keeps no logs."}
+        from spend_app.config import default_logs_path
+
+        settings = getattr(self._client, "settings", None)
+        folder = Path(getattr(settings, "logs_path", None) or default_logs_path())
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            _open_folder(folder)
+        except (OSError, AttributeError):
+            LOGGER.debug("Logs folder did not open", exc_info=True)
+            return {"ok": False, "error": f"Could not open the logs folder. It is here: {folder}"}
+        return {"ok": True}
+
+    def get_recovery_notice(self) -> dict:
+        """The unread notice about a damaged database that was replaced, if there is one."""
+        path = None if self._demo else self._db_path()
+        if path is None:
+            return {"ok": True, "notice": None}
+        from spend_app import recovery_notice
+
+        dismissed = self._prefs.read().get(recovery_notice.DISMISSED_KEY)
+        return {"ok": True, "notice": recovery_notice.build_notice(path, dismissed=dismissed)}
+
+    def dismiss_recovery_notice(self, notice_id: str = "") -> dict:
+        from spend_app import recovery_notice
+
+        clean = str(notice_id or "").strip()[:64]
+        if not clean:
+            return {"ok": False, "error": "Nothing to dismiss."}
+        if not self._prefs.update({recovery_notice.DISMISSED_KEY: clean}):
+            return {"ok": False, "error": "Could not save this choice."}
+        return {"ok": True}
+
+    def show_recovery_file(self) -> dict:
+        """Show the damaged database that recovery kept."""
+        from spend_app import recovery_notice
+
+        path = None if self._demo else self._db_path()
+        receipt = recovery_notice.read_receipt(path) if path else None
+        folder = recovery_notice.kept_folder(path, receipt) if receipt else None
+        if folder is None:
+            return {"ok": False, "error": "The damaged file is not there any more."}
+        try:
+            _open_folder(folder)
+        except (OSError, AttributeError):
+            return {"ok": False, "error": f"Could not open the folder. It is here: {folder}"}
+        return {"ok": True}
 
     def get_notification_settings(self) -> dict:
         if self._demo:
