@@ -232,6 +232,13 @@ def open_from_start_menu() -> None:
     os.startfile(START / "myBurnRate.lnk")
 
 
+def plan_checks() -> dict:
+    """What the settings file says about the checks that use another tool's sign-in or command."""
+    lines = (DATA / ".env").read_text(encoding="utf-8").splitlines() if (DATA / ".env").is_file() else []
+    values = dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("#"))
+    return {name: values.get(name) for name in ("BURNRATE_PLAN_CHECKS", "BURNRATE_ENABLE_ZAI_QUOTA")}
+
+
 def uninstall_quietly() -> None:
     subprocess.run([str(PROGRAM / "uninstall.exe"), "/S"], timeout=60, check=False)
     until(lambda: not PROGRAM.exists() and registered_version() is None, 60)
@@ -420,14 +427,19 @@ def main() -> int:
         # 0.6.42 and older skip Codex work from VS Code.
         ok, detail = usage_is(calls - history["vscode"][0], dollars - history["vscode"][1])
         check("the old version counts the history", ok, detail)
-        quiet_api("/api/setup/consent", {"switches": {"zai": False}})
+        turned_off = until(lambda: quiet_api("/api/setup/consent", {"switches": {"zai": False}}), 20, 1)
+        check("the old version turns a plan check off", turned_off and plan_checks()["BURNRATE_ENABLE_ZAI_QUOTA"] == "0", plan_checks())
         before = service_pid()
         silent(new, "/UPDATE")
         check("the update starts the app again", until(lambda: (service_pid() or before) != before, 90), (before, service_pid()))
+        kept = until(lambda: plan_checks() if plan_checks()["BURNRATE_PLAN_CHECKS"] else None, 30) or plan_checks()
+        check("the update keeps the plan checks that were on, and the one that was off",
+              kept == {"BURNRATE_PLAN_CHECKS": "on", "BURNRATE_ENABLE_ZAI_QUOTA": "0"}, kept)
     else:
         by_hand(new)
         installed_files(version_of(new))
         check("the app starts from the installer", until(service_pid, 90), visible_titles())
+        check("a new installation asks before the plan checks", plan_checks()["BURNRATE_PLAN_CHECKS"] == "ask", plan_checks())
     opened = window("myBurnRate", 40)
     check("a myBurnRate window is open", opened, visible_titles())
     if opened:

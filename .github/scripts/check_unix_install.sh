@@ -31,6 +31,7 @@ expected=$("$python" "$here/made_up_history.py"); echo "      by hand: $expected
 burnrate desktop > window.log 2>&1 & app=$!
 "$python" "$here/made_up_history.py" --check "$expected"; check "every call is counted, to the cent" $?
 sleep 4; kill -0 $app 2>/dev/null; check "the window stays open" $? "$(tail -1 window.log)"; shot 2-app
+grep -qx "BURNRATE_PLAN_CHECKS=ask" "$data/.env"; check "a new installation asks before the plan checks" $? "$(grep PLAN_CHECKS "$data/.env" 2>&1)"
 modes=$("$python" - "$data" <<'P'
 import os, sys
 root = sys.argv[1]; print(oct(os.stat(root).st_mode & 0o777), oct(os.stat(root + "/spend.db").st_mode & 0o777))

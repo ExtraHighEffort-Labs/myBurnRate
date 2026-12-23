@@ -11,6 +11,7 @@ name: Install check
       - "spend_app/config.py"
       - "spend_app/native_*.py"
       - "spend_app/service.py"
+      - "spend_app/setup_checks.py"
       - "spend_app/webview2_runtime.py"
       - ".github/scripts/check_*_install.*"
       - ".github/scripts/made_up_history.py"
@@ -21,8 +22,6 @@ name: Install check
       update_from:
         description: Released versions that should update themselves to the latest release
         default: '["v0.6.41", "v0.6.42"]'
-  push:
-    branches: ["launch/install-check"]
 
 concurrency:
   group: install-check-${{ github.ref }}
