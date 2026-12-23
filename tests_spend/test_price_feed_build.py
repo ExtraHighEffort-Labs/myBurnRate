@@ -100,6 +100,49 @@ def test_openai_long_context_and_missing_cached_price() -> None:
     assert not any("embedding" in model for model in models)
 
 
+FAST = """
+### Fast mode pricing
+
+| Model | Input | Output |
+| :---- | :---- | :---- |
+| Claude Opus 5.5 | {fast} / MTok | $40 / MTok |
+
+For Claude 4.6 and later models, specifying US-only inference with the `inference_geo` parameter incurs a 1.1x multiplier on all token pricing categories.
+"""
+
+
+def test_anthropic_fast_mode_and_us_only_become_multipliers() -> None:
+    models = {m.model: m.rates for m in sources.anthropic(anthropic_page(extra=FAST.format(fast="$8")), NOW).models}
+    assert (models["claude-opus-5-5"]["fast_multiplier"], models["claude-opus-5-5"]["us_multiplier"]) == (2, Decimal("1.1"))
+    assert "fast_multiplier" not in models["claude-haiku-5-5"]
+    assert "us_multiplier" not in models["claude-opus-4-1"]
+    uneven = sources.anthropic(anthropic_page(extra=FAST.format(fast="$9")), NOW)
+    assert "claude-opus-5-5" in uneven.problems  # one multiplier cannot say this
+
+
+def test_openai_speeds_become_multipliers() -> None:
+    long = "Model | Short context input | Short context output | Short context cached input | Short context 30m write | " \
+           "Short context 12h write | Long context input | Long context output | Long context cached input | " \
+           "Long context 30m write | Long context 12h write"
+
+    def table(*rows: str) -> str:
+        return f"\n\n| {long} |\n{'| --- ' * 11}|\n" + "\n".join(rows) + "\n\n"
+
+    filler = [f"| gpt-x{n} | $2.00 | $10.00 | $0.25 | $2.50 | $5.00 | $4.00 | $15.00 | $0.50 | $5.00 | $10.00 |" for n in range(10)]
+    text = ("<272K\n### Standard pricing data" + table(*filler)
+            + "### Fast pricing data" + table("| gpt-x1 | $4.00 | $20.00 | $0.50 | $5.00 | $10.00 | $8.00 | $30.00 | $1.00 | $10.00 | $20.00 |",
+                                              "| gpt-x2 | $5.00 | $25.00 | $0.625 | - | - | - | - | - | - | - |",
+                                              "| gpt-x3 | $4.00 | $30.00 | $0.50 | - | - | - | - | - | - | - |")
+            + "### Ultrafast pricing data" + table("| gpt-x1 | $12.00 | $60.00 | $1.50 | $15.00 | $30.00 | $24.00 | $90.00 | $3.00 | $30.00 | $60.00 |")
+            + "#### Flex" + table("| gpt-x1 | $1.00 | $5.00 | $0.13 | $1.25 | $2.50 | $2.00 | $7.50 | $0.25 | $2.50 | $5.00 |"))
+    page = sources.openai(text, NOW)
+    models = {m.model: {k: v for k, v in m.rates.items() if k.startswith(("fast", "ultrafast", "flex"))} for m in page.models}
+    assert models["gpt-x0"] == {}
+    assert models["gpt-x1"] == {"fast_multiplier": 2, "fast_long_context": True, "ultrafast_multiplier": 6, "flex_multiplier": Decimal("0.5")}
+    assert models["gpt-x2"] == {"fast_multiplier": Decimal("2.5"), "fast_long_context": False}
+    assert "gpt-x3" in page.problems  # input at 2x and output at 3x
+
+
 def test_google_dated_and_tiered_cells() -> None:
     def section(name, price, output, cached):
         return (f"## {name} {{#{name}}}\n\n*[`{name}`](/docs/models/{name})*\n\nStandard\n\n<table><tr><th>Input price</th><th>n/a</th><th>{price}</th></tr>"
@@ -224,6 +267,20 @@ def test_a_large_move_waits_for_a_person() -> None:
     built, state, review = run(cards(), state, anthropic_page("$0.4"), now=LATER)
     assert built["automatic"] == []
     assert "`claude-opus-5-5` was not changed" in review
+
+
+def test_a_published_speed_reaches_the_cards_and_a_wild_one_does_not() -> None:
+    page = anthropic_page(extra=OPUS_6 + FAST.format(fast="$8"))
+    built, state, _ = run(cards(), {}, page)
+    assert engine(built).resolve("claude-opus-6-us", LATER).output_per_mtok == Decimal("16.5")
+    built, state, review = run(cards(), state, page, LATER)
+    fast = engine(built).resolve("claude-opus-5-5-fast", LATER)
+    assert (fast.input_per_mtok, fast.output_per_mtok, review) == (8, 40, "")
+    dear = page.replace("$8 / MTok | $40", "$48 / MTok | $240")
+    for now in (LATER + timedelta(minutes=15), LATER + timedelta(minutes=30)):
+        built, state, review = run(cards(), state, dear, now)
+    assert engine(built).resolve("claude-opus-5-5-fast", now).input_per_mtok == 8
+    assert "`claude-opus-5-5` was not changed: fast_multiplier is 12" in review
 
 
 def test_a_persons_card_replaces_the_automatic_one() -> None:

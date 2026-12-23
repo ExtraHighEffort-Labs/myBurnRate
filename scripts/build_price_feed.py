@@ -49,7 +49,7 @@ from price_sources import (  # noqa: E402
     card_names,
     expand,
 )
-from spend_app.pricing import PricingEngine  # noqa: E402
+from spend_app.pricing import SERVED_AS, PricingEngine  # noqa: E402
 
 SCHEMA = 1
 MAX_MOVE = Decimal(3)
@@ -63,6 +63,7 @@ OPENROUTER_MIN_MOVE = Decimal("0.02")
 OPENROUTER_MIN_AGE = timedelta(days=7)
 OPENROUTER_HOLD = timedelta(hours=24)
 PEAK = ("peak_hours_utc", "peak_weekdays", "peak_multiplier")
+SERVED = (*SERVED_AS.values(), "fast_long_context")
 MAX_PAGE_BYTES = 12 * 1024 * 1024
 
 
@@ -198,7 +199,7 @@ class Catalog:
 
 
 _DEFAULTS = {"long_context_threshold": None, "long_context_inclusive": False, "long_context_includes_cache_writes": False,
-             "long_input_multiplier": 1, "long_output_multiplier": 1, "context_tiers": None}
+             "long_input_multiplier": 1, "long_output_multiplier": 1, "context_tiers": None, "fast_long_context": True}
 # How a prompt at the edge of a tier is counted. A card settles that once; it is not a price.
 _EDGES = {"long_context_inclusive", "long_context_includes_cache_writes"}
 
@@ -212,7 +213,7 @@ def _same(name: str, listed: object, card: object) -> bool:
         return list(map(str, listed or [])) == list(map(str, card or []))
     if name == "context_tiers":
         return _tiers(listed) == _tiers(card)
-    if name == "long_context_threshold" or listed is None or card is None:
+    if name in {"long_context_threshold", "fast_long_context"} or listed is None or card is None:
         return listed == card
     return Decimal(str(listed)) == Decimal(str(card))
 
@@ -253,6 +254,10 @@ def suspicious(rates: dict, before: dict | None, listed: Listed) -> str | None:
     for name in ("cache_write_per_mtok", "cache_write_1h_per_mtok"):
         if value.get(name, Decimal(0)) > entry * 3:
             return "a cache write costs more than three times its input"
+    for name in SERVED_AS.values():
+        multiplier, old = (Decimal(str((card or {}).get(name) or 0)) for card in (rates, before))
+        if multiplier and not Decimal("0.1") <= multiplier <= 10 or old and not 1 / MAX_MOVE <= multiplier / old <= MAX_MOVE:
+            return f"{name} is {plain(multiplier)}" + (f", up from {plain(old)}" if old and multiplier > old else "")
     for name in ("input_per_mtok", "output_per_mtok"):
         old = Decimal(str(before[name])) if before else Decimal(0)
         if old and not 1 / MAX_MOVE <= value[name] / old <= MAX_MOVE:
@@ -281,10 +286,12 @@ def _suspicious_tiers(tiers: list[dict], before: list[dict], shorter: dict) -> s
 def new_row(source: Source, key: str, listed: Listed, start: datetime, now: datetime) -> dict:
     rates = {"cached_input_per_mtok": listed.rates["input_per_mtok"], "cache_write_per_mtok": 0} | listed.rates
     row = {"model_key": key, "aliases": [name for name in card_names(source, listed.model) if name != key]}
-    row |= {name: plain(rates[name]) for name in (*RATES, *TIER, *PEAK) if name in rates}
+    row |= {name: plain(rates[name]) for name in (*RATES, *TIER, *PEAK, *SERVED) if name in rates}
     for name in _EDGES:
         if not row.get(name):
             row.pop(name, None)
+    if row.get("fast_long_context"):
+        del row["fast_long_context"]
     return row | {"effective_from": stamp(start), "source_url": source.card_url.format(model=listed.model),
                   "observed_at": stamp(now)}
 
@@ -530,7 +537,7 @@ def meaningful(feed: dict, state: dict) -> str:
 # -- folding automatic rows into the packaged cards --------------------------------------
 
 
-_ORDER = ("model_key", "aliases", *RATES, *TIER, *PEAK, "effective_from", "effective_to", "source_url")
+_ORDER = ("model_key", "aliases", *RATES, *SERVED, *TIER, *PEAK, "effective_from", "effective_to", "source_url")
 
 
 def _yaml_row(row: dict) -> str:

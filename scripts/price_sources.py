@@ -98,6 +98,18 @@ def context_tiers(short: dict, longer: list[tuple[int, dict]]) -> dict:
     return {"context_tiers": tiers}
 
 
+def served(standard: dict, listed: dict) -> Decimal | None:
+    """What a speed costs against the Standard price, when one multiplier fits all it lists.
+
+    A listed price can be rounded to the cent ($0.13 for half of $0.25).
+    """
+    ratio = round(listed["input_per_mtok"] / standard["input_per_mtok"], 9)
+    if all(abs(value - standard[name] * ratio) <= Decimal("0.005") for name, value in listed.items()
+           if standard.get(name)) and round(listed["output_per_mtok"] / standard["output_per_mtok"], 9) == ratio:
+        return ratio
+    return None
+
+
 def _rates(**values: Decimal | None) -> dict:
     return {f"{name}_per_mtok": value for name, value in values.items() if value is not None}
 
@@ -172,6 +184,26 @@ def anthropic(text: str, now: datetime) -> Page:
             raise PageChanged(f"unexpected model row {cells[0][:60]!r}")
         model = f"claude-{name[1].lower()}-{name[2].replace('.', '-')}"
         grouped.setdefault(model, []).append((cells[0], cells))
+    fast = {}
+    for header, table in markdown_tables(text[text.find("### Fast mode pricing"):]):
+        if header == ["Model", "Input", "Output"]:
+            for cells in table:
+                for name in re.findall(r"Claude ([A-Za-z]+) ([0-9]+(?:\.[0-9]+)?)", cells[0]):
+                    fast[f"claude-{name[0].lower()}-{name[1].replace('.', '-')}"] = cells
+        break
+    local = re.search(r"For Claude ([0-9.]+) and later models, specifying US-only inference .{0,120}? incurs a ([0-9.]+)x multiplier "
+                      r"on all token pricing categories", text)
+
+    def extras(model, rates):
+        """Fast mode and US-only inference, both multipliers on every token class."""
+        if model in fast:
+            multiplier = served(rates, _rates(input=price(fast[model][1]), output=price(fast[model][2])))
+            if multiplier is None:
+                raise Unsupported("Fast mode does not move input and output alike")
+            rates["fast_multiplier"] = multiplier
+        if local and Decimal(".".join(model.split("-")[2:])) >= Decimal(local[1]):
+            rates["us_multiplier"] = Decimal(local[2])
+        return rates
 
     def read(entries):
         def one(cells):
@@ -190,7 +222,7 @@ def anthropic(text: str, now: datetime) -> Page:
         return base | tier(base, one(long[1]), threshold=int(limit[1].replace(",", "")), inclusive=False) | {
             "long_context_includes_cache_writes": True}
 
-    return _collect(Page(), ((model, lambda e=entries: read(e)) for model, entries in grouped.items()))
+    return _collect(Page(), ((model, lambda m=model, e=entries: extras(m, read(e))) for model, entries in grouped.items()))
 
 
 def openai(text: str, now: datetime) -> Page:
@@ -206,6 +238,36 @@ def openai(text: str, now: datetime) -> Page:
         # full) and no cache-write charge.
         return {"cached_input_per_mtok": rates["input_per_mtok"], "cache_write_per_mtok": Decimal(0)} | rates
 
+    speeds: dict[str, dict[str, tuple[dict, dict]]] = {}
+    for name, heading in (("fast", "### Fast pricing data"), ("ultrafast", "### Ultrafast pricing data"), ("flex", "#### Flex")):
+        section = text[text.find(heading) + len(heading):] if heading in text else ""
+        for header, table in markdown_tables(re.split(r"(?m)^#{2,4} ", section)[0]):
+            for cells in table:
+                if header[:3] == ["Model", "Short context input", "Short context output"] and len(cells) == 11:
+                    listed = _rates(input=price(cells[1]), output=price(cells[2]), cached_input=price(cells[3]), cache_write=price(cells[4]))
+                    long = _rates(input=price(cells[6]), output=price(cells[7]))
+                elif header == ["Model", "Input", "Output", "Cached input"]:
+                    listed, long = _rates(input=price(cells[1]), output=price(cells[2]), cached_input=price(cells[3])), {}
+                else:
+                    continue  # the Cyber and ChatGPT models, which have no Standard price
+                if {"input_per_mtok", "output_per_mtok"} <= set(listed):
+                    speeds.setdefault(cells[0].split(" ")[0], {})[name] = listed, long
+
+    def with_speeds(model, rates):
+        for name, (listed, long) in speeds.get(model, {}).items():
+            multiplier = served(rates, listed)
+            if multiplier is None or long and any(
+                long[f"{side}_per_mtok"] != listed[f"{side}_per_mtok"] * rates.get(f"long_{side}_multiplier", 1) for side in ("input", "output")
+            ):
+                raise Unsupported(f"{name} does not move every price alike")
+            if "long_context_threshold" in rates:
+                if name == "fast":
+                    rates["fast_long_context"] = bool(long)
+                elif not long:
+                    continue  # a card has no field for it
+            rates[f"{name}_multiplier"] = multiplier
+        return rates
+
     rows: list[tuple[str, Callable[[], dict]]] = []
     for header, table in markdown_tables(text[start:end]):
         if header[:2] == ["Model", "Short context input"] and len(header) == 11:
@@ -218,7 +280,7 @@ def openai(text: str, now: datetime) -> Page:
                 return one(cells, {"input": 1, "output": 2, "cached_input": 3})
         else:
             raise PageChanged("the Standard pricing tables have new columns")
-        rows += [(cells[0].split(" ")[0], lambda c=cells, r=read: r(c)) for cells in table]
+        rows += [(cells[0].split(" ")[0], lambda c=cells, r=read: with_speeds(c[0].split(" ")[0], r(c))) for cells in table]
     if len(rows) < 10:
         raise PageChanged("the Standard pricing tables are nearly empty")
 
