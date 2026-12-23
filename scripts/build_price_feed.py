@@ -25,7 +25,7 @@ import hashlib
 import json
 import re
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -49,7 +49,7 @@ from price_sources import (  # noqa: E402
     card_names,
     expand,
 )
-from spend_app.pricing import PricingEngine  # noqa: E402
+from spend_app.pricing import SERVED_AS, SERVED_LONG, PricingEngine  # noqa: E402
 
 SCHEMA = 1
 MAX_MOVE = Decimal(3)
@@ -62,7 +62,8 @@ ENDING_SOON = timedelta(days=14)
 OPENROUTER_MIN_MOVE = Decimal("0.02")
 OPENROUTER_MIN_AGE = timedelta(days=7)
 OPENROUTER_HOLD = timedelta(hours=24)
-PEAK = ("peak_hours_utc", "peak_weekdays", "peak_multiplier")
+PEAK = ("peak_hours_utc", "peak_weekdays", "peak_multiplier", "peak_except_dates")
+SERVED = (*SERVED_AS.values(), *SERVED_LONG)
 MAX_PAGE_BYTES = 12 * 1024 * 1024
 
 
@@ -83,6 +84,8 @@ def plain(value: object) -> object:
         return format(value.normalize(), "f")
     if isinstance(value, datetime):
         return stamp(value)
+    if isinstance(value, date):
+        return value.isoformat()
     if isinstance(value, float):
         return format(Decimal(str(value)).normalize(), "f")
     if isinstance(value, (list, tuple)):
@@ -198,7 +201,7 @@ class Catalog:
 
 
 _DEFAULTS = {"long_context_threshold": None, "long_context_inclusive": False, "long_context_includes_cache_writes": False,
-             "long_input_multiplier": 1, "long_output_multiplier": 1, "context_tiers": None}
+             "long_input_multiplier": 1, "long_output_multiplier": 1, "context_tiers": None, **dict.fromkeys(SERVED_LONG, True)}
 # How a prompt at the edge of a tier is counted. A card settles that once; it is not a price.
 _EDGES = {"long_context_inclusive", "long_context_includes_cache_writes"}
 
@@ -212,7 +215,7 @@ def _same(name: str, listed: object, card: object) -> bool:
         return list(map(str, listed or [])) == list(map(str, card or []))
     if name == "context_tiers":
         return _tiers(listed) == _tiers(card)
-    if name == "long_context_threshold" or listed is None or card is None:
+    if name in {"long_context_threshold", *SERVED_LONG} or listed is None or card is None:
         return listed == card
     return Decimal(str(listed)) == Decimal(str(card))
 
@@ -253,6 +256,10 @@ def suspicious(rates: dict, before: dict | None, listed: Listed) -> str | None:
     for name in ("cache_write_per_mtok", "cache_write_1h_per_mtok"):
         if value.get(name, Decimal(0)) > entry * 3:
             return "a cache write costs more than three times its input"
+    for name in SERVED_AS.values():
+        multiplier, old = (Decimal(str((card or {}).get(name) or 0)) for card in (rates, before))
+        if multiplier and not Decimal("0.1") <= multiplier <= 10 or old and not 1 / MAX_MOVE <= multiplier / old <= MAX_MOVE:
+            return f"{name} is {plain(multiplier)}" + (f", up from {plain(old)}" if old and multiplier > old else "")
     for name in ("input_per_mtok", "output_per_mtok"):
         old = Decimal(str(before[name])) if before else Decimal(0)
         if old and not 1 / MAX_MOVE <= value[name] / old <= MAX_MOVE:
@@ -281,16 +288,16 @@ def _suspicious_tiers(tiers: list[dict], before: list[dict], shorter: dict) -> s
 def new_row(source: Source, key: str, listed: Listed, start: datetime, now: datetime) -> dict:
     rates = {"cached_input_per_mtok": listed.rates["input_per_mtok"], "cache_write_per_mtok": 0} | listed.rates
     row = {"model_key": key, "aliases": [name for name in card_names(source, listed.model) if name != key]}
-    row |= {name: plain(rates[name]) for name in (*RATES, *TIER, *PEAK) if name in rates}
-    for name in _EDGES:
-        if not row.get(name):
-            row.pop(name, None)
+    row |= {name: plain(rates[name]) for name in (*RATES, *TIER, *PEAK, *SERVED) if name in rates}
+    for name in (*_EDGES, *SERVED_LONG):
+        if row.get(name) == _DEFAULTS[name]:
+            del row[name]
     return row | {"effective_from": stamp(start), "source_url": source.card_url.format(model=listed.model),
                   "observed_at": stamp(now)}
 
 
 def changed_row(source: Source, card: dict, changes: dict, listed: Listed, start: datetime, now: datetime) -> dict:
-    keep = {k: v for k, v in card.items() if k not in {"aliases", "effective_from", "effective_to", "source_note"}}
+    keep = {k: v for k, v in card.items() if k not in {"aliases", "effective_from", "effective_to", "source_note", "retired"}}
     row = keep | changes
     for name, default in _DEFAULTS.items():
         if row.get(name, default) == default:
@@ -421,9 +428,11 @@ def published(document: dict) -> dict:
 
 
 def ending(catalog: Catalog, now: datetime) -> list[str]:
-    """Cards that stop pricing their model soon (or just did) with nothing to follow."""
+    """Cards that stop pricing their model soon (or just did) with nothing to follow, though it is still offered."""
     lines = []
     for key, rows in sorted(catalog.rows.items()):
+        if any(row.get("retired") for row in rows):
+            continue
         last = max((moment(row.get("effective_to")) or datetime.max.replace(tzinfo=UTC) for row in rows))
         if now - ENDING_SOON < last <= now + ENDING_SOON:
             lines.append(f"`{key}` {'ended' if last <= now else 'ends'} {last:%Y-%m-%d %H:%M} UTC")
@@ -493,6 +502,10 @@ def _watch(state: dict, documents: list[dict], texts: dict, now: datetime) -> No
     watched = state.setdefault("watched", {})
     for name in WATCHED:
         text = texts.get(name)
+        rows = [row for d in documents if d["provider"] == name for row in d["prices"]]
+        if rows and all(row.get("effective_to") and moment(row["effective_to"]) <= now for row in rows):
+            watched.pop(name, None)  # the service has ended, so its page no longer matters
+            continue
         cards = _digest([d["prices"] for d in documents if d["provider"] == name])
         seen = watched.setdefault(name, {})
         if seen.get("cards") != cards:
@@ -530,7 +543,7 @@ def meaningful(feed: dict, state: dict) -> str:
 # -- folding automatic rows into the packaged cards --------------------------------------
 
 
-_ORDER = ("model_key", "aliases", *RATES, *TIER, *PEAK, "effective_from", "effective_to", "source_url")
+_ORDER = ("model_key", "aliases", *RATES, *SERVED, *TIER, *PEAK, "effective_from", "effective_to", "source_url")
 
 
 def _yaml_row(row: dict) -> str:

@@ -17,7 +17,7 @@ Common reasons:
 
 - Your provider counts use on other computers and on the web. myBurnRate sees only the computers you connect.
 - The provider's page may use another time zone or day.
-- Fast modes, batch discounts and regional prices are [not included](pricing.md#what-the-value-leaves-out).
+- Batch discounts, most regional prices and some Fast requests are [not included](pricing.md#what-the-value-leaves-out).
 
 If a model or a price looks wrong, [report it](https://github.com/ExtraHighEffort/myBurnRate/issues/new?template=bug_report.yml) with the tool, the model and the date. Please leave out logs and prompts.
 

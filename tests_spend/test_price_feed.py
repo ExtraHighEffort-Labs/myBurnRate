@@ -249,10 +249,12 @@ def test_only_a_card_without_a_successor_counts_as_ending(documents) -> None:
     first = new_card(effective_to="2026-12-31T00:00:00Z")
     after = new_card(effective_from="2026-12-31T00:00:00Z", input_per_mtok="3")
     alone = new_card(model_key="claude-test-10", effective_to="2026-12-31T00:00:00Z")
-    engine = price_feed.parse(feed_of(documents, first, after, alone), PricingEngine.load(ROOT / "pricing"))
+    gone = new_card(model_key="claude-test-11", effective_to="2026-12-31T00:00:00Z", retired=True)
+    engine = price_feed.parse(feed_of(documents, first, after, alone, gone), PricingEngine.load(ROOT / "pricing"))
     ending = {item["model_key"] for item in card_expiries(engine.prices)}
     assert "claude-test-10" in ending
     assert NEW_MODEL not in ending
+    assert not ending & {"claude-test-11", "inception:mercury-3"}  # no longer offered, so nothing is missing
 
 
 def test_price_feed_moves_without_reusing_other_repository_etag(settings, documents):

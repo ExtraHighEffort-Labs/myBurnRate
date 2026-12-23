@@ -320,7 +320,7 @@ def expiring_cards(cards: list[dict], *, now: datetime) -> list[dict]:
 
 
 def card_expiries(prices) -> list[dict]:
-    """Cards that end with no later card taking over at that moment."""
+    """Cards that end with no later card taking over at that moment, though the model is still offered."""
     by_model: dict[str, list] = {}
     for price in prices:
         by_model.setdefault(price.model_key, []).append(price)
@@ -328,6 +328,7 @@ def card_expiries(prices) -> list[dict]:
         {"model_key": price.model_key, "effective_to": price.effective_to}
         for price in prices
         if price.effective_to is not None
+        and not price.retired
         and not any(
             other.effective_from <= price.effective_to
             and (other.effective_to is None or price.effective_to < other.effective_to)

@@ -100,6 +100,55 @@ def test_openai_long_context_and_missing_cached_price() -> None:
     assert not any("embedding" in model for model in models)
 
 
+FAST = """
+### Fast mode pricing
+
+| Model | Input | Output |
+| :---- | :---- | :---- |
+| Claude Opus 5.5 | {fast} / MTok | $40 / MTok |
+
+For Claude 4.6 and later models, specifying US-only inference with the `inference_geo` parameter incurs a 1.1x multiplier on all token pricing categories.
+"""
+
+
+def test_anthropic_fast_mode_and_us_only_become_multipliers() -> None:
+    models = {m.model: m.rates for m in sources.anthropic(anthropic_page(extra=FAST.format(fast="$8")), NOW).models}
+    assert (models["claude-opus-5-5"]["fast_multiplier"], models["claude-opus-5-5"]["us_multiplier"]) == (2, Decimal("1.1"))
+    assert "fast_multiplier" not in models["claude-haiku-5-5"]
+    assert "us_multiplier" not in models["claude-opus-4-1"]
+    uneven = sources.anthropic(anthropic_page(extra=FAST.format(fast="$9")), NOW)
+    assert "claude-opus-5-5" in uneven.problems  # one multiplier cannot say this
+
+
+def test_openai_speeds_become_multipliers() -> None:
+    long = "Model | Short context input | Short context output | Short context cached input | Short context 30m write | " \
+           "Short context 12h write | Long context input | Long context output | Long context cached input | " \
+           "Long context 30m write | Long context 12h write"
+
+    def table(*rows: str) -> str:
+        return f"\n\n| {long} |\n{'| --- ' * 11}|\n" + "\n".join(rows) + "\n\n"
+
+    filler = [f"| gpt-x{n} | $2.00 | $10.00 | $0.25 | $2.50 | $5.00 | $4.00 | $15.00 | $0.50 | $5.00 | $10.00 |" for n in range(10)]
+    text = ("<272K\n### Standard pricing data" + table(*filler)
+            + "### Fast pricing data" + table("| gpt-x1 | $4.00 | $20.00 | $0.50 | $5.00 | $10.00 | $8.00 | $30.00 | $1.00 | $10.00 | $20.00 |",
+                                              "| gpt-x2 | $5.00 | $25.00 | $0.625 | - | - | - | - | - | - | - |",
+                                              "| gpt-x3 | $4.00 | $30.00 | $0.50 | - | - | - | - | - | - | - |")
+            + "### Ultrafast pricing data" + table("| gpt-x1 | $12.00 | $60.00 | $1.50 | $15.00 | $30.00 | $24.00 | $90.00 | $3.00 | $30.00 | $60.00 |")
+            + "#### Flex" + table("| gpt-x1 | $1.00 | $5.00 | $0.13 | $1.25 | $2.50 | $2.00 | $7.50 | $0.25 | $2.50 | $5.00 |",
+                                "| gpt-x4 | $1.00 | $5.00 | - | - | - | - | - | - | - | - |"))
+    page = sources.openai(text, NOW)
+    models = {m.model: {k: v for k, v in m.rates.items() if k.startswith(("fast", "ultrafast", "flex"))} for m in page.models}
+    assert models["gpt-x0"] == {}
+    assert models["gpt-x1"] == {"fast_multiplier": 2, "fast_long_context": True, "ultrafast_multiplier": 6, "ultrafast_long_context": True,
+                                "flex_multiplier": Decimal("0.5"), "flex_long_context": True}
+    assert models["gpt-x2"] == {"fast_multiplier": Decimal("2.5"), "fast_long_context": False}
+    assert "gpt-x3" in page.problems  # input at 2x and output at 3x
+    assert models["gpt-x4"] == {"flex_multiplier": Decimal("0.5"), "flex_long_context": False}
+    source = next(s for s in sources.SOURCES if s.provider == "openai")
+    card = feed.new_row(source, "gpt-x4", next(m for m in page.models if m.model == "gpt-x4"), NOW, NOW)
+    assert card["flex_long_context"] is False and "fast_long_context" not in card
+
+
 def test_google_dated_and_tiered_cells() -> None:
     def section(name, price, output, cached):
         return (f"## {name} {{#{name}}}\n\n*[`{name}`](/docs/models/{name})*\n\nStandard\n\n<table><tr><th>Input price</th><th>n/a</th><th>{price}</th></tr>"
@@ -226,6 +275,29 @@ def test_a_large_move_waits_for_a_person() -> None:
     assert "`claude-opus-5-5` was not changed" in review
 
 
+def test_a_published_speed_reaches_the_cards_and_a_wild_one_does_not() -> None:
+    page = anthropic_page(extra=OPUS_6 + FAST.format(fast="$8"))
+    built, state, _ = run(cards(), {}, page)
+    assert engine(built).resolve("claude-opus-6-us", LATER).output_per_mtok == Decimal("16.5")
+    built, state, review = run(cards(), state, page, LATER)
+    fast = engine(built).resolve("claude-opus-5-5-fast", LATER)
+    assert (fast.input_per_mtok, fast.output_per_mtok, review) == (8, 40, "")
+    dear = page.replace("$8 / MTok | $40", "$48 / MTok | $240")
+    for now in (LATER + timedelta(minutes=15), LATER + timedelta(minutes=30)):
+        built, state, review = run(cards(), state, dear, now)
+    assert engine(built).resolve("claude-opus-5-5-fast", now).input_per_mtok == 8
+    assert "`claude-opus-5-5` was not changed: fast_multiplier is 12" in review
+
+
+def test_holidays_reach_the_app_through_the_feed() -> None:
+    documents = [d for d in feed.packaged(ROOT / "pricing") if d["provider"] == "deepseek"]
+    built, _, _ = feed.build(documents, {}, {}, NOW, version="1.0.0")
+    prices = engine(json.loads(json.dumps(built)))
+    holiday, workday = datetime(2027, 1, 1, 2, tzinfo=UTC), datetime(2027, 1, 4, 2, tzinfo=UTC)
+    card = prices.resolve("deepseek:deepseek-flash", holiday)
+    assert (card.is_peak(holiday), card.is_peak(workday)) == (False, True)
+
+
 def test_a_persons_card_replaces_the_automatic_one() -> None:
     _, state, _ = run(cards(), {}, anthropic_page("$5"))
     _, state, _ = run(cards(), state, anthropic_page("$5"), now=LATER)
@@ -333,6 +405,20 @@ def test_a_watched_page_reports_moved_prices_until_its_cards_change() -> None:
     documents[-1]["prices"] = [{**cards()[0]["prices"][0], "model_key": "muse:x", "aliases": [], "source_url": "https://dev.meta.ai/docs"}]
     _, state, review = feed.build(documents, state, {"meta": "<p>$1.00 and $3.00</p>"}, LATER, version="1.0.0")
     assert review == ""
+
+
+def test_a_service_that_ended_is_neither_watched_nor_a_missing_price() -> None:
+    documents = [d for d in feed.packaged(ROOT / "pricing") if d["provider"] == "inception"]
+    last_day, after = datetime(2026, 12, 28, 23, tzinfo=UTC), datetime(2026, 12, 29, 12, tzinfo=UTC)
+    _, state, _ = feed.build(documents, {}, {"inception": "<p>$0.10</p>"}, last_day, version="1.0.0")
+    _, state, review = feed.build(documents, state, {"inception": "<p>$0.20</p>"}, last_day + timedelta(minutes=15), version="1.0.0")
+    assert "inception: prices on" in review and "mercury-3" not in review
+    built, state, review = feed.build(documents, state, {"inception": "<p>goodbye $1</p>"}, after, version="1.0.0")
+    assert review == "" and "inception" not in state["watched"]
+    prices = engine(built)
+    assert prices.resolve("inception:mercury-3", last_day).output_per_mtok == Decimal("0.35")  # history stays priced
+    with pytest.raises(UnpricedModelError):
+        prices.resolve("inception:mercury-3", after)
 
 
 def test_a_watched_model_list_is_compared_by_its_prices() -> None:

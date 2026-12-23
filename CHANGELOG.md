@@ -43,6 +43,9 @@ This project is licensed under Apache-2.0.
 - **Models that bill only their input** (ScaleDown Summarize and Extract) have a price. Their free output shows as `$0`, not as missing.
 - **Codex Auto-review** was valued about 12 times too high from July 30, 2026, when OpenAI moved it from GPT-5.4 to GPT-5.6 Luna.
 - **Older history has a value.** Cards of GPT-5 to GPT-5.4, Gemini, Grok, GLM and DeepSeek models started months after the models did, so earlier usage showed `—`.
+- **Fast mode is in the value.** Claude Code's Fast mode and US-only requests, and Fast, Ultrafast and Flex in Codex 0.144.0 and later, use the price the provider publishes for them. They were valued at the Standard price, which was 2 to 6 times too low for the fast ones. They have their own line, such as **GPT-6.2 Sol Fast**. Codex does not write down [every speed](docs/pricing.md#what-the-value-leaves-out). Your totals can go up after this update, because the app reads your Claude Code and Codex files once more.
+- **DeepSeek on Chinese public holidays** has no busy hours, as DeepSeek's page says since September 2026. Weekday holidays from September 25 to October 7 were valued at twice the right price in those hours. The holidays of 2027 are in, starting with January 1.
+- **Gemini 3.8 Flash in old Cursor backups** costs $3.75 for output from October 14, 2026. It was valued at $3.50, which was too low.
 - **Dated price changes:** Claude Sonnet 5.5 cache reads before October 7, the last day of the GPT-5.6 Sol promotion, GPT-6 Rosalind's launch price and Google's replacement of Gemini 2.5 Pro, 3.5 Flash and 3.7 Flash.
 - **OpenCode** usage of Claude 4.x, Gemini and several OpenAI models finds its price. Models many hosts serve, such as Kimi K3, take OpenCode's own list price instead of OpenRouter's cheapest host.
 - A model without a cache discount is charged the input price for cached input. It was counted as free.
@@ -52,11 +55,14 @@ This project is licensed under Apache-2.0.
 
 - **A new installation asks before it uses another tool's sign-in or command.** The plan checks for Z.AI, OpenCode Go, Muse, `agy` and Traycer started seconds after the first start, before setup was finished. Setup now asks once, with one button for yes and one for no. Until you say yes, no sign-in is read for them, no command runs and nothing is sent. **If you update, nothing changes:** what was on stays on. Limits that Claude Code, Codex and Grok save on your computer appear without a question. On macOS and Linux, a new installation makes these checks only if you [set a variable](docs/configuration.md#limits-and-accounts).
 - **The app is called myBurnRate everywhere you see it.** Windows, notifications and the tray still said BURNRATE. Folders, settings and the `burnrate` command keep their names, so nothing moves.
+- **Hub owners: update the hub before your other computers.** An updated computer sends Fast usage under its own name, such as GPT-6.2 Sol Fast. An older hub has no price for it and shows `—` until you update the hub. No usage is lost.
 - **Hub owners:** the maintainer's own server check is no longer built in. If you run a check before a hub restarts, set `BURNRATE_HUB_PREFLIGHT` to its path or pass `--preflight`. `scripts/deploy-prod.ps1 -DeployHub` now needs `-HubHost`.
 - myBurnRate Cloud is offered only when its address is set or an account already exists. Self-hosted sync has not changed.
 - The live feed waits a day before it applies a changed OpenRouter price, so a host that comes and goes no longer moves it. It also checks Isoquant and OpenCode Zen.
 - **Quit** says what it does: it closes the window and the tray icon, and usage and alerts keep running in the background. [How to stop them](docs/troubleshooting.md#stop-the-background-service)
-- [Pricing](docs/pricing.md#what-the-value-leaves-out) lists what the value leaves out, such as Fast mode and batch discounts.
+- [Pricing](docs/pricing.md#what-the-value-leaves-out) lists what the value leaves out, such as batch discounts, and [which prices rest on an assumption](docs/pricing.md#prices-that-rest-on-an-assumption).
+- **Inception Mercury** has no price after December 28, 2026, the last day of its API. Usage until then keeps its value.
+- Ultrafast for GPT-6.2 Astra and Sol goes from 3 to 6 times the Standard price on March 1, 2027, when OpenAI's promotion ends.
 
 ## [0.6.42] - 2026-12-22
 

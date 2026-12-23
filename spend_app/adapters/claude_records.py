@@ -10,10 +10,11 @@ from spend_app.adapters.local_common import project_name
 from spend_app.adapters.common import UsageRow, stable_id
 from spend_app.adapters.event_identity import Observation
 from spend_app.adapters.local_common import count
+from spend_app.pricing import served_key
 from spend_app.source_health import quarantine
 from spend_app.timeutil import parse_utc
 
-PARSER_VERSION = "claude-message-6"
+PARSER_VERSION = "claude-message-7"
 FIELDS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens")
 DURATION_FIELDS = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
 
@@ -113,6 +114,7 @@ def merge_observations(group, *, saved=(), issues=None):
             model = legacy_model
             values.pop("model", None)
             ranks.pop("model", None)
+    model = served_key(model, values.get("speed"), values.get("inference_geo"))
     if conflicts:
         issues.append("claude_equal_authority_field_conflict")
 
@@ -207,6 +209,12 @@ def reduce_records_into(records, health, fallback_session, *, observations: dict
         model = message.get("model")
         if isinstance(model, str) and model and model != "unknown":
             values["model"] = model
+        # Anthropic's own account of how it served the request. Only what changes the price is
+        # kept, so a first, provisional "standard" never conflicts with the final "fast".
+        if usage.get("speed") == "fast":
+            values["speed"] = "fast"
+        if usage.get("inference_geo") == "us":
+            values["inference_geo"] = "us"
         sid = outer.get("sessionId")
         sid = sid if isinstance(sid, str) and sid else fallback_session
         cwd = outer.get("cwd")

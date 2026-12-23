@@ -12,9 +12,9 @@ The app only reads these files. It never writes to another tool's files. `~` is 
 
 | Tool | Where it looks | What it takes |
 | --- | --- | --- |
-| Codex | `~/.codex`: `sessions`, `archived_sessions`, `state_5.sqlite`, `thread_history_1.sqlite`, `config.toml` | Tokens, model, times, limits, speed setting |
+| Codex | `~/.codex`: `sessions`, `archived_sessions`, `state_5.sqlite`, `thread_history_1.sqlite`, `config.toml` | Tokens, model, times, limits, speed |
 | Codex | `~/.codex/auth.json` | The account ID only, to tell accounts apart |
-| Claude Code | `~/.claude/projects`, `~/.claude/transcripts`, `~/.claude/session-env` | Tokens, model, times, running sessions |
+| Claude Code | `~/.claude/projects`, `~/.claude/transcripts`, `~/.claude/session-env` | Tokens, model, times, speed, whether a request stayed in the US, running sessions |
 | Claude Code | `~/.claude.json` | Account ID, plan and the last limits Claude Code saved |
 | Claude Desktop | `plan-usage-history.json` in Claude's app data folder | Saved limits |
 | OpenCode | `~/.local/share/opencode`: `opencode.db`, `storage/message` | Tokens, model, times, cost |
