@@ -251,8 +251,12 @@ def opencode_key_digest(raw_key: str) -> str:
 
 
 def _opencode_key_digests(database: Path, environ, *, is_default: bool) -> list[str]:
+    from spend_app.integration_policy import hands_off
     from spend_app.limits import _opencode_credential
 
+    # Which account a profile uses is read from its key, and the key waits for the person's yes.
+    if hands_off("opencode_go_quota"):
+        return []
     keys: list[str] = []
     if _is_safe_file(database):
         console_key = _opencode_credential("opencode", database)

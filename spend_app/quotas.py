@@ -19,7 +19,7 @@ from spend_app.db import (
     upsert_quota,
     utc_now,
 )
-from spend_app.integration_policy import PolicyDenied
+from spend_app.integration_policy import PolicyDenied, check_state
 from spend_app.limits import (
     _antigravity_active_sessions,
     _antigravity_limits_uncached,
@@ -102,6 +102,7 @@ BALANCE_SOURCES = ("openrouter", "deepseek")
 # Stored as the reason of a five-hour row: this plan has no such limit, so no card shows it and
 # it does not make the tool's forecast unknown. It also retires the plan's earlier readings.
 NO_SESSION_LIMIT = "This plan has no 5-hour limit."
+NO_GO_PLAN = "OpenCode has no Go plan for this sign-in."
 REQUIRED_LIMITS: dict[str, tuple[tuple[str, str], ...]] = {
     "codex": (("weekly", "Codex weekly window"),),
     "claude-code": (("5h", "Claude 5-hour window"), ("weekly", "Claude weekly window")),
@@ -289,6 +290,7 @@ class QuotaLaneScheduler:
         provider_key: str | None = None,
         *,
         reset_failure_backoff: bool = False,
+        at_once: Callable[[str], bool] = lambda _key: False,
     ) -> None:
         if provider_key:
             targets = [provider_key]
@@ -306,7 +308,7 @@ class QuotaLaneScheduler:
         immediate_keys: set[str] = set()
         active_intervals: dict[str, float] = {}
         for key in targets:
-            if key in {"codex", "grok", "antigravity"} or _is_codex_profile_key(key):
+            if key in {"codex", "grok", "antigravity"} or at_once(key) or _is_codex_profile_key(key):
                 immediate_keys.add(key)
             else:
                 active_interval, _ = self.lane_cadence(key)
@@ -426,8 +428,12 @@ def nudge_quota_lanes(
     provider_key: str | None = None,
     *,
     reset_failure_backoff: bool = False,
+    at_once: Callable[[str], bool] = lambda _key: False,
 ) -> None:
-    """Wake due quota lanes and clear local telemetry caches when new activity/usage lands."""
+    """Wake due quota lanes and clear local telemetry caches when new activity/usage lands.
+
+    ``at_once`` picks lanes that need not keep their distance from the last poll.
+    """
     try:
         from spend_app import claude_accounts, opencode_profiles
         from spend_app.limits import _CACHE, _CACHE_LOCK
@@ -474,7 +480,7 @@ def nudge_quota_lanes(
     with _DATABASE_LANES_LOCK:
         scheduler = _DATABASE_LANES.get(db_key)
     if scheduler is not None:
-        scheduler.nudge(provider_key, reset_failure_backoff=reset_failure_backoff)
+        scheduler.nudge(provider_key, reset_failure_backoff=reset_failure_backoff, at_once=at_once)
 
 
 def _recent_active_tools_and_runs(
@@ -913,7 +919,8 @@ OPENCODE_GO_WINDOWS = (
 
 
 def opencode_go_quota_samples(payload: dict, *, source: str, provider_key: str = "opencode-go") -> list[QuotaSample]:
-    # No consent, no Go subscription, or nothing reported: no card at all.
+    # Turned off, no Go subscription, or nothing reported: no card at all. An installation that asks
+    # first sends "waiting" instead, so the card can say why it is empty.
     if payload.get("status") in {"absent", "unavailable"}:
         return []
     return _pct_window_samples(
@@ -924,6 +931,20 @@ def opencode_go_quota_samples(payload: dict, *, source: str, provider_key: str =
         unavailable_detail="OpenCode Go usage is unavailable.",
         missing_template="OpenCode Go omitted the {label}.",
     )
+
+
+def _after_waiting(connection) -> list[QuotaSample]:
+    """OpenCode Go without a plan has no card, but one that said it was waiting must not go on saying so."""
+    from spend_app.integration_policy import not_turned_on
+
+    row = connection.execute(
+        "SELECT label, unit FROM quotas WHERE provider_key='opencode-go' AND source NOT LIKE 'sync:%' "
+        "ORDER BY polled_at DESC, id DESC LIMIT 1"
+    ).fetchone()
+    if row is None or not not_turned_on(dict(row)):
+        return []
+    source = PROVIDER_SOURCES["opencode-go"]
+    return [_unavailable("opencode-go", key, label, source, NO_GO_PLAN) for key, label in OPENCODE_GO_WINDOWS]
 
 
 def zai_quota_samples(payload: dict, *, source: str) -> list[QuotaSample]:
@@ -1452,10 +1473,10 @@ def default_quota_collectors(
     # Antigravity goes through the official CLI (each probe spawns a
     # language server), so its collector caches for the full 5-minute
     # cadence instead of the usual 10 s; a manual Refresh wakes the lane
-    # and the loader's own 60 s floor still applies. The switch has its own
+    # and the loader's own 60 s floor still applies. Each answer has its own
     # cache entry, so turning agy off or on shows at the next poll.
     result["antigravity"] = lambda: _collect(
-        "antigravity_quota_poll" if agy_quota_enabled() else "antigravity_quota_poll:agy_off",
+        "antigravity_quota_poll" if agy_quota_enabled() else "antigravity_quota_poll:" + check_state("antigravity_cli"),
         300, _antigravity_limits_uncached,
         antigravity_quota_samples, "antigravity_local_rpc",
     )
@@ -1805,6 +1826,8 @@ def poll_quotas(
                             provider_key,
                             "Managed location grants usage only. Activity/quota at custom locations are not supported; no default profile was read.",
                         )
+                    if not samples and provider_key == "opencode-go":
+                        samples = _after_waiting(connection)
                     for sample in samples:
                         w_delta, s_delta = _persist_quota_sample(
                             connection, sample, polled_at, paced, allow_resets_guard=(collectors is None)

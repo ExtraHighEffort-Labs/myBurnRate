@@ -2,7 +2,7 @@
 
 myBurnRate reads the usage records your AI coding tools already keep on your computer. It saves token counts, times, model names and project names in a database on the same computer. It does not send prompts, code or usage records anywhere, unless you connect the computer to a sync server you choose.
 
-It does go online by default. It downloads model prices, looks for updates and asks some providers how much of your plan is left. Some of those plan checks reuse a sign-in another tool saved on your computer. They start a few seconds after the app first opens, before you finish setup. The [full list](#what-leaves-your-computer) shows every address and how to stop each one.
+It does go online by default. It downloads model prices and looks for updates. It can also ask some providers how much of your plan is left. Five of those [plan checks](#plan-checks) use a sign-in or command another tool already has on your computer. A new installation leaves them off until you say yes. If you updated from 0.6.42 or earlier, the ones that were on stay on. The [full list](#what-leaves-your-computer) shows every address and how to stop each one.
 
 There is no myBurnRate account, no analytics and no crash reporting to us.
 
@@ -35,6 +35,7 @@ The app only reads these files. It never writes to another tool's files. `~` is 
 - **Extra profiles.** The app also looks for folders such as `~/.codex-work`, `~/.claude-work` and `~/.opencode-work`. If a tool's own setting moves its folder, the app follows it. You can add or turn off folders in **Settings → Sources**.
 - **Project names.** The app looks for a `.git` entry above a session's folder to find the project's name. It does not read your code.
 - **Running tools.** It checks the list of running programs to see which tools are open.
+- **Saved keys and sign-ins.** A new installation reads the ones of OpenCode, ZCode, glm-acp-agent and Muse Code only after you turn on their [plan check](#plan-checks).
 
 **Your prompts pass through memory.** Session files mix token counts with the conversation. The app has to open those files to find the counts. It keeps the counts and drops the rest. Every database is opened read-only.
 
@@ -81,21 +82,31 @@ To use a variable from these tables, add it to `.env` in the data folder. Then c
 | --- | --- | --- | --- |
 | `raw.githubusercontent.com` | 45 seconds after start, then every 15 minutes | App version. No sign-in. See [live prices](#live-prices) | `BURNRATE_NO_PRICE_FEED=1` |
 | `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | About a minute after start, then daily | App version. No sign-in. See [update checks](#update-checks-native-app) | `BURNRATE_NO_UPDATE_CHECK=1` |
-| `api.z.ai` | Every 30 seconds in use, otherwise every 5 minutes, if a key is found | The Coding Plan key saved by OpenCode, ZCode or glm-acp-agent, or in `Z_AI_API_KEY` | `BURNRATE_ENABLE_ZAI_QUOTA=0` |
-| `opencode.ai` | Same | The OpenCode Console or Go key saved by OpenCode, or in `OPENCODE_API_KEY`. A Console key is sent even if you have no Go plan | `BURNRATE_ENABLE_OPENCODE_GO_QUOTA=0` |
-| `api.meta.ai` | Same | The sign-in saved by Muse Code | `BURNRATE_ENABLE_MUSE_QUOTA=0` |
-| Google, through the `agy` command | About every 5 minutes, if `agy` is installed | `agy` uses its own sign-in, which the app never reads | `BURNRATE_ENABLE_AGY_QUOTA=0` |
-| Traycer, through the `traycer` command | While a chat looks active, and when Claude or Grok limits are missing, if Traycer is installed | `traycer` uses its own sign-in, which the app never reads | `BURNRATE_ENABLE_TRAYCER_CLI=0` |
 | Microsoft, through WebView2 | While the window is open | Diagnostic data and safety checks. See [the window](#the-window) | Partly, in Windows settings |
 
-- On Windows, the five plan checks (Z.AI, OpenCode Go, Muse, `agy` and Traycer) also have switches in **Settings → Sources**. They work at once. Turning a tool off as a usage source does not turn off its plan check.
-- The basic window on macOS and Linux has no switches and shows no limits, but its background service still makes these checks. Set the variables above to `0`, or set `BURNRATE_USAGE_ONLY=1` to stop all five.
+Every service you reach, here and below, sees your IP address.
+
+### Plan checks
+
+These five ask how much of a plan is left. Each uses a sign-in or command another tool already has on your computer.
+
+| Address | When | What is sent | Variable |
+| --- | --- | --- | --- |
+| `api.z.ai` | Every 30 seconds in use, otherwise every 5 minutes, if a key is found | The Coding Plan key saved by OpenCode, ZCode or glm-acp-agent, or in `Z_AI_API_KEY` | `BURNRATE_ENABLE_ZAI_QUOTA` |
+| `opencode.ai` | Same | The OpenCode Console or Go key saved by OpenCode, or in `OPENCODE_API_KEY`. A Console key is sent even if you have no Go plan | `BURNRATE_ENABLE_OPENCODE_GO_QUOTA` |
+| `api.meta.ai` | Same | The sign-in saved by Muse Code | `BURNRATE_ENABLE_MUSE_QUOTA` |
+| Google, through the `agy` command | About every 5 minutes, if `agy` is installed | `agy` uses its own sign-in, which the app never reads | `BURNRATE_ENABLE_AGY_QUOTA` |
+| Traycer, through the `traycer` command | While a chat looks active, and when Claude or Grok limits are missing, if Traycer is installed | `traycer` uses its own sign-in, which the app never reads | `BURNRATE_ENABLE_TRAYCER_CLI` |
+
+- **New installation:** all five are off. Setup asks once about the tools it found, and until you say yes the app reads no sign-in for them, starts no command and contacts nobody. A tool you install later stays off too. Turn it on in **Settings → Sources**.
+- **Updated from 0.6.42 or earlier:** what was on stays on, and what you turned off stays off. Those versions turned all five on by themselves.
+- **To change one on Windows,** use its switch in **Settings → Sources**. It works at once. Turning a tool off as a usage source does not turn off its plan check.
+- **On macOS and Linux** the basic window has no switches and shows no limits. A new installation makes none of these checks unless you set a variable to `1`. After an update from 0.6.42 or earlier the background service goes on as before. Set the variables to `0`, or set `BURNRATE_USAGE_ONLY=1`, to stop all five.
 - A plan check sends the key and asks for limits. It sends no usage, prompts or project names. It does not start a model request.
 - `agy` and `traycer` are other companies' programs. The app gives them no prompts, but cannot control what else they send.
-- Every service sees your IP address.
 - Keys go only to the address in the table. The app does not follow redirects with them and ignores proxy settings for these requests.
 
-The app also talks to `127.0.0.1`, which is your own computer. The window uses it to reach the service. The app uses it to ask a running Antigravity app for its limits.
+The app also talks to `127.0.0.1`, which is your own computer. The window uses it to reach the service. The app uses it to ask a running Antigravity app about its sessions, and about its limits as part of the `agy` check.
 
 ### Only if you set it up
 

@@ -104,9 +104,13 @@ function headlineLimit(infos, prov) {
   return named || measured.reduce((a, b) => (b.rem < a.rem ? b : a));
 }
 
+/* A plan check nobody has said yes to, or somebody has said no to, has not failed. The service's own line says where to turn it on. */
+const NOT_ON = "Not on";
+const unreadHead = why => /^(Waiting for your OK|Turned off)\b/.test(String(why || "")) ? NOT_ON : "—";
+
 /* What a tool has left in a few words, and for a tool without limits the line that explains it. */
 function cardSummary(prov, windows) {
-  if (prov.quotaNote) return { head: "—", tone: "", sub: "", note: String(prov.quotaNote) };
+  if (prov.quotaNote) return { head: unreadHead(prov.quotaNote), tone: "", sub: "", note: String(prov.quotaNote) };
   const rem = prov.remaining || {};
   const isBalance = (w) => currentWindow(w) && w.unit === "usd" && finiteOrNull(w.remainingUsd) !== null;
   const infos = windows.filter(w => !isBalance(w)).map(limitInfo);
@@ -117,7 +121,7 @@ function cardSummary(prov, windows) {
     const bal = Number(balWin.remainingUsd);
     return { head: `${fmtMoney(bal)} left`, tone: bal < 1 ? "is-soon" : "", sub: "Prepaid balance", note: "" };
   }
-  if (infos.length) return { head: "—", tone: "", sub: infos[0].why, note: "" };
+  if (infos.length) return { head: unreadHead(infos[0].why), tone: "", sub: infos[0].why, note: "" };
   if (rem.kind === "idle") return { head: "—", tone: "", sub: "", note: String(rem.summary || rem.headline || "").trim() || "Awaiting reading" };
   /* Usage-only provider: its own headline, and the explanation as a quiet note. */
   const text = String(prov.key || "").startsWith("opencode-provider:")
@@ -655,6 +659,7 @@ function renderReport(data) {
   if (!sameSelection && providers.length) state.onboarding.pinned = false;
   if (providers.length && !state.onboarding.pinned) state.onboarding.seenUsage = true;
   const inSetup = setupShown();
+  if (state.setupOpen && !inSetup) askBeforeOverview();
   setOnboardingChrome(inSetup);
   renderPlans();
   renderBreakdown();

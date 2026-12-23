@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from spend_app.db import initialize
+
 ROOT = Path(__file__).resolve().parents[1]
 SWITCHES = ("BURNRATE_ENABLE_ZAI_QUOTA", "BURNRATE_ENABLE_AGY_QUOTA", "BURNRATE_ENABLE_TRAYCER_CLI")
 
@@ -105,8 +107,14 @@ def run(program: str, env: dict, **more: str) -> dict:
     return json.loads(done.stdout.splitlines()[-1])
 
 
+LINES_OF_0642 = "BURNRATE_ENABLE_ZAI_QUOTA=1\nBURNRATE_ENABLE_OPENCODE_GO_QUOTA=1\nBURNRATE_ENABLE_MUSE_QUOTA=1\n"
+
+
 @pytest.fixture
 def computer(tmp_path):
+    """A computer that has used 0.6.42. A new installation is in test_ask_first.py."""
+    (tmp_path / "BURNRATE").mkdir()
+    (tmp_path / "BURNRATE" / ".env").write_text(LINES_OF_0642, encoding="utf-8")
     env = {name: value for name, value in os.environ.items() if not name.startswith(("BURNRATE_", "SPEND_", "PYTEST_", "XDG_"))}
     # LOCALAPPDATA decides on every system, so the app's own folder is the same everywhere.
     return env | {name: str(tmp_path) for name in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA")} | {"PYTHONPATH": str(ROOT)}
@@ -139,9 +147,9 @@ def test_the_app_and_its_service_share_one_settings_file(computer, tmp_path):
 
 def test_a_data_folder_named_in_the_settings_file_keeps_the_other_settings(computer, tmp_path):
     own = tmp_path / "BURNRATE" / ".env"
-    own.parent.mkdir()
     moved = tmp_path / "moved"
     moved.mkdir()
+    initialize(moved / "spend.db")
     # 0.6.42's service saved a switch here.
     (moved / ".env").write_text("BURNRATE_ENABLE_MUSE_QUOTA=0\n", encoding="utf-8")
     own.write_text(f"BURNRATE_DATA_ROOT={moved.as_posix()}\nBURNRATE_NO_UPDATE_CHECK=1\nBURNRATE_ENABLE_ZAI_QUOTA=0\n", encoding="utf-8")

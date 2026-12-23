@@ -325,7 +325,7 @@ function onboardingToolRowHtml(t) {
   const limits = t.active ? (scan?.lanes || []).filter(showsUsage) : [];
   const limitLines = limits.map(row => {
     const meter = row.meter || {};
-    const text = ["ok", "held"].includes(meter.state) ? meter.text : meter.fix || meter.detail || "No reading yet";
+    const text = ["ok", "held", "off"].includes(meter.state) ? meter.text : meter.fix || meter.detail || "No reading yet";
     return `<div class="source-meta">${esc(limits.length > 1 ? `${row.name} limit` : "Limit")}: ${esc(text)}</div>`;
   }).join("");
   return `
@@ -501,6 +501,7 @@ function onboardingEmptyHtml(scan) {
         ${onboardingSampleButtonHtml()}
       </div>
       ${status ? `<div class="h11-status-line ${ss.error ? "err" : ""}" id="obScanStatus">${esc(status)}</div>` : ""}
+      ${onboardingUnanswered(scan).length ? onboardingQuestionHtml(scan) : ""}
       ${onboardingExtrasHtml(scan)}
     </div>`;
 }
@@ -520,16 +521,56 @@ function onboardingFailedHtml() {
     </div>`;
 }
 
-/* Sign-ins that limits are read with. Only those of a tool that is here. */
-const OB_CONSENT_SOURCES = {
-  zai: ["opencode_local", "zcode_local"], opencode_go: ["opencode_local"], muse: ["muse_local"],
-  agy: ["antigravity_local"], traycer: ["traycer_local"]
-};
+/* The checks that use another tool's sign-in or command. Only those of a tool that is here. */
+const onboardingConsent = scan => scan?.ok ? h11VisibleConsent(scan).filter(item => item.found) : [];
+/* A new installation asks before it uses one of them. These have no answer yet. */
+const onboardingUnanswered = scan => onboardingConsent(scan).filter(item => item.waiting);
+
+function onboardingQuestionHtml(scan) {
+  const all = onboardingConsent(scan);
+  const open = onboardingUnanswered(scan).length;
+  const some = open < all.length;
+  const [yes, no] = open === 1 ? (some ? ["Turn the other one on", "Keep it off"] : ["Turn it on", "Keep it off"])
+    : some ? [`Turn on the other ${open}`, "Keep them off"] : [`Turn on all ${open}`, "Keep them off"];
+  return `
+    <section class="ob-ask" aria-labelledby="obAskTitle">
+      <h4 class="ob-ask-title" id="obAskTitle">Show how much is left of ${all.length === 1 ? "this plan" : "these plans"} too?</h4>
+      <p class="ob-note">For this, myBurnRate uses a sign-in or command that another tool already has on this PC, and asks the plan\u2019s provider. ${some
+        ? "What is off stays unused."
+        : "It has not done that yet."} You can change this at any time in Settings \u2192 Sources.</p>
+      <div class="ob-ask-answers">
+        <button class="btn-secondary" type="button" data-ob-answer="on">${yes}</button>
+        <button class="btn-secondary" type="button" data-ob-answer="off">${no}</button>
+      </div>
+      ${all.map(info => h11ConsentSwitchHtml({ ...info, waiting: false }, "ob")).join("")}
+    </section>`;
+}
+
+async function answerOnboardingQuestion(enabled) {
+  const keys = onboardingUnanswered(onboardingScan()).map(item => item.key);
+  if (!keys.length || !apiHas("set_setup_consents")) return;
+  const saved = await h11SaveConsent(keys, enabled);
+  announce(!saved ? state.setupScan.error
+    : enabled ? "Turned on. The first readings take a moment." : "Kept off. You can turn them on later in Settings, Sources.");
+}
+
+/* Usage can be in before setup is on screen: files are quick to read. Setup that is not done and still
+   has its question comes first all the same, so the question is not lost behind Overview. */
+async function askBeforeOverview() {
+  const ob = state.onboarding;
+  await loadOnboarding();
+  if (!ob.data || !onboardingScan()?.ok) return;
+  state.setupOpen = false;
+  if (ob.data.setupCompleted !== false || !onboardingUnanswered(onboardingScan()).length) return;
+  ob.pinned = true;
+  if (state.report) renderReport(state.report);
+}
 
 /* What Setup says under its title. "Nothing else to set up" only when every tool is being read. */
 function onboardingReadingText(tools, scan) {
   const read = tools.filter(t => t.active && !["failed", "stalled", "store_gone"].includes(scan?.sourceDetails?.[t.source]?.state)).length;
-  if (read === tools.length) return `myBurnRate reads ${read === 1 ? "its" : "their"} usage from files on this PC. There is nothing else to set up.`;
+  if (read === tools.length) return `myBurnRate reads ${read === 1 ? "its" : "their"} usage from files on this PC. ${onboardingUnanswered(scan).length
+    ? "There is one question below." : "There is nothing else to set up."}`;
   if (!read) return `myBurnRate is not reading ${tools.length === 1 ? "it" : "them"} yet. See below what to do.`;
   const left = tools.length - read;
   return `myBurnRate reads usage from files on this PC. ${left} of these tools ${left === 1 ? "is" : "are"} not being read yet. See below what to do.`;
@@ -554,8 +595,7 @@ function onboardingHtml() {
   const connectAll = connectAllCount > 1 && apiHas("connect_all_detected")
     ? `<button class="btn-secondary" id="obConnectAllBtn" type="button" data-ob-connect-all ${ob.connectAllBusy || ob.connectingSource ? "disabled" : ""}>${ob.connectAllBusy ? "Connecting…" : `Connect all (${connectAllCount})`}</button>`
     : "";
-  const consent = h11VisibleConsent(scan).filter(item =>
-    !OB_CONSENT_SOURCES[item.key] || item.found || tools.some(t => OB_CONSENT_SOURCES[item.key].includes(t.source)));
+  const consent = onboardingConsent(scan);
   const status = ss.error || ss.progressText || "";
   const note = onboardingUsageNote(tools, scan);
   const found = tools.length
@@ -569,8 +609,9 @@ function onboardingHtml() {
         <div class="ob-list">${tools.map(onboardingToolRowHtml).join("")}</div>
       </div>`
     : status ? `<div class="h11-status-line ${ss.error ? "err" : ""}" id="obScanStatus">${esc(status)}</div>` : "";
-  const consentHtml = consent.length && scan && scan.ok
-    ? `<div class="ob-group"><div class="ob-label"><span>Read limits with a saved sign-in</span></div>${consent.map(info => h11ConsentSwitchHtml(info, "ob")).join("")}</div>`
+  const asks = view === "setup" && onboardingUnanswered(scan).length > 0;
+  const consentHtml = asks ? onboardingQuestionHtml(scan) : consent.length
+    ? `<div class="ob-group"><div class="ob-label"><span tabindex="-1" data-ob-consent>Read limits with a saved sign-in</span></div>${consent.map(info => h11ConsentSwitchHtml(info, "ob")).join("")}</div>`
     : "";
 
   if (view === "waiting") {
@@ -597,7 +638,8 @@ function onboardingHtml() {
       ${consentHtml}
       ${apiHas("complete_onboarding") ? `
         <div class="ob-done">
-          <p class="ob-note" id="obDoneNote">${esc(reportHasTools() ? "Your usage is in. Select Done to see it." : note)}</p>
+          <p class="ob-note" id="obDoneNote">${esc([reportHasTools() ? "Your usage is in. Select Done to see it." : note,
+            asks ? "What you have not turned on above stays off." : ""].filter(Boolean).join(" "))}</p>
           <button class="btn-primary" type="button" data-ob-complete aria-describedby="obDoneNote" aria-disabled="${!!ss.completeBusy}">${ss.completeBusy ? "Saving…" : "Done"}</button>
         </div>` : ""}
       ${onboardingPlanCardsHtml(scan)}
@@ -629,6 +671,8 @@ function rebuildOnboarding(opts = {}) {
     else if (active.dataset.obPlanConfirm) refocus = `[data-ob-plan-confirm="${CSS.escape(active.dataset.obPlanConfirm)}"]`;
     else if (active.dataset.obPlanDismiss) refocus = `[data-ob-plan-dismiss="${CSS.escape(active.dataset.obPlanDismiss)}"]`;
     else if (active.dataset.consentKey) refocus = `[data-consent-key="${CSS.escape(active.dataset.consentKey)}"]`;
+    else if (active.dataset.obAnswer) refocus = `[data-ob-answer="${active.dataset.obAnswer}"], [data-ob-consent]`;
+    else if (active.dataset.obConsent !== undefined) refocus = "[data-ob-consent], [data-ob-answer]";
     else if (active.dataset.obScan !== undefined) refocus = "[data-ob-scan]";
     else if (active.dataset.obComplete !== undefined) refocus = "[data-ob-complete]";
     else if (active.dataset.obRetry !== undefined) refocus = "[data-ob-retry]";
@@ -676,7 +720,10 @@ function rebuildOnboarding(opts = {}) {
     return;
   }
   // Someone who is setting up keeps this screen, also when their first usage arrives meanwhile.
-  if (ob.data && ob.data.setupCompleted === false && !ob.seenUsage && onboardingView() === "setup") ob.pinned = true;
+  if (ob.data && ob.data.setupCompleted === false && !ob.seenUsage && onboardingView() === "setup") {
+    ob.pinned = true;
+    state.setupOpen = false;
+  }
   const hadFocus = list.contains(active);
   list.innerHTML = onboardingHtml();
   if (savedAccountInputs.size > 0) {
@@ -1027,6 +1074,8 @@ function bindOnboarding() {
     const planDismiss = e.target.closest("[data-ob-plan-dismiss]");
     if (planDismiss) { releasePointerBeforeAction(); dismissOnboardingPlan(planDismiss.dataset.obPlanDismiss); return; }
     if (e.target.closest("[data-ob-scan]")) { releasePointerBeforeAction(); h11RunSetupScan(); return; }
+    const answer = e.target.closest("[data-ob-answer]");
+    if (answer) { releasePointerBeforeAction(); answerOnboardingQuestion(answer.dataset.obAnswer === "on"); return; }
     if (e.target.closest("[data-ob-complete]")) { releasePointerBeforeAction(); h11CompleteOnboarding(); return; }
     if (e.target.closest("[data-ob-retry]")) { releasePointerBeforeAction(); retryOnboarding(); return; }
     if (e.target.closest("[data-ob-folder]")) { releasePointerBeforeAction(); openSettings("sources"); return; }

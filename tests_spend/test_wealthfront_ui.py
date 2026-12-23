@@ -906,7 +906,6 @@ report({
   one: onboardingReadingText([a], null), two: onboardingReadingText([a, b], null),
   some: onboardingReadingText([a, off], null), none: onboardingReadingText([off], null), failed: onboardingReadingText([a], failed),
   hero: document.querySelector('.ob-hero, .ob').textContent.replace(/\\s+/g, ' ').trim(),
-  mapped: Object.keys(OB_CONSENT_SOURCES),
   agy: [false, true].map(found => {
     state.onboarding.data.scan = { ok: true, consent: [{ key: 'agy', label: 'Read Antigravity limits', enabled: true, found }] };
     return onboardingHtml().includes('Read Antigravity limits');
@@ -923,8 +922,6 @@ report({
 @needs_chrome
 @browser
 def test_setup_claims_to_be_finished_only_when_every_tool_is_read(tmp_path):
-    from spend_app.setup_checks import CONSENT_SWITCHES
-
     html = build_page(pref="light", report=empty_report(), init={"demo": False}, onboarding=DEFAULT_ONBOARDING,
                       settings=SETTINGS_FIXTURE, api_js=FIRST_RUN_API, probe=READING_PROBE, extra_css=FAST)
     r = probe(html, 380, tmp_path, height=700)
@@ -933,9 +930,7 @@ def test_setup_claims_to_be_finished_only_when_every_tool_is_read(tmp_path):
     assert r["some"].endswith("1 of these tools is not being read yet. See below what to do.")
     assert r["none"] == r["failed"] == "myBurnRate is not reading it yet. See below what to do."
     assert "nothing else to set up" not in r["hero"]  # Codex was found but is not connected
-    # A switch without an entry shows on every first run, whether or not its tool is here.
-    assert set(r["mapped"]) == {switch["key"] for switch in CONSENT_SWITCHES}
-    # The agy command can be here without Antigravity, and it is run by default.
+    # The agy command can be here without Antigravity. Its switch shows only when it is.
     assert r["agy"] == [False, True]
     assert r["updates"] == ["You\u2019re up to date.", "Update checks are turned off on this computer."]
 

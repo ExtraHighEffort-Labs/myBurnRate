@@ -13,7 +13,7 @@ This project is licensed under Apache-2.0.
 
 - **A calmer first start.** Setup lists only the tools it found, reads each limit, and stays until you choose Done. If it finds none, you can check again, choose a folder or open sample data.
 - **Sample data** opens from setup. The installer also adds **myBurnRate (sample data)** to the Start menu. An update inside the app does not add it.
-- **Switches** in **Settings → Sources** for the `agy` and Traycer commands. myBurnRate starts them when they are installed, and there was no way to turn that off.
+- **Switches** in **Settings → Sources** for the `agy` and Traycer commands. Up to 0.6.42 the app started them when they were installed, and there was no way to turn that off.
 - **A clear message when Microsoft Edge WebView2 is missing**, with a link to get it and a button for the basic window. An empty window opened before.
 - The Windows app includes the licences of everything it contains, in `THIRD_PARTY_LICENSES.txt`.
 
@@ -24,6 +24,7 @@ This project is licensed under Apache-2.0.
 - **The Linux guide works on Ubuntu 26.04,** which no longer offers Python 3.12. It shows how to install with uv.
 - **Codex in VS Code is counted.** The extension reports its own name, and myBurnRate skipped it, so none of that work was in your numbers. Codex's app server, MCP server and Python SDK were skipped too. The first start after this update reads your Codex files once more to add it.
 - **A source you turn off stays off.** It came back on when the background service was restarted from the app or by an update.
+- **With several computers,** one where a plan check is off no longer hides the limit that another one reads. The server needs this version too.
 - **Check for updates is honest when it is off.** With update checks turned off it said that you were up to date.
 - **Uninstalling with "Also delete my data" removes your saved keys and sign-ins.** It left them in Windows Credential Manager.
 - **Session names are no longer stored.** Codex, Claude Code, ZCode and Antigravity can name a session after your first prompt, and myBurnRate saved that name in its database on your computer. It now saves the tool's name, or a name you typed yourself in Grok Build or Traycer. The first check after this update clears the saved names. The five newest automatic backups can still hold them until newer ones replace them.
@@ -49,6 +50,7 @@ This project is licensed under Apache-2.0.
 
 ### Changed
 
+- **A new installation asks before it uses another tool's sign-in or command.** The plan checks for Z.AI, OpenCode Go, Muse, `agy` and Traycer started seconds after the first start, before setup was finished. Setup now asks once, with one button for yes and one for no. Until you say yes, no sign-in is read for them, no command runs and nothing is sent. **If you update, nothing changes:** what was on stays on. Limits that Claude Code, Codex and Grok save on your computer appear without a question. On macOS and Linux, a new installation makes these checks only if you [set a variable](docs/configuration.md#limits-and-accounts).
 - **The app is called myBurnRate everywhere you see it.** Windows, notifications and the tray still said BURNRATE. Folders, settings and the `burnrate` command keep their names, so nothing moves.
 - **Hub owners:** the maintainer's own server check is no longer built in. If you run a check before a hub restarts, set `BURNRATE_HUB_PREFLIGHT` to its path or pass `--preflight`. `scripts/deploy-prod.ps1 -DeployHub` now needs `-HubHost`.
 - myBurnRate Cloud is offered only when its address is set or an account already exists. Self-hosted sync has not changed.

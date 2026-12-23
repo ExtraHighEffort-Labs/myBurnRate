@@ -84,7 +84,7 @@ def test_first_poll_after_an_update_clears_every_stored_session_name(tmp_path, m
 
 
 def test_muse_switch_blocks_the_provider_transport_before_sign_in_read(monkeypatch):
-    assert authorize("muse_quota_endpoint", environ={})[0] is True
+    assert authorize("muse_quota_endpoint", environ={"BURNRATE_PLAN_CHECKS": "on"})[0] is True
     monkeypatch.setenv("BURNRATE_ENABLE_MUSE_QUOTA", "0")
 
     def unexpected(*args, **kwargs):

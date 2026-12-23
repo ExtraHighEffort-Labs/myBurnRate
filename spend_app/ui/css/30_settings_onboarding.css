@@ -106,6 +106,20 @@ button.ob-row:hover { background: var(--row-hover); }
   color: var(--ink-secondary);
 }
 .ob-done .btn-primary { min-width: 84px; padding-block: 6px; }
+/* A new installation's one question. Both answers are the same size, side by side. */
+.ob-ask {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  text-align: start;
+}
+.ob-ask-title { margin: 0; font-size: 13px; font-weight: 640; color: var(--ink); }
+.ob-ask-answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 6px; padding-top: 4px; }
+.ob-ask-answers .btn-secondary { min-height: 32px; }
 .ob-extras > .ob-more-tools + .ob-more-tools { border-top: 0; }
 .ob-more-tools > .ob-help { margin: 0; padding: 0 2px 8px; }
 .ob-more-tools > .h11-ob-account { margin-bottom: 8px; }

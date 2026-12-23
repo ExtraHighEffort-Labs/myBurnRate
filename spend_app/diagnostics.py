@@ -46,7 +46,7 @@ def source_path_hint(source):
 def integration_reports(settings, *, environ=None, bindings=None):
     """Configuration presence only. No credential reads, probes or writes."""
     from spend_app.connection_secrets import POLICY_LANES
-    from spend_app.integration_policy import LANES
+    from spend_app.integration_policy import LANES, check_state
 
     env = os.environ if environ is None else environ
     bindings = bindings or {}
@@ -71,8 +71,7 @@ def integration_reports(settings, *, environ=None, bindings=None):
         reports.append(
             {
                 "setting": lane.consent_env,
-                "configured": str(env.get(lane.consent_env, "")).strip().lower()
-                in {"1", "true", "yes", "on"},
+                "configured": check_state(key, environ=env) == "on",
                 "host": lane.allowed_hosts[0],
                 "experimental": True,
                 "managed": False,

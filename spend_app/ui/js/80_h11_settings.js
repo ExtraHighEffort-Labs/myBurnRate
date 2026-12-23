@@ -3,6 +3,9 @@ const H11_METER_BADGES = {
   ok: ["Limit OK", "ok"],
   held: ["Old reading", "warn"],
   unavailable: ["No limit reading", "warn"],
+  waiting: ["Not turned on", ""],
+  off: ["Turned off", ""],
+  reading: ["Reading now", ""],
   idle: ["Not used recently", ""]
 };
 const H11_USAGE_BADGES = {
@@ -47,13 +50,14 @@ function h11ConsentSwitchHtml(info, prefix) {
   if (!key) return "";
   const idBase = `${prefix}_consent_${h11SafeId(key)}`;
   const on = !!info.enabled;
+  const detail = [info.waiting ? "Not turned on yet." : "", info.detail].filter(Boolean).join(" ");
   return `
     <div class="h11-consent-row">
       <div class="h11-consent-copy">
         <div class="h11-consent-title" id="${idBase}Label">${esc(info.label || key)}</div>
-        ${info.detail ? `<div class="h11-consent-detail" id="${idBase}Desc">${esc(info.detail)}</div>` : ""}
+        ${detail ? `<div class="h11-consent-detail" id="${idBase}Desc">${esc(detail)}</div>` : ""}
       </div>
-      <button class="switch ${on ? "on" : ""}" id="${idBase}" type="button" role="switch" aria-checked="${on ? "true" : "false"}" aria-labelledby="${idBase}Label" ${info.detail ? `aria-describedby="${idBase}Desc"` : ""} data-consent-key="${esc(key)}" onclick="h11ToggleConsent(this.dataset.consentKey)"></button>
+      <button class="switch ${on ? "on" : ""}" id="${idBase}" type="button" role="switch" aria-checked="${on ? "true" : "false"}" aria-labelledby="${idBase}Label" ${detail ? `aria-describedby="${idBase}Desc"` : ""} data-consent-key="${esc(key)}" onclick="h11ToggleConsent(this.dataset.consentKey)"></button>
     </div>`;
 }
 
@@ -72,7 +76,7 @@ function h11ScanBodyHtml(scan, prefix) {
     const meter = row.meter || {};
     const usage = row.usage || {};
     const badge = H11_METER_BADGES[meter.state] || [String(meter.state || "Unknown"), ""];
-    const attention = meter.state && meter.state !== "ok" && meter.state !== "idle";
+    const attention = meter.state && !["ok", "idle", "waiting", "off", "reading"].includes(meter.state);
     const consentInfo = row.consent ? consentList.find(item => item.key === row.consent) : null;
     if (consentInfo && consentInfo.key) renderedConsent.add(consentInfo.key);
     return `
@@ -89,7 +93,7 @@ function h11ScanBodyHtml(scan, prefix) {
           <div class="h11-fact-line"><span class="h11-fact-key">Usage</span><span class="h11-fact-val">${esc(usage.text || "Not checked")}</span></div>
           <div class="h11-fact-line"><span class="h11-fact-key">Limit</span><span class="h11-fact-val">${esc(meter.text || "No reading")}</span></div>
           ${meter.detail ? `<div class="h11-health-meta">${esc(meter.detail)}</div>` : ""}
-          ${meter.fix ? `<div class="h11-fix-hint">&rarr; ${esc(meter.fix)}</div>` : ""}
+          ${meter.fix && attention ? `<div class="h11-fix-hint">&rarr; ${esc(meter.fix)}</div>` : ""}
         </div>
         ${consentInfo ? h11ConsentSwitchHtml(consentInfo, prefix) : ""}
       </div>`;
@@ -453,7 +457,7 @@ function h11VisibleConsent(scan) {
   const pending = state.setupScan.pendingConsent;
   if (!pending.length) return list;
   const latest = new Map(pending.map(edit => [edit.key, edit.enabled]));
-  return list.map(item => latest.has(item.key) ? { ...item, enabled: latest.get(item.key) } : item);
+  return list.map(item => latest.has(item.key) ? { ...item, enabled: latest.get(item.key), waiting: false } : item);
 }
 
 function h11PreserveConsent(scan, revision) {
@@ -463,36 +467,44 @@ function h11PreserveConsent(scan, revision) {
 
 window.h11ToggleConsent = function(key) {
   if (!key || !apiHas("set_setup_consent")) return;
-  const ss = state.setupScan;
-  const current = h11VisibleConsent(ss.data).find(item => item.key === key);
+  const current = h11VisibleConsent(state.setupScan.data).find(item => item.key === key);
   if (!current) return;
-  const enabled = !current.enabled;
-  ss.pendingConsent.push({ key, enabled });
+  return h11SaveConsent([key], !current.enabled);
+};
+
+/* One switch, or in setup every tool that is still waiting for an answer. */
+function h11SaveConsent(keys, enabled) {
+  const ss = state.setupScan;
+  ss.pendingConsent.push(...keys.map(key => ({ key, enabled })));
   ss.error = "";
   h11RenderScanSurfaces({ force: true });
 
   async function save() {
     let res;
-    try { res = await window.pywebview.api.set_setup_consent(key, enabled); } catch { res = null; }
-    ss.pendingConsent.shift();
+    try {
+      res = keys.length === 1 ? await window.pywebview.api.set_setup_consent(keys[0], enabled)
+        : await window.pywebview.api.set_setup_consents(Object.fromEntries(keys.map(key => [key, enabled])));
+    } catch { res = null; }
+    ss.pendingConsent.splice(0, keys.length);
     if (res?.ok) {
       ss.consentRevision++;
       if (ss.data) {
         ss.data.consent = Array.isArray(res.consent) ? res.consent :
-          ss.data.consent.map(item => item.key === key ? { ...item, enabled } : item);
+          ss.data.consent.map(item => keys.includes(item.key) ? { ...item, enabled, waiting: false } : item);
         if (state.onboarding.data?.scan) state.onboarding.data.scan.consent = ss.data.consent;
       }
       if (res.warning) ss.progressText = String(res.warning);
       clearTimeout(consentRefreshTimer);
       consentRefreshTimer = setTimeout(() => h11RefreshSetupScan(true), 3000);
-    } else if (!ss.pendingConsent.some(edit => edit.key === key)) {
+    } else if (!ss.pendingConsent.some(edit => keys.includes(edit.key))) {
       ss.error = res?.error || "Could not change that setting.";
     }
     h11RenderScanSurfaces({ force: true });
+    return !!res?.ok;
   }
   consentQueue = consentQueue.then(save, save);
   return consentQueue;
-};
+}
 
 /* Done: setup is closed for good. Then Overview, or what it still waits for. */
 window.h11CompleteOnboarding = async function() {

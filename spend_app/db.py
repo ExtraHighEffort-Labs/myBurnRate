@@ -3402,10 +3402,26 @@ def _initialize_base(path: Path) -> None:
         migrate_legacy_zai_seed(connection)
         migrate_legacy_subscription_identities(connection)
         seed_subscriptions(connection)
+        if previous_version == 0:
+            # Saved together with the version: a finished database always says which kind it is.
+            mark_new_installation(connection)
         connection.execute(
             "INSERT INTO app_meta(key, value) VALUES('schema_version', ?) "
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
             (str(SCHEMA_VERSION),),
+        )
+
+
+def mark_new_installation(connection) -> None:
+    """Keep in a new installation's database that its plan checks wait for a yes.
+
+    Without its settings file it would otherwise look like one from before myBurnRate asked.
+    """
+    from spend_app.config import PLAN_CHECKS_KEY, new_installation_asks
+
+    if new_installation_asks():
+        connection.execute(
+            "INSERT INTO app_meta(key, value) VALUES(?, 'ask') ON CONFLICT(key) DO NOTHING", (PLAN_CHECKS_KEY,)
         )
 
 
