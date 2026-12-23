@@ -35,7 +35,8 @@ This project is licensed under Apache-2.0.
 - **Errors say what happened and what to do.** A setup check that fails gives its reason and a way to try again. If the background service cannot start, you get Restart and Open logs folder. If a damaged database had to be replaced, the app says so once.
 - **Nothing is shown before it is measured.** `$0.00`, "Live" and "1.0x" no longer appear while there is no usage.
 - **A download that is cut off** says that the connection was lost. It was reported as a file that failed its check.
-- **Notifications** carry the name and icon of myBurnRate. Windows showed them as Windows PowerShell.
+- **Notifications** carry the name, icon and logo of myBurnRate, and are a title and one short line. Windows showed them as Windows PowerShell.
+- **Opening Qoder without sending anything** no longer brings up "Qoder isn't being recorded".
 - **Done in setup** keeps the computer name you chose when you signed in. It put the Windows name back.
 - **Changing your plan** ends the old plan's 5-hour limit at once. A Claude limit stayed for up to five hours after a move to Ultra, and Codex reported a limit it no longer had as stuck.
 - **The app opens** even when another window is called BURNRATE or myBurnRate, such as an open folder.

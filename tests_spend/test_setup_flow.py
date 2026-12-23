@@ -540,7 +540,7 @@ def test_setup_switches_desktop_notifications_per_kind(client: TestClient, monke
     sent = []
     monkeypatch.setattr("spend_app.notify.show_toast", lambda title, body, tag: sent.append(title))
     assert client.post("/api/setup/notifications/test", headers=SETUP).json() == {"ok": True}
-    assert sent == ["myBurnRate notifications are on"]
+    assert sent == ["Notifications are on"]
 
 
 def test_a_long_mac_host_name_still_finishes_setup(client: TestClient, monkeypatch) -> None:

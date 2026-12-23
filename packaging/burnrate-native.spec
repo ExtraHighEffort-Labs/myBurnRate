@@ -5,7 +5,7 @@ from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_sub
 
 ROOT = Path(SPECPATH).parent
 datas = [(str(ROOT / "pricing"), "pricing")]
-datas += [(str(ROOT / "assets" / "icons" / "32x32.png"), ".")]
+datas += [(str(ROOT / "assets" / "icons" / name), ".") for name in ("32x32.png", "128x128.png")]
 datas += collect_data_files("spend_app") + collect_data_files("tzdata") + collect_data_files("certifi")
 datas += copy_metadata("APScheduler") + copy_metadata("keyring")
 stamp = ROOT / "packaging" / "build" / "BUILD_COMMIT"

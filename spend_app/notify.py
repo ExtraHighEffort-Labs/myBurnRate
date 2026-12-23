@@ -15,10 +15,11 @@ lasts until it recovers, so the next stretch notifies again. Quiet hours (the
 forecast preferences) hold back everything except a run-out due within two
 hours; a held-back notification is sent when they end if it still applies.
 
-The service shows them as Windows toasts under BURNRATE's Start-menu app id,
+The service shows them as Windows toasts with the app's own name and logo,
 so they arrive with no dashboard open. The desktop service turns them on
 (``BURNRATE_DESKTOP_NOTIFICATIONS=1``); the CLI and tests leave them off.
-Setup's Check step has a switch per kind.
+Setup's Check step has a switch per kind. Each one is a title and one short
+line, so that it stays small; the app has the details.
 """
 
 from __future__ import annotations
@@ -42,11 +43,10 @@ HELD_AFTER_SECONDS = 3600
 SYNC_FAILING_AFTER_SECONDS = 15 * 60
 DRY_MIN_PCT = 50
 URGENT_HOURS = 2
-# The installer registers this id with the app's name and icon (packaging/burnrate-native.nsi).
+# Windows shows a notification under the name and icon registered for this id. The installer registers it
+# (packaging/burnrate-native.nsi), and so does _register(), because the Python package has no installer.
 APP_ID = "ExtraHighEffort.myBurnRate"
-# The older Tauri app's id, which its own shortcut carries.
-OLD_APP_ID = "dev.burnrate.desktop"
-# Windows PowerShell's own id, for a computer without BURNRATE's shortcut.
+# Windows PowerShell's own id, only for a computer that refuses the registration.
 FALLBACK_APP_ID = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"
 # Meters that stop updating for an ordinary reason say so; they are not stuck.
 QUIET_REASONS = ("isn't running", "reports usage only for a few hours after you use it")
@@ -175,18 +175,15 @@ def plan_conditions(cards: list[dict], preferences: dict, now: datetime) -> list
                 continue
             episode = f"{provider}|{row.get('limitKey')}|{_iso(reset)}"
             window = _window_text(card, row)
-            resets = f"Resets in {_span((reset - now).total_seconds())}."
-            dry_line = ""
-            if runs_dry:
-                left = max(0.0, (projected - now).total_seconds())
-                early = (reset - projected).total_seconds()
-                dry_line = f"At the current pace it runs out in {_span(left)}, {_span(early)} before it resets."
+            until_reset = _span((reset - now).total_seconds())
+            left = _span(max(0.0, (projected - now).total_seconds())) if runs_dry else ""
             conditions.append({
                 "kinds": [kind for kind, on in (("threshold", over), ("dry", runs_dry)) if on],
                 "keys": [f"{kind}|{episode}" for kind, on in (("threshold", over), ("dry", runs_dry)) if on],
                 "titles": {"threshold": f"{name}: {window} at {_pct(pct)}",
-                           "dry": f"{name}: {window} will run out before it resets"},
-                "body": " ".join(part for part in (f"{_pct(pct)} used." if runs_dry else "", dry_line, resets) if part),
+                           "dry": f"{name} runs out in {left}"},
+                "bodies": {"threshold": f"Resets in {until_reset}",
+                           "dry": f"{window[:1].upper()}{window[1:]} at {_pct(pct)}, resets in {until_reset}"},
                 "urgent": runs_dry and projected is not None and (projected - now) <= timedelta(hours=URGENT_HOURS),
                 "until": _iso(reset),
             })
@@ -202,12 +199,12 @@ def health_conditions(freshness: dict) -> list[dict]:
             if any(reason in detail for reason in QUIET_REASONS):
                 continue
             conditions.append({"kinds": ["held"], "keys": [f"held|{issue.get('key')}"],
-                               "titles": {"held": f"{issue.get('short') or issue.get('name')} meter has not updated for {_span(age)}"},
-                               "body": f"{detail} Open myBurnRate to see the fix.", "urgent": False})
+                               "titles": {"held": f"{issue.get('short') or issue.get('name')}: no update for {_span(age)}"},
+                               "bodies": {"held": "Open myBurnRate to see the fix"}, "urgent": False})
         elif issue.get("kind") == "sync" and issue.get("state") == "failed" and (age is None or age > SYNC_FAILING_AFTER_SECONDS):
-            since = f" Last sync {_span(age)} ago." if age is not None else ""
+            since = f"Last sync {_span(age)} ago" if age is not None else "This computer has not synced yet"
             conditions.append({"kinds": ["sync"], "keys": ["sync|hub"], "titles": {"sync": "Sync is failing"},
-                               "body": detail + since, "urgent": False})
+                               "bodies": {"sync": since}, "urgent": False})
     return conditions
 
 
@@ -243,8 +240,7 @@ def source_conditions(evaluations: list[dict], now: datetime, timezone_name: str
             conditions.append({
                 "kinds": ["source"], "keys": [f"source|{evaluation.get('source')}|{_iso(last)}"],
                 "titles": {"source": f"{label} isn't being recorded"},
-                "body": (f"It was used at {_when(newest.astimezone(zone), local_now)}, but myBurnRate has recorded "
-                         f"nothing from it since {_when(last.astimezone(zone), local_now)}."),
+                "bodies": {"source": f"Last recorded {_when(last.astimezone(zone), local_now)}"},
                 "urgent": False})
         elif evaluation.get("state") == "store_gone":
             gone = evaluation.get("gone_since") or evaluation.get("last_attempt_at")
@@ -253,7 +249,7 @@ def source_conditions(evaluations: list[dict], now: datetime, timezone_name: str
             conditions.append({
                 "kinds": ["source"], "keys": [f"source|{evaluation.get('source')}|{_iso(gone)}"],
                 "titles": {"source": f"{label}'s data folder is gone"},
-                "body": f"Since {_when(gone.astimezone(zone), local_now)}, its usage is no longer being collected.",
+                "bodies": {"source": f"Not recorded since {_when(gone.astimezone(zone), local_now)}"},
                 "urgent": False})
     return conditions
 
@@ -285,7 +281,7 @@ def decide(conditions: list[dict], state: dict, *, now: datetime, quiet: bool) -
             continue
         # A run-out is the stronger news when both arrive together.
         lead = "dry" if any(kind == "dry" for kind, _key in fresh) else fresh[0][0]
-        due.append({"kind": lead, "title": condition["titles"][lead], "body": condition["body"],
+        due.append({"kind": lead, "title": condition["titles"][lead], "body": condition["bodies"][lead],
                     "tag": hashlib.sha1(fresh[0][1].encode()).hexdigest()[:16]})
         for _kind, key in fresh:
             fired[key] = _iso(now)
@@ -351,8 +347,12 @@ $ErrorActionPreference = 'Stop'
 [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
 [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
 function Esc([string]$text) { [Security.SecurityElement]::Escape($text) }
-$xml = '<toast><visual><binding template="ToastGeneric"><text>' +
-  (Esc $env:BURNRATE_TOAST_TITLE) + '</text><text>' + (Esc $env:BURNRATE_TOAST_BODY) + '</text></binding></visual></toast>'
+$logo = ''
+if ($env:BURNRATE_TOAST_LOGO) {
+  $logo = '<image placement="appLogoOverride" src="' + (Esc ([Uri]$env:BURNRATE_TOAST_LOGO).AbsoluteUri) + '"/>'
+}
+$xml = '<toast><visual><binding template="ToastGeneric">' + $logo + '<text>' + (Esc $env:BURNRATE_TOAST_TITLE) +
+  '</text><text>' + (Esc $env:BURNRATE_TOAST_BODY) + '</text></binding></visual></toast>'
 $doc = New-Object Windows.Data.Xml.Dom.XmlDocument
 $doc.LoadXml($xml)
 $toast = New-Object Windows.UI.Notifications.ToastNotification $doc
@@ -362,19 +362,33 @@ $toast.Group = 'burnrate'
 """
 
 
-def _app_id() -> str:
-    shortcut = Path(os.getenv("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "BURNRATE.lnk"
-    if _registered(APP_ID):
-        return APP_ID
-    return OLD_APP_ID if shortcut.is_file() else FALLBACK_APP_ID
+def _picture(name: str) -> str:
+    """A logo file: beside the packaged app, in the Python package or in a checkout."""
+    root = Path(__file__).resolve().parent.parent
+    for folder in (root, root / "burnrate-assets", root / "assets" / "icons"):
+        if (folder / name).is_file():
+            return str(folder / name)
+    return ""
 
 
-def _registered(app_id: str) -> bool:
+def _register() -> bool:
+    """Give Windows the app's name and icon for its notifications, unless they are there already."""
     try:
         import winreg
 
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, rf"Software\Classes\AppUserModelId\{app_id}") as key:
-            return bool(winreg.QueryValueEx(key, "DisplayName")[0])
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"Software\Classes\AppUserModelId\{APP_ID}") as key:
+            def saved(name: str) -> str:
+                try:
+                    return str(winreg.QueryValueEx(key, name)[0])
+                except OSError:
+                    return ""
+
+            if not saved("DisplayName"):
+                winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "myBurnRate")
+            icon = _picture("32x32.png")
+            if icon and not Path(saved("IconUri") or "missing").is_file():
+                winreg.SetValueEx(key, "IconUri", 0, winreg.REG_SZ, icon)
+        return True
     except (ImportError, OSError):
         return False
 
@@ -409,7 +423,8 @@ def show_toast(title: str, body: str, *, tag: str = "burnrate", run=subprocess.r
         return
     shell = Path(os.getenv("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
     env = {**os.environ, "BURNRATE_TOAST_TITLE": title[:200], "BURNRATE_TOAST_BODY": body[:600],
-           "BURNRATE_TOAST_TAG": tag[:16], "BURNRATE_TOAST_APP": _app_id()}
+           "BURNRATE_TOAST_TAG": tag[:16], "BURNRATE_TOAST_APP": APP_ID if _register() else FALLBACK_APP_ID,
+           "BURNRATE_TOAST_LOGO": _picture("128x128.png")}
     encoded = base64.b64encode(_TOAST_SCRIPT.encode("utf-16-le")).decode("ascii")
     completed = run([str(shell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
                     env=env, capture_output=True, text=True, timeout=30,

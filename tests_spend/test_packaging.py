@@ -7,6 +7,7 @@ import hashlib
 import importlib.metadata
 import importlib.util
 import json
+import os
 import re
 import shlex
 import sys
@@ -505,7 +506,10 @@ def test_the_installed_program_accepts_the_uninstallers_wipe_command(monkeypatch
     assert seen == [["wipe", "--credentials", "--yes"], ["desktop", "--demo"], ["desktop"]]
 
 
-def test_notifications_carry_the_apps_name_when_the_installer_registered_it(monkeypatch) -> None:
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows registry")
+def test_notifications_carry_the_apps_name_and_logo(monkeypatch, tmp_path) -> None:
+    import winreg
+
     from spend_app import notify
 
     installer = (ROOT / "packaging" / "burnrate-native.nsi").read_text(encoding="utf-8")
@@ -513,9 +517,27 @@ def test_notifications_carry_the_apps_name_when_the_installer_registered_it(monk
     assert key == "Software\\Classes\\AppUserModelId\\" + notify.APP_ID
     assert installer.count('WriteRegStr HKCU "${TOAST_KEY}"') == 2 and 'DeleteRegKey HKCU "${TOAST_KEY}"' in installer
     icon = re.search(r'"IconUri" "\$INSTDIR\\_internal\\([^"]+)"', installer)[1]
-    assert f'"{icon}"' in (ROOT / "packaging" / "burnrate-native.spec").read_text(encoding="utf-8")
-    monkeypatch.setenv("APPDATA", str(ROOT / "no-such-folder"))
-    monkeypatch.setattr(notify, "_registered", lambda app_id: app_id == notify.APP_ID)
-    assert notify._app_id() == notify.APP_ID
-    monkeypatch.setattr(notify, "_registered", lambda app_id: False)
-    assert notify._app_id() == notify.FALLBACK_APP_ID
+    for picture in (icon, "128x128.png"):
+        assert f'"{picture}"' in (ROOT / "packaging" / "burnrate-native.spec").read_text(encoding="utf-8")
+        assert (ROOT / "pyproject.toml").read_text(encoding="utf-8").count(f'"assets/icons/{picture}" = ') == 2
+
+    # The Python package has no installer, so the app registers itself. An installed app's values stay.
+    monkeypatch.setattr(notify, "APP_ID", f"ExtraHighEffort.myBurnRate.Test.{os.getpid()}")
+    path = rf"Software\Classes\AppUserModelId\{notify.APP_ID}"
+
+    def saved(name):
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as opened:
+            return winreg.QueryValueEx(opened, name)[0]
+
+    installed = tmp_path / "installed.png"
+    installed.write_bytes(b"")
+    try:
+        assert notify._register()
+        assert saved("DisplayName") == "myBurnRate" and Path(saved("IconUri")) == ROOT / "assets" / "icons" / icon
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as opened:
+            winreg.SetValueEx(opened, "IconUri", 0, winreg.REG_SZ, str(installed))
+        assert notify._register() and Path(saved("IconUri")) == installed
+        installed.unlink()  # an app that has moved
+        assert notify._register() and Path(saved("IconUri")) == ROOT / "assets" / "icons" / icon
+    finally:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path)

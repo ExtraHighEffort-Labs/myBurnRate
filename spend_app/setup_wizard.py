@@ -1488,8 +1488,7 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
         from starlette.concurrency import run_in_threadpool
 
         try:
-            await run_in_threadpool(show_toast, "myBurnRate notifications are on",
-                                    "You'll hear from myBurnRate when a plan nears its limit or a meter stops updating.",
+            await run_in_threadpool(show_toast, "Notifications are on", "This is how an alert looks",
                                     tag="burnrate-test")
         except (OSError, ValueError) as exc:
             return JSONResponse({"error": f"Windows did not show it: {exc}"}, status_code=502)

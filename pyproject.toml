@@ -107,6 +107,7 @@ exclude = [
 
 [tool.hatch.build.targets.sdist.force-include]
 "assets/icons/32x32.png" = "assets/icons/32x32.png"
+"assets/icons/128x128.png" = "assets/icons/128x128.png"
 "assets/icons/icon.ico" = "assets/icons/icon.ico"
 
 [tool.hatch.build.targets.wheel]
@@ -117,4 +118,5 @@ packages = ["spend_app"]
 "NOTICE" = "burnrate-notices/NOTICE"
 "requirements-runtime.txt" = "burnrate-notices/requirements-runtime.txt"
 "assets/icons/32x32.png" = "burnrate-assets/32x32.png"
+"assets/icons/128x128.png" = "burnrate-assets/128x128.png"
 "assets/icons/icon.ico" = "burnrate-assets/burnrate.ico"

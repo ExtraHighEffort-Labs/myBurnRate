@@ -26,6 +26,10 @@ WALK_TTL_SECONDS = 600
 DB_TTL_SECONDS = 120
 DB_QUERY_DEADLINE_MS = 750
 
+# Opening Qoder without sending anything leaves a session file of about 130 bytes.
+# One reply with its usage is far longer, so a shorter file is not use of the tool.
+MIN_BYTES = {"qoder_local": 1024}
+
 _LOCK = threading.Lock()
 _CACHE: dict[tuple, tuple[float, dict]] = {}
 
@@ -224,7 +228,7 @@ def _is_workflow_journal(path: Path) -> bool:
 
 
 def _walk_probe(
-    root: Path, patterns, skip_dirs, newest_first: bool, exclude_journals: bool
+    root: Path, patterns, skip_dirs, newest_first: bool, exclude_journals: bool, min_bytes: int = 0
 ) -> dict:
     from spend_app.connection_paths import SampleLimit, source_file_entries
 
@@ -241,7 +245,7 @@ def _walk_probe(
             newest_first=newest_first,
         )
         for path, info in entries:
-            if info is None or (exclude_journals and _is_workflow_journal(path)):
+            if info is None or info.st_size < min_bytes or (exclude_journals and _is_workflow_journal(path)):
                 continue
             if newest is None or info.st_mtime > newest:
                 newest = info.st_mtime
@@ -332,7 +336,9 @@ def probe_source(source: str, binding: dict | None = None) -> dict:
         walk_root, patterns, skip_dirs, newest_first, exclude = _walk_spec(
             source, root, bound=bound is not None
         )
-        result = _walk_probe(walk_root, patterns, skip_dirs, newest_first, exclude)
+        result = _walk_probe(
+            walk_root, patterns, skip_dirs, newest_first, exclude, MIN_BYTES.get(source, 0)
+        )
         result["root"] = str(walk_root)
     result["probe_ms"] = (time.perf_counter() - started) * 1000
     result["cached"] = False

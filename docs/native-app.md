@@ -123,7 +123,7 @@ Windows notifications come from the background service, so they work with the wi
 | **Sync between computers keeps failing** | It has failed for 15 minutes. |
 | **A tool stops being recorded** | Its files can no longer be read. |
 
-Each one appears once per limit period or problem. Between 22:00 and 07:00 only a run-out less than 2 hours away is sent. The others wait until 07:00. `BURNRATE_DESKTOP_NOTIFICATIONS=0` turns them all off. [How to set it](configuration.md#environment-variables)
+Each one is a title and one short line under the name and logo of myBurnRate. It appears once per limit period or problem. Between 22:00 and 07:00 only a run-out less than 2 hours away is sent. The others wait until 07:00. `BURNRATE_DESKTOP_NOTIFICATIONS=0` turns them all off. [How to set it](configuration.md#environment-variables)
 
 ## Mini monitor
 
