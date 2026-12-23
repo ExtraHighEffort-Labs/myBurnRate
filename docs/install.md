@@ -1,42 +1,135 @@
 # Install myBurnRate
 
-Choose the [Windows installer](#windows) or the [Python package](#macos-and-linux). If you already have myBurnRate, follow the [update instructions](#update-an-existing-installation) for your installation type.
+On Windows, use the [installer](#windows). On macOS and Linux there is a [basic window](#macos-and-linux). To update a copy you already have, go to [Update an existing installation](#update-an-existing-installation).
 
 ## Windows
 
-1. Download [myBurnRate 0.6.42 for Windows 10 or 11, x64](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.42/myBurnRate_0.6.42_x64-setup.exe).
-2. [Verify the file](#verify-a-download). Windows may display an unknown publisher because this version has no Authenticode signature.
-3. Run the installer and open **myBurnRate** from the Start menu. It installs for your account under `%LOCALAPPDATA%\Programs\BURNRATE`. Your database lives separately in `%LOCALAPPDATA%\BURNRATE`.
-4. Go to [Connect your tools](#connect-your-tools).
+You need Windows 10 or 11 on an x64 PC. You do not need administrator rights.
+
+1. Download [myBurnRate_0.6.42_x64-setup.exe](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.42/myBurnRate_0.6.42_x64-setup.exe).
+2. [Check the download](#verify-a-download). This is worth a minute, because the installer is not code-signed yet.
+3. Run it. If Windows stops you, read [Windows warnings](#windows-warnings).
+4. Open **myBurnRate** from the Start menu or the desktop.
+
+### The first start
+
+The window opens on **Get started** and looks for your AI tools. It reads the files they already keep on this PC.
+
+- **Tools found.** The list shows each tool and whether its limit can be read. There is nothing else to set up. Choose **Done**. Usage appears in about a minute.
+- **Limits.** **Read limits with a saved sign-in** lists the readings that use another tool's sign-in or command. They are on when that tool is installed. Turn off any you do not want.
+- **Nothing found.** Install one of the [supported tools](providers.md), use it once and choose **Check again**. If your tool keeps its files somewhere else, choose **Choose a folder**. To look around first, choose **See it with sample data**.
+
+A forecast needs at least two readings of a limit, taken a minute or more apart. If a tool shows **No pace forecast yet**, keep working and look again later.
+
+Still empty? See [Troubleshooting](troubleshooting.md#empty-hud-right-after-install).
+
+### Where things are
+
+| What | Folder |
+| --- | --- |
+| The program | `%LOCALAPPDATA%\Programs\BURNRATE`, unless you chose another folder |
+| Your data, settings, logs and backups | `%LOCALAPPDATA%\BURNRATE` |
+
+The folders, the command and the wheel use the older name `BURNRATE` or `burnrate`.
+
+### The other files in a release
+
+Most people need only the installer. Each [release](https://github.com/ExtraHighEffort/myBurnRate/releases/tag/v0.6.42) also has these files.
+
+| File | What it is for |
+| --- | --- |
+| `burnrate-0.6.42-py3-none-any.whl` | The Python package, for [macOS and Linux](#macos-and-linux) or the command line |
+| `install-native.ps1` | The [PowerShell installer](#windows-powershell) |
+| `SHA256SUMS` | The checksum of every file, to [check a download](#verify-a-download) |
+| Files ending in `.sig` | Signatures the app checks before it updates itself |
+| `native-latest.json` | Tells the app which version is the newest |
+| `burnrate-0.6.42.tar.gz`, `icon.ico` | The source code and the app icon |
+
+### Windows warnings
+
+The installer has no Windows code signature yet. Windows shows an unknown publisher and may stop it. [Check the download](#verify-a-download) before you go past a warning.
+
+**"Windows protected your PC"** comes from SmartScreen. Choose **More info**, then **Run anyway**. If your organization manages the PC, that button can be missing.
+
+**Smart App Control** is a separate Windows 11 feature. When it is on, it blocks unsigned apps it does not recognize. [Microsoft says](https://support.microsoft.com/windows/smart-app-control-faq-285ea03d-fa88-4d56-882e-6698afdb7003) you cannot allow a single app. You can wait for a signed version, or turn it off for the whole PC. Turning it off lowers protection for every app, and on older versions of Windows 11 you must reset the PC to turn it on again.
+
+An antivirus program can also stop an unsigned app. Check the download, then use that program's own steps to allow it. Please [tell us](https://github.com/ExtraHighEffort/myBurnRate/issues) which program it was.
+
+### WebView2
+
+The window uses Microsoft Edge WebView2. Windows 11 includes it, and so do most Windows 10 PCs. If it is missing, the app says **myBurnRate needs Microsoft Edge WebView2** and offers two choices.
+
+- **Get WebView2** opens [Microsoft's download page](https://developer.microsoft.com/en-us/microsoft-edge/webview2/). Install the Evergreen Runtime, then open myBurnRate again.
+- **Open the basic window** works without it. That window shows tokens and API value, with no limits or forecasts.
 
 ### Windows PowerShell
 
-For a scripted installation, download the release’s [PowerShell helper](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.42/install-native.ps1). Open PowerShell in the download folder. Inspect the script and verify its provenance with [GitHub CLI](https://cli.github.com/) before running it.
+`install-native.ps1` downloads and installs the **latest** version. Before it runs the installer, it checks the address, size, SHA-256 checksum and update signature. For a fixed version, use the installer above.
 
-```powershell
-gh attestation verify .\install-native.ps1 --repo ExtraHighEffort/myBurnRate --source-ref refs/tags/v0.6.42
-```
+1. Download [install-native.ps1](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.42/install-native.ps1) and read it.
+2. Check where it came from with [GitHub CLI](https://cli.github.com/).
 
-After verification, run `.\install-native.ps1` if your local policy allows it. The helper installs the **latest** compatible Windows release. It checks the installer’s release URL, filename, size, SHA-256 digest and update signature. Use the versioned installer above to stay on a specific version.
+   ```powershell
+   gh attestation verify .\install-native.ps1 --repo ExtraHighEffort/myBurnRate --source-ref refs/tags/v0.6.42
+   ```
+
+3. Run it. This allows only this one script and leaves your PowerShell policy as it is.
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\install-native.ps1
+   ```
+
+Add `-NoLaunch` if you do not want the app to open afterwards. To install a file you already downloaded without a window, run `.\myBurnRate_0.6.42_x64-setup.exe /S`.
+
+### Portable copy
+
+Releases do not include a portable zip. You can [build one](native-app.md#build-the-portable-app-and-installer) from the source code. It makes `BURNRATE-native.zip`.
+
+- Unzip the whole folder. `BURNRATE.exe` does not start without the `_internal` folder beside it.
+- It keeps its data in `%LOCALAPPDATA%\BURNRATE`, the same place as an installed copy. It does not keep data beside the program.
+- It can tell you about a new version, but it cannot install one.
+
+## Try it with sample data
+
+Sample data is made up. This mode does not read your tools and does not save anything.
+
+- **Windows.** Open **myBurnRate (sample data)** from the Start menu. The installer adds it. An update from inside the app does not, so an older installation can lack it. You can also choose **See it with sample data** when no tool is found.
+- **Python package.** Run `burnrate desktop --demo`.
 
 ## macOS and Linux
 
-Use **CPython 3.12** with Tk support and a graphical desktop. The Windows installer is separate. If `python3.12 -m tkinter` cannot open a small test window, install Tk support for your Python distribution first.
+For now, macOS and Linux get a basic window. It shows tokens and API value by tool and model. It has no limits, forecasts, backup suggestions, Plans or mini monitor. Those need Windows.
 
-Download the [0.6.42 wheel](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.42/burnrate-0.6.42-py3-none-any.whl), [verify it](#verify-a-download) and open a terminal in the download folder. These commands create a dedicated environment and launch a demo with sample data.
+> [!WARNING]
+> Do not run `pip install burnrate`. On PyPI that name belongs to another project. myBurnRate is only on GitHub Releases.
 
-```bash
-python3.12 -m venv ~/.venvs/myburnrate
-source ~/.venvs/myburnrate/bin/activate
-python -m pip install ./burnrate-0.6.42-py3-none-any.whl
-burnrate desktop --demo
-```
+You need Python 3.12 with Tk and a graphical desktop. Run `python3.12 -m tkinter`. If no small test window opens, install Tk for your Python first. On Ubuntu and Debian the package is usually `python3.12-tk` or `python3-tk`. With Homebrew it is `python-tk@3.12`.
 
-Close the demo and run `burnrate desktop` for your own data. In a new terminal, run `~/.venvs/myburnrate/bin/burnrate desktop`. The same wheel works in a Windows Python 3.12 environment. See [CLI and configuration](configuration.md) for advanced use.
+1. Download [burnrate-0.6.42-py3-none-any.whl](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.42/burnrate-0.6.42-py3-none-any.whl) and [check it](#verify-a-download).
+2. In the download folder, create an environment and install the file.
+
+   ```bash
+   python3.12 -m venv ~/.venvs/myburnrate
+   source ~/.venvs/myburnrate/bin/activate
+   python -m pip install ./burnrate-0.6.42-py3-none-any.whl
+   ```
+
+3. Look at the sample data, then open your own.
+
+   ```bash
+   burnrate desktop --demo
+   burnrate desktop
+   ```
+
+In a new terminal, run `~/.venvs/myburnrate/bin/burnrate desktop`. Your data is in `~/.local/share/BURNRATE`, or in `$XDG_DATA_HOME/BURNRATE` if you set that variable.
+
+The same file works in Python 3.12 on Windows. There it opens the full window and gives you the [`burnrate` command](configuration.md#command-line).
 
 ## Verify a download
 
-Get the file and [SHA256SUMS](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.42/SHA256SUMS) from the same [release](https://github.com/ExtraHighEffort/myBurnRate/releases/tag/v0.6.42). Run the command for your file from the download folder. GitHub CLI verifies its build provenance against the release tag.
+There are two checks. The first shows where the file was built. The second shows that the file arrived complete.
+
+**1. Where it was built.** GitHub records which workflow built each release file. [GitHub CLI](https://cli.github.com/) checks that record. Run the line for your file in the download folder.
 
 ```powershell
 gh attestation verify myBurnRate_0.6.42_x64-setup.exe --repo ExtraHighEffort/myBurnRate --source-ref refs/tags/v0.6.42
@@ -46,37 +139,75 @@ gh attestation verify myBurnRate_0.6.42_x64-setup.exe --repo ExtraHighEffort/myB
 gh attestation verify burnrate-0.6.42-py3-none-any.whl --repo ExtraHighEffort/myBurnRate --source-ref refs/tags/v0.6.42
 ```
 
-To check the bytes, compare the entire SHA-256 value with the line for that exact filename in `SHA256SUMS`.
+**2. The checksum.** Download [SHA256SUMS](https://github.com/ExtraHighEffort/myBurnRate/releases/download/v0.6.42/SHA256SUMS) from the same release. Get the checksum of your file and compare the whole value with the line for that file name. Capital and small letters are the same here.
 
-| Platform | Command |
+| System | Command |
 | --- | --- |
 | Windows PowerShell | `Get-FileHash .\myBurnRate_0.6.42_x64-setup.exe -Algorithm SHA256` |
 | macOS | `shasum -a 256 burnrate-0.6.42-py3-none-any.whl` |
 | Linux | `sha256sum burnrate-0.6.42-py3-none-any.whl` |
 
-Stop if a check fails. Download a fresh copy from the release page or [report a problem](https://github.com/ExtraHighEffort/myBurnRate/issues). Learn how [Windows signing and update signatures](code-signing.md) differ.
+A checksum alone does not show who made the file, because `SHA256SUMS` comes from the same page. The first check does.
 
-## Connect your tools
+If a check fails, do not run the file. Download it again from the [release page](https://github.com/ExtraHighEffort/myBurnRate/releases/latest). If it fails again, [report it](https://github.com/ExtraHighEffort/myBurnRate/issues).
 
-1. Open **Settings → Sources → Auto-detect**.
-2. Review the file locations and capabilities. Select the tools you want and choose **Connect**.
-3. Check **Overview** for limits and **Spend** for usage. If a tool is missing, use the [source guide](providers.md#connecting-sources). If the first scan returns nothing, see [troubleshooting](troubleshooting.md#empty-hud-right-after-install).
+The `.sig` files are for the app itself. [Code signing](code-signing.md) explains how they differ from a Windows signature.
 
 ## Update an existing installation
 
-| Installation | How to update |
-| --- | --- |
-| Installed Windows app or managed Python desktop | Open **Settings → General → Check for updates → Install & restart**. |
-| Python virtual environment | Activate the original environment and run `python -m pip install --upgrade ./burnrate-0.6.42-py3-none-any.whl` from the folder containing the verified wheel. |
-| Portable copy | Update manually. Close the application first and [back up your data](troubleshooting.md#backup-and-restore). |
+Your data stays when you update. A daily backup is kept in the `backups` folder of your data folder.
 
-Versions 0.6.40 and 0.6.41 can download 0.6.42 from the existing release repository. If an earlier version rejects a redirect, use the [release downloads](https://github.com/ExtraHighEffort/myBurnRate/releases/latest) once, keeping the same installation type. The [desktop guide](native-app.md#install-and-update) explains which addresses and signatures the updater accepts.
+| How you installed it | How to update |
+| --- | --- |
+| Windows installer | **Settings → General → Check for updates**, then **Install & restart**. The app also looks by itself once a day. |
+| Managed Python runtime (shown under **Settings → General**) | The same buttons. |
+| Python package | Close the app and [stop its background service](troubleshooting.md#stop-the-background-service). Then activate the environment and run `python -m pip install --upgrade ./burnrate-0.6.42-py3-none-any.whl` in the folder with the new file. |
+| Portable copy | Quit the app and [stop its background service](troubleshooting.md#stop-the-background-service). Then build the new version and replace the whole folder. |
+| Source checkout on Windows | Run `git pull`, then `.\install.ps1` again. |
+
+You can also run a newer installer over an installed copy. It closes the app, replaces the program and keeps your data.
+
+If an update fails, the version you have stays in place. [What the messages mean](troubleshooting.md#an-update-failed). The first start after an update can take several minutes when the database has to be upgraded.
+
+### Go back to an older version
+
+1. Quit myBurnRate and [back up your data](troubleshooting.md#backup-and-restore).
+2. Download the older installer from the [releases page](https://github.com/ExtraHighEffort/myBurnRate/releases) and run it. It replaces the program and keeps your data. For the Python package, install the older wheel with `python -m pip install`.
+
+An older version cannot open a database that a newer version has upgraded. It then keeps saying that the app was updated and asks you to restart. Install the newer version again, or [restore a backup](troubleshooting.md#backup-and-restore) from before the update. Versions 0.6.37 to 0.6.42 use the same database version, so you can move between them.
+
+The app will offer the newer version again. Set `BURNRATE_NO_UPDATE_CHECK=1` to stop that. [How to set it](configuration.md#environment-variables)
 
 ## Uninstall
 
-- **Windows installer** — Remove myBurnRate through **Settings → Apps → Installed apps**. Leave the data removal option unchecked to preserve your history.
-- **Python package** — Activate the environment where you installed it and run `python -m pip uninstall burnrate`.
+**Windows installer.** Open Windows **Settings → Apps → Installed apps**, find myBurnRate and choose **Uninstall**. Your data stays unless you tick **Also delete my myBurnRate data**.
 
-### Optional permanent data removal
+**Python package.** Close the app and [stop its background service](troubleshooting.md#stop-the-background-service). Activate the environment and run `python -m pip uninstall burnrate`, or delete the environment folder. Your data stays.
 
-Uninstalling the app and deleting your records are separate decisions. If you also want to erase your data, [make a backup](troubleshooting.md#backup-and-restore) and follow [How to wipe](privacy.md#how-to-wipe) while the command-line tools are still available. Review any hub copies and backups separately.
+**Portable copy.** Quit the app, [stop its background service](troubleshooting.md#stop-the-background-service) and delete its folder. Your data stays.
+
+**Source checkout on Windows.** Run `.\scripts\uninstall-burnrate.ps1`. It removes the scheduled tasks. Your data stays unless you add `-PurgeData`.
+
+### Remove everything
+
+This deletes your history for good. If you may want it later, [make a backup](troubleshooting.md#backup-and-restore) first.
+
+**Windows installer**
+
+1. In myBurnRate, open **Settings → Sources** and choose **Disconnect** for every API key you added. If you sync, open **Settings → Computers** and choose **Sign out**.
+2. Uninstall the app and tick **Also delete my myBurnRate data**.
+3. Delete `%LOCALAPPDATA%\BURNRATE` if it is still there. A copy of the public price list can remain in it. [What else can remain](privacy.md#how-to-wipe)
+4. Open **Credential Manager → Windows Credentials** in Windows. Remove any entry with `BURNRATE/connections` in its name.
+
+**Python package**
+
+Close the app and [stop its background service](troubleshooting.md#stop-the-background-service). Then run these in the environment.
+
+```bash
+burnrate wipe --credentials --data --yes
+python -m pip uninstall burnrate
+```
+
+Then delete the data folder. [How to wipe](privacy.md#how-to-wipe) lists what the command removes.
+
+Usage you synced to another computer stays there. Remove it on that server.
