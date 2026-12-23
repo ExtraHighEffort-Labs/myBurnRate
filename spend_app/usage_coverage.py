@@ -286,6 +286,8 @@ def local_coverage(
                     ingest_standing.QUARANTINED_LINES,
                     ingest_standing.AMBIGUOUS_SESSIONS,
                     ingest_standing.UNVERIFIED_SWITCHES,
+                    ingest_standing.TRAYCER_SESSIONS,
+                    ingest_standing.OTHER_APP_SESSIONS,
                 }
                 and type(item.get("count")) is int
             ]

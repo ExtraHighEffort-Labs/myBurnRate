@@ -136,6 +136,22 @@ def test_old_completion_and_empty_unpriced_states(service):
     assert service.store.read()["bindings"]["codex_local"]["state"] == "waiting_activity"
 
 
+def test_sessions_left_out_on_purpose_are_explained_and_need_no_attention(service):
+    service.mutate(body())
+    note = "3 sessions started by Traycer are left out."
+    result = {"status": "partial", "eventsSeen": 0, "issues": ["codex_unsupported_originator"], "leftOut": [note]}
+    service.completion("codex_local", 1, result)
+    record = service.store.read()["bindings"]["codex_local"]
+    assert record["state"] == "waiting_activity"
+    assert record["detail"] == "Connected. Usage appears after you next use it. " + note
+    # A real problem in the same pass is still reported, without the internal code of the other one.
+    service.completion("codex_local", 1, {**result, "eventsSeen": 2, "issues": [*result["issues"], "codex_file_malformed"]})
+    record = service.store.read()["bindings"]["codex_local"]
+    assert record["state"] == "receiving_usage"
+    assert "Some records need attention: codex file malformed." in record["detail"]
+    assert "originator" not in record["detail"] and record["detail"].endswith(note)
+
+
 def test_discovery_bounded_catalog_ambiguity_and_no_secret_reads(service):
     service.mutate(body(location="C:/different"))
     service.vault.get = Mock(side_effect=AssertionError("secret read"))

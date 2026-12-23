@@ -26,6 +26,9 @@ _END = PREFIX[:-1] + chr(ord(PREFIX[-1]) + 1)
 QUARANTINED_LINES = "quarantined_lines"
 AMBIGUOUS_SESSIONS = "ambiguous_sessions"
 UNVERIFIED_SWITCHES = "unverified_provider_switches"
+# Codex sessions left out on purpose, by who started them.
+TRAYCER_SESSIONS = "traycer_sessions"
+OTHER_APP_SESSIONS = "other_app_sessions"
 
 
 def _key(source: str) -> str:
@@ -149,4 +152,11 @@ def describe(item: dict) -> str:
     if kind == UNVERIFIED_SWITCHES:
         text = f"{count} historical provider switch" + ("" if count == 1 else "es")
         return f"{text} could not be verified{suffix}."
+    if kind == TRAYCER_SESSIONS:
+        if count == 1:
+            return "1 session started by Traycer is left out. It counts only from Traycer's own records, if they are on this computer."
+        return f"{count} sessions started by Traycer are left out. They count only from Traycer's own records, if they are on this computer."
+    if kind == OTHER_APP_SESSIONS:
+        text = f"{count} session is" if count == 1 else f"{count} sessions are"
+        return f"{text} left out, because myBurnRate does not know the app that started {'it' if count == 1 else 'them'}."
     return f"{count} standing issue(s){suffix}."
