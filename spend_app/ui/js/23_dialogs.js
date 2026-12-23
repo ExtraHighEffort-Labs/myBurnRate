@@ -378,7 +378,13 @@ const CARD_ACTIONS = {
   "plans-retry": () => loadPlanReport(true),
   simulate: openPauseTest,
   "apply-pause": applyPause,
-  "undo-pause": undoPause
+  "undo-pause": undoPause,
+  reload: () => loadUsage(true),
+  sample: openSampleData,
+  logs: openLogsFolder,
+  quit: () => window.quitApp(),
+  "recovery-file": showRecoveryFile,
+  "recovery-dismiss": dismissRecoveryNotice
 };
 document.addEventListener("click", e => {
   const el = e.target.closest("[data-do]");

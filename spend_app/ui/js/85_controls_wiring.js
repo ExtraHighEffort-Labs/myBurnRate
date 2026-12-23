@@ -186,7 +186,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   const ob = state.onboarding;
-  const onboardingActive = !state.report || !getNormalizedProviders(state.report).length;
+  const onboardingActive = setupShown();
   if (ob && ob.expanded) {
     const src = ob.expanded;
     ob.expanded = null;

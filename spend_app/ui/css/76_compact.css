@@ -175,6 +175,7 @@ html[data-theme="dark"] .brand-chip { color: var(--bd); }
 .forecast-hero { display: flex; align-items: center; justify-content: space-between; gap: 5px; min-height: 86px; margin: 0 0 7px; }
 .summary { min-width: 0; }
 .ov-say { font: 740 clamp(1.55rem, 5.85cqi, 2.08rem)/1.115 var(--font) !important; letter-spacing: -0.046em !important; text-wrap: balance; overflow-wrap: anywhere; }
+.ov-say:focus { outline: none; }
 .ov-say span { display: block; }
 .ov-say em { font-style: normal; white-space: nowrap; }
 .ov-say[data-long="true"] { font-size: clamp(1.4rem, 4.9cqi, 1.75rem) !important; }
@@ -310,7 +311,7 @@ body:not(.dragging-active) .tool:hover b { text-decoration: underline; text-deco
 .overview:not([data-state="ready"]) :is(.gauge, .decision, .map, #ovZoom, #ovAll, .timehead) { display: none; }
 .overview:not([data-state="ready"]) .more-tools { margin: 0; padding: 0; border: 0; }
 .overview:not([data-state="ready"]) .forecast-hero { min-height: 0; margin: 10px 0 0; }
-.overview:is([data-state="loading"], [data-state="message"]) .scale-head { display: none; }
+.overview:is([data-state="loading"], [data-state="message"], [data-state="setup"]) .scale-head { display: none; }
 .overview[data-state="setup"] .tools-grid { display: block; }
 
 .today {

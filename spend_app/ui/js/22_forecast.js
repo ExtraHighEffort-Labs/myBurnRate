@@ -324,6 +324,8 @@ function paintAlerts() {
 const dialPoint = (deg, r) => [64 + Math.cos(deg * Math.PI / 180) * r, 64 + Math.sin(deg * Math.PI / 180) * r].map(n => n.toFixed(2));
 
 function paintGauge() {
+  // Turning a dial means nothing until some tool's pace has been measured.
+  document.getElementById("paceGauge").hidden = !forecast.tools.some(t => t.sure || t.gaps.length);
   const part = (forecast.pace - 0.5) / 1.5;
   const ticks = Array.from({ length: 49 }, (_, i) => {
     const deg = 147 + i * 246 / 48;
@@ -553,7 +555,11 @@ function paintOverview() {
   } else {
     forecast.cover = "";
     if (forecast.tools.some(t => t.readable)) sayOverview("No plan limits to forecast", "Balances and usage are listed below.", "list");
-    else sayOverview("Waiting for readings", 'Limits show here as each source reports. <button type="button" class="link-btn" data-do="add-source">Add a source</button>', "list");
+    else if (state.report?.quotaStatus === "unavailable") sayOverview("No limits right now", "Your usage is still being recorded.", "list");
+    else {
+      const names = forecast.tools.slice(0, 2).map(t => t.label);
+      sayOverview("No limits to show yet", `They appear after ${esc(forecast.tools.length > 2 ? "a tool" : names.join(" or "))} reports one. <button type="button" class="link-btn" data-do="add-source">Add a source</button>`, "list");
+    }
   }
   paintAlerts();
   paintCells(forecast.lead ? paintLanes() : []);
@@ -712,7 +718,7 @@ function paintCashStrip(data) {
   const total = shown?.total || {};
   const spent = finiteOrNull(total.valueUsd);
   const tokens = finiteOrNull(total.tokens) || 0;
-  strip.hidden = !data || data.scope === "unavailable" || !(spent > 0 || tokens > 0 || today);
+  strip.hidden = !data || data.scope === "unavailable" || !(spent > 0 || tokens > 0 || (today && reportHasTools()));
   if (strip.hidden) return;
   strip.dataset.period = today ? "today" : data.period || state.period;
   const words = { today: "today", week: "in the last 7 days", month: "this month", all: "all time" }[strip.dataset.period] || "";

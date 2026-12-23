@@ -527,7 +527,7 @@ function planSettingsHtml() {
   }
   return `${status}${editor ? planEditorHtml(editor, data, saving) : `
     <div class="wf-card"><div class="card-header">
-      <span class="card-title">${data.authority === "local" ? "Plans on this computer" : "Plans on your hub"}</span>
+      <span class="card-title">${data.authority === "local" ? "Plans on this computer" : "Plans on your sync server"}</span>
       <button class="btn-secondary" id="addPlanBtn" type="button" data-plan-action="add">Add plan</button>
     </div>${rows.join("") || '<div class="plan-settings-row source-meta">No active or scheduled plans.</div>'}</div>
     ${endedRows.length ? `<details class="wf-card plan-settings-row" id="endedPlans"><summary>Ended plans</summary>${endedRows.join("")}</details>` : ""}
@@ -934,7 +934,7 @@ function renderApiConnectionRow(c) {
         ${logoHtml(c.source, "source-logo")}
         <div class="source-info">
           <div class="source-name">${esc(c.name)}</div>
-          <div class="source-meta">${esc(c.detail || c.location || c.capabilityNote || "API telemetry")}</div>
+          <div class="source-meta">${esc(c.detail || c.location || c.capabilityNote || onboardingApiMeta(c.source))}</div>
         </div>
         <span class="state-badge ${badgeCls}">${esc(label)}</span>
         ${!state.demo && c.kind !== "external" ? `
@@ -990,7 +990,7 @@ function renderProfileEditor(c, p, isSub) {
           <div>
             ${canRemove ? `<button class="btn-danger-quiet" type="button" data-source="${esc(c.source)}" data-profile="${esc(p.key)}" data-revision="${rev}" onclick="removeProfile(this.dataset.source, this.dataset.profile, Number(this.dataset.revision))">${removeLabel}</button>` : ""}
           </div>
-          <button class="btn-primary" type="submit">Test &amp; connect</button>
+          <button class="btn-primary" type="submit">Check and use this folder</button>
         </div>
       </form>
       ${p.state !== "not_found" ? `
@@ -1030,9 +1030,9 @@ function renderProfileRow(c, p, profileByKey, isSub) {
       const target = profileByKey.get(p.sharesLimitsWith);
       metaParts.push("Shares limits with " + (target ? target.name : p.sharesLimitsWith));
     }
-    if (st === "externally_managed") metaParts.push("Managed externally");
+    if (st === "externally_managed") metaParts.push("Set up outside myBurnRate");
   }
-  const metaText = metaParts.join(" · ") || c.detail || "Local telemetry";
+  const metaText = metaParts.join(" · ") || c.detail || "Reads this tool's local files";
   const titleText = isSub ? (p.name || p.key) : c.name;
   const subNameTag = !isSub && p.name && p.name !== "Default" && p.name !== c.name ? ` · ${p.name}` : "";
   const btnText = editing ? "Cancel" : (isMissing && !isSub ? "Choose folder" : "Configure");
@@ -1047,7 +1047,7 @@ function renderProfileRow(c, p, profileByKey, isSub) {
         <span class="state-badge ${badgeCls}">${esc(badgeText)}</span>
         ${canConfigure ? `
           <button class="btn-secondary" id="cfg_${esc(edKey)}" type="button"
-            aria-expanded="${editing}" aria-label="${editing ? "Cancel editing" : "Configure"} ${esc(titleText)}"
+            aria-expanded="${editing}" aria-label="${btnText} · ${esc(titleText)}"
             data-source="${esc(c.source)}" data-profile="${esc(p.key)}"
             onclick="toggleSourceEdit(this.dataset.source, this.dataset.profile)">
             ${btnText}

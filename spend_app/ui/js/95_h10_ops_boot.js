@@ -223,7 +223,7 @@ const DIAG_SOURCE_DISPLAY_NAMES = {
   openrouter: "OpenRouter",
   deepseek: "DeepSeek",
   gemini: "Gemini",
-  sync: "Hub sync"
+  sync: "Sync"
 };
 
 function diagDisplayName(rawKey) {
@@ -404,7 +404,7 @@ function diagHealthSummaryHtml() {
     ${metaParts.length ? `<div class="diag-health-meta">${esc(metaParts.join(" · "))}</div>` : ""}
     ${checksHtml ? `<div class="diag-list">${checksHtml}</div>` : ""}
     ${actionsHtml}
-    ${canRepair ? `<div class="diag-action-row"><button class="btn-secondary recovery-btn" type="button" data-recovery-action="run_safe_repair" ${dh.repairBusy ? "disabled" : ""}>${dh.repairBusy ? "Repairing…" : "Run safe repairs"}</button></div>` : ""}
+    ${canRepair ? `<div class="diag-action-row"><button class="btn-secondary recovery-btn" type="button" data-recovery-action="run_safe_repair" ${dh.repairBusy ? "disabled" : ""}>${dh.repairBusy ? "Repairing…" : "Run safe repairs"}</button><small class="diag-note">Does not delete any usage.</small></div>` : ""}
   `;
 }
 
@@ -458,9 +458,9 @@ function renderDiagnosticsView() {
       parts.push(`Last collection pass ${beat.lastPassSeconds}s, ${diagAgoText(beat.lastPassAgeSeconds)} ago`);
     }
     if (fresh?.sync) {
-      parts.push(fresh.sync.failing ? "Hub sync failing"
-        : fresh.sync.ageSeconds === null || fresh.sync.ageSeconds === undefined ? "Hub has not synced yet"
-        : `Hub sync ${diagAgoText(fresh.sync.ageSeconds)} ago`);
+      parts.push(fresh.sync.failing ? "Sync failing"
+        : fresh.sync.ageSeconds === null || fresh.sync.ageSeconds === undefined ? "Not synced yet"
+        : `Synced ${diagAgoText(fresh.sync.ageSeconds)} ago`);
     }
     if (fresh?.prices) {
       const checked = Date.parse(fresh.prices.confirmedAt || "");
@@ -468,7 +468,7 @@ function renderDiagnosticsView() {
         : fresh.prices.enabled ? "Prices from this version" : "Live prices off");
     }
     if (fresh?.hub?.version) {
-      parts.push(`Hub ${fresh.hub.version}${fresh.hub.matches === false && fresh.version ? `, this computer ${fresh.version}` : ""}`);
+      parts.push(`Sync server ${fresh.hub.version}${fresh.hub.matches === false && fresh.version ? `, this computer ${fresh.version}` : ""}`);
     }
     noteEl.textContent = parts.join(" · ") || (fresh ? "" : "Freshness unavailable.");
     noteEl.hidden = !noteEl.textContent;
@@ -504,7 +504,7 @@ function renderDiagnosticsView() {
         let actionHtml = "";
         let extraBadges = "";
         if (item.kind === "sync" && item.key === "hub") {
-          const isRejected = syncLastErr === "hub_rejected" || /rejected|sign in again/i.test(String(item.detail || ""));
+          const isRejected = syncLastErr === "hub_rejected" || /rejected|signed out|sign in again/i.test(String(item.detail || ""));
           const canRetry = item.state === "stale"
             || (syncMeta && (syncMeta.failing || syncLastErr === "hub_unreachable" || syncLastErr === "sync_failed" || syncMeta.circuitOpen));
           if (isRejected) {
@@ -515,7 +515,7 @@ function renderDiagnosticsView() {
           }
         } else if (item.kind !== "sync") {
           const apiSrc = diagApiSourceKey(item.key);
-          if (apiSrc && (item.severity === "alarm" || /rejected|401|403|auth/i.test(String(item.detail || "")))) {
+          if (apiSrc && (item.severity === "alarm" || /rejected|did not accept|401|403|auth/i.test(String(item.detail || "")))) {
             actionHtml = `<button class="btn-secondary recovery-btn" type="button" data-recovery-action="update_api_key" data-source-key="${esc(apiSrc)}">Update API key</button>`;
           }
         }
@@ -540,17 +540,17 @@ function renderDiagnosticsView() {
   if (grid) {
     const ingest = Array.isArray(health?.ingest) ? health.ingest : [];
     if (!ingest.length) {
-      grid.innerHTML = `<p class="diag-note">${health ? "No ingest runs recorded." : "Collection history unavailable."}</p>`;
+      grid.innerHTML = `<p class="diag-note">${health ? "No tool has been read yet." : "Collection history unavailable."}</p>`;
     } else {
       grid.innerHTML = ingest.map(item => {
         const st = String(item.status || "unknown");
         const tone = (st === "success" || st === "partial") ? "tone-mint" : (st === "skipped" || st === "unavailable") ? "tone-warn" : "tone-danger";
         const srcKey = String(item.source || "").split(/[_:]/)[0];
         const srcName = diagDisplayName(item.source);
-        const detail = item.lastSuccess ? `Last success ${fmtDiagTimestamp(item.lastSuccess)}` : (item.error || "No successful run");
+        const detail = item.lastSuccess ? `Last read ${fmtDiagTimestamp(item.lastSuccess)}` : (item.error || "Not read yet");
         const count = item.eventsLast24h !== null && item.eventsLast24h !== undefined ? Number(item.eventsLast24h).toLocaleString() : "0";
         const apiSrc = diagApiSourceKey(item.source);
-        const showApiKeyFix = !!apiSrc && (st === "failed" || st === "error" || /rejected|401|403|auth/i.test(String(item.error || "")));
+        const showApiKeyFix = !!apiSrc && (st === "failed" || st === "error" || /rejected|did not accept|401|403|auth/i.test(String(item.error || "")));
         return `
           <div class="diag-ingest-card">
             <div class="diag-ingest-head">
@@ -571,15 +571,15 @@ function renderDiagnosticsView() {
   if (quotasEl) {
     const quotas = Array.isArray(health?.quotas) ? health.quotas : [];
     if (!quotas.length) {
-      quotasEl.innerHTML = `<p class="diag-note">No quota pollers reported.</p>`;
+      quotasEl.innerHTML = `<p class="diag-note">No limit has been checked yet.</p>`;
     } else {
       quotasEl.innerHTML = quotas.map(item => {
         const st = String(item.status || "unknown");
         const tone = st === "ok" || st === "live" ? "tone-mint" : st === "error" || st === "failed" ? "tone-danger" : "tone-warn";
         const provName = diagDisplayName(item.providerKey);
-        const sub = item.reason || (item.lastPoll ? `polled ${fmtDiagTimestamp(item.lastPoll)}` : "no poll");
+        const sub = item.reason || (item.lastPoll ? `checked ${fmtDiagTimestamp(item.lastPoll)}` : "not checked yet");
         const apiSrc = diagApiSourceKey(item.providerKey);
-        const showApiKeyFix = !!apiSrc && (st === "error" || st === "failed" || /rejected|401|403|auth/i.test(String(item.reason || "")));
+        const showApiKeyFix = !!apiSrc && (st === "error" || st === "failed" || /rejected|did not accept|401|403|auth/i.test(String(item.reason || "")));
         return `
           <div class="diag-item">
             <div class="diag-item-main">
@@ -618,8 +618,8 @@ function renderDiagnosticsView() {
   if (varEl) {
     const v = health?.providerVsComputedVariancePct;
     varEl.textContent = (v === null || v === undefined || !Number.isFinite(Number(v)))
-      ? "Variance unavailable."
-      : `Provider-reported versus computed cost differs by ${Number(v).toFixed(1)}%.`;
+      ? "Nothing to compare yet."
+      : `The cost your provider reports differs from ours by ${Number(v).toFixed(1)}%.`;
   }
   renderDiagHealthResults();
 }
@@ -1192,7 +1192,7 @@ window.retryHubSyncNow = async function(triggerBtn = null) {
     try {
       res = await window.pywebview.api.trigger_sync();
     } catch (err) {
-      res = { ok: false, code: "SYNC-201", error: "Could not sync with hub." };
+      res = { ok: false, code: "SYNC-201", error: "Could not sync." };
     }
     applySyncResultToCachedState(res);
     if (res && res.ok) {
@@ -1200,9 +1200,9 @@ window.retryHubSyncNow = async function(triggerBtn = null) {
       st.isError = false;
       st.status = res.triggeredAt
         ? `Synced at ${h11FormatTime(res.triggeredAt)}.`
-        : "Synced with hub.";
-      showToast("Synced with hub");
-      announce("Synced with hub");
+        : "Synced.";
+      showToast("Synced");
+      announce("Synced");
       if (state.settingsOpen && state.settingsTab === "computers") renderSettingsBody();
       if (state.diagnosticsOpen) await loadDiagnostics(false);
       await loadUsage(false);
@@ -1210,7 +1210,7 @@ window.retryHubSyncNow = async function(triggerBtn = null) {
       st.code = (res && res.code) || "SYNC-201";
       st.isError = true;
       st.status = `[${st.code}] ${(res && res.error) || "Sync failed."}`;
-      showToast((res && res.error) || "Could not reach the hub");
+      showToast((res && res.error) || "Could not reach your sync server");
       if (state.settingsOpen && state.settingsTab === "computers") renderSettingsBody();
       if (state.diagnosticsOpen) await loadDiagnostics(false);
     }
@@ -1229,7 +1229,7 @@ window.retryHubSyncNow = async function(triggerBtn = null) {
 window.restartLocalService = async function(triggerBtn = null) {
   if (state.restartingService) return;
   if (!apiHas("restart_service")) {
-    showToast("Service restart unavailable");
+    showToast("The service cannot be restarted from here.");
     return;
   }
   state.restartingService = true;
@@ -1252,6 +1252,7 @@ window.restartLocalService = async function(triggerBtn = null) {
       showToast("Local service restarted");
       announce("Local service restarted");
       await loadUsage(true);
+      if (state.onboarding.status === "failed" && setupShown()) await loadOnboarding({ force: true });
       if (state.settingsOpen) {
         try { await refreshSettingsData(); } catch (err) {}
       }

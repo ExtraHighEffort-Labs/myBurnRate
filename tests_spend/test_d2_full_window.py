@@ -332,8 +332,8 @@ def test_connected_but_idle_sources_wait_for_readings_with_add_a_source_as_a_lin
         pref="light", report=d2_report("no-limits"), probe=EMPTY_PROBE, extra_css=FAST
     )
     assert probe(html, 440, tmp_path, height=640) == {
-        "say": "Waiting for readings",
-        "then": "Limits show here as each source reports. Add a source",
+        "say": "No limits to show yet",
+        "then": "They appear after a tool reports one. Add a source",
         "tools": [["grid", "—"]] * 5,
         "note": "Waiting for fresh reading",
         "dial": 0,

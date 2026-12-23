@@ -1,9 +1,9 @@
 /* H11 settings */
 const H11_METER_BADGES = {
-  ok: ["Meter OK", "ok"],
+  ok: ["Limit OK", "ok"],
   held: ["Old reading", "warn"],
-  unavailable: ["No meter", "danger"],
-  idle: ["Idle", ""]
+  unavailable: ["No limit reading", "warn"],
+  idle: ["Not used recently", ""]
 };
 const H11_USAGE_BADGES = {
   ok: ["Reading", "ok"],
@@ -59,7 +59,9 @@ function h11ConsentSwitchHtml(info, prefix) {
 
 function h11ScanBodyHtml(scan, prefix) {
   if (!scan) return "";
-  const lanes = Array.isArray(scan.lanes) ? scan.lanes : [];
+  // A tool that is not on this PC has no limit to read. It is only named at the end.
+  const lanes = (Array.isArray(scan.lanes) ? scan.lanes : [])
+    .filter(row => row.usage?.state !== "missing" || ["ok", "held"].includes(row.meter?.state));
   const usageOnly = Array.isArray(scan.usageOnly) ? scan.usageOnly : [];
   const notFound = Array.isArray(scan.notFound) ? scan.notFound : [];
   const consentList = h11VisibleConsent(scan);
@@ -85,7 +87,7 @@ function h11ScanBodyHtml(scan, prefix) {
         </div>
         <div class="h11-scan-facts">
           <div class="h11-fact-line"><span class="h11-fact-key">Usage</span><span class="h11-fact-val">${esc(usage.text || "Not checked")}</span></div>
-          <div class="h11-fact-line"><span class="h11-fact-key">Meter</span><span class="h11-fact-val">${esc(meter.text || "No reading")}</span></div>
+          <div class="h11-fact-line"><span class="h11-fact-key">Limit</span><span class="h11-fact-val">${esc(meter.text || "No reading")}</span></div>
           ${meter.detail ? `<div class="h11-health-meta">${esc(meter.detail)}</div>` : ""}
           ${meter.fix ? `<div class="h11-fix-hint">&rarr; ${esc(meter.fix)}</div>` : ""}
         </div>
@@ -94,14 +96,7 @@ function h11ScanBodyHtml(scan, prefix) {
   }).join("");
 
   const extraConsent = consentList.filter(item => item && item.key && !renderedConsent.has(item.key));
-  const extraConsentHtml = extraConsent.map(info => `
-    <div class="h11-consent-row standalone">
-      <div class="h11-consent-copy">
-        <div class="h11-consent-title" id="${prefix}_consent_${h11SafeId(info.key)}Label">${esc(info.label || info.key)}</div>
-        ${info.detail ? `<div class="h11-consent-detail" id="${prefix}_consent_${h11SafeId(info.key)}Desc">${esc(info.detail)}</div>` : ""}
-      </div>
-      <button class="switch ${info.enabled ? "on" : ""}" id="${prefix}_consent_${h11SafeId(info.key)}" type="button" role="switch" aria-checked="${info.enabled ? "true" : "false"}" aria-labelledby="${prefix}_consent_${h11SafeId(info.key)}Label" ${info.detail ? `aria-describedby="${prefix}_consent_${h11SafeId(info.key)}Desc"` : ""} data-consent-key="${esc(info.key)}" onclick="h11ToggleConsent(this.dataset.consentKey)"></button>
-    </div>`).join("");
+  const extraConsentHtml = extraConsent.map(info => h11ConsentSwitchHtml(info, prefix)).join("");
 
   const usageOnlyHtml = usageOnly.map(item => {
     const usage = item.usage || {};
@@ -123,16 +118,14 @@ function h11ScanBodyHtml(scan, prefix) {
   const sourceHealthHtml = sources.map(src => {
     const st = String(src.state || "");
     const badge = H11_HEALTH_BADGES[st] || [st.replace(/_/g, " ") || "Unknown", ""];
-    const attemptLine = `Last attempt: ${h11FormatTime(src.lastAttempt)} · Last success: ${h11FormatTime(src.lastSuccess)}`;
-    const detectedNote = st === "detected_without_history" ? "Installed on this computer, waiting for recorded usage." : "";
+    const attemptLine = src.lastSuccess ? `Last read ${h11FormatTime(src.lastSuccess)}` : "Not read yet";
     return `
       <div class="h11-source-health">
         <div class="h11-health-head">
-          <span class="source-name">${esc(src.source)}</span>
+          <span class="source-name">${esc(src.name || src.source)}</span>
           <span class="state-badge ${badge[1]}">${esc(badge[0])}</span>
         </div>
         ${src.path ? `<div class="h11-health-meta">${esc(src.path)}</div>` : ""}
-        ${detectedNote ? `<div class="h11-health-meta">${esc(detectedNote)}</div>` : ""}
         ${src.reason ? `<div class="h11-health-meta">${esc(src.reason)}</div>` : ""}
         ${(Array.isArray(src.standing) ? src.standing : []).map(item => (item && item.summary ? `<div class="h11-health-meta">${esc(item.summary)}</div>` : "")).join("")}
         ${src.nextAction ? `<div class="h11-health-meta">${esc(src.nextAction)}</div>` : ""}
@@ -143,10 +136,10 @@ function h11ScanBodyHtml(scan, prefix) {
   return `
     <div class="h11-scan-body">
       ${laneHtml ? `<div class="h11-scan-section">${laneHtml}</div>` : ""}
-      ${extraConsentHtml ? `<div class="h11-scan-section"><div class="h11-section-label">Experimental quota meters</div>${extraConsentHtml}</div>` : ""}
+      ${extraConsentHtml ? `<div class="h11-scan-section"><div class="h11-section-label">Read limits with a saved sign-in</div>${extraConsentHtml}</div>` : ""}
       ${usageOnlyHtml ? `<div class="h11-scan-section"><div class="h11-section-label">Also reading usage from</div>${usageOnlyHtml}</div>` : ""}
-      ${notFound.length ? `<div class="h11-scan-section"><div class="h11-not-found">Not installed on this computer: ${esc(notFound.join(", "))}.</div></div>` : ""}
-      ${sourceHealthHtml ? `<div class="h11-scan-section"><div class="h11-section-label">Source status &amp; history</div>${sourceHealthHtml}</div>` : ""}
+      ${notFound.length ? `<div class="h11-scan-section"><div class="h11-not-found">No usage found on this PC for ${esc(notFound.join(", "))}.</div></div>` : ""}
+      ${sourceHealthHtml ? `<div class="h11-scan-section"><div class="h11-section-label">Last read</div>${sourceHealthHtml}</div>` : ""}
     </div>`;
 }
 
@@ -163,14 +156,14 @@ function h11SourcesScanCardHtml() {
       ${(ss.error || ss.progressText) ? `<div class="h11-card-block" style="padding-bottom:4px"><div class="h11-status-line ${ss.error ? "err" : ""}" id="srcScanStatus" role="status">${esc(ss.error || ss.progressText)}</div></div>` : ""}
       ${h11ScanBodyHtml(ss.data, "src")}`;
   } else {
-    inner = '<div class="ob-loading" role="status">No scan results yet.</div>';
+    inner = '<div class="ob-loading" role="status">Not checked yet.</div>';
   }
   return `
     <div class="wf-card" id="h11SourcesScanCard">
       <div class="card-header">
-        <span class="card-title">Tool scan &amp; status</span>
+        <span class="card-title">Tools on this PC</span>
         <div class="h11-card-head-actions">
-          ${apiHas("run_setup_scan") ? `<button class="btn-secondary" id="srcScanBtn" type="button" onclick="h11RunSetupScan()" ${busy ? "disabled" : ""}>${busy ? "Scanning…" : "Recheck"}</button>` : ""}
+          ${apiHas("run_setup_scan") ? `<button class="btn-secondary" id="srcScanBtn" type="button" onclick="h11RunSetupScan()" ${busy ? "disabled" : ""}>${busy ? "Checking…" : "Check again"}</button>` : ""}
         </div>
       </div>
       ${inner}
@@ -186,8 +179,8 @@ function h11SyncCardHtml() {
     <div class="wf-card" id="h11SyncCard">
       <div class="toggle-row">
         <div>
-          <div class="source-name">Hub sync</div>
-          <div class="source-meta">Push recent usage and refresh computers in view</div>
+          <div class="source-name">Sync between computers</div>
+          <div class="source-meta">Send this computer's latest usage and get the others'</div>
           ${backoffBadges}
         </div>
         <button class="btn-secondary" id="syncNowBtn" type="button" onclick="h11TriggerSync()" ${st.busy ? "disabled" : ""}>${st.busy ? "Syncing…" : "Sync now"}</button>
@@ -246,7 +239,7 @@ function h11DiagnosticsCardHtml() {
       <div class="toggle-row">
         <div>
           <div class="source-name">Diagnostics</div>
-          <div class="source-meta">Copy a redacted report, run a health check &amp; repair, or export a support bundle</div>
+          <div class="source-meta">Check the app and fix what it can without deleting usage. Reports and support files leave out keys and personal details.</div>
         </div>
         <div class="h11-diag-actions">
           ${canHealth ? `<button class="btn-primary" id="settingsHealthRepairBtn" type="button" data-recovery-action="health_repair" ${dh.busy || dh.repairBusy ? "disabled" : ""}>${dh.busy || dh.repairBusy ? "Checking…" : "Run health check &amp; repair"}</button>` : ""}
@@ -300,14 +293,13 @@ function h11RenderScanSurfaces(opts = {}) {
       if (!hasDraft) renderSettingsBody();
     }
   }
-  if (!state.report || !getNormalizedProviders(state.report).length) {
+  if (setupShown()) {
     rebuildOnboarding(force ? { force: true } : {});
   }
 }
 
 function h11ScanVisible() {
-  return (state.settingsOpen && state.settingsTab === "sources") ||
-    !state.report || !getNormalizedProviders(state.report).length;
+  return (state.settingsOpen && state.settingsTab === "sources") || setupShown();
 }
 
 function h11StopScanPoll(paused = false) {
@@ -378,7 +370,7 @@ async function h11PollSetupProgress(opts = {}) {
   if (request <= ss.appliedPoll) return;
   if (expired()) {
     h11StopScanPoll();
-    ss.progressText = "Could not confirm scan completion. Select Recheck to try again.";
+    ss.progressText = "This check is taking too long. Select Check again to start over.";
     h11RenderScanSurfaces(renderOpts);
     await h11RefreshSetupScan(true, renderOpts);
     return;
@@ -402,10 +394,23 @@ async function h11PollSetupProgress(opts = {}) {
   if (passDone) {
     h11StopScanPoll();
     h11RenderScanSurfaces(renderOpts);
-    await h11RefreshSetupScan(true, renderOpts);
+    await h11ScanFinished(renderOpts);
   } else {
     h11RenderScanSurfaces(renderOpts);
   }
+}
+
+/* A finished check can change the setup screen and bring in the first usage. */
+async function h11ScanFinished(opts) {
+  await h11RefreshSetupScan(true, opts);
+  if (!setupShown()) return;
+  const ob = state.onboarding;
+  await loadOnboarding({ force: true });
+  ob.checkedAt = Date.now();
+  h11RenderScanSurfaces({ force: true });
+  if (onboardingView() === "empty") announce("No supported AI tool found on this PC.");
+  else announce(state.setupScan.progressText);
+  loadUsage(false, { background: true });
 }
 
 window.h11RunSetupScan = async function() {
@@ -435,7 +440,7 @@ window.h11RunSetupScan = async function() {
     ss.pollStarted = Date.now();
     await h11ResumeScanPoll();
   } else {
-    await h11RefreshSetupScan(true, { force: true });
+    await h11ScanFinished({ force: true });
   }
 };
 
@@ -489,52 +494,42 @@ window.h11ToggleConsent = function(key) {
   return consentQueue;
 };
 
+/* Done: setup is closed for good. Then Overview, or what it still waits for. */
 window.h11CompleteOnboarding = async function() {
   if (!apiHas("complete_onboarding")) return;
   const ss = state.setupScan;
+  const ob = state.onboarding;
   if (ss.completeBusy) return;
   ss.completeBusy = true;
   ss.error = "";
-  if (!state.report || !getNormalizedProviders(state.report).length) rebuildOnboarding({ force: true });
+  if (setupShown()) rebuildOnboarding({ force: true });
   let res = null;
   try {
     res = await window.pywebview.api.complete_onboarding("");
   } catch (err) {
-    res = { ok: false, error: "Could not finish setup." };
+    res = null;
   }
   ss.completeBusy = false;
-  if (res && res.ok) {
-    ss.progressText = "Setup complete.";
-    showToast("Setup complete");
-    announce("Setup complete");
-    await loadUsage(true);
-  } else {
-    ss.error = (res && res.error) || "Could not finish setup.";
+  if (!res || !res.ok) {
+    ss.error = (res && res.error) || "Could not save this. Try again.";
+    if (setupShown()) rebuildOnboarding({ force: true });
+    announce(ss.error);
+    return;
   }
-  if (!state.report || !getNormalizedProviders(state.report).length) rebuildOnboarding({ force: true });
-};
-
-window.h11DeferOnboarding = async function() {
-  if (!apiHas("defer_onboarding")) return;
-  const ss = state.setupScan;
-  if (ss.deferBusy) return;
-  ss.deferBusy = true;
-  ss.error = "";
-  if (!state.report || !getNormalizedProviders(state.report).length) rebuildOnboarding({ force: true });
-  let res = null;
-  try {
-    res = await window.pywebview.api.defer_onboarding();
-  } catch (err) {
-    res = { ok: false, error: "Could not defer setup." };
+  const hadFocus = document.getElementById("providerList").contains(document.activeElement);
+  ss.progressText = "";
+  ob.pinned = false;
+  if (ob.data) {
+    ob.data = Object.assign({}, ob.data, { setupCompleted: true });
+    ob.sig = onboardingSig(ob.data);
   }
-  ss.deferBusy = false;
-  if (res && res.ok) {
-    ss.progressText = "Setup paused. You can recheck anytime in Settings → Sources.";
-    showToast("Setup paused");
-  } else {
-    ss.error = (res && res.error) || "Could not defer setup.";
-  }
-  if (!state.report || !getNormalizedProviders(state.report).length) rebuildOnboarding({ force: true });
+  if (state.report) renderReport(state.report);
+  if (setupShown()) rebuildOnboarding({ force: true });
+  scrollRoot("limits").scrollTop = 0;
+  const next = document.querySelector("#providerList .ob-title") || document.getElementById("ovSay");
+  if (hadFocus) next.focus({ preventScroll: true });
+  announce("Setup is done. " + (document.querySelector("#providerList .ob-lede") || next).textContent);
+  await loadUsage(true);
 };
 
 function h11PatchNotificationsCard() {
@@ -915,7 +910,7 @@ window.h11TriggerSync = async function() {
   try {
     res = await window.pywebview.api.trigger_sync();
   } catch (err) {
-    res = { ok: false, code: "SYNC-201", error: "Could not sync with hub." };
+    res = { ok: false, code: "SYNC-201", error: "Could not sync." };
   } finally {
     st.busy = false;
   }
@@ -923,7 +918,7 @@ window.h11TriggerSync = async function() {
   if (res && res.ok) {
     st.code = "";
     st.isError = false;
-    st.status = res.triggeredAt ? `Synced at ${h11FormatTime(res.triggeredAt)}.` : "Synced with hub.";
+    st.status = res.triggeredAt ? `Synced at ${h11FormatTime(res.triggeredAt)}.` : "Synced.";
     h11RefreshSyncSurface(true);
     loadUsage(false);
   } else {

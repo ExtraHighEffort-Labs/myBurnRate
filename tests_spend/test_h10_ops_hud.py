@@ -981,7 +981,7 @@ def test_browser_diagnostics_view_sections_navigation_and_xss(tmp_path):
         "hasAlarm": True,
     }
     assert "Last collection pass 2.4s" in r["freshnessNote"]
-    assert "Hub sync 2m ago" in r["freshnessNote"]
+    assert "Synced 2m ago" in r["freshnessNote"]
     assert "Hub 0.6.0, this computer 0.5.9" in r["freshnessNote"]
     assert r["freshnessCount"] == 3
     assert "tone-danger" in r["freshnessTones"][0]
@@ -1102,7 +1102,7 @@ def test_browser_hud_boots_saved_comfortable_ignores_stale_mini_and_shows_empty_
     assert r == {
         "isMini": False,
         "isComfy": False,
-        "say": "Waiting for readings",
+        "say": "No limits to show yet",
         "addSource": "Add a source",
         "unread": ["—"] * 5,
     }

@@ -138,7 +138,7 @@ function paintGroups(group) {
       const rows = report.projects.map(p => ({ ...projectRows(p, view), project: p.project })).sort((a, b) => entryBase(b) - entryBase(a) || b.tokens - a.tokens);
       const high = entryHigh(rows);
       const rest = report.otherProjects;
-      markup = (runsAreLocal(report) ? '<p class="help">Only this computer’s projects. Update the hub to see every computer.</p>' : "") +
+      markup = (runsAreLocal(report) ? '<p class="help">Only this computer’s projects. Update your sync server to see every computer.</p>' : "") +
         rows.map(row => entryHtml(row, high, { lead: `<span class="repo">${icon("projects", 17)}</span>`, name: row.project || "No project", todo: "entity:project::" + (row.project || "") })).join("") +
         (rest ? `<p class="entries-empty">${rest.count} more ${rest.count === 1 ? "project" : "projects"} · ${esc(fmtMoney(rest.valueUsd))}</p>` : "") ||
         '<p class="entries-empty">No projects recorded in this period.</p>';
@@ -264,7 +264,7 @@ function runsView() {
   const { runs, total, runCount } = report;
   const from = page * RUNS_PAGE;
   const lines = [`${runsText(runCount)} · ${fmtMoney(total.valueUsd ?? (total.tokens > 0 ? null : 0))}${total.complete === false && total.valueUsd !== null ? "+" : ""} at API rates`,
-    runCount > runs.length ? `Showing the latest ${runs.length}. The CSV file has more.` : "", runsAreLocal(report) ? "Only this computer’s runs. Update the hub to see every computer." : ""].filter(Boolean);
+    runCount > runs.length ? `Showing the latest ${runs.length}. The CSV file has more.` : "", runsAreLocal(report) ? "Only this computer’s runs. Update your sync server to see every computer." : ""].filter(Boolean);
   const pages = runs.length > RUNS_PAGE ? `<p class="help">${from + 1}–${Math.min(from + RUNS_PAGE, runs.length)} of ${runs.length}</p>` : "";
   const actions = (page ? cardAction("runs-page:" + (page - 1), "Previous", "quiet") : "") +
     (runs.length > from + RUNS_PAGE ? cardAction("runs-page:" + (page + 1), "Next", "quiet") : "") +

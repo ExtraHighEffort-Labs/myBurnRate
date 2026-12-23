@@ -675,7 +675,7 @@ def test_freshness_exposes_pending_backoff_and_hub_rejected_messaging(
     ]
     assert len(hub_issues) == 1
     assert hub_issues[0]["state"] == "failed"
-    assert "could not reach its hub" in hub_issues[0]["detail"]
+    assert "could not reach your sync server" in hub_issues[0]["detail"]
 
     # Record hub_rejected -> circuit opens and messaging instructs user to sign in again
     sync_backoff.record_spoke_sync_failure(
@@ -710,7 +710,7 @@ def test_freshness_exposes_pending_backoff_and_hub_rejected_messaging(
     assert rej_issues[0]["severity"] == "alarm"
     assert (
         rej_issues[0]["detail"]
-        == "This computer's sync session was rejected by its hub. Sign in again to reconnect."
+        == "This computer was signed out of sync. Sign in again to continue."
     )
 
 
@@ -1683,32 +1683,33 @@ const ctx = {
   state: { diagnosticsData: null, settingsData: null, diagnosticsOpen: false },
   document: { getElementById(id) { return id === 'noticeBanner' ? banner : null; } },
   getNormalizedProviders: () => [],
+  syncServerName: () => 'your sync server',
   esc: (s) => String(s),
   syncBackoffBadgeHtml: (meta) => meta && meta.nextRetrySeconds ? `<span class="pill">Next retry in ${Math.round(meta.nextRetrySeconds / 60)}m</span>` : '',
   renderDiagnosticsView: () => {},
 };
 vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);
 
-// 1. hub_unreachable -> "Could not reach the hub" + Retry sync now
+// 1. hub_unreachable -> "Could not reach your sync server" + Retry sync now
 ctx.renderNoticeBanner({
   scope: 'all-computers',
   quotaStatus: 'fresh',
   sync: { role: 'spoke', failing: true, lastError: 'hub_unreachable', nextRetrySeconds: 240, circuitOpen: false },
 }, []);
 assert.equal(banner.visible, true);
-assert.ok(banner.innerHTML.includes('Could not reach the hub. Usage stays saved locally.'), banner.innerHTML);
+assert.ok(banner.innerHTML.includes('Could not reach your sync server. Your usage is saved here and will sync later.'), banner.innerHTML);
 assert.ok(banner.innerHTML.includes('Next retry in 4m'), banner.innerHTML);
 assert.ok(banner.innerHTML.includes('Retry sync now'), banner.innerHTML);
 
-// 2. sync_failed -> honest "Hub sync failed" wording (not "Could not reach the hub")
+// 2. sync_failed -> honest "Sync failed" wording (not "Could not reach")
 ctx.renderNoticeBanner({
   scope: 'all-computers',
   quotaStatus: 'fresh',
   sync: { role: 'spoke', failing: true, lastError: 'sync_failed', nextRetrySeconds: 120, circuitOpen: false },
 }, []);
 assert.equal(banner.visible, true);
-assert.ok(banner.innerHTML.includes('Hub sync failed. Usage stays saved locally.'), banner.innerHTML);
-assert.ok(!banner.innerHTML.includes('Could not reach the hub'), banner.innerHTML);
+assert.ok(banner.innerHTML.includes('Sync failed. Your usage is saved here and will sync later.'), banner.innerHTML);
+assert.ok(!banner.innerHTML.includes('Could not reach'), banner.innerHTML);
 assert.ok(banner.innerHTML.includes('Retry sync now'), banner.innerHTML);
 
 // 3. hub_rejected -> Sign in again CTA
@@ -1718,7 +1719,7 @@ ctx.renderNoticeBanner({
   sync: { role: 'spoke', failing: true, lastError: 'hub_rejected', circuitOpen: true },
 }, []);
 assert.equal(banner.visible, true);
-assert.ok(banner.innerHTML.includes("Hub rejected this computer's sync credential."), banner.innerHTML);
+assert.ok(banner.innerHTML.includes("This computer was signed out of sync. Sign in again to continue."), banner.innerHTML);
 assert.ok(banner.innerHTML.includes('Sign in again'), banner.innerHTML);
 
 // 4. Healthy sync + fresh limits -> banner hidden

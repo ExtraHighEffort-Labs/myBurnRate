@@ -21,6 +21,9 @@
   margin-bottom: 3px;
 }
 .ob-title {
+  margin: 0;
+  outline: none;
+  text-wrap: balance;
   font-family: var(--display);
   font-size: 1.24rem;
   font-weight: 780;
@@ -28,6 +31,8 @@
   color: var(--ink);
 }
 .ob-lede {
+  margin: 0;
+  text-wrap: pretty;
   font-size: 12px;
   line-height: 1.45;
   color: var(--ink-secondary);
@@ -67,8 +72,6 @@
 button.ob-row { cursor: pointer; transition: background 0.16s ease; }
 button.ob-row:hover { background: var(--row-hover); }
 .ob-row .source-info { min-width: 0; }
-.ob-row.is-missing .source-logo { opacity: 0.45; }
-.ob-row.is-missing .source-name { color: var(--ink-secondary); }
 .ob-cta {
   font-size: 12px;
   font-weight: 600;
@@ -77,6 +80,37 @@ button.ob-row:hover { background: var(--row-hover); }
 }
 .ob-row .chevron { transition: transform 0.2s var(--spring), color 0.18s ease; }
 .ob-item.open .ob-row .chevron { transform: rotate(90deg); color: var(--accent); }
+.ob.is-centered { padding-top: clamp(6px, 6cqb, 34px); }
+.ob-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.ob :is([data-ob-scan], [data-do="sample"])[aria-disabled="true"] { opacity: 0.55; cursor: default; }
+.ob.is-centered > :is(.h11-status-line, .ob-loading) { text-align: center; }
+.ob.is-centered > .ob-error { justify-self: center; margin: 0; }
+/* The one way on: when usage will show, and Done. */
+.ob-done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+.ob-note {
+  flex: 1 1 180px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+}
+.ob-done .btn-primary { min-width: 84px; padding-block: 6px; }
+.ob-extras > .ob-more-tools + .ob-more-tools { border-top: 0; }
+.ob-more-tools > .ob-help { margin: 0; padding: 0 2px 8px; }
+.ob-more-tools > .h11-ob-account { margin-bottom: 8px; }
+.ob-more-tools > summary .chevron { transition: transform 0.2s var(--spring); }
+.ob-more-tools[open] > summary .chevron { transform: rotate(90deg); }
 .ob-panel {
   padding: 0 2px 8px 35px;
   display: grid;
@@ -286,13 +320,6 @@ form.ob-panel, form.inline-editor, form.hub-form { margin: 0; }
 .h11-consent-row .switch {
   flex-shrink: 0;
 }
-.h11-consent-row.standalone {
-  padding: 5px 9px;
-  margin-top: 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-subtle);
-}
 .h11-consent-copy {
   flex: 1;
   min-width: 0;
@@ -377,16 +404,6 @@ form.ob-panel, form.inline-editor, form.hub-form { margin: 0; }
 .h11-ob-account button {
   flex-shrink: 0;
 }
-.h11-ob-actions {
-  padding-top: 6px;
-  border-top: 1px solid var(--divider);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
 .h11-status-line {
   font-size: 12px;
   color: var(--ink-secondary);
@@ -416,17 +433,6 @@ form.ob-panel, form.inline-editor, form.hub-form { margin: 0; }
   resize: vertical;
   min-height: 92px;
   user-select: text;
-}
-.ob-connect-all-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.ob-connect-all-bar .btn-primary {
-  width: 100%;
-  justify-content: center;
 }
 .ob-row-right {
   display: inline-flex;

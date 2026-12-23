@@ -290,7 +290,7 @@ function paintPlanSummary({ data, pending }, any) {
   } else if (!account) {
     say = value === null ? "Nothing to compare yet" : amount;
     unit = value === null ? "" : "of usage";
-    line = data.scope === "local-fallback" ? "Reconnect to the hub to compare plan costs." : "Select All computers to compare with plan costs.";
+    line = data.scope === "local-fallback" ? "Reconnect to your sync server to compare plan costs." : "Select All computers to compare with plan costs.";
   } else if (value > 0) {
     say = amount;
     unit = "of usage";

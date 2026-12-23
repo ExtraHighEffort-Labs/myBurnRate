@@ -837,7 +837,7 @@ api.get_setup_progress=async()=>{
 """,
     )
     assert result["timedOut"][:2] == [False, False]
-    assert "Recheck" in result["timedOut"][2]
+    assert "Check again" in result["timedOut"][2]
     assert result["completed"] == "Checked 2 tools." and not result["busy"]
 
 

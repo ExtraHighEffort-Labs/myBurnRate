@@ -282,7 +282,8 @@ function showUsageFailure(res) {
     });
     document.getElementById("h9DetailStatus").append(retry);
   }
-  showToast(res?.error || fallback);
+  // On a first start the banner and the screen below it already say so.
+  if (state.report) showToast(res?.error || fallback);
   paintStatus("Unavailable", true);
   if (state.report && state.report.scope !== "unavailable") {
     // The last figures stay up, so say how old they are now.
@@ -303,16 +304,16 @@ function showFirstLoadFailure(code = "") {
   document.getElementById("heroTokensContext").textContent = "";
   const list = document.getElementById("providerList");
   if (list.querySelector(".limits-skel")) {
-    list.innerHTML = '<p class="results-empty">Your providers appear here once usage loads.</p>';
+    list.replaceChildren();
     list._limitsMarkup = null;
   }
   const heroMeta = document.getElementById("heroMeta");
-  // Overview is the first screen, so it carries the way out; Spend repeats the reason.
+  // The banner on every page has the reason, and Restart when the service is down.
   const stopped = code === "APP-901";
-  heroMeta.textContent = stopped ? "Local tracker stopped responding." : "Press refresh to try again";
+  heroMeta.textContent = stopped ? "The background service is not running." : "Press refresh to try again";
   sayOverview("Usage could not be loaded", stopped
-    ? 'Local tracker stopped responding. <button class="btn-secondary recovery-btn" id="firstLoadRestartBtn" type="button" data-recovery-action="restart_service">Restart service</button>'
-    : "Press refresh to try again.");
+    ? "Usage that was already recorded is safe. It shows here again once the service runs."
+    : `<button class="btn-secondary recovery-btn" type="button" data-do="reload">Try again</button> ${logsButtonHtml()}`);
 }
 
 let usageRequest = 0;
@@ -525,7 +526,7 @@ async function loadUsage(restart = false, opts = {}) {
           showReportChange("failed");
           if (state.h9View === "detail") closeH9Detail(false);
           clearUpgradeState();
-          showLoadError({ error: res.report.warning || "This computer is unavailable until the hub reconnects." }, "Usage unavailable");
+          showLoadError({ error: res.report.warning || "This computer's usage is unavailable until your sync server is back." }, "Usage unavailable");
           paintStatus("Offline", true);
           return;
         }

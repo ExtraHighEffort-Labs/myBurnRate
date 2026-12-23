@@ -864,11 +864,11 @@ def create_app(
         if machine == "all" or (own_id and machine == own_id):
             return "local", {
                 "scope": "local-fallback",
-                "warning": "Showing this computer's recorded usage only. Sign in from Settings for All computers, or reconnect your hub.",
+                "warning": "Showing this computer's usage only. To see all computers, sign in again in Settings, or check your sync server.",
             }, own_id
         return "_unavailable", {
             "scope": "unavailable",
-            "warning": "This computer's history is unavailable until the hub reconnects.",
+            "warning": "This computer's usage is unavailable until your sync server is back.",
         }, own_id
 
     def _empty_analytics_series(report: dict) -> dict:

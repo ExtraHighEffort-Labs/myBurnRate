@@ -130,7 +130,7 @@ function heroFacts() {
     const tokens = Number(total.tokens || 0);
     const events = Number(total.events || 0) > 0;
     return { value: events ? h9Finite(total.valueUsd) : 0, tokens, used: events || tokens > 0, complete: !events || total.complete !== false,
-      total, unavailable: report.scope === "unavailable" };
+      total, unavailable: report.scope === "unavailable", blank: !events && !tokens && !reportHasTools() };
   }
   const totals = filteredHeroSummary()?.totals;
   if (!totals) return null;
@@ -158,10 +158,11 @@ function paintHeroFigures(animate = false) {
     diff.classList.toggle("is-higher", view.value - view.used >= 0.005);
   }
   let lead = "", line = "";
-  if (!facts || facts.unavailable) {
+  if (!facts || facts.unavailable || facts.blank) {
     cancelAnimationFrame(heroAnimId);
-    setHeroValue(facts ? "Unavailable" : "—");
-    line = "—";
+    // A dash is missing data. $0.00 would be a measurement, and there is no tool to measure yet.
+    setHeroValue(facts?.unavailable ? "Unavailable" : "—");
+    line = facts?.blank ? "No usage recorded yet" : "—";
   } else {
     const shown = view ? view.value : facts.value;
     if (!usd || shown === null) {
@@ -176,7 +177,7 @@ function paintHeroFigures(animate = false) {
       setHeroValue(heroMoney(shown));
     }
     if (!facts.used) {
-      line = state.tool !== "all" ? `No ${reportToolName()} usage in this period` : "No usage recorded " + (state.report.period === "all" || !getNormalizedProviders(state.report).length ? "yet" : "this period");
+      line = state.tool !== "all" ? `No ${reportToolName()} usage in this period` : "No usage recorded " + (state.report.period === "all" ? "yet" : "this period");
     } else if (view && usd) {
       lead = "On " + view.rate.name;
       line = `<s>${esc(heroMoney(view.used))}</s> original`;
@@ -565,7 +566,7 @@ function paintStatus(text, warn) {
   badge.classList.toggle("is-live", text === "Live" && !warn);
   document.getElementById("liveText").textContent = text;
   const at = Date.parse(state.report?.generatedAt || "");
-  document.getElementById("liveTime").textContent = Number.isFinite(at) ? "· " + hzClock(at) : "";
+  document.getElementById("liveTime").textContent = Number.isFinite(at) && text !== "No data yet" ? "· " + hzClock(at) : "";
 }
 
 function paintHeroText(data, animate = true) {
@@ -592,7 +593,9 @@ function paintHeroText(data, animate = true) {
   const cached = data.hubCached || sync?.failing || sync?.circuitOpen || sync?.lastError || sync?.lastSyncError;
   const limited = data.quotaStatus === "stale" || data.quotaStatus === "unavailable";
   const warn = !!(cached || limited || data.scope === "unavailable" || data.scope === "local-fallback");
-  paintStatus(state.demo ? "Sample" :
+  const nothing = !warn && reportIsEmpty(data) && !getNormalizedProviders(data).length;
+  paintStatus(state.demo ? "Sample data" :
+    nothing ? "No data yet" :
     data.scope === "unavailable" ? "Offline" :
     data.scope === "local-fallback" ? "Local copy" :
     cached ? "Cached" : limited ? "Partial" : "Live", warn);
