@@ -327,44 +327,14 @@ def standard_user(new: Path) -> int:
 # --- the update inside the app ---------------------------------------------------------------
 
 
-def in_page(expression: str, seconds: float = 120) -> dict:
-    """What an awaited expression returns in the app's own page, over WebView2's debugging port."""
-    from tests_spend import browser_runtime as browser
-
-    seen = []
-
-    def evaluate(page: dict, code: str) -> dict:
-        connection = browser._ws_connect(page["webSocketDebuggerUrl"], timeout=seconds)
-        try:
-            browser._ws_send_frame(connection, 1, json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {
-                "expression": code, "awaitPromise": True, "returnByValue": True}}).encode())
-            answer = {}
-            while answer.get("id") != 1:
-                answer = json.loads(browser._ws_recv_text(connection))
-        finally:
-            connection.close()
-        return answer.get("result", {}).get("result", {})
-
-    def main_page():
-        """The full window's page: it exists before the app attaches its functions, and the pill never has these."""
-        seen.clear()
-        try:
-            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open("http://127.0.0.1:9333/json", timeout=5) as response:
-                pages = [page for page in json.load(response) if page.get("type") == "page"]
-            for page in pages:
-                kind = evaluate(page, "typeof window.pywebview?.api?.check_for_update").get("value")
-                seen.append((page.get("title"), kind))
-                if kind == "function":
-                    return page
-        except (OSError, RuntimeError, ValueError) as exc:
-            seen.append(repr(exc)[:200])
-        return None
-
-    page = until(main_page, 90, 1)
-    if not page:
-        print("      the app's page is not reachable:", seen, visible_titles(), flush=True)
-        return {}
-    return evaluate(page, f"(async () => await ({expression}))()").get("value") or {}
+def press_in_app(*names: str, seconds: int = 60) -> bool:
+    """Press buttons in the app's window by their names, as a screen reader would."""
+    title = until(lambda: next((title for title in visible_titles() if title in {"myBurnRate", "BURNRATE"}), None), 30) or "myBurnRate"
+    result = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(Path(__file__).with_name("press_in_app.ps1")),
+                             "-Window", title, "-Names", " > ".join(names), "-Seconds", str(seconds)],
+                            capture_output=True, encoding="utf-8", errors="replace", timeout=seconds * len(names) + 60, check=False)
+    print("      " + (result.stdout + result.stderr).strip().replace("\n", "\n      ")[:3000], flush=True)
+    return result.returncode == 0
 
 
 def update_in_app(released: Path, expected: str, history: dict) -> int:
@@ -372,21 +342,18 @@ def update_in_app(released: Path, expected: str, history: dict) -> int:
     calls = sum(part[0] for part in history.values())
     dollars = sum(part[1] for part in history.values())
     silent(released)
-    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--remote-debugging-port=9333"
     open_from_start_menu()
     check("the released version starts", until(service_pid, 90), visible_titles())
     seen = until(lambda: (quiet_api("/api/spend/usage?period=all&machine=all") or {}).get("total", {}).get("events") in {calls, calls - history["vscode"][0]}, 90, 1)
     check("it counts the history", seen)
-    found = in_page("window.pywebview.api.check_for_update()")
-    check(f"the app finds {expected}", expected in json.dumps(found), json.dumps(found)[:300])
-    if not found:
-        picture("no-page")
-        return report()
+    checked = press_in_app("More", "Settings", "General", "Check for updates")
+    check("Settings can check for updates", checked)
     before = service_pid()
-    try:
-        print("      install:", json.dumps(in_page("window.pywebview.api.install_update()", 240))[:300], flush=True)
-    except (OSError, RuntimeError, ValueError) as exc:
-        print("      the page closed while installing:", type(exc).__name__)  # the app quits for its own update
+    offered = checked and press_in_app("Install & restart", seconds=90)
+    check("the app offers the update", offered)
+    picture("offered")
+    if not offered:
+        return report()
     check(f"the app installs {expected} by itself", until(lambda: registered_version() == expected, 240, 1), registered_version())
     check("and starts again", until(lambda: (service_pid() or before) != before, 90, 1), (before, service_pid()))
     check("a myBurnRate window is open", window("myBurnRate", 60) or window("BURNRATE", 1), visible_titles())
