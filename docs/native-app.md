@@ -4,7 +4,7 @@ The desktop window is a compact, frameless interface on Edge WebView2 with offli
 
 ## Opening & CLI flags
 
-Launch **myBurnRate** from the Start Menu or Desktop shortcut, or from a Python 3.12 install:
+Launch **myBurnRate** from the Start Menu or Desktop shortcut, or from a Python 3.12 install. The installer also adds **myBurnRate (sample data)** to the Start Menu: it opens the app with made-up data and reads nothing from your computer.
 
 ```powershell
 burnrate desktop                  # Normal window (starts the local service if needed)

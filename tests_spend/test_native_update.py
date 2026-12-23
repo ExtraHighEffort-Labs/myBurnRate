@@ -1895,6 +1895,22 @@ def test_nsis_presents_as_myburnrate_but_keeps_the_internal_ids():
     )
 
 
+def test_nsis_adds_a_sample_data_shortcut_and_removes_everything_it_installs():
+    text = (ROOT / "packaging" / "burnrate-native.nsi").read_text(encoding="utf-8")
+    install = text[text.index('Section "Install"') : text.index("SectionEnd")]
+    uninstall = text[text.index('Section "Uninstall"') :]
+    assert '!define DEMO_SHORTCUT_NAME "myBurnRate (sample data)"' in text
+    link = "$SMPROGRAMS\\${DEMO_SHORTCUT_NAME}.lnk"
+    create = install.index(f'CreateShortCut "{link}" "$INSTDIR\\${{EXE_NAME}}" "--demo"')
+    # The silent in-app update keeps doing exactly what it did.
+    assert install.rindex('${If} $GuardAction != "Update"', 0, create) > install.rindex("${EndIf}", 0, create)
+    assert f'Delete "{link}"' in uninstall
+    build = (ROOT / "packaging" / "build_native.py").read_text(encoding="utf-8")
+    assert 'for name in ("LICENSE", "NOTICE"):' in build
+    for name in ("LICENSE", "NOTICE", "THIRD_PARTY_LICENSES.txt"):
+        assert f'Delete "$INSTDIR\\{name}"' in uninstall
+
+
 def test_managed_runtime_includes_pyvenv_home_and_wheel_worker_handles_wal_and_isolated_flag(tmp_path, monkeypatch):
     wheel = b"synthetic release wheel"
     name = nu.wheel_name(NEW_VERSION)
