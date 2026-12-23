@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+from spend_app.db import initialize
 
 ROOT = Path(__file__).resolve().parents[1]
 SWITCHES = ("BURNRATE_ENABLE_ZAI_QUOTA", "BURNRATE_ENABLE_AGY_QUOTA", "BURNRATE_ENABLE_TRAYCER_CLI")
@@ -148,7 +149,7 @@ def test_a_data_folder_named_in_the_settings_file_keeps_the_other_settings(compu
     own = tmp_path / "BURNRATE" / ".env"
     moved = tmp_path / "moved"
     moved.mkdir()
-    sqlite3.connect(moved / "spend.db").execute("CREATE TABLE app_meta(key TEXT PRIMARY KEY, value TEXT)").connection.close()
+    initialize(moved / "spend.db")
     # 0.6.42's service saved a switch here.
     (moved / ".env").write_text("BURNRATE_ENABLE_MUSE_QUOTA=0\n", encoding="utf-8")
     own.write_text(f"BURNRATE_DATA_ROOT={moved.as_posix()}\nBURNRATE_NO_UPDATE_CHECK=1\nBURNRATE_ENABLE_ZAI_QUOTA=0\n", encoding="utf-8")

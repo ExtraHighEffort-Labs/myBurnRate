@@ -44,7 +44,7 @@ The first five are the plan checks. `1` turns one on and `0` turns it off. Witho
 | `BURNRATE_ENABLE_MUSE_QUOTA` | Muse Code limits. |
 | `BURNRATE_ENABLE_AGY_QUOTA` | Antigravity limits from the `agy` command. |
 | `BURNRATE_ENABLE_TRAYCER_CLI` | Claude and Grok limits and running agents from the Traycer command. |
-| `BURNRATE_PLAN_CHECKS` | What a plan check without a value of its own does: `ask` waits for your yes, `on` runs it. The app writes this line itself on its first start. You do not have to set it. |
+| `BURNRATE_PLAN_CHECKS` | What a plan check without a value of its own does: `ask` waits for your yes, `on` runs it. The app writes this line itself. You do not have to set it. |
 | `BURNRATE_ENABLE_CLAUDE_STATUSLINE` | `1` uses the [Claude status-line snapshot](providers.md#optional-claude-status-line-snapshot). Off by default. |
 | `BURNRATE_CLAUDE_ACCOUNT_DIRS`, `BURNRATE_CODEX_PROFILE_DIRS`, `BURNRATE_OPENCODE_PROFILE_DIRS` | Folders of [more accounts](providers.md#more-than-one-account), with `;` between them on Windows. |
 | `BURNRATE_CLAUDE_HARNESS_DIRS` | More folders where Traycer keeps Claude accounts. |

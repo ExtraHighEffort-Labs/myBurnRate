@@ -16,7 +16,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from spend_app.config import PLAN_CHECKS_ENV, PLAN_CHECKS_KEY, demo_mode
+from spend_app import db
+from spend_app.config import demo_mode, new_installation_asks
 from spend_app.db import connect
 from spend_app.integration_policy import OFF_REASON, WAITING_REASON, check_state
 
@@ -204,16 +205,13 @@ def consent_for_setup() -> list[dict]:
 
 
 def mark_new_installation(database_path: Path | str) -> None:
-    """Keep in a new installation's database that it asks first.
+    """The same mark for a database this installation did not make, such as a backup from before put back here.
 
-    Without its settings file it would otherwise look like one from before myBurnRate asked.
+    Not for an answer that is only for this run: then it can be an earlier installation's own database.
     """
-    if demo_mode() or os.environ.get(PLAN_CHECKS_ENV, "").strip().lower() != "ask":
-        return
-    with connect(Path(database_path)) as connection:
-        connection.execute(
-            "INSERT INTO app_meta(key, value) VALUES(?, 'ask') ON CONFLICT(key) DO NOTHING", (PLAN_CHECKS_KEY,)
-        )
+    if new_installation_asks(certain=True):
+        with connect(Path(database_path)) as connection:
+            db.mark_new_installation(connection)
 
 
 def consent_key_for_lane(lane: str) -> str | None:

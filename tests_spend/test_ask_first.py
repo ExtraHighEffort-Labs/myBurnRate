@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -39,14 +40,15 @@ START = """
 import json, os, sys
 from pathlib import Path
 from spend_app import config
+from spend_app.db import initialize
 config.load_user_env()
 settings = config.load_settings()
-if "makes a database" in sys.argv:
-    from spend_app.db import initialize
+if "makes a database" in sys.argv:  # what the service does
     from spend_app.setup_checks import mark_new_installation
-    settings.database_path.parent.mkdir(parents=True, exist_ok=True)
     initialize(settings.database_path)
     mark_new_installation(settings.database_path)
+if "burnrate init" in sys.argv:
+    initialize(settings.database_path)
 from spend_app.setup_checks import consent_state, write_consent
 if "says yes to Muse" in sys.argv:
     write_consent({"muse": True})
@@ -136,9 +138,9 @@ def test_a_service_that_makes_its_database_during_the_apps_first_look_is_not_an_
     pytest.param(LINES_OF_0642.replace("ZAI_QUOTA=1", "ZAI_QUOTA=0") + "BURNRATE_ENABLE_AGY_QUOTA=0\n", True,
                  every("on", zai="off", agy="off"), id="two turned off"),
     pytest.param(None, True, every("on"), id="settings file deleted"),
-    pytest.param(LINES_OF_0642, False, every("on"), id="database deleted"),
-    pytest.param("BURNRATE_NO_UPDATE_CHECK=1\n" + LINES_OF_0642 + "BURNRATE_ENABLE_TRAYCER_CLI=0", False,
-                 every("on", traycer="off"), id="own lines, no database, no last line break"),
+    pytest.param("BURNRATE_NO_UPDATE_CHECK=1\n" + LINES_OF_0642 + "BURNRATE_ENABLE_TRAYCER_CLI=0", True,
+                 every("on", traycer="off"), id="own lines, no last line break"),
+    pytest.param("BURNRATE_ENABLE_ZAI_QUOTA=1\nBURNRATE_ENABLE_OPENCODE_GO_QUOTA=1\n", True, every("on"), id="as 0.6.10 left it"),
     pytest.param("BURNRATE_NO_UPDATE_CHECK=1\r\n", True, every("on"), id="own settings file only"),
 ])
 def test_an_installation_from_before_keeps_what_it_had(pc, settings, database, expected):
@@ -152,11 +154,68 @@ def test_an_installation_from_before_keeps_what_it_had(pc, settings, database, e
     assert pc.start()["checks"] == expected | {"muse": "off"}
 
 
+@pytest.mark.parametrize(("answer", "says"), [("0", "off"), ("1", "on")])
+def test_a_settings_file_alone_is_not_an_earlier_installation(pc, answer, says):
+    """privacy.md tells a careful person to write this file before the first start, and lists the names in this order."""
+    pc.used_0642(LINES_OF_0642.replace("=1", f"={answer}"), database=False)
+    answered = every("waiting", zai=says, opencode_go=says, muse=says)
+    assert pc.start("makes a database")["checks"] == answered
+    assert pc.start()["checks"] == answered
+    assert pc.lines()[-1] == "BURNRATE_PLAN_CHECKS=ask"
+
+
 def test_a_moved_database_is_found(pc, tmp_path):
     other = tmp_path / "other drive"
     other.mkdir()
     initialize(other / "spend.db")
     assert pc.start(SPEND_DATABASE_PATH=str(other / "spend.db"))["checks"] == every("on")
+
+
+@pytest.mark.parametrize("named_in", ["the environment", "the settings file"])
+@pytest.mark.parametrize("settings", ["BURNRATE_NO_UPDATE_CHECK=1\n", "BURNRATE_ENABLE_ZAI_QUOTA=1\nBURNRATE_ENABLE_OPENCODE_GO_QUOTA=1\n", LINES_OF_0642],
+                         ids=["own lines only", "as 0.6.10 left it", "as 0.6.42 left it"])
+def test_a_drive_that_is_not_connected_at_the_first_start_after_the_update_costs_nothing(pc, tmp_path, settings, named_in):
+    drive = tmp_path / "other drive"
+    moved = {"SPEND_DATABASE_PATH": str(drive / "spend.db")} if named_in == "the environment" else {}
+    if not moved:
+        settings += f"BURNRATE_DATA_ROOT={drive.as_posix()}\n"
+    pc.used_0642(settings, database=False)
+    before = pc.lines()
+    app = pc.start(**moved)
+    assert app["checks"]["agy"] == app["checks"]["traycer"] == "waiting"  # nothing says yet that it was on
+    assert pc.lines() == before  # and nothing is kept that is not certain
+    drive.mkdir()
+    initialize(drive / "spend.db")
+    # The app is still open and starts its service again: the service looks for itself.
+    assert pc.start("makes a database", env=app["hands on"])["checks"] == every("on")
+    assert pc.start(**moved)["checks"] == every("on")
+    assert pc.lines() == [*before, "BURNRATE_PLAN_CHECKS=on"]
+    with sqlite3.connect(drive / "spend.db") as database:
+        assert database.execute("SELECT 1 FROM app_meta WHERE key='plan_checks'").fetchone() is None
+
+
+@pytest.mark.parametrize("first", ["makes a database", "burnrate init"])
+def test_a_new_installation_with_its_database_somewhere_else_asks_all_the_same(pc, tmp_path, first):
+    moved = {"SPEND_DATABASE_PATH": str(tmp_path / "other drive" / "spend.db")}
+    app = pc.start(**moved)
+    assert app["checks"] == every("waiting") and not pc.settings.exists()
+    assert pc.start(first, env=app["hands on"])["checks"] == every("waiting")
+    assert pc.start(**moved)["checks"] == every("waiting")
+    assert pc.lines() == ["BURNRATE_PLAN_CHECKS=ask"]
+    pc.settings.unlink()
+    assert pc.start(**moved)["checks"] == every("waiting")
+
+
+def test_a_database_that_is_still_being_made_is_not_an_earlier_installation(pc, tmp_path):
+    """Another process can look at any moment. The version is saved last, together with what kind it is."""
+    moved = tmp_path / "other drive" / "spend.db"
+    moved.parent.mkdir()
+    for step in ("PRAGMA journal_mode=WAL", "CREATE TABLE usage_events(id)", "CREATE TABLE app_meta(key TEXT PRIMARY KEY, value TEXT)"):
+        with sqlite3.connect(moved) as database:
+            database.execute(step)
+        database.close()
+        assert pc.start(SPEND_DATABASE_PATH=str(moved))["checks"] == every("waiting")
+        assert not pc.settings.exists()
 
 
 def test_a_damaged_database_is_not_a_new_installation(pc):
@@ -211,7 +270,6 @@ def test_all_five_can_be_turned_on_without_a_window(pc):
 
 
 def test_a_settings_file_made_from_the_example_is_not_an_earlier_installation(pc):
-    """Its lines would otherwise pass for the three that 0.6.42 wrote, and turn on two nobody said yes to."""
     example = (ROOT / ".env.example").read_text(encoding="utf-8")
     pc.data.mkdir()
     pc.settings.write_text(example.replace("# BURNRATE_ENABLE_", "BURNRATE_ENABLE_").replace("AGY_QUOTA=1", "AGY_QUOTA=").replace(
@@ -224,10 +282,15 @@ def test_a_settings_file_that_cannot_be_written_still_asks(pc):
     nowhere = str(pc.home / "file" / "folder" / ".env")
     started = pc.start("makes a database", BURNRATE_SETTINGS_FILE=nowhere)
     assert started["checks"] == every("waiting")
-    # The app has to tell the service, because the file cannot.
-    assert started["hands on"][PLAN_CHECKS_ENV] == "ask"
     assert pc.start(env=started["hands on"])["checks"] == every("waiting")
     assert pc.start(BURNRATE_SETTINGS_FILE=nowhere)["checks"] == every("waiting")  # the database says it
+    # With the database beside it the app is certain, and tells the service because the file cannot.
+    another = Computer(pc.home / "another")
+    another.settings.mkdir(parents=True)
+    started = another.start()
+    assert started["checks"] == every("waiting") and started["hands on"][PLAN_CHECKS_ENV] == "ask"
+    assert another.start("makes a database", env=started["hands on"])["checks"] == every("waiting")
+    assert another.start()["checks"] == every("waiting")
 
 
 # ---------------------------------------------------------------- the first start of the real service
@@ -421,6 +484,17 @@ def test_the_first_start_uses_no_sign_in_command_or_host_until_the_person_says_y
         service.until(lambda: USED <= service.seen())
         assert service.seen() == USED
     assert pc.lines()[0] == "BURNRATE_PLAN_CHECKS=ask"
+
+
+def test_three_noes_written_before_the_first_start_do_not_turn_on_the_other_two(pc):
+    pc.used_0642(LINES_OF_0642.replace("=1", "=0"), database=False)
+    with Service(pc) as service:
+        service.until(lambda: service.request("/api/setup/check"))
+        service.until(lambda: service.limits())
+        time.sleep(3)  # three more polls
+        assert service.seen() == set()
+        checks = {item["key"]: (item["enabled"], item["waiting"]) for item in service.request("/api/setup/check")["consent"]}
+        assert checks == every((False, False), agy=(False, True), traycer=(False, True))
 
 
 def test_an_update_from_0642_goes_on_reading_without_a_question(pc):
@@ -629,6 +703,7 @@ def test_sample_data_asks_for_nothing_and_changes_nothing(new_installation, sett
     from spend_app.native_onboarding import demo_setup_scan_data
 
     monkeypatch.setenv("BURNRATE_DEMO", "1")
+    settings = replace(settings, database_path=tmp_path / "sample.db")
     monkeypatch.setattr("spend_app.setup_checks._tools_here", lambda: pytest.fail("this PC was looked at"))
     client = local_client(create_app(settings, enable_scheduler=False), settings.database_path)
     assert not any(item["waiting"] or item["found"] for item in client.get("/api/setup/check").json()["consent"])

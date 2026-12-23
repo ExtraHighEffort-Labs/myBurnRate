@@ -125,14 +125,15 @@ class Settings:
     logs_path: Path = field(default_factory=default_logs_path)
 
 
-# Up to 0.6.42 the first start wrote these three lines in the settings file, in this order.
-_LINES_OF_0642 = ("BURNRATE_ENABLE_ZAI_QUOTA", "BURNRATE_ENABLE_OPENCODE_GO_QUOTA", "BURNRATE_ENABLE_MUSE_QUOTA")
 # The plan checks: everything Settings -> Sources can turn on and off (setup_checks.CONSENT_SWITCHES).
-SOURCE_SWITCHES = (*_LINES_OF_0642, "BURNRATE_ENABLE_AGY_QUOTA", "BURNRATE_ENABLE_TRAYCER_CLI")
+SOURCE_SWITCHES = (
+    "BURNRATE_ENABLE_ZAI_QUOTA", "BURNRATE_ENABLE_OPENCODE_GO_QUOTA", "BURNRATE_ENABLE_MUSE_QUOTA",
+    "BURNRATE_ENABLE_AGY_QUOTA", "BURNRATE_ENABLE_TRAYCER_CLI",
+)
 # What a plan check without a value of its own does. "ask": a new installation, so it waits until the
 # person turns it on. "on": an installation from 0.6.42 or earlier, where it was on and stays on.
-# load_user_env finds out once and keeps the answer in the settings file; the service also marks a new
-# database under the same name in app_meta, for the day the settings file is gone.
+# load_user_env finds out once and keeps the answer in the settings file. A database made by a new
+# installation says so under the same name in app_meta, for the day the settings file is gone.
 PLAN_CHECKS_ENV = "BURNRATE_PLAN_CHECKS"
 PLAN_CHECKS_KEY = "plan_checks"
 # The desktop app tells its service which settings file it uses. With SPEND_DATABASE_PATH set, or with
@@ -156,16 +157,19 @@ def _saved_settings() -> dict[str, str]:
     return saved
 
 
-def _database_says(path: Path) -> str | None:
-    """"ask" for a database a new installation made, "on" for an earlier one, None when it cannot be read."""
+def _database_says(path: Path) -> tuple[str, bool]:
+    """"ask" for a database a new installation made, "on" for an earlier one, and whether that is certain."""
     try:
         with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True, timeout=2)) as database:
             if database.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_meta'").fetchone() is None:
-                return "on"
-            marked = database.execute("SELECT 1 FROM app_meta WHERE key=?", (PLAN_CHECKS_KEY,)).fetchone()
-            return "ask" if marked else "on"
+                return "ask", False
+            keys = {key for key, in database.execute(
+                "SELECT key FROM app_meta WHERE key IN (?, 'schema_version')", (PLAN_CHECKS_KEY,))}
+            # Without a version it is still being made, and says which kind it is when that is done.
+            return ("on", True) if keys == {"schema_version"} else ("ask", PLAN_CHECKS_KEY in keys)
     except (OSError, ValueError, sqlite3.Error):
-        return None
+        # A damaged database is not a new installation: losing limits without a word is the worse mistake.
+        return "on", False
 
 
 def _find_plan_checks() -> tuple[str, bool]:
@@ -182,16 +186,18 @@ def _find_plan_checks() -> tuple[str, bool]:
         # The app and its service can both be on their first start. Each keeps the answer before it
         # makes a database, so with a database there the file is worth a second look.
         kept = _saved_settings().get(PLAN_CHECKS_ENV)
-        if kept:
-            return kept, True
-        says = _database_says(earlier)
-        # A damaged database is not a new installation: losing limits without a word is the worse mistake.
-        return says or "on", says is not None
-    for path in _SETTINGS_FILES:
-        names = tuple(dotenv_values(path))
-        if any(names[at:at + 3] == _LINES_OF_0642 for at in range(len(names) - 2)):
-            return "on", True
-    return "ask", True
+        return (kept, True) if kept else _database_says(earlier)
+    # A database kept somewhere else can be on a drive that is not connected now, and it can be an earlier
+    # installation's. So the answer is only for this run. A new database says itself that it is new.
+    return "ask", default_database_path().parent == settings_file().parent
+
+
+def new_installation_asks(*, certain: bool = False) -> bool:
+    """Whether this is a new installation, which asks first. ``certain``: not only for this run, the file says so too."""
+    def says_ask(settings) -> bool:
+        return settings.get(PLAN_CHECKS_ENV, "").strip().lower() == "ask"
+
+    return not demo_mode() and says_ask(os.environ) and (not certain or says_ask(_saved_settings()))
 
 
 def _keep_line(name: str, value: str) -> bool:
@@ -227,8 +233,9 @@ def load_user_env() -> None:
     if not os.environ.get(PLAN_CHECKS_ENV, "").strip():
         found, certain = _find_plan_checks()
         os.environ[PLAN_CHECKS_ENV] = found
-        if not (certain and (PLAN_CHECKS_ENV in _saved_settings() or _keep_line(PLAN_CHECKS_ENV, found))):
-            given[PLAN_CHECKS_ENV] = found  # not in the file, so a program this one starts has to be told
+        # Without certainty a program this one starts is not told, so it looks for itself.
+        if certain and PLAN_CHECKS_ENV not in _saved_settings() and not _keep_line(PLAN_CHECKS_ENV, found):
+            given[PLAN_CHECKS_ENV] = found  # it cannot read this in the file, so it has to be told
     if os.name != "nt":
         try:
             os.chmod(env_file.parent, 0o700)
