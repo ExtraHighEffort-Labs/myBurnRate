@@ -41,7 +41,7 @@ Repository rules accept changes to `prod`, and to a `release/*` branch that alre
 
 ### Merge and tag
 
-12. Open a pull request to `prod` and wait for the checks. They start when it is no longer a draft.
+12. Open a pull request to `prod` and wait for the checks. They start when it is no longer a draft. **[Install check](../.github/workflows/install-check.yml)** installs, upgrades and removes the app for real on throwaway computers, with made-up history. Look at its pictures too.
 13. Merge it. Sign the tag `v<version>` on the merge commit with the release signing key and push it.
 14. Approve the `release` environment when GitHub asks. Two workflows start from the tag:
     - **Hub image** checks that the candidate still has the digest in `deploy/hub/compose.yaml`. It then publishes the same image as `:<version>` and `:latest` with a build attestation.
@@ -75,6 +75,7 @@ If SignPath is set up, someone also has to approve the signing request. See [cod
     ```
 
     Installed copies find it after their next start, within a day, or when someone presses **Check for updates**.
+    Then run **Install check** by hand on `prod`. Its "in-app update" jobs start older released versions and let them find, verify and install this one. If one fails, go to [If a release is bad](#if-a-release-is-bad).
 19. Open the README and the install page on GitHub. Click each download link and run one check command from the page.
 20. Update your own hub. See [running your own hub](self-hosting.md#update-the-hub). From Windows, `scripts/deploy-prod.ps1 -Version <version> -DeployHub -HubHost <ssh host>` checks the tag and both workflows first. Without `-NoPublish` it also publishes the draft.
 
