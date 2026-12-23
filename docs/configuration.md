@@ -44,7 +44,7 @@ All optional keys are empty by default (copy `.env.example` to `.env` if needed;
 | `ANTHROPIC_ADMIN_KEY` | Anthropic organization usage & cost reporting |
 | `OPENROUTER_MANAGEMENT_KEY` | OpenRouter credits balance (dedicated management key, not inference key) |
 | `DEEPSEEK_BALANCE_KEY` | DeepSeek USD balance key (prefer connecting in **Settings → Sources**) |
-| `BURNRATE_ENABLE_ZAI_QUOTA` | Default-on Z.AI quota meter (`0` disables in desktop & CLI) |
+| `BURNRATE_ENABLE_ZAI_QUOTA` | Default-on Z.AI quota meter (`0` disables in desktop & CLI). Turning ZCode off in Sources does not stop it; this switch does |
 | `BURNRATE_ENABLE_OPENCODE_GO_QUOTA` | Default-on OpenCode Go quota meter (`0` disables) |
 | `BURNRATE_ENABLE_MUSE_QUOTA` | Default-on Muse Code quota meter (`0` disables) |
 | `BURNRATE_ENABLE_AGY_QUOTA` | Default-on Antigravity limits from `agy usage`, run about every 5 minutes (`0` never starts `agy`; the limits then come from the Antigravity app while it is open) |

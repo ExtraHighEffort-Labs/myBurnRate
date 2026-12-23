@@ -30,7 +30,7 @@ CONSENT_SWITCHES = (
         "env": ("BURNRATE_ENABLE_ZAI_QUOTA",),
         "label": "Read Z.AI credits with your Coding Plan key",
         "detail": "Uses the Z.AI key that OpenCode, ZCode or glm-acp-agent already stores to ask Z.AI for your "
-                  "5-hour and weekly credits.",
+                  "5-hour and weekly credits. Turning ZCode off in Sources does not stop this; this switch does.",
         "lanes": ("opencode",),
     },
     {
