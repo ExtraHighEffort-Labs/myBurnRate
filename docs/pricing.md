@@ -29,7 +29,7 @@ A price is missing? [What to do](troubleshooting.md#a-price-shows-)
 2. **Tokens are fresh input, cache reads, cache writes and output.** Reasoning tokens are part of the output and are not added twice.
 3. **The price is the one that was valid when the request finished.** A later price change does not alter older usage.
 4. **Long prompts and busy hours count.** Some providers charge more for the whole request above a prompt length, for example above 272,000 tokens at OpenAI. DeepSeek V4.1 Flash and V4 Pro cost twice as much from 01:00 to 04:00 and from 06:00 to 10:00 UTC, Monday to Friday. At DeepSeek itself, Chinese public holidays such as January 1, 2027 have no busy hours.
-5. **A faster or slower speed counts when the record names it.** That is Fast mode and US-only processing in Claude Code, and Fast, Ultrafast and Flex in Codex 0.144.0 (July 9, 2026) and later. The app multiplies the normal price as the provider's page says and lists the usage as its own model, for example **GPT-6.2 Sol Fast**.
+5. **A special speed or place counts when the record names it.** That is Fast mode and US-only processing in Claude Code, and Fast, Ultrafast and Flex in Codex 0.144.0 (July 9, 2026) and later. The app multiplies the normal price as the provider's page says and lists the usage as its own model, for example **GPT-6.2 Sol Fast**.
 6. **Cache reads and writes have their own prices.** Claude's 5-minute and 1-hour cache writes are priced separately. OpenAI cache writes cost 1.25 times fresh input.
 7. **A charge from the provider wins.** The app uses it instead of its own calculation when the source has one: OpenRouter through Traycer, Grok Build, Copilot CLI and the OpenAI and Anthropic organization reports.
 8. **A cost estimated by the tool itself is the last choice.** It is used only when there is no price for the model and the tokens are complete.
@@ -62,7 +62,7 @@ The official pages leave these open, so detailed views put `≈` before the amou
 
 - **Codex Auto-review:** OpenAI publishes no price for it. On July 30, 2026 it said that Auto-review moves from GPT-5.4 to GPT-5.6 Luna, so the app uses the price of those models. If OpenAI has changed the model since, the amount is wrong.
 - **DeepSeek holidays:** DeepSeek says that Chinese public holidays have no busy hours, but gives no dates. The app uses the days off that China's government announced for 2026 and 2027. OpenCode Go and OpenRouter do not mention holidays, so there the busy hours stay.
-- **Qwen3 Coder Flash, Qwen3.7 and Qwen Plus on OpenRouter:** Cached input costs 20% of the input price, or 10% when the tool set the cache itself. Records do not say which, so the app uses the 20% that OpenRouter lists. Cached input can be valued up to twice too high.
+- **Qwen3 Coder Flash, Qwen3.7 and Qwen Plus on OpenRouter:** Cached input costs 20% of the input price, or 10% when the tool set the cache itself. Records do not say which, so the app uses the 20% that OpenRouter lists. Cached input can be valued at up to twice its real price.
 - **Perplexity Sonar Deep Research:** Reasoning costs $3 per million tokens and the answer $8. The app counts both as output at $8, so the value is too high.
 
 ## Live prices
