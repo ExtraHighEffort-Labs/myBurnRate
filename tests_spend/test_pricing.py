@@ -190,6 +190,12 @@ PRICING_COMPUTE_CASES = [
     ("gpt6_astra_flex", "gpt-6-astra-flex", "2026-09-04T20:42:18.748Z", 100_000, 90_000, 10_000, 0, 10_000, Decimal("0.4075"), None),
     # OpenAI lists no Flex price for GPT-6.3 Astra, so its Standard price: 0.1M * 8 + 10k * 40
     ("gpt63_astra_flex", "gpt-6.3-astra-flex", "2026-12-20T00:00:00Z", 100_000, 0, 0, 0, 10_000, Decimal("1.20"), None),
+    # DeepSeek's peak hours do not apply on China's public holidays: 1M fresh input and 1M output.
+    ("ds_flash_national_day", "opencode:deepseek-flash", "2026-10-01T07:00:00Z", 1_000_000, 0, 0, 0, 1_000_000, Decimal("0.75"), None),
+    ("ds_flash_after_holiday", "opencode:deepseek-flash", "2026-10-08T07:00:00Z", 1_000_000, 0, 0, 0, 1_000_000, Decimal("1.50"), None),
+    ("ds_flash_new_year", "deepseek:deepseek-flash", "2027-01-01T02:00:00Z", 1_000_000, 0, 0, 0, 1_000_000, Decimal("0.75"), None),
+    ("ds_v4pro_new_year", "deepseek:deepseek-v4-pro", "2027-01-01T09:59:59Z", 1_000_000, 0, 0, 0, 1_000_000, Decimal("2.64"), None),
+    ("ds_v4pro_first_workday", "deepseek:deepseek-v4-pro", "2027-01-04T02:00:00Z", 1_000_000, 0, 0, 0, 1_000_000, Decimal("5.28"), None),
 ]
 
 
@@ -901,6 +907,11 @@ PRICING_VALIDATION_CASES = [
         "peak_bad_weekday",
         {"deepseek.yaml": _peak_doc({"peak_hours_utc": [[1, 4]], "peak_weekdays": ["someday"], "peak_multiplier": 2})},
         "weekday names",
+    ),
+    (
+        "peak_bad_date",
+        {"deepseek.yaml": _peak_doc({"peak_hours_utc": [[1, 4]], "peak_weekdays": ["mon"], "peak_multiplier": 2, "peak_except_dates": ["10-01"]})},
+        "must be dates",
     ),
     ("fast_zero", {"openai.yaml": _MINIMAL_ROW + "    fast_multiplier: 0\n"}, "must be positive"),
     ("fast_long_context_alone", {"openai.yaml": _MINIMAL_ROW + "    fast_long_context: false\n"}, "needs fast_multiplier"),

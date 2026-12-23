@@ -3,12 +3,19 @@
 #
 # deepseek-flash is served by DeepSeek-V4.1-Flash-1214 (previously -1017). Off-peak
 # rates below; peak hours (01:00-04:00 and 06:00-10:00 UTC, Monday to Friday)
-# bill 2x. The page also treats Chinese public holidays as off-peak; a card
-# cannot know holidays, so a holiday weekday is priced as peak. DeepSeek bills
-# no cache-write class (0). The October 17 and December 14 revisions retained
-# the existing prices.
+# bill 2x. DeepSeek bills no cache-write class (0). The October 17 and
+# December 14 revisions retained the existing prices.
 # https://api-docs.deepseek.com/updates/#deepseek-v41-flash-1017-update
 # https://api-docs.deepseek.com/news/news261214/
+#
+# peak_except_dates: "Chinese public holidays in full" are off-peak too. The page says so since
+# September 18 or 19, 2026 (without it: https://web.archive.org/web/20260917233155/https://api-docs.deepseek.com/zh-cn/quick_start/pricing/,
+# with it: https://web.archive.org/web/20260919101058/https://api-docs.deepseek.com/zh-cn/quick_start/pricing/).
+# DeepSeek lists no dates. These are the weekdays among the days off that China's State Council
+# announced, days moved from a weekend included. Both peak windows fall on one date in UTC and Beijing.
+# 2026: https://www.news.cn/politics/20251104/88bcffd88ae249e58c699b8772548e3d/c.html
+# 2027: https://www.gov.cn/zhengce/content/202611/content_7085101.htm
+# The dates for 2028 are due in November 2027; until they are added, holidays in 2028 count as peak.
 provider: deepseek
 exactness: derived
 prices:
@@ -23,6 +30,7 @@ prices:
     peak_hours_utc: [[1, 4], [6, 10]]
     peak_weekdays: [mon, tue, wed, thu, fri]
     peak_multiplier: 2
+    peak_except_dates: [2026-09-25, 2026-10-01, 2026-10-02, 2026-10-05, 2026-10-06, 2026-10-07]
     effective_from: 2026-09-10T04:00:00Z
     effective_to: 2026-10-17T00:00:00Z
     source_url: https://api-docs.deepseek.com/news/news260910/
@@ -52,6 +60,10 @@ prices:
     peak_hours_utc: [[1, 4], [6, 10]]
     peak_weekdays: [mon, tue, wed, thu, fri]
     peak_multiplier: 2
+    peak_except_dates: [
+      2027-01-01, 2027-02-05, 2027-02-08, 2027-02-09, 2027-02-10, 2027-02-11, 2027-02-12, 2027-04-05,
+      2027-05-03, 2027-05-04, 2027-05-05, 2027-06-09, 2027-09-15, 2027-10-01, 2027-10-04, 2027-10-05,
+      2027-10-06, 2027-10-07]
     effective_from: 2026-10-17T00:00:00Z
     source_url: https://api-docs.deepseek.com/quick_start/pricing/
   - model_key: deepseek:deepseek-v4-pro
@@ -69,6 +81,11 @@ prices:
     peak_hours_utc: [[1, 4], [6, 10]]
     peak_weekdays: [mon, tue, wed, thu, fri]
     peak_multiplier: 2
+    peak_except_dates: [
+      2026-09-25, 2026-10-01, 2026-10-02, 2026-10-05, 2026-10-06, 2026-10-07,
+      2027-01-01, 2027-02-05, 2027-02-08, 2027-02-09, 2027-02-10, 2027-02-11, 2027-02-12, 2027-04-05,
+      2027-05-03, 2027-05-04, 2027-05-05, 2027-06-09, 2027-09-15, 2027-10-01, 2027-10-04, 2027-10-05,
+      2027-10-06, 2027-10-07]
     effective_from: 2026-09-01T00:00:00Z
     source_url: https://api-docs.deepseek.com/quick_start/pricing/
   - model_key: deepseek:deepseek-flash

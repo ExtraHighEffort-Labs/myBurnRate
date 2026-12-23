@@ -8,6 +8,7 @@
 #
 # DeepSeek V4.1 Flash, Flash Fast and V4 Pro bill double (01:00-04:00 and
 # 06:00-10:00 UTC, Monday to Friday); their peak_* fields apply that 2x.
+# The Go page names no holidays (2026-12-23), unlike DeepSeek's own, so none are exempt here.
 # OpenCode's own per-step cost field ignores peak hours, so it is a cross-check
 # here, never the value.
 #

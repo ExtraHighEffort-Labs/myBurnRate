@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Container, Iterable
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 import hashlib
 from pathlib import Path
@@ -108,6 +108,8 @@ class Price:
     peak_hours_utc: tuple[tuple[int, int], ...] = ()
     peak_weekdays: frozenset[int] = frozenset()
     peak_multiplier: Decimal = Decimal(1)
+    # UTC dates without peak hours, such as the public holidays a provider exempts.
+    peak_except_dates: tuple[date, ...] = ()
     # The provider's multipliers on the Standard price (see SERVED_AS). None: none is published.
     fast_multiplier: Decimal | None = None
     ultrafast_multiplier: Decimal | None = None
@@ -127,14 +129,14 @@ class Price:
         when = occurred_at.astimezone(UTC)
         return when.weekday() in self.peak_weekdays and any(
             start <= when.hour < end for start, end in self.peak_hours_utc
-        )
+        ) and when.date() not in self.peak_except_dates
 
 
 def _parse_peak(row: dict, *, label: str, path: Path) -> dict:
     hours = row.get("peak_hours_utc")
     if hours is None:
-        if row.get("peak_weekdays") is not None or row.get("peak_multiplier") is not None:
-            raise ValueError(f"{path}: {label} peak_weekdays/peak_multiplier need peak_hours_utc")
+        if any(row.get(name) is not None for name in ("peak_weekdays", "peak_multiplier", "peak_except_dates")):
+            raise ValueError(f"{path}: {label} peak_weekdays/peak_multiplier/peak_except_dates need peak_hours_utc")
         return {}
     ranges = []
     for item in hours:
@@ -154,7 +156,13 @@ def _parse_peak(row: dict, *, label: str, path: Path) -> dict:
     multiplier = _parse_decimal(row.get("peak_multiplier"), field="peak_multiplier", label=label, path=path)
     if multiplier <= 0:
         raise ValueError(f"{path}: {label} peak_multiplier must be positive")
-    return {"peak_hours_utc": tuple(ranges), "peak_weekdays": weekdays, "peak_multiplier": multiplier}
+    try:
+        # YAML reads a plain date as one; the price feed carries it as text.
+        dates = tuple(sorted(date.fromisoformat(str(day)) for day in row.get("peak_except_dates") or ()))
+    except ValueError as exc:
+        raise ValueError(f"{path}: {label} peak_except_dates must be dates: {exc}") from exc
+    return {"peak_hours_utc": tuple(ranges), "peak_weekdays": weekdays, "peak_multiplier": multiplier,
+            "peak_except_dates": dates}
 
 
 def _parse_served(row: dict, *, label: str, path: Path) -> dict:

@@ -283,6 +283,15 @@ def test_a_published_speed_reaches_the_cards_and_a_wild_one_does_not() -> None:
     assert "`claude-opus-5-5` was not changed: fast_multiplier is 12" in review
 
 
+def test_holidays_reach_the_app_through_the_feed() -> None:
+    documents = [d for d in feed.packaged(ROOT / "pricing") if d["provider"] == "deepseek"]
+    built, _, _ = feed.build(documents, {}, {}, NOW, version="1.0.0")
+    prices = engine(json.loads(json.dumps(built)))
+    holiday, workday = datetime(2027, 1, 1, 2, tzinfo=UTC), datetime(2027, 1, 4, 2, tzinfo=UTC)
+    card = prices.resolve("deepseek:deepseek-flash", holiday)
+    assert (card.is_peak(holiday), card.is_peak(workday)) == (False, True)
+
+
 def test_a_persons_card_replaces_the_automatic_one() -> None:
     _, state, _ = run(cards(), {}, anthropic_page("$5"))
     _, state, _ = run(cards(), state, anthropic_page("$5"), now=LATER)

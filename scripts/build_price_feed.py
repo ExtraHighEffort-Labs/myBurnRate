@@ -25,7 +25,7 @@ import hashlib
 import json
 import re
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -62,7 +62,7 @@ ENDING_SOON = timedelta(days=14)
 OPENROUTER_MIN_MOVE = Decimal("0.02")
 OPENROUTER_MIN_AGE = timedelta(days=7)
 OPENROUTER_HOLD = timedelta(hours=24)
-PEAK = ("peak_hours_utc", "peak_weekdays", "peak_multiplier")
+PEAK = ("peak_hours_utc", "peak_weekdays", "peak_multiplier", "peak_except_dates")
 SERVED = (*SERVED_AS.values(), "fast_long_context")
 MAX_PAGE_BYTES = 12 * 1024 * 1024
 
@@ -84,6 +84,8 @@ def plain(value: object) -> object:
         return format(value.normalize(), "f")
     if isinstance(value, datetime):
         return stamp(value)
+    if isinstance(value, date):
+        return value.isoformat()
     if isinstance(value, float):
         return format(Decimal(str(value)).normalize(), "f")
     if isinstance(value, (list, tuple)):
