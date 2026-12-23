@@ -1,6 +1,6 @@
 """Install, use, upgrade and remove myBurnRate for real, on a throwaway GitHub computer.
 
-usage: check_windows_install.py <new setup.exe> [--upgrade-from <older setup.exe>] [--without-webview2]
+usage: check_windows_install.py <new setup.exe> [--upgrade-from <older setup.exe> | --without-webview2 | --standard-user]
 
 It writes made-up Claude Code and Codex history into the runner's own profile, so it refuses to run
 anywhere else. Totals are worked out here, not read from the app. Pictures go to install-check/.
@@ -12,6 +12,8 @@ import argparse
 import ctypes
 import json
 import os
+import secrets
+import shutil
 import subprocess
 import sys
 import time
@@ -32,7 +34,7 @@ DATA = LOCAL / "BURNRATE"
 START = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs"
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\BURNRATENative"
 PICTURES = Path("install-check")
-WM_CLOSE, BM_CLICK, BM_GETCHECK = 0x10, 0xF5, 0xF0
+WM_COMMAND, BM_CLICK, BM_GETCHECK = 0x111, 0xF5, 0xF0
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 user32.SendMessageW.restype = ctypes.c_ssize_t
 user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t]
@@ -150,6 +152,19 @@ def click(handle) -> None:
     user32.PostMessageW(handle, BM_CLICK, 0, 0)
 
 
+def press(dialog, handle) -> None:
+    """A button of the installer. BM_CLICK does nothing while another window is in front."""
+    user32.PostMessageW(dialog, WM_COMMAND, user32.GetDlgCtrlID(wintypes.HWND(handle)), handle or 0)
+
+
+def fits_the_screen(handle) -> tuple[bool, str]:
+    place, free = wintypes.RECT(), wintypes.RECT()
+    user32.GetWindowRect(wintypes.HWND(handle), ctypes.byref(place))
+    user32.SystemParametersInfoW(0x30, 0, ctypes.byref(free), 0)  # SPI_GETWORKAREA
+    ok = place.left >= free.left and place.top >= free.top and place.right <= free.right and place.bottom <= free.bottom
+    return ok, f"window {place.left},{place.top} to {place.right},{place.bottom}; free area to {free.right},{free.bottom}"
+
+
 def picture(name: str) -> None:
     PICTURES.mkdir(exist_ok=True)
     command = ("Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.SystemInformation]::VirtualScreen;"
@@ -194,12 +209,12 @@ def by_hand(setup: Path) -> None:
     dialog = window("myBurnRate", 40)
     check("the installer window opens", dialog, text_of(dialog) if dialog else visible_titles())
     picture("1-installer")
-    click(button(dialog, "Install"))
+    press(dialog, button(dialog, "Install"))
     finish = button(dialog, "Finish")
     picture("2-installer-finished")
     start = button(dialog, "Start myBurnRate", 10)
     check("the last page offers to start the app", start and user32.SendMessageW(start, BM_GETCHECK, 0, 0) == 1, [(kind_of(h), text_of(h)) for h in children(dialog)] if not start else "")
-    click(finish)
+    press(dialog, finish)
     check("the installer ends by itself", process.wait(60) == 0)
 
 
@@ -231,19 +246,84 @@ def uninstall_everything() -> None:
     subprocess.Popen([str(PROGRAM / "uninstall.exe")])
     dialog = window("Uninstall", 40)
     check("the uninstaller window opens", dialog, text_of(dialog) if dialog else visible_titles())
-    click(button(dialog, "Next", 20))
+    press(dialog, button(dialog, "Next", 20))
     box = button(dialog, "Also delete my myBurnRate data", 20)
     check("deleting the data is a choice, and it is off", box and user32.SendMessageW(box, BM_GETCHECK, 0, 0) == 0)
     click(box)
     until(lambda: user32.SendMessageW(box, BM_GETCHECK, 0, 0) == 1, 5)
     picture("6-uninstaller")
-    click(button(dialog, "Uninstall"))
+    press(dialog, button(dialog, "Uninstall"))
     done = button(dialog, "Close")
     picture("7-uninstalled")
-    click(done)
+    press(dialog, done)
     until(lambda: not PROGRAM.exists(), 30)
     check("everything is gone: program", not PROGRAM.exists() and registered_version() is None)
     check("everything is gone: data", not DATA.exists(), [str(p.relative_to(DATA)) for p in DATA.rglob("*")][:12] if DATA.exists() else "")
+
+
+# --- a person without administrator rights ---------------------------------------------------
+
+
+def run_as(user: str, password: str, *command: str) -> tuple[int, int]:
+    """Start a program as another person, with that person's own profile and environment. Returns handle and pid."""
+
+    class StartupInfo(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("reserved", wintypes.LPWSTR), ("desktop", wintypes.LPWSTR), ("title", wintypes.LPWSTR),
+                    ("numbers", wintypes.DWORD * 8), ("show", wintypes.WORD), ("cb2", wintypes.WORD), ("reserved2", ctypes.c_void_p),
+                    ("handles", wintypes.HANDLE * 3)]
+
+    class ProcessInfo(ctypes.Structure):
+        _fields_ = [("process", wintypes.HANDLE), ("thread", wintypes.HANDLE), ("pid", wintypes.DWORD), ("tid", wintypes.DWORD)]
+
+    startup, process = StartupInfo(), ProcessInfo()
+    startup.cb = ctypes.sizeof(startup)
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    line = ctypes.create_unicode_buffer(subprocess.list2cmdline(command))
+    if not advapi.CreateProcessWithLogonW(wintypes.LPCWSTR(user), wintypes.LPCWSTR("."), wintypes.LPCWSTR(password), 1, None, line, 0x08000000, None,
+                                          wintypes.LPCWSTR("C:\\Users\\Public"), ctypes.byref(startup), ctypes.byref(process)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return process.process, process.pid
+
+
+def wait_for(handle: int, seconds: float) -> int | None:
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    code = wintypes.DWORD()
+    if kernel32.WaitForSingleObject(wintypes.HANDLE(handle), int(seconds * 1000)):
+        return None
+    kernel32.GetExitCodeProcess(wintypes.HANDLE(handle), ctypes.byref(code))
+    return code.value
+
+
+def standard_user(new: Path) -> int:
+    user, password = "Zoë de Test", "A1!" + secrets.token_urlsafe(20)
+    made = subprocess.run(["powershell", "-NoProfile", "-Command",
+                           ("$p=ConvertTo-SecureString $env:CHECK_WORD -AsPlainText -Force; New-LocalUser -Name $env:CHECK_USER -Password $p | Out-Null;"
+                           "Add-LocalGroupMember -SID S-1-5-32-545 -Member $env:CHECK_USER")],
+                          env={**os.environ, "CHECK_WORD": password, "CHECK_USER": user}, capture_output=True, text=True, check=False)
+    check("a second Windows account without administrator rights", made.returncode == 0, made.stderr.strip()[:200])
+    shared = Path("C:/Users/Public") / new.name
+    shutil.copy(new, shared)
+    handle, _ = run_as(user, password, str(shared), "/S")
+    code = wait_for(handle, 180)
+    program = Path("C:/Users") / user / "AppData/Local/Programs/BURNRATE"
+    check("it installs without administrator rights", code == 0 and (program / "BURNRATE.exe").is_file(), f"exit {code}, {program}")
+
+    handle, _ = run_as(user, password, str(program / "BURNRATE.exe"), "--service", "--port", "17441")
+
+    def answers():
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open("http://127.0.0.1:17441/healthz", timeout=5) as response:
+                return json.load(response).get("status") == "ok"
+        except (OSError, ValueError):
+            return False
+
+    check("its background service starts", until(answers, 90, 1), f"exit {wait_for(handle, 0)}")
+    database = Path("C:/Users") / user / "AppData/Local/BURNRATE/spend.db"
+    check("its history is in that person's own folder", database.is_file(), database)
+    handle, _ = run_as(user, password, str(program / "uninstall.exe"), "/S")
+    wait_for(handle, 60)
+    check("it uninstalls without administrator rights", until(lambda: not program.exists(), 60) and database.is_file())
+    return report()
 
 
 # --- the walk --------------------------------------------------------------------------------
@@ -254,6 +334,7 @@ def main() -> int:
     parser.add_argument("new", type=Path)
     parser.add_argument("--upgrade-from", type=Path)
     parser.add_argument("--without-webview2", action="store_true")
+    parser.add_argument("--standard-user", action="store_true")
     options = parser.parse_args()
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
         print("This removes and replaces myBurnRate and its data. It runs only on a GitHub-hosted runner.", file=sys.stderr)
@@ -264,6 +345,8 @@ def main() -> int:
     for name in ("BURNRATE_NO_PRICE_FEED", "BURNRATE_NO_UPDATE_CHECK"):
         os.environ.pop(name, None)
     new, old = options.new.resolve(), options.upgrade_from and options.upgrade_from.resolve()
+    if options.standard_user:
+        return standard_user(new)
     history = write_history()
     calls = sum(part[0] for part in history.values())
     dollars = sum(part[1] for part in history.values())
@@ -282,6 +365,8 @@ def main() -> int:
             click(basic)
         tk = until(lambda: next((h for h in children() if kind_of(h) == "TkTopLevel" and user32.IsWindowVisible(wintypes.HWND(h))), None), 60)
         check("the basic window opens", tk, text_of(tk) if tk else visible_titles())
+        if tk:
+            check("the whole window is on the screen", *fits_the_screen(tk))
         ok, detail = usage_is(calls, dollars)
         check("every call is counted, to the cent", ok, detail)
         picture("basic-window")
@@ -302,7 +387,11 @@ def main() -> int:
         by_hand(new)
         installed_files(version_of(new))
         check("the app starts from the installer", until(service_pid, 90), visible_titles())
-    check("a myBurnRate window is open", window("myBurnRate", 40), visible_titles())
+    opened = window("myBurnRate", 40)
+    check("a myBurnRate window is open", opened, visible_titles())
+    if opened:
+        time.sleep(2)
+        check("the whole window is on the screen", *fits_the_screen(opened))
     ok, detail = usage_is(calls, dollars)
     check("every call is counted, to the cent", ok, detail)
     time.sleep(3)

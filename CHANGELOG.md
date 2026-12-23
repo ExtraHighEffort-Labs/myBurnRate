@@ -19,6 +19,7 @@ This project is licensed under Apache-2.0.
 
 ### Fixed
 
+- **The first window fits small screens.** On a screen 768 pixels high, the tabs at the bottom were hidden under the taskbar.
 - **The Linux guide works on Ubuntu 26.04,** which no longer offers Python 3.12. It shows how to install with uv.
 - **Codex in VS Code is counted.** The extension reports its own name, and myBurnRate skipped it, so none of that work was in your numbers. Codex's app server, MCP server and Python SDK were skipped too. The first start after this update reads your Codex files once more to add it.
 - **A source you turn off stays off.** It came back on when the background service was restarted from the app or by an update.
