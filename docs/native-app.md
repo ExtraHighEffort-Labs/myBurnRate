@@ -1,113 +1,196 @@
-# Native Desktop App
+# Desktop app guide
 
-The desktop window is a compact, frameless interface on Edge WebView2 with offline-bundled **Inter**, **Manrope** and **JetBrains Mono** fonts; no CDN or font network calls. If WebView2 is missing on Windows, myBurnRate says so when it opens and offers Microsoft's download page or the basic Tk/ttk window.
+This guide is for the Windows window. macOS and Linux get a [basic window](install.md#macos-and-linux) with tokens and API value only.
 
-## Opening & CLI flags
+- [Overview](#overview): when does my tool run out, and what can I use then?
+- [Spend](#spend): what did my usage cost at API prices?
+- [Plans](#plans): what do I pay for, and do I use it?
+- [Pace forecasts and notifications](#pace-forecasts--desktop-notifications)
+- [Mini monitor](#mini-monitor)
+- [Settings and Diagnostics](#settings-and-diagnostics)
+- [Install and update](#install-and-update)
+- [Command-line options](#command-line-options)
+- [Build the app](#build-the-portable-app-and-installer)
 
-Launch **myBurnRate** from the Start Menu or Desktop shortcut, or from a Python 3.12 install. The installer also adds **myBurnRate (sample data)** to the Start Menu: it opens the app with made-up data and reads nothing from your computer.
+## The window
 
-```powershell
-burnrate desktop                  # Normal window (starts the local service if needed)
-burnrate desktop --demo           # Synthetic 30-day dataset; no collection or network
-burnrate desktop --check-only     # Verify native widget support
-burnrate desktop --port 17331     # Specific local port (default BURNRATE_PORT or 17331)
-```
+The app has three views: **Overview**, **Spend** and **Plans**. A wider window shows two or three of them side by side. **Focus one view** goes back to one.
 
-If a security product blocks an unsigned frozen binary on a source install, run `pythonw -m spend_app desktop` instead of adding antivirus exclusions.
+The title bar holds the refresh button, the computer choice, search, the theme, the mini monitor button, **Focus one view**, the share button and the **…** menu. Press Ctrl+K to search tools, projects, models and actions.
 
-Closing the window keeps the service collecting and minimizes to the tray. After an upgrade, restart any older background service so the desktop connects to the matching backend. (`BURNRATE_USAGE_ONLY=1` disables quota polling, live-agent polling, forecasts and notifications.)
+The refresh button also shows how fresh the numbers are, for example **Live** or **Cached**. [What each word means](troubleshooting.md#troubleshooting)
 
-## First-run setup
+Closing the window keeps the app in the tray. **Quit** closes the window and the tray icon. The background service keeps recording and sending notifications. [How to stop it](troubleshooting.md#stop-the-background-service)
 
-A guided setup opens on first launch (**Set up later** skips it; reopen from Settings):
+## Overview
 
-1. **This computer:** name it and choose **Just this computer** (no account), **Join my hub** (self-hosted hub or Cloud account) or **Make this the hub**.
-2. **What we found:** detected tools, whether usage and plan meters are live, and switches for the default-on quota endpoints (Z.AI, OpenCode Go, Muse Code). Extra Claude accounts and OpenCode profiles get their own rows.
-3. **Plans & balances:** confirm suggested plan prices; connect optional OpenRouter or DeepSeek keys in **Settings → Sources**.
-4. **Check:** preview HUD cards, set notifications (**Send a test**), **Copy diagnostics**, finish. Collection runs in the background meanwhile.
+The headline is about one tool. Without a choice from you, it is the tool in use that runs out first. **Make primary** on a tool's card keeps that tool there. **Choose automatically** undoes it.
 
-## Everyday use
+| On screen | Meaning |
+| --- | --- |
+| **Codex runs out around 3:30 PM** | At the current pace a limit reaches 100% within 4 hours. |
+| **Codex is out until 4:34 PM** | A limit is used up. It refills at that time. |
+| **Codex lasts at least 4 hours** | No gap in the next 4 hours. The line below names the next one. |
+| **Codex is clear for 7 days** | No gap in the next 7 days, as far as the forecast reaches. |
+| **Codex has 54% left** | There is no forecast yet. You see the last reading. |
 
-The window shows one view at a time. From about 690 px wide it shows two side by side, and from about 1,110 px all three. **Focus one view** in the **…** menu goes back to one.
+A **gap** is the time between running out and the refill.
 
-### Overview
+**The row under the headline** names a tool that has room for the whole gap. **Preview** marks the gap as covered on screen. You switch tools yourself. When no tool has room for the whole gap, the row says **No backup covers this entire gap**.
 
-**Overview** answers one question: when does your main tool run out, and what covers the gap? The headline says it in a sentence, with the time left and the length of the gap.
+**Pace** answers "what if I work slower or faster?", from 0.5× to 2.0×. Turn the dial, use **−** and **+**, or press the arrow keys. It changes only what you see. It appears once a tool has a measured pace.
 
-- **Pace** shows what happens if you work slower or faster, from 0.5× to 2×. Turn the dial, use **−** and **+**, or the arrow keys. This only changes what is on screen.
-- The row under the headline names a tool that stays available for the whole gap. **Preview** marks the gap as covered. You still switch tools yourself. When no single tool covers it, the row says so.
-- **Availability** puts the main tool and the next two on one clock, for 4 hours, 36 hours or 7 days. Blue means the tool has room, grey means it is empty and the orange dot marks the run-out. Point at a line, or use the arrow keys on the ruler, to read every tool at that moment. Escape returns to now. The button beside the ranges shows every tool on the clock.
-- **Other tools** lists what each remaining tool has left. Drag them with a mouse, or press Alt+Up or Alt+Down, to change their order. **Settings → General** resets it.
-- Select any tool for its limits, reset times, model breakdown and token or credit readings. **Make primary** keeps that tool in the headline. Without a choice, the headline follows the tool that needs attention first.
-- A tool without enough readings has no forecast. BURNRATE never calls it clear and never suggests it as a backup.
+**Availability** shows your tools on one time line for 4 hours, 36 hours or 7 days. Blue means the tool has room. Grey means it is out. Point at a line to read a moment. The button beside the ranges shows every tool.
 
-### Spend
+**Other tools** lists what the rest have left now, in 1 hour and in 4 hours. Drag to change the order, or press Alt+Up and Alt+Down.
 
-**Spend** shows the API-equivalent value of recorded usage for the selected computer and period, as an amount or as tokens. Point at a bar, or use the arrow keys, Home and End, to read one interval. Select a bar for the runs behind it.
+Select any tool for its limits, reset times and models.
 
-- **What if one model did it all?** prices the same tokens at another model's list price. **Customize** replays only some models, or only part of their usage. It covers usage with a known price and token split, and another model may need more or fewer tokens for the same work.
-- **Models**, **Projects** and **Tools** list where the amount went. Select a row for its tokens, cache share and runs. **Details** holds the longer analysis: live sessions, token mix, potential savings, the activity heatmap and charts you can move through with the arrow keys.
-- Projects are named after the folder a session ran in. An older hub cannot send run history, so the list then covers only this computer and says so.
-- A **Subtotal** leaves out usage without a price. Select it for the affected models and any known counts. **Refresh pricing** is a separate action and applies to saved history. BURNRATE shows billed credits only when the source supplies them.
-- Long model lists have a search field and sorting. Unknown figures sort last. **Unpriced** finds models without a price.
+A tool without enough readings has no forecast. The app never calls it clear and never suggests it as a backup.
 
-The **Today** headline starts at local midnight. The detailed **Last 24 hours** breakdown is a rolling window. Older hubs may supply only the rolling window for a selected tool. The headline labels that case. Published API rates are marked with ≈ and kept separate from missing rates and subscription charges.
+## Spend
 
-### Plans
+**Spend** shows what your recorded usage would cost at public API prices. It is an estimate, not a bill.
 
-**Plans** compares the API-equivalent value of all tools with plan cost over the same days. It always covers every computer and has its own period, so a one-day Spend view never judges a monthly fee. A + marks a lower bound. Plans that share a source appear as one row, because the logs cannot tell them apart.
+- Choose **Today**, **7 days**, **Month** or **All**, and **$** or **Tokens**. **Today** starts at midnight. **Month** is the calendar month.
+- Point at a bar to read it. Select it to see the runs behind it.
+- **Models**, **Projects**, **Tools** and **Details** break the amount down. Projects are named after the folder a session ran in.
+- **Run history** has **Save CSV**.
 
-**Simulate** tries pausing plans. It shows what you would save and which gaps would lose their backup. It never changes or cancels a plan.
+A **+** after an amount, such as `$12.50+`, means some usage has no known price. The real value is higher. Select **Subtotal** to see which models. [Why a price is missing](troubleshooting.md#a-price-shows-)
 
-### Menu, search and Diagnostics
+**What if one model did it all?** prices the same tokens at another model's rates. Another model might need more or fewer tokens for the same work, so treat it as a rough comparison.
 
-The **…** menu holds search, **Refresh now**, the computer scope, **Sources & diagnostics**, **Run-out reminders**, **Plan prices**, **Copy weekly card**, the theme, **Keep on top** and **Settings**. Ctrl+K searches tools, models, projects and actions. In a long **Sources** list, press Ctrl+F to search provider and profile names.
+## Plans
 
-**Diagnostics** shows freshness, recovery actions and the support bundle. Expand **What was counted?** for seven days of local collection evidence. **Needs review** filters to missing rates, incomplete events and partial or failed reads. A quiet source or a historical parse note alone does not indicate missing calls.
+**Plans** compares API value with what your plans cost over the same days. It has its own period and always covers all your computers.
 
-## Floating corner pill (mini monitor)
+`3.2× plan cost` means your usage would have cost 3.2 times as much at API prices. It is not money saved.
 
-The mini monitor button in the title bar (or **Show tab** in the tray) collapses the app to a `40 px` always-on-top capsule with no taskbar button. It names one tool with its time left, return time, share left or balance, plus today's spend. A count appears when other tools are out or about to run out. Hover or focus unfurls a card with the run-out, its backup, other tools at risk, today's spend, **Refresh** and **Open BURNRATE**. The names of backups come from the main window's real forecast, never from a pace or a pause you are trying out. Drag it to any screen edge. It can fade when idle, and the app remembers which surface you left open.
+Two plans that use the same source share one row, because the records do not say which plan paid.
+
+**Simulate** shows what pausing plans would save and which gaps would lose their backup. It never changes or cancels a plan. A plan is suggested as unused only after at least 14 days without recorded usage.
+
+Change plans and prices in **Settings → Plans**. **History** corrects an earlier price.
 
 ## Pace forecasts & desktop notifications
 
-Windows with a known reset and fresh samples get a forecast (`hours remaining = (100 − percent used) / percent per hour`). Samples record at most once a minute for 48 hours; velocity uses the last 60 minutes (24 hours if flat, or measured token burn when quota polling is stale); idle minutes never raise false alerts. **Comfortable** = runs dry after reset; **tight** (amber) = within 12 hours of reset; **will run dry** (red, e.g. `dry in ~38h (6h before reset)`) = earlier. Windows without resets (OpenRouter/DeepSeek balances, Desktop-only Claude history) are excluded.
+### How a forecast is made
 
-Native Windows notifications (`spend_app/notify.py`) fire even with the window closed, once per window or outage, when:
+1. The app reads how much of a limit is used and when it resets. It keeps at most one reading a minute, for 48 hours.
+2. It measures how fast the number rose in the last 60 minutes. If it did not rise, it uses the last 24 hours. If that is flat too, it sees no run-out.
+3. It divides what is left by that speed. Example: 60% used, rising 10% an hour, leaves 4 hours.
+4. It compares that moment with the reset. If the limit resets first, there is no gap.
 
-- a window crosses its alert threshold (default **90%**, optional **97%**);
-- a window is projected to run dry before reset (once ≥50% used);
-- a meter is held or stale for over 1 hour (excluding closed Antigravity / idle Muse);
-- hub sync has failed for over 15 minutes.
+A tool can have several limits, such as 5-hour and weekly. The one that runs out first decides. A limit for one model family stops only that family. The headline then adds, for example, **Fable out**.
 
-Quiet hours default to **22:00–07:00** in `SPEND_TIMEZONE` (bypassed if run-dry is under 2 hours away). Toggle kinds in Settings/Setup, or `BURNRATE_DESKTOP_NOTIFICATIONS=0` for none.
+After each refill, the forecast assumes a full allowance and the same pace. It looks 7 days ahead.
+
+When the readings are too old, the app uses the tokens recorded in your local files instead, if it knows enough to do so.
+
+### What makes a forecast wrong
+
+- **Your pace changes.** A heavy hour makes the run-out look closer. A break moves it away.
+- **There are few readings.** Two readings at least a minute apart are the minimum. The forecast is weakest just after a reset or after the computer was off.
+- **The last reading is old.** The tool's card shows when it was taken.
+- **You use the same plan somewhere else.** The limit reading includes that use. The token fallback does not, unless that computer syncs with this one.
+- **The provider changes a limit or resets it early.** The app sees it at the next reading.
+
+Treat the time as an estimate and save your work before it.
+
+### Words you may see
+
+| Word | Meaning |
+| --- | --- |
+| **No pace forecast yet** | Not enough readings of a limit with a reset time. |
+| **Needs a few readings** | The same, on a tool's card. |
+| **At 1.0× pace** | The forecast uses your measured speed, without the Pace dial. |
+| **Out now**, **Back …** | The limit is used up. It refills at that time. |
+| **Clear until …** | There is room until that time. |
+| **covered** | You previewed a backup for the gap. |
+
+OpenRouter and DeepSeek balances have no reset. After a day of readings, their card estimates how long the balance lasts from the last 14 days of spending.
+
+### Notifications
+
+Windows notifications come from the background service, so they work with the window closed. Turn each kind on or off in **Settings → General**, and use **Send a test**.
+
+| Kind | When |
+| --- | --- |
+| **A plan passes its alert level** | 90% of a limit is used. |
+| **A plan will run out before it resets** | The forecast shows a gap and at least half the limit is used. |
+| **A limit stops updating for over an hour** | The app cannot read it. |
+| **Sync between computers keeps failing** | It has failed for 15 minutes. |
+| **A tool stops being recorded** | Its files can no longer be read. |
+
+Each one appears once per limit period or problem. Between 22:00 and 07:00 only a run-out less than 2 hours away is sent. The others wait until 07:00. `BURNRATE_DESKTOP_NOTIFICATIONS=0` turns them all off. [How to set it](configuration.md#environment-variables)
+
+## Mini monitor
+
+Choose **Shrink to the mini monitor** in the title bar, or **Show tab** in the tray menu. The window becomes a small pill that stays on top of other windows. It shows one tool and what it has left.
+
+Point at the pill for more tools, today's spend and **Refresh now**. **Pill limit** picks which limit it shows. **Auto** follows the most urgent one. Drag the pill to move it. In **Settings → General** you can make it see-through when you are not using it.
+
+## Settings and Diagnostics
+
+**Settings** has four tabs.
+
+- **Sources:** the tools and balances the app reads. [Connecting sources](providers.md#connecting-sources)
+- **Computers:** use more than one computer. [Self-hosting](self-hosting.md)
+- **Plans:** your plans and prices.
+- **General:** theme, window, tray, mini monitor, notifications, a show/hide hotkey, updates and diagnostics.
+
+**Sources & diagnostics** in the **…** menu shows what was read and when. **What was counted?** lists the last 7 days. **Needs review** filters it to missing prices and failed reads. **Run health check & repair** looks for problems and fixes the ones it can fix safely. **Export support bundle (.zip)** collects details for a bug report. [Read it before you share it](troubleshooting.md#get-help)
 
 ## Install and update
 
-Start with [installation and verification](install.md) for Windows, macOS and Linux. The desktop uses **BURNRATE** in its window and data folder. The project and downloads use **myBurnRate**.
+[Install the app](install.md) covers every platform, older versions and uninstalling.
 
-`myBurnRate_<version>_x64-setup.exe` installs per user (no admin prompt) into `%LOCALAPPDATA%\Programs\BURNRATE` with Start Menu and Desktop shortcuts; data stays in `%LOCALAPPDATA%\BURNRATE`. `/S` installs silently. Uninstalling keeps your data unless you opt in interactively.
+`myBurnRate_<version>_x64-setup.exe` installs for your user only, without an administrator prompt. The program goes to `%LOCALAPPDATA%\Programs\BURNRATE`. Your data stays in `%LOCALAPPDATA%\BURNRATE`. For a silent installation, add `/S`.
 
-Installed copies (`BURNRATE.installed` beside `BURNRATE.exe`) check about a minute after launch and daily. You can also use **Settings → General → Check for updates**.
+An installed copy looks for a new version about a minute after it starts and then once a day. **Settings → General → Check for updates** looks now. **Install & restart** installs it. Nothing is installed until you choose that.
 
-Version 0.6.41 first requests `releases/latest/download/native-latest.json` from `ExtraHighEffort-Labs/myBurnRate`. If that first request returns HTTP 404, it requests the feed from `ExtraHighEffort/myBurnRate`. A malformed response, a failed signature check or an unexpected redirect stops the update. The Windows installation script uses the same two release locations.
+Before it runs a download, the app checks all of this:
 
-**Install & restart** downloads to `%LOCALAPPDATA%\BURNRATE\updates` and runs silently (`/S /UPDATE`) only after every check passes.
+- The file comes from the project's GitHub releases over HTTPS.
+- Its size and SHA-256 match the release information. The limit is 300 MiB.
+- Its signature matches the key built into the app.
+- Its version is newer than yours.
+- If your copy is code-signed, the new file is signed by the same publisher.
 
-- an exact versioned download URL from either pinned repository, with HTTPS redirects restricted to their release paths and GitHub release-asset hosts,
-- size ≤ 300 MiB matching the feed's `size` and `sha256`;
-- Ed25519 minisign signature from the pinned app key over the exact installer filename;
-- version strictly newer than the running build;
-- if the running executable is Authenticode-signed, a valid signature from the same publisher.
+A file that fails a check is deleted. From 0.6.41, the app looks in `ExtraHighEffort-Labs/myBurnRate` first and uses `ExtraHighEffort/myBurnRate` when nothing is there. `BURNRATE_NO_UPDATE_CHECK=1` turns update checks off. [What an update check sends](privacy.md#update-checks-native-app)
 
-Managed Python installs (`%LOCALAPPDATA%\BURNRATE\native-python`) use the same flow for signed release wheels, backing up the database and runtime first and rolling back on failure. A file that fails verification is deleted at once. `BURNRATE_NO_UPDATE_CHECK=1` disables all checks (see [privacy.md](privacy.md#update-checks-native-app)).
+A managed Python copy, if **Settings → General** shows one, updates with the same buttons. It backs up the database first and goes back to the old version if the update fails.
+
+## Command-line options
+
+These work with the [Python package](install.md#macos-and-linux), also on Windows:
+
+```powershell
+burnrate desktop                 # open the window
+burnrate desktop --demo          # open it with sample data; reads and sends nothing
+burnrate desktop --check-only    # check that this computer can show the window
+burnrate desktop --port 17331    # use this local port
+```
+
+The installed app has no `burnrate` command. `BURNRATE.exe` takes the same options, for example `BURNRATE.exe --demo`.
 
 ## Build the portable app and installer
 
+For contributors, on Windows, from the source code:
+
 ```powershell
 python -m pip install pyinstaller==6.22.3
-python packaging/build_native.py                      # portable zip (+ installer if makensis is on PATH)
-python packaging/build_native.py --require-installer  # fail if NSIS is missing
+python packaging/build_native.py                      # app folder and zip, plus the installer if NSIS is found
+python packaging/build_native.py --require-installer  # stop if NSIS is missing
 ```
 
-Outputs land in `packaging/build/`: `native/BURNRATE/BURNRATE.exe` (keep `_internal` beside it), `BURNRATE-native.zip`, and `myBurnRate_<version>_x64-setup.exe` (via [NSIS](https://nsis.sourceforge.io/) or `BURNRATE_MAKENSIS`). The build also writes `THIRD_PARTY_LICENSES.txt` for everything in the bundle. It stops if a package has no license text; add the official text to `packaging/licenses/` and name it in `packaging/third_party_licenses.py`. Signing: [code-signing.md](code-signing.md#signing-a-local-native-build). Verify a frozen build with `BURNRATE.exe --demo --smoke-test` or `python scripts/smoke-native.py`.
+The files go to `packaging/build/`:
+
+- `native/BURNRATE/BURNRATE.exe`. Keep the `_internal` folder beside it.
+- `BURNRATE-native.zip`, the portable copy.
+- `myBurnRate_<version>_x64-setup.exe`, made with [NSIS](https://nsis.sourceforge.io/). Set `BURNRATE_MAKENSIS` if `makensis` is not on your PATH.
+
+The build stops when a bundled package has no license text. Add the official text to `packaging/licenses/` and name it in `packaging/third_party_licenses.py`.
+
+Test the result with `BURNRATE.exe --demo --smoke-test` or `python scripts/smoke-native.py`. To sign it, see [Signing a local native build](code-signing.md#signing-a-local-native-build).
