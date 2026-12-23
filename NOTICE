@@ -6,8 +6,8 @@ See the LICENSE file in the same directory.
 
 This product is not affiliated with, endorsed by, sponsored by, or
 approved by OpenAI, Anthropic, Cursor, xAI, Google, Z.AI, OpenRouter,
-Requesty, Traycer, or any of their parents, subsidiaries, or related
-companies. Provider names are used only to identify compatible local
+Requesty, Traycer, GitHub, Qoder, MiniMax, DeepSeek, or any of their
+parents, subsidiaries, or related companies. Provider names are used only to identify compatible local
 files and documented APIs.
 
 ChatGPT, Codex, GPT, and related names are trademarks of OpenAI.
@@ -22,7 +22,8 @@ the Inter Project. JetBrains and JetBrains Mono are trademarks of
 JetBrains. Grafana is a trademark of Grafana Labs. Prometheus is a
 trademark of the Linux Foundation. OpenTelemetry is a trademark of
 the Cloud Native Computing Foundation. Tailscale is a trademark of
-Tailscale Inc.
+Tailscale Inc. GitHub and GitHub Copilot are trademarks of GitHub, Inc.
+Qoder, MiniMax, and DeepSeek are trademarks of their respective owners.
 
 Product and plan names (including ChatGPT Pro, Claude Max, SuperGrok
 Heavy, Cursor Ultra, and Z.AI Coding Plan) appear only to identify
@@ -32,16 +33,22 @@ official dashboard, plugin, or billing statement for any provider.
 
 Provider logos
 --------------
-spend_web/logos.svg and spend_app/wealthfront_ui.html bundle provider marks
+spend_app/wealthfront_ui.html bundles provider marks
 from @lobehub/icons-static-svg 1.95.1 (https://github.com/lobehub/lobe-icons,
 MIT License, Copyright (c) 2023 LobeHub; license text below). The Traycer mark
 is a vector trace of the mark Traycer publishes. Meta and Muse Code are
 trademarks of Meta Platforms. Every logo remains the trademark of its owner and
 is shown only to identify the provider whose usage is displayed.
 
-spend_app/fonts/manrope-latin.woff2 bundles Manrope (Copyright 2018 The Manrope
-Project Authors, licensed under the SIL Open Font License, Version 1.1; see
-spend_app/fonts/OFL-Attribution.txt) for offline native desktop rendering.
+spend_app/fonts/ bundles Latin subsets of three fonts for offline use. Each is
+licensed under the SIL Open Font License, Version 1.1. The full license is in
+spend_app/fonts/OFL.txt.
+- Inter, Copyright 2016 The Inter Project Authors
+  (https://github.com/rsms/inter)
+- JetBrains Mono, Copyright 2020 The JetBrains Mono Project Authors
+  (https://github.com/JetBrains/JetBrainsMono)
+- Manrope, Copyright 2019 The Manrope Project Authors
+  (https://github.com/googlefonts/manrope)
 Neither the native app nor the web dashboard loads fonts from Google Fonts or
 any external CDN.
 
@@ -49,10 +56,10 @@ Grafana is not part of BURNRATE. This distribution does not include
 Grafana binaries, Grafana source, Prometheus, or the OpenTelemetry
 Collector.
 
-Third-party software used at runtime is installed from PyPI and retains
-its own licenses. BURNRATE does not vendor those sources. If a later
-release redistributes Apache-licensed binaries that ship their own
-NOTICE files, those notices must be preserved with the artifact.
+The Python wheel does not include its dependencies. pip installs them, and
+each keeps its own license. The Windows installer and portable zip do include
+Python, those dependencies and the Microsoft WebView2 SDK libraries. Their
+licenses are in THIRD_PARTY_LICENSES.txt beside this file.
 
 Provider compatibility format references and adapted normalization logic
 ---------------------------------------------------------------------

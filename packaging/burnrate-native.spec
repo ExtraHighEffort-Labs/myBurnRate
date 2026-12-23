@@ -36,7 +36,8 @@ a = Analysis(
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
-    excludes=["pytest", "_pytest", "IPython", "unittest", "pydoc", "doctest", "idlelib", "turtledemo"],
+    # pywebview's own build hook imports PyInstaller, which is GPL and not needed at run time.
+    excludes=["PyInstaller", "pytest", "_pytest", "IPython", "unittest", "pydoc", "doctest", "idlelib", "turtledemo"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)
