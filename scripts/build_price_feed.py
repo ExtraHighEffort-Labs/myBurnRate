@@ -405,7 +405,10 @@ def published(document: dict) -> dict:
     Apps before 0.6.43 skip card fields they do not know, so they would price a long
     prompt at the short prompt's rate. Rows with ``context_tiers`` therefore travel under
     ``tieredPrices``, which those apps do not read: the model stays unpriced there. A row
-    with a single tier also leaves them the one-multiplier form they always had.
+    with a single tier also leaves them the one-multiplier form they always had. Where only
+    fresh and cached input cost more, that form charges cache writes of a long prompt too
+    much. That is a small error in a rare token class; without the row those apps would
+    show no value for the model at all.
     """
     tiered = [row for row in document["prices"] if row.get("context_tiers")]
     if not tiered:
