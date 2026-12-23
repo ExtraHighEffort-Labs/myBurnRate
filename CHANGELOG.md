@@ -591,16 +591,16 @@ This project is licensed under Apache-2.0.
 
 - Separated usage value, configured plan accrual and provider-reported charges; fixed heatmap units and keyboard interactions.
 - Security: native credential usage requires explicit consent.
-- Migration: UTC ordering is preserved through schema 11 ([release notes](https://github.com/ExtraHighEffort/myBurnRate/releases/tag/v0.2.0-beta.2)).
+- Migration: UTC ordering is preserved through schema 11.
 
 ## [0.2.0-beta.1] - 2026-09-06
 
 - Added effective-dated subscription management in the browser with historical correction previews, optional onboarding and persisted source diagnostics.
-- Migration: the schema 10 upgrade is backup-gated ([release notes](https://github.com/ExtraHighEffort/myBurnRate/releases/tag/v0.2.0)).
+- Migration: the schema 10 upgrade is backup-gated.
 
 ## [0.1.2-beta.1] - 2026-09-06
 
-- Fixed stuck refresh state and overlapping polling; Back and Home keep the current navigation and range ([patch notes](https://github.com/ExtraHighEffort/myBurnRate/releases/tag/v0.1.2)).
+- Fixed stuck refresh state and overlapping polling; Back and Home keep the current navigation and range.
 
 ## [0.1.1-beta.1] - 2026-09-06
 
