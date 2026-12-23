@@ -10,6 +10,7 @@ import json
 import re
 import shlex
 import sys
+import tomllib
 import types
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -281,6 +282,18 @@ def test_every_package_of_the_native_build_has_a_licence_text(monkeypatch) -> No
         "zlib-license.txt": "Mark Adler",
     }.items():
         assert words in licences._upstream(file)[1], file
+
+
+def test_package_metadata_names_the_licence_and_where_to_get_help() -> None:
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert project["name"] == "burnrate"  # the updater checks the wheel's file name
+    assert project["license"] == "Apache-2.0"
+    # PyPI refuses a licence classifier next to an SPDX licence.
+    assert not [row for row in project["classifiers"] if row.startswith("License ::")]
+    assert "spend_app/fonts/OFL.txt" in project["license-files"]
+    for file in project["license-files"]:
+        assert (ROOT / file).is_file(), file
+    assert {"Homepage", "Documentation", "Repository", "Issues", "Changelog"} <= set(project["urls"])
 
 
 def test_the_fonts_carry_their_licence() -> None:
