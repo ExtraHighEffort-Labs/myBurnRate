@@ -91,7 +91,7 @@ prices:
     effective_from: 2026-06-09T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-opus-4-8
-    aliases: [opencode:anthropic/claude-opus-4.8]
+    aliases: [opencode:anthropic/claude-opus-4.8, opencode:claude-opus-4-8]
     input_per_mtok: 5.00
     cached_input_per_mtok: 0.50
     cache_write_per_mtok: 6.25
@@ -100,7 +100,7 @@ prices:
     effective_from: 2026-05-28T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-opus-4-7
-    aliases: [opencode:anthropic/claude-opus-4.7]
+    aliases: [opencode:anthropic/claude-opus-4.7, opencode:claude-opus-4-7]
     input_per_mtok: 5.00
     cached_input_per_mtok: 0.50
     cache_write_per_mtok: 6.25
@@ -109,7 +109,7 @@ prices:
     effective_from: 2026-01-01T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-opus-4-6
-    aliases: [opencode:anthropic/claude-opus-4.6, antigravity:claude-4.6, antigravity:claude-opus-4-6]
+    aliases: [opencode:anthropic/claude-opus-4.6, antigravity:claude-4.6, antigravity:claude-opus-4-6, opencode:claude-opus-4-6]
     input_per_mtok: 5.00
     cached_input_per_mtok: 0.50
     cache_write_per_mtok: 6.25
@@ -118,16 +118,16 @@ prices:
     effective_from: 2026-01-01T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-opus-4-5
-    aliases: [claude-opus-4-5-20251101, opencode:anthropic/claude-opus-4.5]
+    aliases: [claude-opus-4-5-20251101, opencode:anthropic/claude-opus-4.5, opencode:claude-opus-4-5]
     input_per_mtok: 5.00
     cached_input_per_mtok: 0.50
     cache_write_per_mtok: 6.25
     cache_write_1h_per_mtok: 10.00
     output_per_mtok: 25.00
-    effective_from: 2026-01-01T00:00:00Z
+    effective_from: 2025-11-24T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-opus-4-1
-    aliases: [claude-opus-4-1-20250805, opencode:anthropic/claude-opus-4.1]
+    aliases: [claude-opus-4-1-20250805, opencode:anthropic/claude-opus-4.1, opencode:claude-opus-4-1]
     input_per_mtok: 15.00
     cached_input_per_mtok: 1.50
     cache_write_per_mtok: 18.75
@@ -136,7 +136,7 @@ prices:
     effective_from: 2026-01-01T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-opus-4
-    aliases: [claude-opus-4-20250514, opencode:anthropic/claude-opus-4]
+    aliases: [claude-opus-4-20250514, opencode:anthropic/claude-opus-4, opencode:claude-opus-4]
     input_per_mtok: 15.00
     cached_input_per_mtok: 1.50
     cache_write_per_mtok: 18.75
@@ -145,7 +145,7 @@ prices:
     effective_from: 2026-01-01T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-opus-5
-    aliases: ["claude-opus-5[1m]", opencode:anthropic/claude-opus-5]
+    aliases: ["claude-opus-5[1m]", opencode:anthropic/claude-opus-5, opencode:claude-opus-5]
     input_per_mtok: 5.00
     cached_input_per_mtok: 0.50
     cache_write_per_mtok: 6.25
@@ -182,18 +182,28 @@ prices:
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-sonnet-5-5
     aliases: [antigravity:claude-sonnet-5-5, antigravity:claude-sonnet-5-5-low, antigravity:claude-sonnet-5-5-medium, antigravity:claude-sonnet-5-5-high, opencode:anthropic/claude-sonnet-5.5, opencode:claude-sonnet-5-5]
-    # Released 2026-09-28. Standard card includes the full 1M window. Cache
-    # hits are 0.05x base input ($0.10), as for Opus 5.5 (footnote 2 of the
-    # pricing page); the card said $0.20 until 2026-10-26.
+    # Released 2026-09-28. Standard card includes the full 1M window.
+    input_per_mtok: 2.00
+    cached_input_per_mtok: 0.20
+    cache_write_per_mtok: 2.50
+    cache_write_1h_per_mtok: 4.00
+    output_per_mtok: 10.00
+    effective_from: 2026-09-28T00:00:00Z
+    effective_to: 2026-10-07T00:00:00Z
+    source_url: https://platform.claude.com/docs/en/about-claude/pricing
+  - model_key: claude-sonnet-5-5
+    aliases: [antigravity:claude-sonnet-5-5, antigravity:claude-sonnet-5-5-low, antigravity:claude-sonnet-5-5-medium, antigravity:claude-sonnet-5-5-high, opencode:anthropic/claude-sonnet-5.5, opencode:claude-sonnet-5-5]
+    # Anthropic halved the cache-read price on October 7, from $0.20 to $0.10:
+    # https://platform.claude.com/docs/en/release-notes/overview
     input_per_mtok: 2.00
     cached_input_per_mtok: 0.10
     cache_write_per_mtok: 2.50
     cache_write_1h_per_mtok: 4.00
     output_per_mtok: 10.00
-    effective_from: 2026-09-28T00:00:00Z
+    effective_from: 2026-10-07T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-sonnet-4-6
-    aliases: [opencode:anthropic/claude-sonnet-4.6, antigravity:claude-sonnet-4-6]
+    aliases: [opencode:anthropic/claude-sonnet-4.6, antigravity:claude-sonnet-4-6, opencode:claude-sonnet-4-6]
     input_per_mtok: 3.00
     cached_input_per_mtok: 0.30
     cache_write_per_mtok: 3.75
@@ -202,16 +212,16 @@ prices:
     effective_from: 2026-01-01T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-sonnet-4-5
-    aliases: [claude-sonnet-4-5-20250929, opencode:anthropic/claude-sonnet-4.5]
+    aliases: [claude-sonnet-4-5-20250929, opencode:anthropic/claude-sonnet-4.5, opencode:claude-sonnet-4-5]
     input_per_mtok: 3.00
     cached_input_per_mtok: 0.30
     cache_write_per_mtok: 3.75
     cache_write_1h_per_mtok: 6.00
     output_per_mtok: 15.00
-    effective_from: 2026-01-01T00:00:00Z
+    effective_from: 2025-09-29T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-sonnet-4
-    aliases: [claude-sonnet-4-20250514, opencode:anthropic/claude-sonnet-4]
+    aliases: [claude-sonnet-4-20250514, opencode:anthropic/claude-sonnet-4, opencode:claude-sonnet-4]
     input_per_mtok: 3.00
     cached_input_per_mtok: 0.30
     cache_write_per_mtok: 3.75
@@ -242,11 +252,11 @@ prices:
     # OpenCode can preserve OpenRouter's model slug. It identifies Haiku 4.5
     # (https://openrouter.ai/anthropic/claude-haiku-4.5/api); attribution here
     # uses Anthropic's API list rates and remains derived for opencode_local.
-    aliases: [claude-haiku-4-5-20251001, opencode:anthropic/claude-haiku-4.5]
+    aliases: [claude-haiku-4-5-20251001, opencode:anthropic/claude-haiku-4.5, opencode:claude-haiku-4-5]
     input_per_mtok: 1.00
     cached_input_per_mtok: 0.10
     cache_write_per_mtok: 1.25
     cache_write_1h_per_mtok: 2.00
     output_per_mtok: 5.00
-    effective_from: 2026-01-01T00:00:00Z
+    effective_from: 2025-10-15T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing

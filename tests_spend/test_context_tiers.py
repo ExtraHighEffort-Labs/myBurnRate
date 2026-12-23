@@ -28,7 +28,7 @@ finally:
     sys.path.remove(str(ROOT / "scripts"))
 
 NOW = datetime(2026, 12, 22, 9, 30, tzinfo=UTC)
-LATER = NOW + timedelta(minutes=15)
+LATER = NOW + timedelta(hours=24)  # how long a changed OpenRouter price must stand
 FLASH = "openrouter:qwen/qwen3.7-flash"
 TIERS = [
     {"min_prompt_tokens": 32_001, "input_per_mtok": "0.1", "cached_input_per_mtok": "0.02", "cache_write_per_mtok": "0.125", "output_per_mtok": "0.4"},
@@ -165,7 +165,7 @@ def test_a_tier_with_a_condition_nobody_has_read_is_left_to_a_person(override) -
 
 
 def build(documents: list[dict], page: str) -> tuple[dict, dict, str]:
-    """Two reads, because one read never changes a price."""
+    """Two reads a day apart, because one read never changes a price."""
     _, state, _ = feed.build(documents, {}, {"openrouter": page}, NOW, version="1.0.0")
     return feed.build(documents, state, {"openrouter": page}, LATER, version="1.0.0")
 

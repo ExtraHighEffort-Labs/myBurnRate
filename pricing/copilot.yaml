@@ -1,5 +1,5 @@
-# GitHub Copilot CLI metered model rates, verified 2026-12-09.
-# https://docs.github.com/en/copilot/concepts/billing/copilot-requests
+# GitHub Copilot CLI metered model rates, verified 2026-12-22.
+# https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing
 # Per-call session.usage_record events from Copilot CLI also embed exact
 # metered cost in copilotUsage.totalNanoAiu (1 USD = 1e11 nano-AIU) and
 # per-class tokenDetails (costPerBatch / batchSize), which match these rates
@@ -17,7 +17,17 @@ prices:
     cache_write_per_mtok: 0.00
     output_per_mtok: 2.50
     effective_from: 2026-11-17T00:00:00Z
-    source_url: https://docs.github.com/en/copilot/concepts/billing/copilot-requests
+    effective_to: 2027-05-17T00:00:00Z
+    source_url: https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing
+  - model_key: copilot:mai-code-2
+    # The promotion ends on 2027-05-17.
+    aliases: [mai-code-2]
+    input_per_mtok: 1.00
+    cached_input_per_mtok: 0.05
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 5.00
+    effective_from: 2027-05-17T00:00:00Z
+    source_url: https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing
   - model_key: copilot:mai-code-2-flash
     aliases: [mai-code-2-flash]
     input_per_mtok: 0.05
@@ -25,7 +35,16 @@ prices:
     cache_write_per_mtok: 0.00
     output_per_mtok: 0.25
     effective_from: 2026-11-17T00:00:00Z
-    source_url: https://docs.github.com/en/copilot/concepts/billing/copilot-requests
+    effective_to: 2027-05-17T00:00:00Z
+    source_url: https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing
+  - model_key: copilot:mai-code-2-flash
+    aliases: [mai-code-2-flash]
+    input_per_mtok: 0.10
+    cached_input_per_mtok: 0.01
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.50
+    effective_from: 2027-05-17T00:00:00Z
+    source_url: https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing
   - model_key: copilot:copilot-search-a
     # Internal Copilot CLI search helper ("Copilot Agent A"), billed at $0 across
     # all token classes (costPerBatch: 0, totalNanoAiu: 0 in Copilot telemetry).
@@ -35,4 +54,4 @@ prices:
     cache_write_per_mtok: 0.00
     output_per_mtok: 0.00
     effective_from: 2026-11-17T00:00:00Z
-    source_url: https://docs.github.com/en/copilot/concepts/billing/copilot-requests
+    source_url: https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing

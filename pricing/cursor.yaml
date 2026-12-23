@@ -78,7 +78,7 @@ prices:
     effective_from: 2026-09-10T15:38:18.153000Z
     source_url: https://cursor.com/docs/models/muse-spark-1-3
   - model_key: cursor:gpt-5.6-luna
-    aliases: [cursor:gpt-5.6-luna-low, cursor:gpt-5.6-luna-medium, opencode:gpt-5.6-luna, opencode:gpt-5.6-luna-low]
+    aliases: [cursor:gpt-5.6-luna-low, cursor:gpt-5.6-luna-medium, opencode:gpt-5.6-luna-low]
     input_per_mtok: 0.20
     cached_input_per_mtok: 0.02
     cache_write_per_mtok: 0.25

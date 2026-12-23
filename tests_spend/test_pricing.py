@@ -295,7 +295,7 @@ PRICING_ALIAS_AND_BOUNDARY_CASES = [
     ("opencode:deepseek-v4.1-flash", "2026-11-18T00:00:00Z", "deepseek:deepseek-flash", "deepseek", False, None),
     ("opencode:gpt-5.4-mini", "2026-03-17T00:00:00Z", "gpt-5.4-mini", "openai", True, "2026-03-16T23:59:59Z"),
     ("opencode-go:kimi-k3.1-pro", "2026-10-23T18:10:27Z", "opencode-go:kimi-k3.1-pro", "opencode-go", False, "2026-10-23T18:10:26.999999Z"),
-    ("opencode:grok-4.20-0309-non-reasoning", "2026-09-29T00:00:00Z", "xai:grok-4.20-0309-non-reasoning", "xai", False, "2026-09-28T23:59:59Z"),
+    ("opencode:grok-4.20-0309-non-reasoning", "2026-09-29T00:00:00Z", "xai:grok-4.20-0309-non-reasoning", "xai", False, "2026-07-31T23:59:59Z"),
     ("openrouter:deepseek/deepseek-v4.1-flash", "2026-11-09T00:00:00Z", "openrouter:deepseek/deepseek-v4.1-flash", "openrouter", False, "2026-11-08T23:59:59.999999Z"),
     ("openrouter:glm-5.3-flash", "2026-11-09T00:00:00Z", "openrouter:glm-5.3-flash", "openrouter", False, "2026-11-08T23:59:59.999999Z"),
 ]
@@ -352,7 +352,7 @@ def test_pricing_unpriced_models_and_expired_promos_fail_loudly(pricing_engine: 
         ("unknown", "2026-11-09T00:00:00Z"),
         ("opencode:union-alpha", "2026-11-09T00:00:00Z"),
         ("opencode:stealth/union-alpha", "2026-11-09T00:00:00Z"),
-        ("opencode:glm-5.3-highspeed", "2026-09-10T13:01:10Z"),
+        ("opencode:glm-5.3-highspeed", "2026-09-01T23:59:59Z"),
     ]
     for model_key, at_iso in unpriced_cases:
         with pytest.raises(UnpricedModelError):
@@ -422,8 +422,8 @@ def test_muse_launch_period_pricing(pricing_engine: PricingEngine) -> None:
     ("gpt-5.6-luna", "2026-07-30T00:00:00Z", ("0.2", "0.02", "0.25", "1.2")),
     ("gpt-5.6-sol", "2026-08-20T23:59:59Z", ("5", "0.5", "6.25", "30")),
     ("gpt-5.6-sol", "2026-08-21T00:00:00Z", ("4", "0.4", "5", "20")),
-    ("gpt-5.6-sol", "2026-11-29T23:59:59Z", ("4", "0.4", "5", "20")),
-    ("gpt-5.6-sol", "2026-11-30T00:00:00Z", ("5", "0.5", "6.25", "30")),
+    ("gpt-5.6-sol", "2026-12-01T07:59:59Z", ("4", "0.4", "5", "20")),  # "until November 30", in San Francisco
+    ("gpt-5.6-sol", "2026-12-01T08:00:00Z", ("5", "0.5", "6.25", "30")),
 ])
 def test_openai_historical_rates(pricing_engine, model, stamp, rates):
     when = _ts(stamp)

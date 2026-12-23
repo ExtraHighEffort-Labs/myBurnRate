@@ -6,6 +6,8 @@ rules keep a wrong read from becoming a wrong price:
 
 - A model without a card is added from the first read that lists it.
 - A changed price needs the same new value on two reads; it applies from the first.
+  OpenRouter lists its cheapest host, which comes and goes, so there the new value
+  must stand for a day.
 - A price that moves more than 3x, a page whose layout changed, a listing that
   suddenly shrinks and many simultaneous changes are held back for a person.
 - History is never rewritten: a new price closes the old card and starts a new one.
@@ -35,7 +37,18 @@ for _entry in (str(ROOT), str(ROOT / "scripts")):
     if _entry not in sys.path:
         sys.path.insert(0, _entry)
 
-from price_sources import RATES, SOURCES, TIER, WATCHED, Listed, Page, Source, amounts, expand  # noqa: E402
+from price_sources import (  # noqa: E402
+    RATES,
+    SOURCES,
+    TIER,
+    WATCHED,
+    Listed,
+    Page,
+    Source,
+    amounts,
+    card_names,
+    expand,
+)
 from spend_app.pricing import PricingEngine  # noqa: E402
 
 SCHEMA = 1
@@ -48,6 +61,7 @@ ENDING_SOON = timedelta(days=14)
 # OpenRouter lists its cheapest route, which moves by fractions of a cent.
 OPENROUTER_MIN_MOVE = Decimal("0.02")
 OPENROUTER_MIN_AGE = timedelta(days=7)
+OPENROUTER_HOLD = timedelta(hours=24)
 PEAK = ("peak_hours_utc", "peak_weekdays", "peak_multiplier")
 MAX_PAGE_BYTES = 12 * 1024 * 1024
 
@@ -263,7 +277,7 @@ def _suspicious_tiers(tiers: list[dict], before: list[dict], shorter: dict) -> s
 
 def new_row(source: Source, key: str, listed: Listed, start: datetime, now: datetime) -> dict:
     rates = {"cached_input_per_mtok": listed.rates["input_per_mtok"], "cache_write_per_mtok": 0} | listed.rates
-    row = {"model_key": key, "aliases": [name for name in expand(source.aliases, listed.model) if name != key]}
+    row = {"model_key": key, "aliases": [name for name in card_names(source, listed.model) if name != key]}
     row |= {name: plain(rates[name]) for name in (*RATES, *TIER, *PEAK) if name in rates}
     for name in _EDGES:
         if not row.get(name):
@@ -330,7 +344,7 @@ def compare(source: Source, page: Page, catalog: Catalog, state: dict, now: date
         why = suspicious(card | changes, card, entry)
         if why:
             review.append(f"`{key}` was not changed: {why}")
-        elif since < now:
+        elif since < now and (source.provider != "openrouter" or now - since >= OPENROUTER_HOLD):
             ready[key] = changed_row(source, card, changes, entry, since, now)
     changing = [key for key in ready if key in waiting]
     if len(changing) > max(5, MAX_CHANGES * len(listed)):
@@ -532,7 +546,8 @@ def _yaml_row(row: dict) -> str:
         if isinstance(value, bool):
             text = str(value).lower()
         elif isinstance(value, list):
-            text = "[" + ", ".join(str(item).replace("'", "") if not isinstance(item, list) else str(item) for item in value) + "]"
+            # "claude-opus-5[1m]" is a name; without its quotes the file would not load again.
+            text = "[" + ", ".join(json.dumps(item) if isinstance(item, str) and set(item) & set("[]{},#") else str(item) for item in value) + "]"
         else:
             text = str(value)
             if name in RATES:

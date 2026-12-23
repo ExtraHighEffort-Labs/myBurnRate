@@ -114,6 +114,7 @@ from spend_app.pricing import (
     _parse_peak,
     _parse_time,
     _require_source_url,
+    _with_context_tiers,
     _validate,
     pricing_digest,
     snapshot_pricing,
@@ -1086,7 +1087,7 @@ class BaselinePricingEngine:
                 cache_write_1h = row.get("cache_write_1h_per_mtok")
                 threshold = row.get("long_context_threshold")
                 prices.append(
-                    Price(
+                    _with_context_tiers(Price(
                         model_key=str(row["model_key"]),
                         input_per_mtok=_parse_decimal(
                             row["input_per_mtok"], field="input_per_mtok", label=label, path=path
@@ -1149,7 +1150,7 @@ class BaselinePricingEngine:
                         ),
                         owner_asserted=owner_asserted,
                         **_parse_peak(row, label=label, path=path),
-                    )
+                    ), row, label=label, path=path)
                 )
         return cls(prices)
 

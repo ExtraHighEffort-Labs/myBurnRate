@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from spend_app.pricing import PricingEngine
+from spend_app.pricing import PricingEngine, UnpricedModelError
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -86,12 +86,17 @@ def test_openai_long_context_and_missing_cached_price() -> None:
             "| Category | Model | Input | Output | Cached input | 30m write | 12h write |\n| --- | --- | --- | --- | --- | --- | --- |\n"
             "| Cyber | gpt-cyber (short context) | $20.00 | $100.00 | $2.00 | $25.00 | $50.00 |\n"
             "| Cyber | gpt-cyber (long context) | $40.00 | $150.00 | $4.00 | $50.00 | $100.00 |\n"
+            "| Cyber | gpt-small-cyber (short context) | $12.50 | $75.00 | $1.25 | - | - |\n"
+            "| Cyber | gpt-small-cyber (long context) | - | - | - | - | - |\n"
+            "| ChatGPT | chat-now | $5.00 | $30.00 | $0.50 | - | - |\n"
             "| Embedding | text-embedding-9 | $0.02 | - | - | - | - |\n")
     models = {m.model: m.rates for m in sources.openai(text, NOW).models}
     assert models["gpt-x1"]["long_context_threshold"] == 272_000 and models["gpt-x1"]["long_output_multiplier"] == Decimal("1.5")
     assert models["gpt-pro"]["cached_input_per_mtok"] == Decimal("30.00")  # no discount is not free
     assert models["gpt-old"]["cache_write_per_mtok"] == 0
     assert models["gpt-cyber"]["long_input_multiplier"] == 2
+    assert models["gpt-small-cyber"].get("long_context_threshold") is None
+    assert (models["chat-now"]["input_per_mtok"], models["chat-now"]["output_per_mtok"]) == (5, 30)  # names no context length
     assert not any("embedding" in model for model in models)
 
 
@@ -260,6 +265,10 @@ def openrouter_cards(price: str = "1", since: str = "2026-11-01T00:00:00Z") -> l
     return [*cards(), {"file": "openrouter.yaml", "provider": "openrouter", "exactness": "derived", "prices": [row]}]
 
 
+def changed(built: dict) -> list[str]:
+    return [row["effectiveFrom"] for row in built["automatic"] if row["kind"] == "changed"]
+
+
 @pytest.mark.parametrize(("prompt", "since", "changes"), [
     ("0.00000101", "2026-11-01T00:00:00Z", 0),  # 1%: routing noise
     ("0.0000012", "2026-12-20T00:00:00Z", 0),  # moved again within a week
@@ -269,8 +278,30 @@ def test_openrouter_noise_does_not_make_new_rows(prompt: str, since: str, change
     documents = openrouter_cards(since=since)
     page = openrouter_page({"id": "a/one", "pricing": {"prompt": prompt, "completion": "0.000002", "input_cache_read": "0.0000001"}})
     _, state, _ = run(documents, {}, page, provider="openrouter")
-    built, _, _ = run(documents, state, page, now=LATER, provider="openrouter")
-    assert sum(row["kind"] == "changed" for row in built["automatic"]) == changes
+    built, state, _ = run(documents, state, page, now=LATER, provider="openrouter")
+    assert changed(built) == []  # the cheapest host may be gone again within the hour
+    built, _, _ = run(documents, state, page, now=NOW + timedelta(hours=24), provider="openrouter")
+    assert changed(built) == [feed.stamp(NOW)] * changes
+
+
+def test_an_openrouter_host_that_comes_and_goes_never_becomes_the_price() -> None:
+    documents, state = openrouter_cards(), {}
+    for hour in range(0, 60, 6):
+        prompt = "0.0000005" if hour % 12 == 0 else "0.000001"
+        page = openrouter_page({"id": "a/one", "pricing": {"prompt": prompt, "completion": "0.000002", "input_cache_read": "0.0000001"}})
+        built, state, _ = run(documents, state, page, now=NOW + timedelta(hours=hour), provider="openrouter")
+        assert changed(built) == []
+
+
+def test_an_openrouter_row_takes_no_short_name_from_a_maker_without_a_reader() -> None:
+    """Kimi K3 was listed at $0.192 through one host while Moonshot and OpenCode charged $3."""
+    page = openrouter_page({"id": "moonshotai/kimi-next", "pricing": {"prompt": "0.0000001", "completion": "0.000001"}})
+    built, _, _ = run(openrouter_cards(), {}, page, provider="openrouter")
+    prices = engine(built)
+    assert prices.resolve("opencode:moonshotai/kimi-next", NOW).input_per_mtok == Decimal("0.1")
+    for name in ("opencode:kimi-next", "kimi-next"):
+        with pytest.raises(UnpricedModelError):
+            prices.resolve(name, NOW)
 
 
 def test_a_models_own_provider_takes_its_short_name_from_openrouter() -> None:
@@ -304,6 +335,17 @@ def test_a_watched_page_reports_moved_prices_until_its_cards_change() -> None:
     assert review == ""
 
 
+def test_a_watched_model_list_is_compared_by_its_prices() -> None:
+    def listing(*models: tuple[str, str], size: int = 1) -> str:
+        return json.dumps({"data": [{"id": name, "context_length": size, "pricing": {"input_nano_usd_per_token": rate}} for name, rate in models]})
+
+    first = sources.amounts(listing(("a", "60"), ("b", "70")))
+    assert len(first) == 2
+    assert sources.amounts(listing(("b", "70"), ("a", "60"), size=2)) == first
+    assert sources.amounts(listing(("a", "61"), ("b", "70"))) != first
+    assert sources.amounts("{ not json") == []
+
+
 def test_read_times_alone_are_not_worth_publishing() -> None:
     first, state, _ = run(cards(), {}, anthropic_page())
     second, later, _ = run(cards(), state, anthropic_page(), now=LATER)
@@ -328,6 +370,17 @@ def test_folding_writes_loadable_cards_that_need_no_automatic_rows(tmp_path: Pat
     assert folded.resolve("claude-opus-6", LATER).output_per_mtok == 15
     again, _, _ = run(feed.packaged(tmp_path), {}, page, now=LATER)
     assert again["automatic"] == []
+
+
+def test_folding_keeps_a_name_with_brackets_loadable(tmp_path: Path) -> None:
+    documents = cards(aliases=["claude-opus-5-5[1m]", "opencode:claude-opus-5-5"])
+    (tmp_path / "anthropic.yaml").write_text(
+        "provider: anthropic\nexactness: exact\nprices:\n" + "".join(feed._yaml_row(row) for row in documents[0]["prices"]), encoding="utf-8")
+    documents = feed.packaged(tmp_path)
+    _, state, _ = run(documents, {}, anthropic_page("$5"))
+    _, state, _ = run(documents, state, anthropic_page("$5"), now=LATER)
+    feed.write_cards(tmp_path, documents, state["automatic"], "2026-12-21")
+    assert PricingEngine.load(tmp_path).resolve("claude-opus-5-5[1m]", LATER).input_per_mtok == 5
 
 
 def test_every_source_has_packaged_cards_and_an_accepted_link() -> None:

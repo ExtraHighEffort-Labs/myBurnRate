@@ -9,6 +9,21 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Models with several prompt-length prices** are valued at the tier each request reaches. Qwen3 Coder Flash, Qwen3.7 Flash and four Gemini models on OpenRouter charged long prompts at the short-prompt price or stayed unpriced. ([#23](https://github.com/ExtraHighEffort/myBurnRate/issues/23))
+- **Models that bill only their input** (ScaleDown Summarize and Extract) have a price. Their free output shows as `$0`, not as missing.
+- **Codex Auto-review** was valued about 12 times too high from July 30, 2026, when OpenAI moved it from GPT-5.4 to GPT-5.6 Luna.
+- **Older history has a value.** Cards of GPT-5 to GPT-5.4, Gemini, Grok, GLM and DeepSeek models started months after the models did, so earlier usage showed `—`.
+- **Dated price changes:** Claude Sonnet 5.5 cache reads before October 7, the last day of the GPT-5.6 Sol promotion, GPT-6 Rosalind's launch price and Google's replacement of Gemini 2.5 Pro, 3.5 Flash and 3.7 Flash.
+- **OpenCode** usage of Claude 4.x, Gemini and several OpenAI models finds its price. Models many hosts serve, such as Kimi K3, take OpenCode's own list price instead of OpenRouter's cheapest host.
+- A model without a cache discount is charged the input price for cached input. It was counted as free.
+
+### Changed
+
+- The live feed waits a day before it applies a changed OpenRouter price, so a host that comes and goes no longer moves it. It also checks Isoquant and OpenCode Zen.
+- [Pricing](docs/pricing.md#what-the-value-leaves-out) lists what the value leaves out, such as Fast mode and batch discounts.
+
 ## [0.6.42] - 2026-12-22
 
 ### Changed

@@ -222,15 +222,17 @@ def openai(text: str, now: datetime) -> Page:
     if len(rows) < 10:
         raise PageChanged("the Standard pricing tables are nearly empty")
 
-    # Specialised models: one row per context length, standard tier only.
+    # Specialised models, standard tier only. A row that names no context length has one
+    # price for every prompt.
     grouped: dict[str, dict[str, list[str]]] = {}
     for header, table in markdown_tables(text):
         if header != ["Category", "Model", "Input", "Output", "Cached input", "30m write", "12h write"]:
             continue
         for cells in table:
-            name = re.fullmatch(r"([a-z0-9.\-]+) \((short|long) context\)", cells[1])
-            if name:
-                grouped.setdefault(name[1], {}).setdefault(name[2], cells)
+            name = re.fullmatch(r"([a-z0-9.\-]+)(?: \((short|long) context\))?", cells[1])
+            # A model without an output price (an embedding, a transcriber) is not one a card can price.
+            if name and (name[2] == "long" or price(cells[3]) is not None):
+                grouped.setdefault(name[1], {}).setdefault(name[2] or "short", cells)
         break
 
     def special(entry):
@@ -613,17 +615,47 @@ SOURCES = (
            openrouter, "https://openrouter.ai/api/v1/models?q={model}", ("openrouter:{model}", "openrouter:{name}"),
            ("opencode:{model}", "opencode:{name}", "{name}")),
 )
+# OpenRouter's list shows the cheapest host of a model. Only for these makers does a model's
+# short name go to an OpenRouter row, until the reader of the maker's own page takes it back.
+# For anyone else a short name would put one host's price on usage that never went there.
+SHORT_NAMES = frozenset({"anthropic", "openai", "google", "x-ai", "z-ai", "deepseek"})
+
+
+def card_names(source: Source, model: str) -> list[str]:
+    """The other names a new card for this listed model answers to."""
+    if source.provider == "openrouter" and model.split("/")[0] not in SHORT_NAMES:
+        return expand(("opencode:{model}",), model)
+    return expand(source.aliases, model)
 
 # Pages without a table a reader can trust: only a change in their prices is reported.
 WATCHED = {
     "meta": "https://dev.meta.ai/docs/pricing-rate-limits",
     "inception": "https://docs.inceptionlabs.ai/get-started/models",
-    "isoquant": "https://isoquant.ai/docs",
+    "isoquant": "https://api.isoquant.ai/v1/models",
+    "opencode-zen": "https://opencode.ai/docs/console/models",
     "copilot": "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing",
 }
 
 
 def amounts(text: str) -> list[str]:
-    """Every dollar amount a watched page shows, for noticing that one moved."""
+    """Every price a watched page or model list shows, for noticing that one moved."""
+    if text.lstrip().startswith(("{", "[")):
+        found: list[str] = []
+
+        def walk(value: object, path: str, priced: bool) -> None:
+            if isinstance(value, dict):
+                for name, item in value.items():
+                    walk(item, f"{path}/{name}", priced or "pric" in name.lower())
+            elif isinstance(value, list):
+                for item in value:  # by its own name, so a new order is not a new price
+                    walk(item, f"{path}/{item.get('id', '')}" if isinstance(item, dict) else path, priced)
+            elif priced and value is not None:
+                found.append(f"{path}={value}")
+
+        try:
+            walk(json.loads(text), "", False)
+        except ValueError:
+            return []
+        return sorted(found)
     visible = re.sub(r"(?s)<(script|style)\b.*?</\1>", " ", text)
     return sorted(_PRICE.findall(html.unescape(re.sub(r"<[^>]+>", " ", visible))))
