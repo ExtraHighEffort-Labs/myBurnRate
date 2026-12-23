@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 from spend_app import db
 from spend_app.config import demo_mode, new_installation_asks
 from spend_app.db import connect
-from spend_app.integration_policy import OFF_REASON, WAITING_REASON, check_state
+from spend_app.integration_policy import check_state, not_turned_on
 
 # Meters that reuse another application's sign-in, and the command-line tools
 # BURNRATE starts. A new installation asks before it uses one of them; one from
@@ -332,7 +332,7 @@ def _meter(lane: str, rows: list[dict], now: datetime, consent_on: bool | None, 
         return {"state": "waiting", "text": "Waiting for your OK", "detail": None, "fix": hint}
     reason = next((str(row["label"]).split(REASON_SEPARATOR, 1)[1] for row in rows
                    if row["unit"] == "unavailable" and REASON_SEPARATOR in str(row["label"])), None)
-    if consent_on and reason in {WAITING_REASON, OFF_REASON}:
+    if consent_on and any(not_turned_on(row) for row in rows):
         # Turned on since the last check, which wrote this reason.
         return {"state": "reading", "text": "Reading now", "detail": "The first reading takes a moment.", "fix": None}
     if rows and not reason:

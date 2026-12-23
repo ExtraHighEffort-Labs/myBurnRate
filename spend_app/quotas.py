@@ -935,13 +935,13 @@ def opencode_go_quota_samples(payload: dict, *, source: str, provider_key: str =
 
 def _after_waiting(connection) -> list[QuotaSample]:
     """OpenCode Go without a plan has no card, but one that said it was waiting must not go on saying so."""
-    from spend_app.integration_policy import OFF_REASON, WAITING_REASON
+    from spend_app.integration_policy import not_turned_on
 
     row = connection.execute(
-        "SELECT label FROM quotas WHERE provider_key='opencode-go' AND source NOT LIKE 'sync:%' "
+        "SELECT label, unit FROM quotas WHERE provider_key='opencode-go' AND source NOT LIKE 'sync:%' "
         "ORDER BY polled_at DESC, id DESC LIMIT 1"
     ).fetchone()
-    if row is None or split_quota_label(str(row["label"]))[1] not in {WAITING_REASON, OFF_REASON}:
+    if row is None or not not_turned_on(dict(row)):
         return []
     source = PROVIDER_SOURCES["opencode-go"]
     return [_unavailable("opencode-go", key, label, source, NO_GO_PLAN) for key, label in OPENCODE_GO_WINDOWS]

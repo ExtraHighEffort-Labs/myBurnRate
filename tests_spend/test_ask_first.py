@@ -658,6 +658,67 @@ def test_an_updated_installation_has_no_go_card_when_go_is_off(settings, monkeyp
         assert connection.execute("SELECT COUNT(*) FROM quotas").fetchone()[0] == 0
 
 
+# ---------------------------------------------------------------- several computers
+
+READ_BY_A = {"opencode": "5h", "opencode-go": "weekly", "muse": "5h", "antigravity": "gemini-5h"}
+
+
+@pytest.mark.parametrize("answer", [None, "0"], ids=["no answer yet", "said no"])
+@pytest.mark.parametrize("new_pc", ["another computer", "the hub itself"])
+def test_a_computer_without_a_yes_does_not_hide_what_another_one_reads(new_installation, settings, monkeypatch, tmp_path, answer, new_pc):
+    from types import SimpleNamespace
+
+    from spend_app import hud_data, sync
+    from spend_app.pricing import PricingEngine
+
+    pricing, hub, a = PricingEngine.load(ROOT / "pricing"), tmp_path / "hub.db", tmp_path / "a.db"
+    now = datetime.now(UTC)
+    for path in (hub, a):
+        initialize(path)
+
+    def store(path, pct, polled_at):
+        with connect(path) as connection:
+            for lane, limit in READ_BY_A.items():
+                upsert_quota(connection, provider_key=lane, limit_key=limit, label=f"{lane} {limit}", used=None, allowance=None, unit="pct",
+                             pct=pct, resets_at=(now + timedelta(hours=3)).isoformat(), source="made_up", polled_at=polled_at.isoformat(), is_payg=False)
+
+    def push(name, path):
+        batch, _cursor = sync.export_sync_batch(path, pricing=pricing)
+        sync.apply_sync_push(hub, pricing, machine_id=name, body={"quotas": batch["quotas"]})
+
+    def shown() -> dict:
+        cards = hud_data.live_snapshot(SimpleNamespace(database_path=hub), now=datetime.now(UTC))["capacity"]
+        found = {(card["providerKey"], row["limitKey"]): row["pct"] for card in cards for row in card["rows"]}
+        read = {item["key"]: [window["usedPct"] for window in item["windows"]] for item in limits.snapshot_limits(hub)["providers"]}
+        assert read == {lane: [found[lane, limit]] for lane, limit in READ_BY_A.items()}  # both answers agree
+        return {lane: found[lane, limit] for lane, limit in READ_BY_A.items()}
+
+    store(a, 40.0, now - timedelta(minutes=1))
+    push("pc-a", a)
+    assert shown() == dict.fromkeys(READ_BY_A, 40.0)
+
+    # The new computer has the same tools and polls and pushes later.
+    (tmp_path / "opencode").mkdir()
+    (tmp_path / "opencode" / "opencode.db").touch()
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    if answer:
+        for name in SOURCE_SWITCHES:
+            monkeypatch.setenv(name, answer)
+    poll(settings, *READ_BY_A)
+    if new_pc == "another computer":
+        push("pc-b", settings.database_path)
+    else:
+        with connect(settings.database_path) as own, connect(hub) as connection:
+            for row in own.execute("SELECT * FROM quotas"):
+                upsert_quota(connection, **{name: row[name] for name in row.keys() if name != "id"})
+    assert shown() == dict.fromkeys(READ_BY_A, 40.0)
+
+    # Two computers that read are ranked as before: the later poll wins.
+    store(settings.database_path, 55.0, datetime.now(UTC))
+    push("pc-b", settings.database_path)
+    assert shown() == dict.fromkeys(READ_BY_A, 55.0)
+
+
 def test_a_reading_from_before_says_what_to_do_when_the_answer_is_missing(new_installation, settings):
     """The settings file was deleted, the database kept: the last reading stays, with the way to turn it on again."""
     now = datetime.now(UTC)

@@ -21,6 +21,7 @@ This project is licensed under Apache-2.0.
 
 - **Codex in VS Code is counted.** The extension reports its own name, and myBurnRate skipped it, so none of that work was in your numbers. Codex's app server, MCP server and Python SDK were skipped too. The first start after this update reads your Codex files once more to add it.
 - **A source you turn off stays off.** It came back on when the background service was restarted from the app or by an update.
+- **With several computers,** one where a plan check is off no longer hides the limit that another one reads. The server needs this version too.
 - **Check for updates is honest when it is off.** With update checks turned off it said that you were up to date.
 - **Uninstalling with "Also delete my data" removes your saved keys and sign-ins.** It left them in Windows Credential Manager.
 - **Session names are no longer stored.** Codex, Claude Code, ZCode and Antigravity can name a session after your first prompt, and myBurnRate saved that name in its database on your computer. It now saves the tool's name, or a name you typed yourself in Grok Build or Traycer. The first check after this update clears the saved names. The five newest automatic backups can still hold them until newer ones replace them.

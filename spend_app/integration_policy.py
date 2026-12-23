@@ -151,6 +151,14 @@ WAITING_REASON = "Waiting for your OK. Turn it on in Settings → Sources."
 _YES, _NO = {"1", "true", "yes", "on"}, {"0", "false", "no", "off"}
 
 
+def not_turned_on(row: dict) -> bool:
+    """True for a limit row that only says its check is not turned on, on the computer that stored it."""
+    if row.get("unit") != "unavailable":
+        return False
+    reason = str(row.get("label") or "").partition(" \u2014 ")[2]
+    return reason.startswith((WAITING_REASON, "Turned off"))
+
+
 class PolicyDenied(PermissionError):
     """Raised before any credential read or network transmission."""
 
