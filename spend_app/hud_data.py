@@ -315,6 +315,7 @@ def live_snapshot(settings, *, now: datetime, machine: str = "all", _snapshot=No
                 in_use=aggregate.providers_in_use(connection, now), active=active,
             )
         )
+        aggregate._name_plans(capacity, connection, now)
         usage_pace = lane_usage_pace(connection, capacity, now=now, machine=machine)
         apply_forecasts(capacity, load_pace_samples(connection, now), now=now,
                         active=active, usage_pace=usage_pace)
@@ -438,6 +439,7 @@ def recorded_usage(settings, pricing, *, now: datetime, machine: str = "all", _s
                 aggregate._load_quota_rows(connection, now=now), now=now, month_to_date={}
             )
         )
+        aggregate._name_plans(capacity, connection, now)
         window_tokens = window_burn(connection, capacity, now=now, today_start=today_start, machine=machine)
     last_import_age, is_stale = _ingest_staleness(last_import, now)
     return {"generatedAt": aggregate._iso(now), "historyUpdatedAt": last_import,

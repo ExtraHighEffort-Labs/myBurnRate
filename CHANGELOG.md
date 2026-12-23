@@ -12,6 +12,9 @@ This project is licensed under Apache-2.0.
 ### Fixed
 
 - **Codex's 5-hour limit** is read on plans that have one, such as ChatGPT Plus. Only the weekly limit was read, so Codex could be suggested as the backup while its 5-hour window was full. Plans with only a weekly limit look the same as before.
+- **Claude Ultra accounts without a 5-hour limit** get a full forecast. The missing window was treated as one that could not be read, so Claude's forecast stayed unknown.
+- **Plan names** come from the plan you recorded or from what the tool reports. Cards said "Claude Max", "ChatGPT Pro" and "SuperGrok Heavy" for everyone. If neither is known, no plan is named.
+- **Plan prices** suggested during setup match today's: Claude Ultra (was Max 20x) and Max, ChatGPT Pro 100, 200 and 500, Google AI Ultra 5x and 20x, Grok and Z.AI. A plan sold at several prices asks for yours. Plans you already saved do not change.
 - **Models with several prompt-length prices** are valued at the tier each request reaches. Qwen3 Coder Flash, Qwen3.7 Flash and four Gemini models on OpenRouter charged long prompts at the short-prompt price or stayed unpriced. ([#23](https://github.com/ExtraHighEffort/myBurnRate/issues/23))
 - **Models that bill only their input** (ScaleDown Summarize and Extract) have a price. Their free output shows as `$0`, not as missing.
 - **Codex Auto-review** was valued about 12 times too high from July 30, 2026, when OpenAI moved it from GPT-5.4 to GPT-5.6 Luna.
@@ -19,6 +22,7 @@ This project is licensed under Apache-2.0.
 - **Dated price changes:** Claude Sonnet 5.5 cache reads before October 7, the last day of the GPT-5.6 Sol promotion, GPT-6 Rosalind's launch price and Google's replacement of Gemini 2.5 Pro, 3.5 Flash and 3.7 Flash.
 - **OpenCode** usage of Claude 4.x, Gemini and several OpenAI models finds its price. Models many hosts serve, such as Kimi K3, take OpenCode's own list price instead of OpenRouter's cheapest host.
 - A model without a cache discount is charged the input price for cached input. It was counted as free.
+- The sample data's Spend chart shows your own clock. Its hours were in UTC.
 
 ### Changed
 

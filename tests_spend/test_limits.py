@@ -399,8 +399,9 @@ def test_claude_reads_claude_codes_cache_and_omits_windows_without_utilization(t
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     _no_network(monkeypatch)
     result = _claude_limits_uncached(now=datetime(2026, 8, 31, 12, 5, tzinfo=UTC))
-    assert result["status"] == "exact" and result["plan"] == "Claude Max"
+    assert result["status"] == "exact" and result["plan"] == "Claude Ultra"
     assert [window["key"] for window in result["windows"]] == ["weekly"]
+    assert "noSessionLimit" not in result  # the limit is there, its number is not
     assert result["windows"][0]["usedPct"] == 41
 
 

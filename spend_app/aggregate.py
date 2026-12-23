@@ -53,7 +53,7 @@ from spend_app.capacity_forecast import (
     pace_fingerprint,
     read_forecast_view,
 )
-from spend_app.quotas import REQUIRED_LIMITS, split_quota_label
+from spend_app.quotas import REQUIRED_LIMITS, split_quota_label, without_limit
 from spend_app.plan_service import effective_terms, monthly_equivalent as _monthly_equivalent, plan_has_ended
 from spend_app.plans_value_groups import canonical_tool_key as _subscription_tool_key, profile_family_tool_key
 from spend_app.plans_value_periods import accrue_term_cost
@@ -452,29 +452,30 @@ TOOL_COLORS = {
     "qoder": "#0d9488",
     "minimax": "#e11d48",
 }
+# A plan is named by _name_plans, from what is recorded or reported here. Never assume one.
 PROVIDER_META = {
     "claude-code": {
         "providerKey": "claude-code",
         "providerName": "Claude Code",
-        "plan": "Claude Max",
+        "plan": None,
         "isPayg": False,
     },
     "grok": {
         "providerKey": "grok",
         "providerName": "Grok Build",
-        "plan": "SuperGrok Heavy",
+        "plan": None,
         "isPayg": False,
     },
     "codex": {
         "providerKey": "codex",
         "providerName": "Codex",
-        "plan": "ChatGPT Pro",
+        "plan": None,
         "isPayg": False,
     },
     "opencode": {
         "providerKey": "opencode",
         "providerName": "Z.AI Coding Plan",
-        "plan": "Max",
+        "plan": None,
         "isPayg": False,
     },
     "openrouter": {
@@ -498,19 +499,19 @@ PROVIDER_META = {
     "muse": {
         "providerKey": "muse",
         "providerName": "Muse Code",
-        "plan": "Power Usage",
+        "plan": None,
         "isPayg": False,
     },
     "opencode-go": {
         "providerKey": "opencode-go",
         "providerName": "OpenCode Go",
-        "plan": "Go",
+        "plan": None,
         "isPayg": False,
     },
     "antigravity": {
         "providerKey": "antigravity",
         "providerName": "Antigravity",
-        "plan": "Google AI",
+        "plan": None,
         "isPayg": False,
     },
 }
@@ -2587,6 +2588,28 @@ def _compute_providers_in_use(connection, now: datetime) -> set[str]:
     return keys
 
 
+def _name_plans(cards: list[dict], connection, now: datetime) -> None:
+    """Name each card's plan: the one recorded for the tool, else the one its own quota reading named.
+
+    Without either the card names none. Two recorded plans for one tool name neither, because
+    nothing says which of them this card is.
+    """
+    from spend_app.plan_service import effective_terms
+    from spend_app.setup_checks import reported_plan
+
+    unnamed = [card for card in cards if not card.get("plan") and not card.get("isPayg")]
+    if not unnamed:
+        return
+    today = now.date().isoformat()
+    recorded: dict[str, set[str]] = defaultdict(set)
+    for term in effective_terms(connection):
+        if term["start_date"] <= today and (not term["end_date"] or str(term["end_date"]) >= today):
+            recorded[_subscription_tool_key(str(term["tool_key"]))].add(str(term["name"]))
+    for card in unnamed:
+        names = recorded.get(card["providerKey"], set())
+        card["plan"] = next(iter(names)) if len(names) == 1 else reported_plan(card["providerKey"])
+
+
 def _capacity_from_rows(
     rows: list[dict],
     *,
@@ -2639,7 +2662,10 @@ def _capacity_from_rows(
         latest[key] = chosen
     grouped: dict[str, list[dict]] = defaultdict(list)
     payg: dict[str, bool] = {}
-    for (provider_key, _limit_key), row in latest.items():
+    no_such_limit = {lane for lane, row in latest.items() if without_limit(row)}
+    for (provider_key, limit_key), row in latest.items():
+        if (provider_key, limit_key) in no_such_limit:
+            continue
         mtd = month_to_date.get(provider_key)
         public = _quota_row(row, now, month_to_date=mtd, tool_active=provider_key in (active or ()))
         public["order"] = _capacity_limit_rank(provider_key, public["limitKey"])
@@ -2653,7 +2679,7 @@ def _capacity_from_rows(
         required = REQUIRED_LIMITS.get(provider_key, ())
         have = {row["limitKey"] for row in grouped[provider_key]}
         for limit_key, label in required:
-            if limit_key not in have:
+            if limit_key not in have and (provider_key, limit_key) not in no_such_limit:
                 public = _unavailable_limit_row(provider_key, limit_key, label)
                 public["order"] = _capacity_limit_rank(provider_key, limit_key)
                 public["isPrimary"] = public["order"] == 0
@@ -3819,6 +3845,7 @@ def aggregate_summary(
         active_tools = active_provider_keys(connection, now)
         capacity = _capacity_from_rows(quota_rows, now=now, month_to_date=month_usage,
                                        in_use=providers_in_use(connection, now), active=active_tools)
+        _name_plans(capacity, connection, now)
         _attach_observed_grok_routes(capacity, connection)
         apply_forecasts(
             capacity,
@@ -4325,6 +4352,7 @@ def aggregate_entity(
                 entity_tool or "": entity_month_usage.get(entity_tool or "", Decimal(0))
             },
         )
+        _name_plans(capacity, connection, now)
         provider_key = entity_tool or key
         provider_card = next((card for card in capacity if card["providerKey"] == provider_key), None)
         if provider_card is None:

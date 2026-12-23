@@ -94,18 +94,23 @@ HARNESS_CATALOG = {
     "minimax_local": {"name": "MiniMax Agent", "tool": "minimax", "desc": "Local ~/.minimax runtime-state SQLite database"},
 }
 
+# US monthly prices on the providers' own pages, checked 2026-12-22. Keys stay: other computers send them.
 SUBSCRIPTION_PRESETS = (
-    {"key": "claude_max_20x", "tool_key": "claude-code", "name": "Claude Max 20x", "amount_usd": 200.0, "cadence": "monthly", "badge": "Anthropic"},
-    {"key": "claude_max", "tool_key": "claude-code", "name": "Claude Max 5x", "amount_usd": 100.0, "cadence": "monthly", "badge": "Anthropic"},
+    {"key": "claude_max_20x", "tool_key": "claude-code", "name": "Claude Ultra", "amount_usd": 200.0, "cadence": "monthly", "badge": "Anthropic"},
+    {"key": "claude_max", "tool_key": "claude-code", "name": "Claude Max", "amount_usd": 100.0, "cadence": "monthly", "badge": "Anthropic"},
     {"key": "claude_pro", "tool_key": "claude-code", "name": "Claude Pro", "amount_usd": 20.0, "cadence": "monthly", "badge": "Anthropic"},
-    {"key": "codex_pro", "tool_key": "codex", "name": "ChatGPT Pro", "amount_usd": 200.0, "cadence": "monthly", "badge": "OpenAI"},
+    {"key": "codex_pro_500", "tool_key": "codex", "name": "ChatGPT Pro 500", "amount_usd": 500.0, "cadence": "monthly", "badge": "OpenAI"},
+    {"key": "codex_pro", "tool_key": "codex", "name": "ChatGPT Pro 200", "amount_usd": 200.0, "cadence": "monthly", "badge": "OpenAI"},
+    {"key": "codex_pro_100", "tool_key": "codex", "name": "ChatGPT Pro 100", "amount_usd": 100.0, "cadence": "monthly", "badge": "OpenAI"},
     {"key": "codex_plus", "tool_key": "codex", "name": "ChatGPT Plus", "amount_usd": 20.0, "cadence": "monthly", "badge": "OpenAI"},
-    {"key": "grok_heavy", "tool_key": "grok", "name": "SuperGrok Heavy", "amount_usd": 300.0, "cadence": "monthly", "badge": "xAI"},
-    {"key": "grok_super", "tool_key": "grok", "name": "SuperGrok", "amount_usd": 30.0, "cadence": "monthly", "badge": "xAI"},
-    {"key": "zai_coding", "tool_key": "opencode", "name": "Z.AI Coding Plan", "amount_usd": 10.0, "cadence": "monthly", "badge": "Z.AI"},
+    {"key": "grok_heavy", "tool_key": "grok", "name": "Grok Ultra", "amount_usd": 200.0, "cadence": "monthly", "badge": "xAI"},
+    {"key": "grok_super", "tool_key": "grok", "name": "Grok Super", "amount_usd": 100.0, "cadence": "monthly", "badge": "xAI"},
+    {"key": "grok_premium", "tool_key": "grok", "name": "Grok Premium", "amount_usd": 30.0, "cadence": "monthly", "badge": "xAI"},
+    {"key": "zai_coding", "tool_key": "opencode", "name": "Z.AI Coding Plan Lite", "amount_usd": 18.0, "cadence": "monthly", "badge": "Z.AI"},
     {"key": "opencode_go", "tool_key": "opencode-go", "name": "OpenCode Go", "amount_usd": 10.0, "cadence": "monthly", "badge": "OpenCode"},
     {"key": "opencode_go_plus", "tool_key": "opencode-go", "name": "OpenCode Go Plus", "amount_usd": 40.0, "cadence": "monthly", "badge": "OpenCode"},
-    {"key": "google_ai_ultra", "tool_key": "antigravity", "name": "Google AI Ultra", "amount_usd": 249.99, "cadence": "monthly", "badge": "Google"},
+    {"key": "google_ai_ultra", "tool_key": "antigravity", "name": "Google AI Ultra 20x", "amount_usd": 199.99, "cadence": "monthly", "badge": "Google"},
+    {"key": "google_ai_ultra_5x", "tool_key": "antigravity", "name": "Google AI Ultra 5x", "amount_usd": 99.99, "cadence": "monthly", "badge": "Google"},
     {"key": "google_ai_pro", "tool_key": "antigravity", "name": "Google AI Pro", "amount_usd": 19.99, "cadence": "monthly", "badge": "Google"},
     {"key": "muse_power", "tool_key": "muse", "name": "Muse Code Power Usage", "amount_usd": 0.0, "cadence": "monthly", "badge": "Meta"},
 )

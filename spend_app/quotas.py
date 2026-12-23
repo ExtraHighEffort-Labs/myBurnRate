@@ -97,6 +97,9 @@ PROVIDER_SOURCES = {
 # Lanes that report an account balance from a key connected in BURNRATE.
 BALANCE_SOURCES = ("openrouter", "deepseek")
 
+# Stored as the reason of a five-hour row: this plan has no such limit, so no card shows it and
+# it does not make the tool's forecast unknown. It also retires the plan's earlier readings.
+NO_SESSION_LIMIT = "This plan has no 5-hour limit."
 REQUIRED_LIMITS: dict[str, tuple[tuple[str, str], ...]] = {
     "codex": (("weekly", "Codex weekly window"),),
     "claude-code": (("5h", "Claude 5-hour window"), ("weekly", "Claude weekly window")),
@@ -765,7 +768,7 @@ def claude_quota_samples(
         source=source,
         unavailable_detail="Claude provider quota is unavailable.",
         missing_reasons={
-            "5h": "Claude quota omitted the 5-hour percentage.",
+            "5h": NO_SESSION_LIMIT if payload.get("noSessionLimit") else "Claude quota omitted the 5-hour percentage.",
             "weekly": "Claude quota omitted the weekly percentage.",
         },
         observed_at=observed_at,
@@ -1078,6 +1081,8 @@ def _claude_quota_collector() -> list[QuotaSample]:
                 }, "traycer_profile"
             except Exception:
                 return cached, "claude_code_cache"
+        # Claude Desktop's history does not say which plan it is; the profile does.
+        desktop = {**desktop, "plan": cached.get("plan")}
         return _copy_quota_resets(desktop, _claude_reset_donor()), "claude_desktop_history"
 
     # The lane scheduler owns the cadence; the short cache only coalesces a
@@ -2017,3 +2022,8 @@ def split_quota_label(label: str) -> tuple[str, str | None]:
         name, reason = label.split(LABEL_REASON_SEPARATOR, 1)
         return name, reason
     return label, None
+
+
+def without_limit(row: dict) -> bool:
+    """True for the row that says its plan has no such limit."""
+    return row.get("unit") == UNAVAILABLE_UNIT and split_quota_label(str(row.get("label") or ""))[1] == NO_SESSION_LIMIT

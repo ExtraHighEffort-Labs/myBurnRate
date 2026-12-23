@@ -192,7 +192,7 @@ def provider_meta(key: str, database_path: Path | str | None = None) -> dict | N
         "providerName": f"OpenCode Go · {label}",
         "shortName": f"OpenCode Go {short}",
         "accountLabel": label,
-        "plan": "Go",
+        "plan": None,  # Go and Go Plus look the same from here
         "isPayg": False,
         "toolKey": PRIMARY_KEY,
     }

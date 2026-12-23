@@ -1139,7 +1139,7 @@ def test_custom_non_prefix_store_keys_and_provider_meta(tmp_path: Path, monkeypa
         "providerName": "OpenCode Go \u00b7 Studio Go",
         "shortName": "OpenCode Go Studio Go",
         "accountLabel": "Studio Go",
-        "plan": "Go",
+        "plan": None,
         "isPayg": False,
         "toolKey": "opencode-go",
     }

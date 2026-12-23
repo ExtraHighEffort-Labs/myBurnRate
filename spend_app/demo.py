@@ -149,7 +149,7 @@ def seed(database_path: Path, *, now: datetime | None = None, days: int = 30) ->
 
     month_start = now.date().replace(day=1).isoformat()
     with connect(database_path) as connection:
-        for tool, name, amount in (("claude-code", "Claude Max 20x", 200.0), ("codex", "ChatGPT Pro", 200.0),
+        for tool, name, amount in (("claude-code", "Claude Max", 100.0), ("codex", "ChatGPT Pro", 200.0),
                                    ("opencode-go", "OpenCode Go", 10.0)):
             add_subscription(connection, tool_key=tool, name=name, amount_usd=amount, cadence="monthly",
                              start_date=month_start, end_date=None)

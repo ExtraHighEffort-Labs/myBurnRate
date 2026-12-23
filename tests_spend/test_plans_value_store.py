@@ -118,7 +118,7 @@ def _add_priced(
     tool_key: str = "codex",
     source: str = "codex_local",
     computed: float = 12.5,
-    model_key: str = "gpt-5",
+    model_key: str = "sample-model",  # no rate card, so the stored value stands
 ) -> None:
     upsert_usage_event(
         connection,

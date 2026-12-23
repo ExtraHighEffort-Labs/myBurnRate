@@ -129,3 +129,12 @@ def test_demo_mode_reads_and_moves_nothing_on_this_computer(seeded_demo, monkeyp
     client = local_client(create_app(_settings(database), enable_scheduler=False, now=NOW), database)
     assert client.post("/api/hud/native", json={"action": "resize"}).json() == {"ok": False, "reason": "demo"}
     assert client.post("/api/spend/quotas/refresh").json()["providersPolled"] == 0
+
+
+def test_the_sample_chart_uses_the_viewers_clock() -> None:
+    from spend_app.native_desktop import demo_report
+
+    report = demo_report("today")
+    end = datetime.fromisoformat(report["generatedAt"].replace("Z", "+00:00")).astimezone()
+    assert report["timezone"] is None  # a zone here would override the viewer's own on the page
+    assert report["series"][-1]["label"] == end.strftime("%I:%M %p").lstrip("0")

@@ -551,7 +551,7 @@ def demo_setup_scan_data() -> dict:
             {
                 "key": "claude-code",
                 "name": "Claude",
-                "plan": "Claude Max 20x",
+                "plan": "Claude Max",
                 "tool": "claude-code",
                 "usage": {"state": "ok", "text": "Reading ~/.claude"},
                 "meter": {"state": "ok", "text": "72% remaining (5h)", "detail": None, "fix": None},

@@ -52,7 +52,7 @@ def test_discovers_signed_in_profiles_other_than_the_default_account(tmp_path: P
     _state(home / ".claude-empty", None)  # never signed in
     (home / ".claude-notes.txt").write_text("not a profile", encoding="utf-8")
     accounts = discover(home=home, environ={})
-    assert [(a.key, a.label, a.plan) for a in accounts] == [("claude-code-work", "Work", "Claude Max")]
+    assert [(a.key, a.label, a.plan) for a in accounts] == [("claude-code-work", "Work", "Claude Ultra")]
     assert accounts[0].state_path == home / ".claude-work" / ".claude.json"
 
 

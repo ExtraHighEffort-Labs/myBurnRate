@@ -1075,11 +1075,12 @@ def _claude_desktop_limits_uncached(
     ]
     if not windows:
         raise RuntimeError("Claude Desktop usage history omitted utilization")
+    no_session = {"noSessionLimit": True} if usage.get("fh") is None and windows[0]["key"] == "weekly" else {}
     return _limit_result(
         "claude-code", "Claude Code", "exact",
         "Claude Desktop local provider usage history; exact account percentages "
         "sampled every 15 minutes. Reset timestamps are not present in this source.",
-        plan="Claude Max", observed_at=observed_at, windows=windows,
+        observed_at=observed_at, windows=windows, **no_session,
     )
 
 
@@ -1126,6 +1127,18 @@ def _claude_usage_windows(usage: dict) -> list[dict]:
             seen_keys.add(win_key)
             windows.append(_pct_window(win_key, label, used, item.get("resets_at")))
     return windows
+
+
+def _claude_without_session_limit(usage: dict, windows: list[dict]) -> bool:
+    """True when this reading has the weekly limit and no five-hour one at all.
+
+    Verified Claude Ultra accounts have none (support.claude.com/en/articles/17728952).
+    A five-hour entry that is there but cannot be read is a missing reading, not a missing limit.
+    """
+    keys = {window["key"] for window in windows}
+    listed = usage.get("limits") if isinstance(usage.get("limits"), list) else []
+    return ("weekly" in keys and "5h" not in keys and usage.get("five_hour") is None
+            and not any(isinstance(item, dict) and str(item.get("kind") or "").strip().lower() == "session" for item in listed))
 
 
 def _past_reset(window: dict, moment: datetime) -> dict:
@@ -1187,6 +1200,7 @@ def claude_cached_usage(state_path: Path, *, key: str, plan: str | None = None, 
         "observedAt": observed_at,
         "windows": windows,
         "detail": "Plan usage Claude Code fetched for this account and cached in its profile.",
+        **({"noSessionLimit": True} if _claude_without_session_limit(cached["utilization"], windows) else {}),
     }
 
 
@@ -1233,11 +1247,12 @@ def _claude_limits_uncached(*, key: str = "claude-code", now: datetime | None = 
     """The default Claude Code profile's cached plan usage, else no reading."""
     from spend_app.claude_accounts import plan_name, primary_state_path, read_state
 
-    state_path = primary_state_path(Path.home(), os.environ)
+    state_path, plan = primary_state_path(Path.home(), os.environ), None
     try:
-        return _newest_claude_cached_usage(state_path, key=key, plan=plan_name(read_state(state_path)), now=now)
+        plan = plan_name(read_state(state_path))
+        return _newest_claude_cached_usage(state_path, key=key, plan=plan, now=now)
     except Exception:
-        return _claude_no_reading(key)
+        return _claude_no_reading(key, plan)
 
 
 def claude_account_limits(account, *, now: datetime | None = None) -> tuple[dict, str]:
@@ -1522,7 +1537,7 @@ def _grok_from_traycer_result(data: dict, *, now: datetime | None = None) -> dic
     rate_limits = data.get("rateLimits") if isinstance(data, dict) else None
     if not isinstance(rate_limits, dict) or not rate_limits.get("available"):
         return _grok_unavailable("Experimental Traycer CLI profile-rate-limits did not expose a Grok Build provider quota.")
-    plan = rate_limits.get("subscriptionTier") or "SuperGrok"
+    plan = rate_limits.get("subscriptionTier") or "Grok"
     period = rate_limits.get("period") or {}
     used = _finite_number(period.get("usedPercent"))
     if used is None:
@@ -1589,11 +1604,14 @@ def _claude_from_traycer_result(data: dict, *, now: datetime | None = None) -> d
                 used_num, _iso_from_millis(source.get("resetsAt")), cap_100=False,
             ))
     extra = rate_limits.get("extraUsage") or {}
+    no_session = {"noSessionLimit": True} if rate_limits.get("fiveHour") is None and any(
+        window["key"] == "weekly" for window in windows) else {}
+    plan_type = str(rate_limits.get("subscriptionType") or "").strip()
     return _limit_result(
         "claude-code", "Claude Code", "exact",
         "Experimental Traycer CLI profile-rate-limits; read-only Claude provider quota.",
-        plan=f"Claude {str(rate_limits.get('subscriptionType') or 'Max').title()}",
-        observedAt=observed_at, windows=windows,
+        plan=f"Claude {plan_type.title()}" if plan_type else None,
+        observedAt=observed_at, windows=windows, **no_session,
         extraUsage={"enabled": bool(extra.get("isEnabled")),
                     "monthlyLimit": extra.get("monthlyLimit"),
                     "usedCredits": extra.get("usedCredits")},
@@ -1829,7 +1847,7 @@ def _grok_limits_from_log(path: Path = GROK_LOG_PATH, *, now: datetime | None = 
         return _grok_unavailable("No Grok Build billing snapshot in the local CLI log yet; it appears once Grok Build runs.")
     ctx = record["ctx"]
     config = ctx.get("config") if isinstance(ctx.get("config"), dict) else {}
-    plan = str(ctx.get("subscriptionTier") or "SuperGrok")
+    plan = str(ctx.get("subscriptionTier") or "Grok")
     observed = str(record.get("ts") or "")
     current = (now or datetime.now(UTC)).astimezone(UTC)
     try:

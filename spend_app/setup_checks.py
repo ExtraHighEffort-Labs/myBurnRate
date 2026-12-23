@@ -100,20 +100,17 @@ HELD_AFTER_SECONDS = 15 * 60
 
 # Typical monthly prices, used only to prefill a suggestion the user confirms.
 PLAN_PRICES = (
-    ("claude max 20x", 200.0),
-    ("claude max 5x", 100.0),
+    # US monthly prices on the providers' own pages, checked 2026-12-22. A name that stands for
+    # several prices is left out, so the person enters theirs: ChatGPT Pro ($100, $200 or $500),
+    # Google AI Ultra ($99.99 or $199.99), and Grok, whose tiers were renamed and repriced.
+    ("claude ultra", 200.0),
     ("claude max", 100.0),
     ("claude pro", 20.0),
-    ("chatgpt pro", 200.0),
     ("chatgpt plus", 20.0),
-    ("chatgpt team", 30.0),
-    ("supergrok heavy", 300.0),
-    ("supergrok", 30.0),
-    ("google ai ultra", 249.99),
     ("google ai pro", 19.99),
     ("opencode go plus", 40.0),
     ("opencode go", 10.0),
-    ("z.ai coding plan", 10.0),
+    ("z.ai coding plan", 18.0),
 )
 # Words that tie a plan saved under "custom" to a plan lane.
 PLAN_NAME_WORDS = {
@@ -238,6 +235,8 @@ IDLE_REASONS = ("reports usage only for a few hours after you use it",)
 
 
 def _meter(lane: str, rows: list[dict], now: datetime, consent_on: bool | None) -> dict:
+    from spend_app.quotas import without_limit
+
     readings = [
         row for row in rows
         if row["unit"] != "unavailable" and (row["pct"] is not None or row["used"] is not None)
@@ -255,7 +254,8 @@ def _meter(lane: str, rows: list[dict], now: datetime, consent_on: bool | None) 
         age = (now - newest).total_seconds() if newest else None
         if age is not None and age > HELD_AFTER_SECONDS:
             reason = next((str(row["label"]).split(REASON_SEPARATOR, 1)[1] for row in rows
-                           if row["unit"] == "unavailable" and REASON_SEPARATOR in str(row["label"])), None)
+                           if row["unit"] == "unavailable" and REASON_SEPARATOR in str(row["label"])
+                           and not without_limit(row)), None)
             return {"state": "held", "text": f"{value} · last reading {_ago(age)}",
                     "detail": reason or "Newer polls returned no value, so the last reading is shown.", "fix": hint}
         return {"state": "ok", "text": value, "detail": None, "fix": None}
@@ -356,10 +356,18 @@ def _cached_plan(prefix: str) -> str | None:
     except Exception:
         return None
     for _stamp, payload in entries:
+        payload = payload[0] if isinstance(payload, tuple) and payload else payload  # (reading, its source)
         plan = payload.get("plan") if isinstance(payload, dict) else None
         if isinstance(plan, str) and plan and "unknown" not in plan.lower():
             return plan
     return None
+
+
+def reported_plan(lane: str) -> str | None:
+    """The plan a tool's own quota reading named on this computer, or None when it named none."""
+    prefix = {"claude-code": "claude_quota_poll", "codex": "codex_quota_poll:codex:", "grok": "grok_quota_poll"}.get(lane)
+    name = _cached_plan(prefix) if prefix else None
+    return None if name in {"Claude", "ChatGPT", "Grok"} else name
 
 
 def _claude_tier_plan(lane: str) -> str | None:
@@ -372,8 +380,9 @@ def _claude_tier_plan(lane: str) -> str | None:
         path = account.state_path if account else None
     account_info = claude_accounts.read_state(path).get("oauthAccount") if path else None
     tier = str((account_info or {}).get("organizationRateLimitTier") or "").lower()
-    if "max" in tier:
-        return "Claude Max 20x" if "20x" in tier else "Claude Max 5x"
+    if "max" in tier or "ultra" in tier:
+        # Max 20x became Ultra and Max 5x became Max, at the same prices.
+        return "Claude Ultra" if "20x" in tier or "ultra" in tier else "Claude Max"
     if "pro" in tier:
         return "Claude Pro"
     return None
@@ -389,13 +398,15 @@ def _plan_hint(lane: str) -> tuple[str, float | None, str]:
         basis = "From the account tier Claude Code records" if name else basis
         name = name or "Claude Pro"
     elif tool == "codex":
-        name = _cached_plan("codex_quota_poll:")
+        name = reported_plan(tool)
         basis = "From Codex's own rate-limit record" if name else basis
     elif tool == "grok":
-        name = _cached_plan("grok_quota_poll")
+        name = reported_plan(tool)
         basis = "From Grok's billing snapshot" if name else basis
     name = name or DEFAULT_PLANS.get(tool, lane_name(lane))
     price = _price(name)
+    if price is None:
+        basis += " · enter your price"
     # A second account's plan is its own row: "Claude Max 20x (Work)".
     label = (provider_meta(lane) or {}).get("accountLabel")
     if label:

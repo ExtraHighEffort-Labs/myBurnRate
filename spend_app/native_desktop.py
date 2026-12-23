@@ -1831,18 +1831,18 @@ _DEMO_TOOLS = {
     "codex": ("Codex", "ChatGPT Pro"),
     "opencode": ("OpenCode", "Z.AI Coding Plan"),
     "muse": ("Muse Code", "Power Usage"),
-    "grok": ("Grok Build", "SuperGrok"),
+    "grok": ("Grok Build", "Grok Premium"),
     "antigravity": ("Antigravity", "Google AI"),
     "openrouter": ("OpenRouter", "Pay as you go"),
     "qoder": ("Qoder", "Credits"),
 }
 # Tool, plan, dollars a month. The two Claude plans draw on the same recorded usage, like two real accounts do.
 _DEMO_PLANS = (
-    ("claude-code", "Claude Max 20x", 200),
-    ("claude-code", "Claude Max 5x", 100),
+    ("claude-code", "Claude Max", 100),
+    ("claude-code", "Claude Pro", 20),
     ("codex", "ChatGPT Pro", 200),
     ("opencode", "Z.AI Coding Plan", 80),
-    ("grok", "SuperGrok", 30),
+    ("grok", "Grok Premium", 30),
     ("muse", "Muse Code Power Usage", 20),
     ("antigravity", "Google AI Pro", 20),
     ("copilot", "Copilot Pro", 10),
@@ -1942,7 +1942,7 @@ def demo_report(period="today", machine="all") -> dict:
             "unpricedEvents": 0,
         },
         "tools": rows,
-        "timezone": "UTC",
+        "timezone": None,  # the page then uses the viewer's own
         "generatedAt": now.isoformat(),
         "activeFrom": (now - timedelta(hours=span_hours)).isoformat(),
         "rate": {
@@ -2026,7 +2026,7 @@ def demo_runs(period="today", start=None, end=None, **filters) -> dict:
         "periodLabel": PERIOD_LABELS[period],
         "from": (first or now - span).isoformat(),
         "to": (last or now).isoformat(),
-        "timezone": "UTC",
+        "timezone": None,
         "generatedAt": now.isoformat(),
         "machine": "all",
         "scope": "all-computers",
@@ -2050,7 +2050,7 @@ def _demo_series(
             bucket_tok = total_tokens - running_tok
         running_usd = round(running_usd + bucket_usd, 2)
         running_tok += bucket_tok
-        end = now - timedelta(hours=step * (len(weights) - idx - 1))
+        end = (now - timedelta(hours=step * (len(weights) - idx - 1))).astimezone()  # the reader's own clock
         label = (
             end.strftime("%I:%M %p").lstrip("0")
             if period == "today"
@@ -2134,7 +2134,7 @@ def demo_hud() -> dict:
                 "providerKey": "claude-code-work",
                 "title": "Claude Code · Work",
                 "accountLabel": "Work",
-                "plan": "Claude Max",
+                "plan": "Claude Pro",
                 "inUse": False,
                 "rows": [
                     {
@@ -2233,7 +2233,7 @@ def demo_hud() -> dict:
             {
                 "providerKey": "grok",
                 "title": "Grok Build",
-                "plan": "SuperGrok",
+                "plan": "Grok Premium",
                 "inUse": False,
                 "rows": [
                     {
