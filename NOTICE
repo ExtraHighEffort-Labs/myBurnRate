@@ -1,47 +1,44 @@
-BURNRATE
-Copyright 2026 BURNRATE contributors
+myBurnRate
+Copyright 2026 myBurnRate contributors
 
 This product is licensed under the Apache License, Version 2.0.
 See the LICENSE file in the same directory.
 
-This product is not affiliated with, endorsed by, sponsored by, or
-approved by OpenAI, Anthropic, Cursor, xAI, Google, Z.AI, OpenRouter,
-Requesty, Traycer, GitHub, Qoder, MiniMax, DeepSeek, or any of their
-parents, subsidiaries, or related companies. Provider names are used only to identify compatible local
-files and documented APIs.
+Providers and trademarks
+------------------------
+myBurnRate is not affiliated with, endorsed by, sponsored by or approved by
+OpenAI, Anthropic, Cursor, xAI, Google, Meta, Z.AI, OpenRouter, Requesty,
+Traycer, Anomaly, GitHub, Qoder, MiniMax, DeepSeek, or any of their parents,
+subsidiaries or related companies. It does not forward model requests, and it
+is not an official dashboard, plugin or billing statement of any provider.
 
-ChatGPT, Codex, GPT, and related names are trademarks of OpenAI.
-Claude, Claude Code, and Anthropic are trademarks of Anthropic.
-Cursor is a trademark of Anysphere / Cursor. Grok, SuperGrok, Grok
-Build, and xAI are trademarks of xAI. Gemini, Google, Google AI, and
-Antigravity are trademarks of Google. GLM, Z.AI, and ZCode are
-trademarks of Z.AI / Zhipu. OpenRouter is a trademark of OpenRouter.
-Requesty is a trademark of Requesty. Traycer is a trademark of
-Traycer. OpenCode is a trademark of Anomaly. Inter is a trademark of
-the Inter Project. JetBrains and JetBrains Mono are trademarks of
-JetBrains. Grafana is a trademark of Grafana Labs. Prometheus is a
-trademark of the Linux Foundation. OpenTelemetry is a trademark of
-the Cloud Native Computing Foundation. Tailscale is a trademark of
-Tailscale Inc. GitHub and GitHub Copilot are trademarks of GitHub, Inc.
-Qoder, MiniMax, and DeepSeek are trademarks of their respective owners.
+Product, plan and provider names appear only to identify compatible local
+files, documented APIs and the subscriptions a person enters.
 
-Product and plan names (including ChatGPT Pro, Claude Max, SuperGrok
-Heavy, Cursor Ultra, and Z.AI Coding Plan) appear only to identify
-local files, documented APIs, and user-configured subscriptions.
-BURNRATE does not proxy inference traffic and does not claim to be an
-official dashboard, plugin, or billing statement for any provider.
+ChatGPT, Codex, GPT and related names are trademarks of OpenAI. Claude, Claude
+Code and Anthropic are trademarks of Anthropic. Cursor is a trademark of
+Anysphere / Cursor. Grok, SuperGrok, Grok Build and xAI are trademarks of xAI.
+Gemini, Google, Google AI and Antigravity are trademarks of Google. Meta and
+Muse Code are trademarks of Meta Platforms. GLM, Z.AI and ZCode are trademarks
+of Z.AI / Zhipu. OpenRouter is a trademark of OpenRouter. Requesty is a
+trademark of Requesty. Traycer is a trademark of Traycer. OpenCode is a
+trademark of Anomaly. GitHub and GitHub Copilot are trademarks of GitHub, Inc.
+Tailscale is a trademark of Tailscale Inc. Inter is a trademark of the Inter
+Project. JetBrains and JetBrains Mono are trademarks of JetBrains. Qoder,
+MiniMax and DeepSeek are trademarks of their respective owners.
 
 Provider logos
 --------------
-spend_app/wealthfront_ui.html bundles provider marks
-from @lobehub/icons-static-svg 1.95.1 (https://github.com/lobehub/lobe-icons,
-MIT License, Copyright (c) 2023 LobeHub; license text below). The Traycer mark
-is a vector trace of the mark Traycer publishes. Meta and Muse Code are
-trademarks of Meta Platforms. Every logo remains the trademark of its owner and
-is shown only to identify the provider whose usage is displayed.
+spend_app/wealthfront_ui.html contains provider marks from
+@lobehub/icons-static-svg 1.95.1 (https://github.com/lobehub/lobe-icons, MIT
+License, Copyright (c) 2023 LobeHub; license text below). The Traycer mark is a
+vector trace of the mark Traycer publishes. Every logo remains the trademark of
+its owner and is shown only to identify the provider whose usage is displayed.
 
-spend_app/fonts/ bundles Latin subsets of three fonts for offline use. Each is
-licensed under the SIL Open Font License, Version 1.1. The full license is in
+Fonts
+-----
+spend_app/fonts/ contains Latin subsets of three fonts. Each is licensed under
+the SIL Open Font License, Version 1.1. The full license is in
 spend_app/fonts/OFL.txt.
 - Inter, Copyright 2016 The Inter Project Authors
   (https://github.com/rsms/inter)
@@ -49,20 +46,17 @@ spend_app/fonts/OFL.txt.
   (https://github.com/JetBrains/JetBrainsMono)
 - Manrope, Copyright 2019 The Manrope Project Authors
   (https://github.com/googlefonts/manrope)
-Neither the native app nor the web dashboard loads fonts from Google Fonts or
-any external CDN.
+The app loads no fonts from the internet.
 
-Grafana is not part of BURNRATE. This distribution does not include
-Grafana binaries, Grafana source, Prometheus, or the OpenTelemetry
-Collector.
-
+Other software
+--------------
 The Python wheel does not include its dependencies. pip installs them, and
 each keeps its own license. The Windows installer and portable zip do include
 Python, those dependencies and the Microsoft WebView2 SDK libraries. Their
 licenses are in THIRD_PARTY_LICENSES.txt beside this file.
 
-Provider compatibility format references and adapted normalization logic
----------------------------------------------------------------------
+Format references and adapted code
+----------------------------------
 Tokscale, junhoyeo/tokscale, revision a3209ff03da1b71262a4dd97bff854c07ca548b3:
 OpenCode schema/message selection; Codex rollout/fork conventions; Claude
 message identities; Grok updates/signals; ZCode token conventions; Cursor
@@ -74,10 +68,10 @@ e07aeb449353a6f9f0260292beacc27b643550c0: alternate Claude roots and cache
 producer prerequisites. Its reviewed manifest identifies Tokscale base 4.15.1.
 https://github.com/Javis603/token-monitor/tree/e07aeb449353a6f9f0260292beacc27b643550c0
 
-No reference binaries, credentials, personal caches or private endpoints are
-bundled or executed by these compatibility readers. Their metadata contracts
-are observed interfaces, not vendor guarantees. BURNRATE does not adopt the
-references' token estimates, current-model defaults or credential borrowing.
+No binaries, credentials, personal caches or private endpoints from these
+projects are bundled or run. The file formats are observed, not guaranteed by
+the vendors. myBurnRate does not use these projects' token estimates, default
+models or ways of borrowing credentials.
 
 MIT License
 

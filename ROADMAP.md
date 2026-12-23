@@ -1,32 +1,42 @@
-# myBurnRate roadmap
+# Roadmap
 
-The goal is to answer three questions while you work. How much time is left on a plan? Which tool can cover the next gap? What does each project use?
+This is what we intend to work on. It is not a promise, and there are no dates. For what already works, see the [README](README.md) and the [releases](https://github.com/ExtraHighEffort/myBurnRate/releases).
 
-## Available today
+## Now
 
-- See usage by project, model and tool. [How costs are calculated](docs/pricing.md#methodology)
-- Check plan forecasts from the desktop or mini monitor. [Desktop guide](docs/native-app.md)
-- Connect local tools and opt in to account or hub integrations. [Source coverage](docs/providers.md#supported-sources-matrix)
-- Install 0.6.42 to accept verified updates from either supported release location. [Release notes](docs/releases/RELEASE-0.6.42.md)
+These are being finished for the next release.
 
-## Next milestone · Keep updates working
+- **A calmer first start.** Show clearly which tools were found, what to do when nothing was found, and sample data to look at first.
+- **Codex's 5-hour limit.** Show it next to the weekly limit on plans that have one.
+- **Keep updates working.** Versions 0.6.41 and later accept updates from this repository and from ExtraHighEffort-Labs, so they can keep updating if the project's address changes. Version 0.6.40 would then need [one manual download](docs/install.md#update-an-existing-installation), as older versions already do. Your history and settings stay in place.
 
-Before changing where releases are published, we want existing users to be able to upgrade without losing history or changing installation type.
+## Next
 
-- Keep the current feed and versioned downloads available to 0.6.40 clients.
-- Verify a signed update from the Labs repository on disposable Windows and managed Python installations running 0.6.41 or later.
-- Confirm live prices, rollback and manual recovery before changing any public update address.
+- **A signed Windows installer.** The installer has no Windows publisher signature yet, so Windows warns about it and some computers block it. The release process has a step for it. It needs a certificate. See [code signing](docs/code-signing.md).
+- **Install with winget.** One command to install and update on Windows.
 
-See the [release checklist](docs/releasing.md#desktop-update-transition) for the acceptance criteria.
+## Later
 
-## Areas open for feedback
+- **The full window on macOS and Linux.** Today they get a basic window with tokens and API value.
+- **Usage from WSL.** The Windows app cannot read the files of tools that run inside WSL.
 
-These are topics for discussion, without committed delivery dates.
+## Not planned
 
-| Area | What would help |
+- **Sitting between your tool and its provider.** The app reads usage after the fact. It does not forward model requests.
+- **Reading Claude's sign-in.** Claude limits come from what Claude Code, Claude Desktop or Traycer already saved or report.
+- **Analytics.** The app does not report how you use it.
+- **Saving prompts or code.**
+- **A hub on the public internet.** Your [own hub](docs/self-hosting.md) belongs on a private network.
+
+## Help us choose
+
+These reports are the most useful:
+
+| Topic | What to include |
 | --- | --- |
-| Forecasts | Examples of a limit that ran out earlier or later than expected, with the window and time zone |
-| Provider coverage | A missing tool or model, its public documentation and a small synthetic example |
-| Installation | The operating system, installation method and first step that felt unclear |
+| A forecast that was wrong | The tool, the limit, when it really ran out and your time zone |
+| A tool we do not support | Which files it writes, with a made-up sample |
+| A wrong or missing price | The model name and a link to the provider's price page |
+| Trouble installing | Your system, how you installed and the first step that went wrong |
 
-[Suggest a feature](https://github.com/ExtraHighEffort/myBurnRate/issues/new?template=feature_request.yml) or [report a bug](https://github.com/ExtraHighEffort/myBurnRate/issues/new?template=bug_report.yml). Please leave out private paths, account details and real usage logs.
+[Open an issue](https://github.com/ExtraHighEffort/myBurnRate/issues/new/choose). Leave out personal paths, account details and real session files.

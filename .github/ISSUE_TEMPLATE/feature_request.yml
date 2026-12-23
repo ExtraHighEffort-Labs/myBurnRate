@@ -1,50 +1,22 @@
-name: Feature request
-description: Describe a workflow that myBurnRate could improve.
-title: "[Feature] "
+name: Idea or question
+description: Suggest an improvement, or ask how something works.
 body:
   - type: markdown
     attributes:
       value: |
-        Check the [roadmap](https://github.com/ExtraHighEffort/myBurnRate/blob/prod/ROADMAP.md) and [existing requests](https://github.com/ExtraHighEffort/myBurnRate/issues) first.
-        Use synthetic examples only. [Report security issues privately](https://github.com/ExtraHighEffort/myBurnRate/security/advisories/new).
-  - type: dropdown
-    id: area
-    attributes:
-      label: Which part of the app?
-      options:
-        - Usage and pricing
-        - Limits and forecasts
-        - Providers and accounts
-        - Desktop and mini monitor
-        - Setup and updates
-        - Sync and self-hosting
-        - Something else
-    validations:
-      required: true
+        The [roadmap](https://github.com/ExtraHighEffort/myBurnRate/blob/prod/ROADMAP.md) lists what is planned, and the [docs](https://github.com/ExtraHighEffort/myBurnRate#readme) may already answer a question.
+
+        This page is public. Leave out keys, prompts, email addresses, personal paths and real session files.
   - type: textarea
     id: problem
     attributes:
       label: What are you trying to do?
-      description: Describe the workflow and what gets in your way today.
-      placeholder: I switch between two plans during a long session and need to know which one resets first.
+      description: Tell us what gets in your way today, or what you want to know.
+      placeholder: I switch between two plans in a long session and need to know which one resets first.
     validations:
       required: true
   - type: textarea
     id: outcome
     attributes:
-      label: What would a good result look like?
-      description: Give one example of how you would use it.
-    validations:
-      required: true
-  - type: textarea
-    id: context
-    attributes:
-      label: Alternatives or references
-      description: Optional. Link to public provider documentation or explain a workaround.
-  - type: checkboxes
-    id: privacy
-    attributes:
-      label: Privacy
-      options:
-        - label: I have removed credentials, prompts, personal paths, account details and real usage logs.
-          required: true
+      label: What would help? (optional)
+      description: If you have a solution in mind, describe it.

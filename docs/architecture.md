@@ -1,116 +1,154 @@
 # Architecture
 
-myBurnRate is a local-first desktop and API stack: a FastAPI service (`127.0.0.1:17331`), a SQLite WAL database, an in-process scheduler with a lightweight collector worker, and a frameless desktop window (`spend_app/wealthfront/` loading `spend_app/wealthfront_ui.html`, built from `spend_app/ui/` by `python -m spend_app.ui.build`). It is not an inference proxy. The package is `spend_app`; the CLI is `burnrate`.
+This page is for people who want to change the code. It explains how data moves through the app and which rules a change must keep.
 
-## Runtime data flow
+myBurnRate has two parts. A local service reads usage files, stores usage in SQLite and answers requests on `127.0.0.1:17331`. A desktop window shows the results. The Python package is `spend_app`, and the command is `burnrate`. The app is never between a coding tool and its provider.
+
+## How data moves
 
 ![Local records and optional APIs feed the collector. SQLite stores usage locally, and the desktop reads the results through the loopback API.](images/architecture.svg)
 
 <details>
-<summary>Text diagram and collection schedule</summary>
+<summary>The same diagram as text</summary>
 
 ```text
-  Codex / Claude Code / OpenCode / ZCode / Muse Code /
-  Grok Build / Antigravity / Traycer
-        │  inference path unchanged
+  Coding tools (Codex, Claude Code, OpenCode, Grok Build, ...)
+        │  keep talking to their providers as usual
         ▼
-  Read-only local files              Optional HTTPS (opt-in / switches)
-  JSONL, SQLite mode=ro, logs        provider-owned admin / quota hosts
+  Their local files                  Provider APIs
+  JSONL, SQLite, logs                plan limits, balances, billing
+        │  read-only                       │  HTTPS
+        ▼                                  ▼
+  Adapters  →  persist_rows()  →  PricingEngine (pricing/*.yaml, price feed)
         │
         ▼
-  Adapters  →  persist_rows()  →  PricingEngine (pricing/*.yaml)
+  SQLite in the data folder
         │
         ▼
-  SQLite WAL  (%LOCALAPPDATA%\BURNRATE, or repo-relative with BURNRATE_DEV=1)
-        │
-        ├─ APScheduler (FastAPI lifespan)
-        │    local ingest 15s · admin ingest 15m · subscriptions 15m
-        │    quota tick 15s (per-lane cadence) · activity 4s
-        ▼
-  FastAPI  127.0.0.1:17331  (/api/*, /healthz)
+  FastAPI service on 127.0.0.1:17331
         │
         ▼
-  Native desktop window & floating corner pill  (wealthfront_window.py + tab_window.py)
+  Desktop window and mini monitor
 ```
 
 </details>
 
-`burnrate serve` launches only the service.
+The data folder is `%LOCALAPPDATA%\BURNRATE` on Windows and `~/.local/share/BURNRATE` on macOS and Linux. `BURNRATE_DEV=1` keeps data inside the repository instead.
 
-## HTTP surface
+## Where to look
 
-| Path | Role |
+| Part | Code |
 | --- | --- |
-| `GET /healthz` | Public liveness `{"status": "ok"}` (`?supervisor=1` detailed probe is owner-only on hubs, loopback-local for the watchdog) |
-| `GET /api/spend/hud` | Persisted live meters, pace forecasts, and active runs |
-| `GET /api/spend/hud/usage` | Recorded usage stats and open-window token burn |
-| `GET /api/spend/usage` | Period usage report (`today`, `week`, `month`, `all`) with timeline and plan comparison |
-| `GET /api/spend/summary` | Windowed aggregation (`15m`..`all` plus legacy `7d`, `30d`, `MTD`, `YTD`, `All`) |
-| `GET /api/spend/entity` | Per-tool or per-model drill-down |
-| `GET /api/spend/freshness` | Local collection, quota, and sync freshness (never proxied to a hub) |
-| `GET /api/spend/health` | Persisted ingest/quota run health |
-| `GET /api/spend/coverage` | Local measurement counts, missing rates, parser evidence and sync age for a rolling 1–366 days |
-| `GET /api/spend/limits` | Persisted SQLite quota snapshots only (`POST /api/spend/quotas/refresh` triggers live polling) |
-| `GET /api/subscriptions/value` | Plans & Value comparable-interval comparison |
-| `GET /api/attention` | Persisted source-health and unpriced-coverage attention items |
-| `/api/connections*`, `/api/auth*`, `/api/sync*`, `/api/machines*` | Source bindings, hub/cloud auth, spoke sync, and machine management |
+| Reading a tool's files | `spend_app/adapters/`, one reader per source |
+| Schedule | `scheduler.py`, `collector.py`, `cadence.py` |
+| Plan limits | `limits.py`, `quotas.py`. Allowed addresses are in `integration_policy.py` |
+| Prices | `pricing/`, `pricing.py`, `price_feed.py` |
+| Database, migrations, backups | `db.py`, `db_recovery.py` |
+| Totals and reports | `aggregate.py`, `usage_rollup.py` |
+| Forecasts | `capacity_forecast.py` |
+| API | `service.py`, `api.py`, `product_api.py` |
+| Window and mini monitor | `spend_app/wealthfront/`, `wealthfront_window.py`, `tab_window.py` |
+| Page inside the window | `spend_app/ui/`, built into `wealthfront_ui.html` |
+| Sync | `sync.py`, `machine_data.py`, `spend_app/cloud/` |
 
-Non-API paths return `404` JSON (`REQ-404`); no HTML is served over HTTP. Responses set `Cache-Control: no-store`, `nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and a `default-src 'none'` CSP.
+"Wealthfront" is an old internal name for the desktop design. It has nothing to do with the company of that name.
 
-On a paired spoke, HUD reads serve the cached hub snapshot immediately (up to `HUD_HUB_STALE_SECONDS = 300 s`) and renew in the background so a slow or offline hub never stalls rendering.
+## Schedule
 
-## Persistence
-
-| Table | Stored data (usage metadata only — never prompts or credentials) |
+| Job | How often |
 | --- | --- |
-| `usage_events` | Source, tool, model, UTC time, opaque session/raw IDs, project folder basename, token classes, optional `cost_usd`, `computed_cost_usd`, `is_exact` |
-| `unpriced_usage_events` | Same identity/token fields + `unclassified_tokens` and `telemetry_complete` (no invented spend) |
-| `provider_cost_buckets` | Organization admin billing buckets (OpenAI / Anthropic) |
-| `sessions` | Opaque session metadata for local harnesses |
-| `usage_keys` | Local identity and alias records, separated by source and kind |
-| `usage_cache_revisions` | Per-hour revisions for inserts, corrections, moves and deletions across both usage tables |
-| `quotas` | `used`, `allowance`, `unit`, `pct`, `resets_at`, `is_payg`, `source`, `polled_at` |
-| `agent_runs` | Active turn cards (fixed tool labels synced to hubs; local titles redacted) |
-| `ingest_runs` | Per-source status, event counts, redacted error; a scheduled run that repeats a source's latest row only moves that row's `finished_at` |
-| `usage_changes` | Transactional change journal (Schema 12) for idempotent spoke → hub upserts, corrections, and deletions |
-| `subscriptions` / `subscription_daily_costs` | Effective-dated plans and materialized `Decimal` daily cache |
-| `pricing_gaps` / `coverage_gap_events` | Named unpriced/incomplete coverage gaps |
+| Read local files | Every 15 seconds. A source with no new data for 10 minutes is read once a minute, and after a day every 5 minutes |
+| Look for running sessions | Every 4 seconds |
+| Codex limits (local files) | Every 15 seconds |
+| Z.AI, OpenCode Go, Muse and Grok Build limits | Every 30 seconds in use, otherwise every 5 minutes |
+| OpenRouter and DeepSeek balances | Every 60 seconds in use, otherwise every 5 minutes |
+| Claude Code limits (local files, Traycer) | Every 90 seconds in use, otherwise every 5 minutes |
+| Antigravity limits | Every 5 minutes |
+| OpenAI and Anthropic organization usage | Every 15 minutes, looking back 7 days |
 
-Backups use SQLite's online backup API (`spend_app.db.backup_database()`); see [troubleshooting.md](troubleshooting.md#backup-and-restore).
+- Limit checks slow down after errors and when a provider answers `429`.
+- Sources are read one after another. A failure in one does not stop the others.
+- On Windows, the app asks the system whether a Codex or Claude Code folder changed. If nothing did, it reads that folder once a minute. This is only a hint. The regular pass still runs, so a missed signal does not lose data.
+- The first pass after start and **Refresh now** read every source.
 
-Schema 15 added an optional `credit_usage` field to both usage tables. Qoder list credits and reported billed credits are separate measures. Only the three allowed numeric or boolean fields cross the sync boundary. Schema 16 encodes common identity-table source names as one-byte SQLite BLOBs. Unknown names stay TEXT. The code registry is append-only. A single lookup reads either representation during conversion. Key changes and the resume cursor commit together. The existing backup and space-reclaim checks still apply. Only the original single-column project index is retired. Session records retain their project names. A dedicated verification connection uses a temporary 32 MiB cache for the full integrity check.
+## API
 
-### Interrupted creation and recovery
+The page and the mini monitor use this API. It is not a stable public interface.
 
-The operating system owns the first byte of the startup lock while a process initializes a database. During first creation the rest of that file can hold a temporary file identity. Restarting a partial creation requires the same identity and a schema matching the application’s own definitions. A completed store keeps only the lock byte.
+| Path | What it returns |
+| --- | --- |
+| `GET /healthz` | Whether the service runs |
+| `GET /api/spend/hud` | Limits, forecasts and running sessions |
+| `GET /api/spend/hud/usage` | Usage in the open limit windows |
+| `GET /api/spend/usage` | A usage report for `today`, `week`, `month` or `all` |
+| `GET /api/spend/summary` | Totals for a time range |
+| `GET /api/spend/entity` | Details for one tool or model |
+| `GET /api/spend/freshness`, `/health`, `/coverage` | How fresh and complete the data is |
+| `GET /api/spend/limits` | Saved limit readings. `POST /api/spend/quotas/refresh` asks for new ones |
+| `GET /api/subscriptions/value` | Plan prices compared with usage |
+| `GET /api/attention` | Problems the user should know about |
+| `/api/connections*`, `/api/auth*`, `/api/sync*`, `/api/machines*` | Sources, sign-in, sync and computers |
 
-Before moving a damaged database into quarantine, the tracker records the original, staging and quarantine identities in a `.restoring` file. After an interruption, a published replacement keeps any later commits. An incomplete swap rolls the originals back and repeats normal validation. A missing required backup or an unrecognized file leaves the restore pending. Writers reopening a known store use SQLite’s read-write mode without implicit creation.
+Except for `/healthz` and `/api/hub/info`, requests need the installation's key. Reads return saved data. They never wait for a provider. The service sends no web pages.
 
-### Report reuse
+On a computer connected to a hub, the window shows the last answer from the hub for up to 5 minutes while it fetches a new one. A slow hub does not block the window.
 
-Readers take a SQLite snapshot for each revision list and the matching usage slices. The cache is process-local and bounded by both entry count and content size. A time slice is split at chart, calendar or price boundaries as needed. Complete hour revisions change on both sides of a moved event. The report cache includes the price-card digest, computer and time zone. Session counts combine distinct identifiers. Cache savings preserve event order across changes in rates. A range containing a shared organization or Cursor identity uses whole-range reconciliation.
+## Database
 
-For analytical reports, recent usage stays in hours. Beyond the last two UTC days, six-hour groups cover the next month, followed by daily groups and then complete weeks older than 120 days. A moving chart boundary splits out its own hour. Readers save references to matching cache entries before filling gaps, so a long scan cannot evict its next hit. The most recent history stays available to shorter queries.
+Usage records, never prompts or keys. [Privacy](privacy.md#what-it-saves) lists what is stored for people who do not read code.
 
-Diagnostics and pricing share the source inventory. When at least 32 slices are cold and none match, the first reader groups a sequential pass over each table. High cardinality falls back to indexed reads. Subsequent clock changes or corrections use indexed reads for changed slices only.
+| Table | Contents |
+| --- | --- |
+| `usage_events` | One row per priced model call: source, tool, model, UTC time, IDs, project name, tokens, reported and calculated cost |
+| `unpriced_usage_events` | The same for calls without a price or with missing token counts |
+| `provider_cost_buckets` | Billing data from OpenAI and Anthropic organizations |
+| `sessions` | Session ID, tool, model, project name, start and end |
+| `usage_keys` | Known IDs, so a call is not counted twice |
+| `usage_cache_revisions` | A revision per hour, raised when usage in that hour changes |
+| `usage_changes` | Changes still to be sent to a hub |
+| `quotas`, `quota_pace_samples` | Limit readings |
+| `balance_samples` | Prepaid balances |
+| `agent_runs` | Running sessions, with a fixed label or a name the person typed |
+| `ingest_runs` | Result of each read, with secrets removed from errors |
+| `subscriptions`, `subscription_daily_costs` | Plans and their cost per day |
+| `pricing_gaps`, `coverage_gap_events` | What is missing a price or token counts |
 
-The desktop reads project totals and cache usage over separate calendar-day and rolling-day boundaries. Quota windows reuse compact counts at each reset boundary and keep unclassified tokens separate. The seven-day pace uses closed local days with observations. If a required amount is unknown, the dollar average stays unavailable and token counting continues. Opening Spend can reuse the same pace and opening a weekly card can reuse the analytical groups.
+Backups use SQLite's online backup. See [backup and restore](troubleshooting.md#backup-and-restore).
 
-A matching summary can supply up to 256 row IDs for a model in each slice and table. Larger groups use the existing time index. IDs are valid only inside the original time range, scope and revision. A priced row takes precedence over a legacy staged copy with the same raw ID. Inserts, deletions and renames invalidate the other copy’s hour too.
+## Rules a change must keep
 
-## Scheduler & provider boundary
+### Reading
 
-- **Local ingest (a pass every 15 s, `max_instances=1`):** Runs serially across Codex, Claude Code, Traycer, OpenCode, ZCode, Grok Build, Antigravity, Muse Code, Copilot CLI, Qoder and MiniMax Agent. Adapters skip unchanged files cheaply and isolate experimental failures. Each source and extra profile runs on every pass for 10 minutes after a write, then once a minute for a day, then every five minutes. On Windows, two successful checks with no writes let a primary Codex or Claude folder with working change notifications fall back to a one-minute check. A change or loss of monitoring restores the active cadence. The first pass after startup and manual refresh still run every source. Heartbeats and sync continue even when no source is due.
-- **Codex append handling.** For large plain JSONL files, the collector keeps bounded, in-memory reducer state after the database transaction commits. It hashes the saved prefix before decoding the suffix. This still reads earlier bytes so that edits in the middle cannot silently change the total. Corrections to earlier identities, truncation, replacement, unresolved forks, unterminated tails and cache eviction can require full replay. Compressed copies keep the archive reader and share the same event identities. A restart can skip unchanged files through the persisted signature cache.
-- **Admin ingest (every 15 m):** OpenAI and Anthropic org usage/cost APIs (7-day UTC revisit when keys are configured).
-- **Quota lanes (15 s tick, per-lane active/idle cadence):** Codex `15/15s`; OpenCode/Z.AI, OpenCode Go, Muse, Grok `30/300s`; OpenRouter, DeepSeek `60/300s`; Claude Code, Antigravity `90/300s` (with HTTP 429 and exponential failure backoff).
-- **Activity (every 4 s):** In-progress turn detection only.
-- **Provider contract (`spend_app/adapters/`):** Adapters read local files read-only (`mode=ro`), allowlist HTTPS hosts with `trust_env=False`, redact errors before persistence, and report `exact` | `derived` | `partial` | `unavailable` without per-provider branching in core aggregation. See [providers.md](providers.md).
+- Open other tools' databases with `mode=ro` and `PRAGMA query_only=ON`. Never write to their files.
+- Requests with a key go only to addresses in `integration_policy.py`, with `trust_env=False`.
+- Remove secrets from errors before saving them.
+- Report each source as `exact`, `derived`, `partial` or `unavailable`. Do not add provider checks to the totals code.
+- Reading the same file twice must not change a total. Codex files are read from where the last read stopped, but only after checking that the earlier part has not changed. If it has, the whole file is read again.
 
-On Windows, supported transcript folders use [directory change notifications](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-findfirstchangenotificationw) with a [zero-timeout check](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-waitforsingleobject) on each pass. The scheduler needs only a signal that something changed. It does not request the names of changed files. A selected file stays file-scoped. SQLite hints also check the write-ahead log. Up to 64 targets can provide early hints. Periodic collection still handles all eligible sources, including unsupported paths and missed signals. Only a recorded write changes a source's activity tier.
+### Counting activity
 
-Collector results use `usageRowsChanged` for activity. This counts distinct local usage IDs inserted, corrected or deleted within each batch, including unpriced and incomplete readings. A move between tables counts once. Batch counts add across a pass. They measure database changes, not the number of unique calls over time. Local run history stores it in `ingest_runs.usage_rows_changed` so a correction cannot fold into an idle check. Older runs keep a null value and use the legacy insertion count. `repricedEvents` counts historical rows that gained a price during the global sweep. The legacy `eventsWritten` field continues to include those rows. Pricing work cannot wake an unrelated source.
+- `usageRowsChanged` counts local usage rows added, corrected or deleted in a pass. Only this decides whether a source is active.
+- `repricedEvents` counts old rows that got a price. Repricing must not make a source look active.
+- `eventsWritten` is an older field that includes both.
 
-The collector repeats full initialization on the first use of a database in each pass. Further uses verify the file identity, schema and migration markers. The first startup log separates time waiting for the lock, checking integrity and recovery, and preparing the schema. Optional precomputation uses one replaceable scheduler job for up to two recently watched windows of a week or less, after sync and event publication.
+### Database
 
-Windows scheduled-task and watchdog scripts live in `scripts/` ([CONTRIBUTING.md](../CONTRIBUTING.md)); remote tailnet access uses [Tailscale Serve](self-hosting.md#with-tailscale-serve-instead-of-caddy); Cloud mode is in `spend_app/cloud/` ([cloud-deployment.md](cloud-deployment.md)).
+- A migration keeps existing usage. An older app must refuse to write to a newer database.
+- Common source names in `usage_keys` are stored as one-byte codes. The list of codes only grows. Never reuse or reorder one.
+- While a database is being created, its lock file holds a temporary identity. A restart continues only if that identity and the tables match.
+- Before a damaged database is replaced, the app writes a `.restoring` file with the old and new identities. If it is interrupted, it either keeps the finished replacement or puts the original back. If a backup it needs is missing, it stops and leaves everything in place.
+- Reopening a known database never creates an empty one.
+
+### Reports
+
+- Reports are cached per time slice, and each slice depends on the hour revisions, the price list, the computer and the time zone. A correction that moves a call must raise the revision of both hours.
+- Recent usage is cached by hour. Older usage is grouped into six hours, days and then weeks. A range that starts inside a group is split at that hour.
+- A priced row wins over an unpriced copy with the same ID.
+- If one amount is unknown, the average in dollars is unavailable. Token counts continue.
+
+### Sync
+
+- Changes are sent from a journal, so sending them twice is safe.
+- Only the allowed fields leave the computer. Running sessions always carry a fixed label.
+
+For Cloud mode, see [running a multi-user server](cloud-deployment.md). For the Windows start-up scripts, see [Contributing](../CONTRIBUTING.md#development-setup).

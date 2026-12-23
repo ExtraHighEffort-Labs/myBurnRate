@@ -1,0 +1,50 @@
+name: Support another tool
+description: Ask for an AI coding tool or plan that myBurnRate does not read yet.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        myBurnRate reads files that a tool already keeps on your computer. To add a tool, we need to know which files those are.
+
+        This page is public. **Never paste or attach a real session file.** It can contain your prompts and code. Show the structure with made-up values.
+  - type: input
+    id: tool
+    attributes:
+      label: Tool and its website
+      placeholder: Northwind Code, https://example.com
+    validations:
+      required: true
+  - type: textarea
+    id: want
+    attributes:
+      label: What would you like to see?
+      description: For example tokens, cost, or the time left on a plan limit. If it has a plan limit, say how long the window is.
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Which files does the tool write? (optional)
+      description: The folder and file type are enough. Use ~ for your user folder.
+      placeholder: ~/.northwind/sessions/*.jsonl
+  - type: textarea
+    id: sample
+    attributes:
+      label: A made-up sample (optional)
+      description: One or two lines with the same field names and invented values. Remove all text of prompts and answers.
+      render: json
+      placeholder: |
+        {"time": "2026-01-05T10:00:00Z", "model": "northwind-2", "input_tokens": 1200, "output_tokens": 300}
+  - type: input
+    id: docs
+    attributes:
+      label: Links to public documentation (optional)
+      description: The tool's file format, its limits or its prices.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Before you send it
+      options:
+        - label: This issue has no real session data, keys, email addresses or personal paths.
+          required: true
