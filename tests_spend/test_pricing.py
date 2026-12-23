@@ -190,6 +190,11 @@ PRICING_COMPUTE_CASES = [
     ("gpt6_astra_flex", "gpt-6-astra-flex", "2026-09-04T20:42:18.748Z", 100_000, 90_000, 10_000, 0, 10_000, Decimal("0.4075"), None),
     # OpenAI lists no Flex price for GPT-6.3 Astra, so its Standard price: 0.1M * 8 + 10k * 40
     ("gpt63_astra_flex", "gpt-6.3-astra-flex", "2026-12-20T00:00:00Z", 100_000, 0, 0, 0, 10_000, Decimal("1.20"), None),
+    # Cursor's Gemini Flash output went from $3.50 to $3.75: 0.1M * 0.75 + 0.1M * 0.075 + 0.1M output.
+    ("cursor_g38_before", "cursor:gemini-3.8-flash-high", "2026-10-13T23:59:59Z", 200_000, 100_000, 0, 0, 100_000, Decimal("0.4325"), None),
+    ("cursor_g38", "cursor:gemini-3.8-flash", "2026-10-14T00:00:00Z", 200_000, 100_000, 0, 0, 100_000, Decimal("0.4575"), None),
+    ("cursor_g37_before", "cursor:gemini-3.7-flash", "2026-12-21T23:59:59Z", 200_000, 100_000, 0, 0, 100_000, Decimal("0.4325"), None),
+    ("cursor_g37", "cursor:gemini-3.7-flash", "2026-12-22T00:00:00Z", 200_000, 100_000, 0, 0, 100_000, Decimal("0.4575"), None),
     # DeepSeek's peak hours do not apply on China's public holidays: 1M fresh input and 1M output.
     ("ds_flash_national_day", "opencode:deepseek-flash", "2026-10-01T07:00:00Z", 1_000_000, 0, 0, 0, 1_000_000, Decimal("0.75"), None),
     ("ds_flash_after_holiday", "opencode:deepseek-flash", "2026-10-08T07:00:00Z", 1_000_000, 0, 0, 0, 1_000_000, Decimal("1.50"), None),
