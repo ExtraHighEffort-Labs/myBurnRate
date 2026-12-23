@@ -54,8 +54,6 @@ FORBIDDEN_TOKENS = (
     "AiTelemetry",
     "Watch-AiTelemetry",
     "Self-Healing Monitor",
-    "VehicleDesk",
-    "vehicledesk",
     "ai-telemetry",
     "0.0.0.0",
     "C:\\Users\\",

@@ -225,7 +225,7 @@ def test_traycer_covered_sessions_and_dedup_recognize_claude_profile_lanes(tmp_p
                     occurred_at="2026-11-27T12:00:00Z",
                     ingested_at="2026-11-27T12:00:01Z",
                     session_id=sid,
-                    project="VehicleDesk",
+                    project="Northwind",
                     input_tokens=100,
                     cached_input_tokens=50,
                     cache_write_tokens=0,
