@@ -10,10 +10,11 @@ from datetime import datetime
 from spend_app.adapters.common import UsageRow, stable_id
 from spend_app.adapters.event_identity import Observation
 from spend_app.adapters.local_common import count, project_name
+from spend_app.pricing import served_key
 from spend_app.source_health import quarantine
 from spend_app.timeutil import parse_utc
 
-PARSER_VERSION = "codex-rollout-7"
+PARSER_VERSION = "codex-rollout-8"
 # The names OpenAI's own clients write (openai/codex otel/src/metrics/tags.rs and sdk/python client.py
 # at 254fb6369c0ee81c68cdcf0c996116e7156410a4), and T3 Code. A client missing here is not counted at all.
 ORIGINATORS = frozenset({
@@ -21,6 +22,8 @@ ORIGINATORS = frozenset({
     "codex_mcp_server", "codex-app-server", "codex-app-server-sdk", "codex_sdk_ts", "codex_python_sdk", "T3 Code",
 })
 KINDS = frozenset({"cli", "exec", "vscode"})
+# service_tier in a thread's settings (openai/codex protocol/src/config_types.rs), and the speed it buys.
+SPEEDS = {"priority": "fast", "fast": "fast", "ultrafast": "ultrafast", "flex": "flex"}
 
 
 def known_source(payload):
@@ -61,6 +64,15 @@ def model_from(payload):
         if isinstance(value, str) and value.strip():
             return value.strip()
     return None
+
+
+def speed_from(payload):
+    """The speed that these thread settings ask OpenAI for; "" is Standard."""
+    settings = payload.get("thread_settings")
+    if not isinstance(settings, dict) or settings.get("model_provider_id", "openai") != "openai":
+        return ""
+    tier = settings.get("service_tier")
+    return SPEEDS.get(tier, "") if isinstance(tier, str) else ""
 
 
 def usage_vector(raw):
@@ -110,6 +122,10 @@ class RolloutState:
     legacy_model: str | None = None
     legacy_session: str | None = None
     turn: str | None = None
+    # The speed in the thread's settings, and the one the current turn began with. A change
+    # during a turn is for the next one.
+    speed: str = ""
+    turn_speed: str | None = None
     previous: dict | None = None
     accounted: tuple = (0, 0, 0, 0)
     accounted_total: int = 0
@@ -136,6 +152,7 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
     own_turns = set()
     current_model, legacy_model = state.current_model, state.legacy_model
     legacy_session, turn = state.legacy_session, state.turn
+    speed, turn_speed = state.speed, state.turn_speed
     previous = state.previous
     accounted, accounted_total = state.accounted, state.accounted_total
     pending_values, pending_total = state.pending_values, state.pending_total
@@ -190,9 +207,17 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
             if not replaying or (root_ms is not None and turn_ms is not None and turn_ms >= root_ms) or valid_start:
                 own_turns.add(tid)
             continue
+        if kind == "event_msg" and event == "thread_settings_applied":
+            # A fork copies its parent's settings too; each names the thread it belongs to.
+            owner = payload.get("thread_id")
+            if owner == session["id"] or owner is None and not replaying:
+                speed = speed_from(payload)
+            continue
         if kind == "turn_context":
             if payload.get("model"):
                 legacy_model = str(payload["model"])
+            if _turn_id(payload) != turn or turn is None:
+                turn_speed = None
             turn = _turn_id(payload) or turn
             if replaying:
                 own = turn in own_turns
@@ -229,6 +254,8 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
             previous = cumulative or previous
             session["inherited_skipped"] = session.get("inherited_skipped", 0) + 1
             continue
+        if turn_speed is None:
+            turn_speed = speed
         if latest_time and when < latest_time and not _continues(previous, cumulative, last):
             health.note(quarantine("codex_stale_snapshot"))
             if legacy and previous_key:
@@ -332,7 +359,7 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
             values = (values[0], 0, values[2], values[3])
             selected = {**selected, "complete": False}
         unknown = max(0, selected["total"]-values[0]-values[2]-values[3]) if not selected["complete"] else 0
-        row = UsageRow(source="codex_local", tool_key="codex", model_key=model, occurred_at=when, session_id=session["id"], project=session["project"], input_tokens=values[0], cached_input_tokens=values[1], cache_write_tokens=values[2], cache_write_1h_tokens=0, output_tokens=values[3], reasoning_tokens=selected["reasoning"], cost_usd=None, raw_id=key, telemetry_complete=selected["complete"], unclassified_tokens=unknown)
+        row = UsageRow(source="codex_local", tool_key="codex", model_key=served_key(model, turn_speed), occurred_at=when, session_id=session["id"], project=session["project"], input_tokens=values[0], cached_input_tokens=values[1], cache_write_tokens=values[2], cache_write_1h_tokens=0, output_tokens=values[3], reasoning_tokens=selected["reasoning"], cost_usd=None, raw_id=key, telemetry_complete=selected["complete"], unclassified_tokens=unknown)
         components = (("counter_scope", stable_id(session["id"], epoch)), ("counter_start", base["total"]), ("counter_end", cumulative["total"]), ("counter_reset", epoch != "initial")) if form == "cumulative_delta" else ()
         if counter_alias:
             components += (("request_equivalent_counter", counter_alias),)
@@ -382,6 +409,7 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
         state.session = session.copy()
         state.current_model, state.legacy_model = current_model, legacy_model
         state.legacy_session, state.turn = legacy_session, turn
+        state.speed, state.turn_speed = speed, turn_speed
         state.previous = previous
         state.accounted, state.accounted_total = accounted, accounted_total
         state.pending_values, state.pending_total = pending_values, pending_total

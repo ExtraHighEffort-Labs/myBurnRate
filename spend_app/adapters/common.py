@@ -39,6 +39,7 @@ from spend_app.pricing import (
     PricingEngine,
     UncertainAggregatePriceError,
     UnpricedModelError,
+    card_key,
     snapshot_pricing,
 )
 from spend_app.timeutil import iso_utc
@@ -297,7 +298,8 @@ def _promote_scan(connection, pricing: PricingEngine, *, pending_only: bool, def
                 + pending_sql
             ).fetchall()
         ]
-        promotable_models = [m for m in distinct_models if m in indexed_models]
+        cards = {m: card_key(indexed_models, m) for m in distinct_models}
+        promotable_models = [m for m in distinct_models if cards[m] in indexed_models]
         if not promotable_models:
             return 0
         # PricingEngine.resolve() needs a card with effective_from <= occurred_at, so a row dated
@@ -305,7 +307,7 @@ def _promote_scan(connection, pricing: PricingEngine, *, pending_only: bool, def
         # unpriced for exactly that reason, and every collection pass used to re-price them all.
         # They are now skipped before any pricing work; every other row is tried as before.
         for model in promotable_models:
-            starts = [getattr(price, "effective_from", None) for price in indexed_models[model]]
+            starts = [getattr(price, "effective_from", None) for price in indexed_models[cards[model]]]
             if starts and all(isinstance(start, datetime) for start in starts):
                 earliest[model] = min(starts)
         # No SQL narrowing by stored epoch: every complete row of a priced model is tried and the

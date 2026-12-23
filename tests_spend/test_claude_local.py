@@ -738,3 +738,64 @@ def test_diagnostics_shows_standing_quarantine_with_first_seen(tmp_path: Path) -
         }
     ]
     reset_file_cache()
+
+
+@pytest.mark.parametrize(("served", "model", "cost"), [
+    # Opus 5 at Standard: 1,000 * 5 + 100 * 25 per million = 0.0075
+    ({"speed": "standard", "inference_geo": "global"}, "claude-opus-5", 0.0075),
+    ({"speed": "standard", "inference_geo": "not_available"}, "claude-opus-5", 0.0075),
+    ({"speed": "fast", "inference_geo": ""}, "claude-opus-5-fast", 0.015),
+    ({"speed": "standard", "inference_geo": "us"}, "claude-opus-5-us", 0.00825),
+    ({"speed": "fast", "inference_geo": "us"}, "claude-opus-5-fast-us", 0.0165),
+    ({"service_tier": "priority"}, "claude-opus-5", 0.0075),  # no list price is published for it
+])
+def test_the_recorded_speed_and_location_set_the_price(tmp_path, served, model, cost):
+    db = tmp_path / "spend.db"
+    usage = _assistant()["message"]["usage"] | served
+    _ingest_assistants(tmp_path / "session.jsonl", db, PricingEngine.load(ROOT / "pricing"), _assistant(usage=usage))
+    row, = _claude_rows(db)
+    assert (row["model_key"], round(row["computed_cost_usd"], 9), row["is_exact"]) == (model, cost, 1)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_a_first_reading_without_the_speed_does_not_hide_it(tmp_path, reverse):
+    db = tmp_path / "spend.db"
+    usage = _assistant()["message"]["usage"]
+    records = [_assistant(usage=usage | {"speed": "standard"}), _assistant(usage=usage | {"speed": "fast"})]
+    if reverse:
+        records.reverse()
+    _ingest_assistants(tmp_path / "session.jsonl", db, PricingEngine.load(ROOT / "pricing"), *records)
+    row, = _claude_rows(db)
+    assert (row["model_key"], row["computed_cost_usd"]) == ("claude-opus-5-fast", pytest.approx(0.015))
+
+
+def test_usage_read_before_speeds_were_known_is_revalued_once(tmp_path, monkeypatch):
+    from spend_app.adapters import claude_local, claude_records
+
+    db, path, pricing = tmp_path / "spend.db", tmp_path / "session.jsonl", PricingEngine.load(ROOT / "pricing")
+    usage = _assistant()["message"]["usage"] | {"speed": "fast"}
+    with monkeypatch.context() as old:
+        old.setattr(claude_local, "PARSER_VERSION", "claude-message-6")
+        old.setattr(claude_records, "served_key", lambda model, *_: model)
+        _ingest_assistants(path, db, pricing, _assistant(usage=usage))
+    before, = _claude_rows(db)
+    assert before["model_key"] == "claude-opus-5"
+    reset_file_cache()
+    ingest(database_path=db, pricing=pricing, session_glob=str(path))
+    row, = _claude_rows(db)
+    assert (row["raw_id"], row["model_key"], row["computed_cost_usd"]) == (before["raw_id"], "claude-opus-5-fast", pytest.approx(0.015))
+
+
+def test_a_fast_request_waits_for_the_price_of_its_model(tmp_path):
+    from spend_app.adapters.common import promote_priced_unpriced_events
+
+    db = tmp_path / "spend.db"
+    usage = _assistant()["message"]["usage"] | {"speed": "fast"}
+    full = PricingEngine.load(ROOT / "pricing")
+    without = PricingEngine([price for price in full.prices if price.model_key != "claude-opus-5"])
+    result = _ingest_assistants(tmp_path / "session.jsonl", db, without, _assistant(usage=usage))
+    assert result["unpricedModels"] == ["claude-opus-5-fast"] and not _claude_rows(db)
+    with connect(db) as connection:
+        assert promote_priced_unpriced_events(connection, full) == 1
+    row, = _claude_rows(db)
+    assert row["computed_cost_usd"] == pytest.approx(0.015)

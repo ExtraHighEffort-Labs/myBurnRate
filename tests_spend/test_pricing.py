@@ -17,7 +17,7 @@ import pytest
 
 from spend_app import aggregate
 from spend_app.adapters.common import event_is_exact
-from spend_app.pricing import PricingEngine, UnpricedModelError
+from spend_app.pricing import PricingEngine, UnpricedModelError, served_key, split_served
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -167,6 +167,29 @@ PRICING_COMPUTE_CASES = [
     ("copilot_search_a_zero", "copilot:copilot-search-a", "2026-12-13T05:27:37Z", 10_000, 5_000, 0, 0, 1_000, Decimal("0"), None),
     ("isoquant_ds_v41_flash_fast", "opencode:deepseek-v4.1-flash-1017-fast", "2026-12-14T20:07:20Z", 1_000_000, 500_000, 0, 0, 1_000_000, Decimal("0.39"), None),
     ("verified_or_glm", "openrouter:glm-5.3-flash", "2026-11-09T00:00:00Z", 110_000, 100_000, 1_000, 0, 120_000, Decimal("0.0645"), None),
+    # Fast, Ultrafast, Flex and US-only: the provider's multiplier on every token class.
+    # Opus 5.5 at Standard: 0.1M * 4 + 0.9M * 0.20 + 60k * 5 + 40k * 8 + 10k * 20 = 1.40
+    ("opus55_fast", "claude-opus-5-5-fast", "2026-12-20T00:00:00Z", 1_000_000, 900_000, 100_000, 40_000, 10_000, Decimal("2.80"), None),
+    ("opus55_us", "claude-opus-5-5-us", "2026-12-20T00:00:00Z", 1_000_000, 900_000, 100_000, 40_000, 10_000, Decimal("1.540"), None),
+    ("opus55_fast_us", "claude-opus-5-5-fast-us", "2026-12-20T00:00:00Z", 1_000_000, 900_000, 100_000, 40_000, 10_000, Decimal("3.080"), None),
+    ("opus5_1m_fast", "claude-opus-5[1m]-fast", "2026-08-30T12:00:00Z", 100_000, 0, 0, 0, 10_000, Decimal("1.50"), None),
+    # Opus 4.6 at Standard: 0.1M * 5 + 10k * 25 = 0.75. Fast was half price until midnight in San Francisco.
+    ("opus46_fast_launch", "claude-opus-4-6-fast", "2026-02-17T07:59:59Z", 100_000, 0, 0, 0, 10_000, Decimal("2.25"), None),
+    ("opus46_fast", "claude-opus-4-6-fast", "2026-02-17T08:00:00Z", 100_000, 0, 0, 0, 10_000, Decimal("4.50"), None),
+    ("gpt62_sol_fast_long", "gpt-6.2-sol-fast", "2026-11-17T00:00:00Z", 300_000, 200_000, 0, 0, 10_000, Decimal("1.18"), None),
+    # GPT-5.5 at Standard: 0.1M * 5 + 10k * 30 = 0.80. No Fast price above 272K: 0.3M * 10 + 10k * 45 = 3.45.
+    ("gpt55_fast", "gpt-5.5-fast", "2026-12-20T00:00:00Z", 100_000, 0, 0, 0, 10_000, Decimal("2.000"), None),
+    ("gpt55_fast_long", "gpt-5.5-fast", "2026-12-20T00:00:00Z", 300_000, 0, 0, 0, 10_000, Decimal("3.45"), None),
+    # GPT-5.6 Terra, 0.3M input: Standard above 272K until August 5, then Fast at twice that.
+    ("gpt56_terra_fast_long_before", "gpt-5.6-terra-fast", "2026-08-04T23:59:59Z", 300_000, 0, 0, 0, 0, Decimal("1.2"), None),
+    ("gpt56_terra_fast_long", "gpt-5.6-terra-fast", "2026-08-05T00:00:00Z", 300_000, 0, 0, 0, 0, Decimal("2.4"), None),
+    # Sol at Standard: 0.1M * 2 + 10k * 10 = 0.30
+    ("gpt61_sol_ultrafast", "gpt-6.1-sol-ultrafast", "2026-12-20T00:00:00Z", 100_000, 0, 0, 0, 10_000, Decimal("1.80"), None),
+    ("gpt62_sol_ultrafast_promo", "gpt-6.2-sol-ultrafast", "2027-03-01T07:59:59Z", 100_000, 0, 0, 0, 10_000, Decimal("0.90"), None),
+    ("gpt62_sol_ultrafast_march", "gpt-6.2-sol-ultrafast", "2027-03-01T08:00:00Z", 100_000, 0, 0, 0, 10_000, Decimal("1.80"), None),
+    ("gpt6_astra_flex", "gpt-6-astra-flex", "2026-09-04T20:42:18.748Z", 100_000, 90_000, 10_000, 0, 10_000, Decimal("0.4075"), None),
+    # OpenAI lists no Flex price for GPT-6.3 Astra, so its Standard price: 0.1M * 8 + 10k * 40
+    ("gpt63_astra_flex", "gpt-6.3-astra-flex", "2026-12-20T00:00:00Z", 100_000, 0, 0, 0, 10_000, Decimal("1.20"), None),
 ]
 
 
@@ -353,6 +376,9 @@ def test_pricing_unpriced_models_and_expired_promos_fail_loudly(pricing_engine: 
         ("opencode:union-alpha", "2026-11-09T00:00:00Z"),
         ("opencode:stealth/union-alpha", "2026-11-09T00:00:00Z"),
         ("opencode:glm-5.3-highspeed", "2026-09-01T23:59:59Z"),
+        ("gpt-7-fast", "2026-12-20T00:00:00Z"),
+        ("gpt-6.2-sol-fast", "2026-11-16T23:59:00Z"),
+        ("openrouter:qwen/qwen3-coder-fast", "2026-12-20T00:00:00Z"),  # only Claude Code and Codex name a speed
     ]
     for model_key, at_iso in unpriced_cases:
         with pytest.raises(UnpricedModelError):
@@ -366,6 +392,30 @@ def test_pricing_unpriced_models_and_expired_promos_fail_loudly(pricing_engine: 
             cache_write_tokens=0,
             output_tokens=1,
         )
+
+
+def test_only_a_recorded_and_published_speed_is_exact(pricing_engine: PricingEngine) -> None:
+    when = _ts("2026-12-20T00:00:00Z")
+    for model, exact in (
+        ("claude-opus-5-5-fast", True), ("claude-sonnet-5-5-us", True),
+        ("claude-haiku-4-5-us", False),  # US-only has a price from Claude 4.6 on
+        ("gpt-6.2-sol-fast", False),  # Codex records the speed it asked for
+        ("gpt-6.3-astra-flex", False),
+    ):
+        price = pricing_engine.resolve(model, when)
+        assert (price.model_key, price.is_exact) == (model, exact), model
+    assert pricing_engine.resolve("claude-haiku-4-5-us", when).input_per_mtok == pricing_engine.resolve("claude-haiku-4-5", when).input_per_mtok
+    assert pricing_engine.resolve("gpt-6.2-sol-fast", when) is pricing_engine.resolve("gpt-6.2-sol-fast", when)
+
+
+def test_a_served_key_is_built_and_split_once() -> None:
+    assert served_key("gpt-6.2-sol", "fast") == "gpt-6.2-sol-fast"
+    assert served_key("claude-opus-5-5", "fast", "us") == "claude-opus-5-5-fast-us"
+    assert served_key("gpt-6.2-sol", "") == served_key("gpt-6.2-sol", None) == "gpt-6.2-sol"
+    assert served_key("gpt-6.2-sol-fast", "fast") == "gpt-6.2-sol-fast"
+    assert served_key("codex-auto-review", "fast") == "codex-auto-review"
+    assert split_served("claude-opus-5-5-fast-us") == ("claude-opus-5-5", ("fast", "us"))
+    assert split_served("cursor:grok-4.6-fast") == ("cursor:grok-4.6-fast", ())
 
 
 def test_muse_launch_period_pricing(pricing_engine: PricingEngine) -> None:
@@ -852,6 +902,8 @@ PRICING_VALIDATION_CASES = [
         {"deepseek.yaml": _peak_doc({"peak_hours_utc": [[1, 4]], "peak_weekdays": ["someday"], "peak_multiplier": 2})},
         "weekday names",
     ),
+    ("fast_zero", {"openai.yaml": _MINIMAL_ROW + "    fast_multiplier: 0\n"}, "must be positive"),
+    ("fast_long_context_alone", {"openai.yaml": _MINIMAL_ROW + "    fast_long_context: false\n"}, "needs fast_multiplier"),
     ("peak_multiplier_without_hours", {"deepseek.yaml": _peak_doc({"peak_multiplier": 2})}, "need peak_hours_utc"),
     ("nonfinite_nan", {"openai.yaml": _MINIMAL_ROW.replace("input_per_mtok: 1", "input_per_mtok: 'NaN'")}, "input_per_mtok"),
     ("nonfinite_snan", {"openai.yaml": _MINIMAL_ROW.replace("input_per_mtok: 1", "input_per_mtok: 'sNaN'")}, "input_per_mtok"),

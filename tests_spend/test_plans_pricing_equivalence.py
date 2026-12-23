@@ -112,6 +112,7 @@ from spend_app.pricing import (
     _parse_decimal,
     _parse_optional_time,
     _parse_peak,
+    _parse_served,
     _parse_time,
     _require_source_url,
     _with_context_tiers,
@@ -1150,6 +1151,7 @@ class BaselinePricingEngine:
                         ),
                         owner_asserted=owner_asserted,
                         **_parse_peak(row, label=label, path=path),
+                        **_parse_served(row, label=label, path=path),
                     ), row, label=label, path=path)
                 )
         return cls(prices)

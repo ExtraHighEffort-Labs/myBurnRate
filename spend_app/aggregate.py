@@ -42,6 +42,7 @@ from spend_app.pricing import (
     UnpricedModelError,
     pricing_digest,
     snapshot_pricing as _snapshot_pricing,
+    split_served,
 )
 from spend_app.capacity_forecast import (
     BALANCE_PROVIDERS,
@@ -609,6 +610,7 @@ MODEL_NAMES = {
     "isoquant:deepseek-v4.1-flash-1017-fast": "Isoquant DeepSeek V4.1 Flash Fast",
     "opencode:deepseek-v4.1-flash-1017-fast": "Isoquant DeepSeek V4.1 Flash Fast",
 }
+_SERVED_NAMES = {"fast": "Fast", "ultrafast": "Ultrafast", "flex": "Flex", "us": "US only"}
 MODEL_REPORTING_ALIASES = {
     # Flash vs Flash High is a thinking/effort label on the same model.
     # Combine them for reporting while the raw events keep their original key.
@@ -658,6 +660,9 @@ MIX_KEYS = (
 def display_model(model_key: str) -> str:
     if model_key in MODEL_NAMES:
         return MODEL_NAMES[model_key]
+    base, served = split_served(model_key)
+    if served:
+        return " ".join([display_model(base), *(_SERVED_NAMES[how] for how in served)])
     if model_key.startswith("cursor:"):
         return "Cursor " + model_key.split(":", 1)[1].replace("-", " ").title()
     if model_key.startswith("opencode:"):
@@ -1214,7 +1219,8 @@ def _coverage_inventory(connection, observations=None) -> list[dict]:
     ]
     observed: dict[tuple[str, str], dict] = {}
     for row in observed_rows:
-        model_key = reporting_model_key(row["model_key"])
+        # A request at another speed or location is still a request to the same model.
+        model_key = split_served(reporting_model_key(row["model_key"]))[0]
         identity = (row["tool_key"], model_key)
         current = observed.get(identity)
         if current is None:

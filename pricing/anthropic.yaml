@@ -3,6 +3,13 @@
 # 1.6x the 5m write rate).
 # effective_from for claude-sonnet-4-6 / claude-haiku-4-5 is the telemetry
 # assertion floor (2026-01-01), not a documented launch date.
+#
+# fast_multiplier: Fast mode against the Standard price, on every token class, whatever the prompt
+# length. https://platform.claude.com/docs/en/about-claude/pricing#fast-mode-pricing (2026-12-23).
+# Opus 4.8 at $10/$50, 4.7 and 4.6 at $30/$150:
+# https://web.archive.org/web/20260612212917/https://platform.claude.com/docs/en/build-with-claude/fast-mode
+# us_multiplier: inference_geo "us" on Claude 4.6 and later, on every token class.
+# https://platform.claude.com/docs/en/about-claude/pricing#data-residency-pricing (2026-12-23)
 provider: anthropic
 exactness: exact
 prices:
@@ -15,6 +22,8 @@ prices:
     cache_write_per_mtok: 5.00
     cache_write_1h_per_mtok: 8.00
     output_per_mtok: 20.00
+    fast_multiplier: 2
+    us_multiplier: 1.1
     effective_from: 2026-12-21T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-sonnet-5-6
@@ -24,18 +33,20 @@ prices:
     cache_write_per_mtok: 2.50
     cache_write_1h_per_mtok: 4.00
     output_per_mtok: 10.00
+    us_multiplier: 1.1
     effective_from: 2026-12-21T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-fable-5-2
     aliases: [opencode:claude-fable-5-2, opencode:anthropic/claude-fable-5.2, opencode:anthropic/claude-fable-5-2, antigravity:claude-fable-5-2, antigravity:claude-fable-5-2-low, antigravity:claude-fable-5-2-medium, antigravity:claude-fable-5-2-high]
     # Released 2026-11-09. Standard API pricing, including the full 1M
-    # context window. Effort changes token consumption, not these rates;
-    # Fast mode is a separate tier and is not inferred from missing metadata.
+    # context window. Effort changes token consumption, not these rates.
     input_per_mtok: 8.00
     cached_input_per_mtok: 0.20
     cache_write_per_mtok: 10.00
     cache_write_1h_per_mtok: 16.00
     output_per_mtok: 40.00
+    fast_multiplier: 2
+    us_multiplier: 1.1
     effective_from: 2026-11-09T00:00:00Z
     source_url: https://platform.claude.com/docs/en/models/fable-5-2/overview
   - model_key: claude-mythos-5-2
@@ -47,6 +58,8 @@ prices:
     cache_write_per_mtok: 10.00
     cache_write_1h_per_mtok: 16.00
     output_per_mtok: 40.00
+    fast_multiplier: 2
+    us_multiplier: 1.1
     effective_from: 2026-11-09T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   # Claude Fable 5.1 succeeds Claude Fable 5 in the same tier at the same
@@ -61,6 +74,7 @@ prices:
     cache_write_per_mtok: 12.50
     cache_write_1h_per_mtok: 20.00
     output_per_mtok: 50.00
+    us_multiplier: 1.1
     effective_from: 2026-09-01T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-mythos-5-1
@@ -70,6 +84,7 @@ prices:
     cache_write_per_mtok: 12.50
     cache_write_1h_per_mtok: 20.00
     output_per_mtok: 50.00
+    us_multiplier: 1.1
     effective_from: 2026-09-01T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-fable-5
@@ -79,6 +94,7 @@ prices:
     cache_write_per_mtok: 12.50
     cache_write_1h_per_mtok: 20.00
     output_per_mtok: 50.00
+    us_multiplier: 1.1
     effective_from: 2026-06-09T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-mythos-5
@@ -88,6 +104,7 @@ prices:
     cache_write_per_mtok: 12.50
     cache_write_1h_per_mtok: 20.00
     output_per_mtok: 50.00
+    us_multiplier: 1.1
     effective_from: 2026-06-09T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-opus-4-8
@@ -97,6 +114,8 @@ prices:
     cache_write_per_mtok: 6.25
     cache_write_1h_per_mtok: 10.00
     output_per_mtok: 25.00
+    fast_multiplier: 2
+    us_multiplier: 1.1
     effective_from: 2026-05-28T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-opus-4-7
@@ -106,6 +125,8 @@ prices:
     cache_write_per_mtok: 6.25
     cache_write_1h_per_mtok: 10.00
     output_per_mtok: 25.00
+    fast_multiplier: 6
+    us_multiplier: 1.1
     effective_from: 2026-01-01T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-opus-4-6
@@ -115,7 +136,23 @@ prices:
     cache_write_per_mtok: 6.25
     cache_write_1h_per_mtok: 10.00
     output_per_mtok: 25.00
+    fast_multiplier: 3
+    us_multiplier: 1.1
     effective_from: 2026-01-01T00:00:00Z
+    effective_to: 2026-02-17T08:00:00Z
+    source_url: https://platform.claude.com/docs/en/about-claude/pricing
+  - model_key: claude-opus-4-6
+    aliases: [opencode:anthropic/claude-opus-4.6, antigravity:claude-4.6, antigravity:claude-opus-4-6, opencode:claude-opus-4-6]
+    # Fast mode launched on February 7 at half price, until 11:59 pm PT on February 16:
+    # https://web.archive.org/web/20260207192621/https://code.claude.com/docs/en/fast-mode
+    input_per_mtok: 5.00
+    cached_input_per_mtok: 0.50
+    cache_write_per_mtok: 6.25
+    cache_write_1h_per_mtok: 10.00
+    output_per_mtok: 25.00
+    fast_multiplier: 6
+    us_multiplier: 1.1
+    effective_from: 2026-02-17T08:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-opus-4-5
     aliases: [claude-opus-4-5-20251101, opencode:anthropic/claude-opus-4.5, opencode:claude-opus-4-5]
@@ -151,6 +188,8 @@ prices:
     cache_write_per_mtok: 6.25
     cache_write_1h_per_mtok: 10.00
     output_per_mtok: 25.00
+    fast_multiplier: 2
+    us_multiplier: 1.1
     effective_from: 2026-07-24T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-opus-5-5
@@ -165,6 +204,8 @@ prices:
     cache_write_per_mtok: 5.00
     cache_write_1h_per_mtok: 8.00
     output_per_mtok: 20.00
+    fast_multiplier: 2
+    us_multiplier: 1.1
     effective_from: 2026-09-22T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-sonnet-5
@@ -178,6 +219,7 @@ prices:
     cache_write_per_mtok: 2.50
     cache_write_1h_per_mtok: 4.00
     output_per_mtok: 10.00
+    us_multiplier: 1.1
     effective_from: 2026-06-30T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-sonnet-5-5
@@ -188,6 +230,7 @@ prices:
     cache_write_per_mtok: 2.50
     cache_write_1h_per_mtok: 4.00
     output_per_mtok: 10.00
+    us_multiplier: 1.1
     effective_from: 2026-09-28T00:00:00Z
     effective_to: 2026-10-07T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
@@ -200,6 +243,7 @@ prices:
     cache_write_per_mtok: 2.50
     cache_write_1h_per_mtok: 4.00
     output_per_mtok: 10.00
+    us_multiplier: 1.1
     effective_from: 2026-10-07T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-sonnet-4-6
@@ -209,6 +253,7 @@ prices:
     cache_write_per_mtok: 3.75
     cache_write_1h_per_mtok: 6.00
     output_per_mtok: 15.00
+    us_multiplier: 1.1
     effective_from: 2026-01-01T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-sonnet-4-5
@@ -244,6 +289,7 @@ prices:
     long_input_multiplier: 5
     long_output_multiplier: 5
     long_context_includes_cache_writes: true
+    us_multiplier: 1.1
     effective_from: 2026-10-07T00:00:00Z
     source_url: https://platform.claude.com/docs/en/about-claude/pricing
   - model_key: claude-haiku-4-5

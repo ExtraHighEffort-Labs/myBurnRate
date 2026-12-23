@@ -197,3 +197,61 @@ def test_prompt_text_is_not_persisted(tmp_path: Path) -> None:
     assert "SECRET_PROMPT_DO_NOT_STORE" in session_file.read_text(encoding="utf-8")
     assert "SECRET_PROMPT_DO_NOT_STORE" not in _stored_text(database)
     assert "C:\\Dev\\ExampleProject" not in _stored_text(database)
+
+
+def _rollout(path: Path, *records, session: str = "s1", append: bool = False, **meta) -> None:
+    """A made-up rollout: ("turn", id), ("tier", service_tier[, thread id]) and ("tokens",) records."""
+    rows = [] if append else [("session_meta", {"id": session, "cwd": r"C:\Dev\Example", "originator": "codex_cli_rs", "source": "cli", **meta})]
+    for kind, *values in records:
+        if kind == "turn":
+            rows.append(("turn_context", {"model": "gpt-6.2-sol", "turn_id": values[0]}))
+        elif kind == "tier":
+            settings = {"model": "gpt-6.2-sol", "model_provider_id": "openai", "service_tier": values[0]}
+            rows.append(("event_msg", {"type": "thread_settings_applied", "thread_settings": settings,
+                                       **({"thread_id": values[1]} if len(values) > 1 else {})}))
+        else:
+            rows.append(("event_msg", {"type": "token_count", "info": {"last_token_usage": {
+                "input_tokens": 100_000, "cached_input_tokens": 0, "output_tokens": 10_000, "total_tokens": 110_000}}}))
+    done = len(path.read_text(encoding="utf-8").splitlines()) if append else 0
+    lines = [json.dumps({"timestamp": f"2026-12-20T10:{(done + index) // 60:02d}:{(done + index) % 60:02d}Z", "type": kind, "payload": payload})
+             for index, (kind, payload) in enumerate(rows)]
+    with path.open("a" if append else "w", encoding="utf-8", newline="\n") as handle:
+        handle.write("\n".join(lines) + "\n")
+
+
+def _speeds(path: Path) -> list[str]:
+    return [event.model_key.removeprefix("gpt-6.2-sol") for event in parse_file(path)[1]]
+
+
+def test_the_speed_a_turn_begins_with_is_kept(tmp_path: Path) -> None:
+    path = tmp_path / "rollout.jsonl"
+    # Codex writes the settings after the first turn's context, and a change made while a turn runs is for the next one.
+    _rollout(path, ("turn", "t1"), ("tier", "priority", "s1"), ("tokens",), ("tier", "default", "s1"), ("tokens",),
+             ("turn", "t2"), ("tokens",), ("tier", "ultrafast", "s1"), ("turn", "t3"), ("tokens",),
+             ("tier", "flex", "s1"), ("turn", "t4"), ("tokens",), ("tier", None, "s1"), ("turn", "t5"), ("tokens",))
+    assert _speeds(path) == ["-fast", "-fast", "", "-ultrafast", "-flex", ""]
+
+
+def test_only_a_threads_own_openai_settings_count(tmp_path: Path) -> None:
+    path = tmp_path / "rollout.jsonl"
+    _rollout(path, ("tier", "priority", "parent"), ("turn", "t1"), ("tokens",))
+    assert _speeds(path) == [""]
+    _rollout(path, ("tier", "priority"), ("turn", "t1"), ("tokens",))  # written before Codex named the thread
+    assert _speeds(path) == ["-fast"]
+    _rollout(path, ("tier", "something-new", "s1"), ("turn", "t1"), ("tokens",))
+    assert _speeds(path) == [""]
+    path.write_text(path.read_text(encoding="utf-8").replace("something-new", "priority").replace('"openai"', '"my-gateway"'), encoding="utf-8")
+    assert _speeds(path) == [""]
+
+
+def test_a_fast_turn_costs_twice_the_standard_price_across_an_append(tmp_path: Path) -> None:
+    path, database, pricing = tmp_path / "rollout.jsonl", tmp_path / "spend.db", PricingEngine.load(ROOT / "pricing")
+    _rollout(path, ("tier", "default", "s1"), ("turn", "t1"), ("tokens",), ("tier", "priority", "s1"), ("turn", "t2"), ("tokens",))
+    ingest(database_path=database, pricing=pricing, session_glob=str(path))
+    _rollout(path, ("tokens",), append=True)
+    ingest(database_path=database, pricing=pricing, session_glob=str(path))
+    with connect(database) as connection:
+        rows = [tuple(row) for row in connection.execute(
+            "SELECT model_key, round(computed_cost_usd, 9), is_exact FROM usage_events ORDER BY occurred_at")]
+    # 100,000 * 2 + 10,000 * 10 per million = 0.30
+    assert rows == [("gpt-6.2-sol", 0.3, 1), ("gpt-6.2-sol-fast", 0.6, 0), ("gpt-6.2-sol-fast", 0.6, 0)]

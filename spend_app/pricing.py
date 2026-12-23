@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from collections.abc import Container, Iterable
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 import hashlib
 from pathlib import Path
+import re
 
 import yaml
 
@@ -34,6 +35,37 @@ _OFFICIAL_SOURCE_PREFIXES = (
     "https://isoquant.ai/",
 )
 _WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+# How a request was served, as Claude Code and Codex record it. It ends the row's model key
+# (gpt-6.2-sol-fast, claude-opus-5-5-fast-us). The card of the plain model prices it, with the
+# multiplier that the provider publishes on its Standard price.
+SERVED_AS = {
+    "fast": "fast_multiplier",
+    "ultrafast": "ultrafast_multiplier",
+    "flex": "flex_multiplier",
+    "us": "us_multiplier",
+}
+_SERVED_KEY = re.compile(r"((?:claude|gpt)-.+?)(?:-(fast|ultrafast|flex))?(?:-(us))?")
+
+
+def served_key(model_key: str, *served: str | None) -> str:
+    """The key for a request to this model that was not served at the Standard price."""
+    if not model_key.startswith(("claude-", "gpt-")):
+        return model_key
+    return "-".join([split_served(model_key)[0], *(how for how in served if how)])
+
+
+def split_served(model_key: str) -> tuple[str, tuple[str, ...]]:
+    """(the plain model's key, how the request was served)."""
+    match = _SERVED_KEY.fullmatch(model_key)
+    if match is None:
+        return model_key, ()
+    return match[1], tuple(how for how in match.groups()[1:] if how)
+
+
+def card_key(index: Container[str], model_key: str) -> str:
+    """The key in ``index`` whose card prices ``model_key``; the key itself when there is none."""
+    base = model_key if model_key in index else split_served(model_key)[0]
+    return base if base in index else model_key
 
 
 class UnpricedModelError(LookupError):
@@ -76,6 +108,13 @@ class Price:
     peak_hours_utc: tuple[tuple[int, int], ...] = ()
     peak_weekdays: frozenset[int] = frozenset()
     peak_multiplier: Decimal = Decimal(1)
+    # The provider's multipliers on the Standard price (see SERVED_AS). None: none is published.
+    fast_multiplier: Decimal | None = None
+    ultrafast_multiplier: Decimal | None = None
+    flex_multiplier: Decimal | None = None
+    us_multiplier: Decimal | None = None
+    # False: Fast has no price above long_context_threshold; Standard applies there.
+    fast_long_context: bool = True
     # Several prompt-length tiers, or one whose token classes move by different
     # ratios: (first prompt length, this card at that tier's own rates), shortest
     # first. The longest tier a request reaches prices the whole request. Prompt
@@ -116,6 +155,54 @@ def _parse_peak(row: dict, *, label: str, path: Path) -> dict:
     if multiplier <= 0:
         raise ValueError(f"{path}: {label} peak_multiplier must be positive")
     return {"peak_hours_utc": tuple(ranges), "peak_weekdays": weekdays, "peak_multiplier": multiplier}
+
+
+def _parse_served(row: dict, *, label: str, path: Path) -> dict:
+    found: dict = {}
+    for name in SERVED_AS.values():
+        if row.get(name) is None:
+            continue
+        found[name] = _parse_decimal(row[name], field=name, label=label, path=path)
+        if not found[name]:
+            raise ValueError(f"{path}: {label} {name} must be positive")
+    if row.get("fast_long_context") is not None:
+        if type(row["fast_long_context"]) is not bool or "fast_multiplier" not in found:
+            raise ValueError(f"{path}: {label} fast_long_context must be true or false and needs fast_multiplier")
+        found["fast_long_context"] = row["fast_long_context"]
+    return found
+
+
+_RATES = ("input_per_mtok", "cached_input_per_mtok", "cache_write_per_mtok", "cache_write_1h_per_mtok", "output_per_mtok")
+
+
+def _as_served(price: Price, model_key: str, served: tuple[str, ...]) -> Price:
+    """The plain model's card at the price of a request served this way."""
+    factor = long_factor = Decimal(1)
+    published = True
+    for how in served:
+        multiplier = getattr(price, SERVED_AS[how])
+        if multiplier is None:
+            published = False  # Standard is the only price there is
+            continue
+        factor *= multiplier
+        if how != "fast" or price.fast_long_context:
+            long_factor *= multiplier
+
+    def at(card: Price, by: Decimal) -> dict:
+        return {name: rate * by for name in _RATES if (rate := getattr(card, name)) is not None}
+
+    return replace(
+        price,
+        model_key=model_key,
+        aliases=(),
+        # Claude Code records the speed a request got. Codex records the speed a turn asked for,
+        # and OpenAI can serve and bill some of those at Standard.
+        is_exact=price.is_exact and published and price.provider == "anthropic",
+        long_input_multiplier=price.long_input_multiplier * long_factor / factor,
+        long_output_multiplier=price.long_output_multiplier * long_factor / factor,
+        context_tiers=tuple((minimum, replace(tier, **at(tier, long_factor))) for minimum, tier in price.context_tiers),
+        **at(price, factor),
+    )
 
 
 _TIER_RATES = ("input_per_mtok", "cached_input_per_mtok", "cache_write_per_mtok", "output_per_mtok")
@@ -235,6 +322,7 @@ class _PricingSnapshot:
     prices: tuple[Price, ...]
     index: dict[str, tuple[Price, ...]]
     single_open: dict[str, Price]
+    served: dict[tuple[str, datetime], Price] = field(default_factory=dict)
 
 
 class PricingEngine:
@@ -398,6 +486,7 @@ class PricingEngine:
                     ),
                     owner_asserted=owner_asserted,
                     **_parse_peak(row, label=label, path=path),
+                    **_parse_served(row, label=label, path=path),
                 )
                 prices.append(_with_context_tiers(price, row, label=label, path=path))
         return cls(prices)
@@ -412,6 +501,13 @@ class PricingEngine:
             raise UnpricedModelError(f"No effective price for {model_key!r} at {when.isoformat()}")
         entries = snap.index.get(model_key)
         if not entries:
+            base, served = split_served(model_key)
+            if served and base in snap.index:
+                card = self.resolve(base, when)
+                key = model_key, card.effective_from
+                if key not in snap.served:
+                    snap.served[key] = _as_served(card, model_key, served)
+                return snap.served[key]
             raise UnpricedModelError(f"No effective price for {model_key!r} at {when.isoformat()}")
         best: Price | None = None
         for price in entries:
