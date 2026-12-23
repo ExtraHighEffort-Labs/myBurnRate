@@ -151,11 +151,14 @@ def test_a_thread_is_compacted_at_the_speed_of_its_turn():
     assert [o.row.model_key for o in observations] == ["gpt-6-astra"] * 3
 
 
-@pytest.mark.parametrize(("before", "after", "names"), [
-    ("priority", "default", ["gpt-6-astra-fast", "gpt-6-astra"]),
-    ("default", "priority", ["gpt-6-astra", "gpt-6-astra-fast"]),
+@pytest.mark.parametrize("cut", range(1, 12))
+@pytest.mark.parametrize(("before", "after", "during", "names"), [
+    ("priority", "default", None, ["gpt-6-astra-fast", "gpt-6-astra"]),
+    ("default", "priority", None, ["gpt-6-astra", "gpt-6-astra-fast"]),
+    # Changed again while the thread is being shortened: that is for the turn after this one.
+    ("default", "priority", "default", ["gpt-6-astra", "gpt-6-astra-fast"]),
 ])
-def test_a_turn_that_begins_by_compacting_uses_its_own_speed(before, after, names):
+def test_a_turn_that_begins_by_compacting_uses_its_own_speed(before, after, during, names, cut):
     def tier(name):
         return {"type": "event_msg", "timestamp": "2026-11-09T00:00:00Z", "payload": {
             "type": "thread_settings_applied", "thread_id": "synthetic-session", "thread_settings": {"service_tier": name}}}
@@ -163,13 +166,23 @@ def test_a_turn_that_begins_by_compacting_uses_its_own_speed(before, after, name
     def turn(tid):
         return {"type": "turn_context", "payload": {"model": "gpt-6-astra", "turn_id": tid}}
 
+    def started(tid):
+        return {"type": "event_msg", "payload": {"type": "task_started", "turn_id": tid}}
+
     shorten = reply(2, 90, "r2")
     shorten["payload"]["turn_id"] = "turn-2"
-    observations, _ = reduce([
-        tier(before), turn("turn-1"), reply(1, 100, "r1"), event(1, cumulative=100, last=100),
-        tier(after), shorten, COMPACTED, turn("turn-2"), event(3, cumulative=100, last=5),
-    ])
-    assert [(o.row.input_tokens, o.row.model_key) for o in observations] == [(100, names[0]), (90, names[1])]
+    records = [
+        {"type": "session_meta", "timestamp": "2026-11-09T00:00:00Z", "payload": {"id": "synthetic-session", "originator": "codex_cli_rs"}},
+        tier(before), started("turn-1"), turn("turn-1"), reply(1, 100, "r1"), event(1, cumulative=100, last=100),
+        tier(after), started("turn-2"), *([tier(during)] if during else []), shorten, COMPACTED, turn("turn-2"),
+        event(3, cumulative=100, last=5), reply(4, 20, "r3"), event(4, cumulative=120, last=20),
+    ]
+    state, seen = RolloutState(), {}
+    for part in (records[:cut], records[cut:]):
+        state = replace(state)
+        for item in reduce_records(part, SourceHealth(), "fallback", checkpoint=state)[1]:
+            seen[item.row.raw_id] = (item.row.input_tokens, item.row.model_key)
+    assert sorted(seen.values(), reverse=True) == [(100, names[0]), (90, names[1]), (20, names[1])]
 
 
 @pytest.mark.parametrize("cut", range(1, 7))

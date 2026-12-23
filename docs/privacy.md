@@ -186,7 +186,7 @@ Wiping myBurnRate does not touch the history kept by Codex, Claude Code or your 
 2. Uninstall from Windows Settings and tick **Also delete my myBurnRate data**. This removes the data folder and the keys you saved in the app. Without the tick, both stay.
 3. If `%LOCALAPPDATA%\BURNRATE` is still there, it holds files the app did not make or could not remove. Look inside, then delete it.
 
-The uninstaller of version 0.6.42 and older leaves saved keys behind. Open Credential Manager in Windows, choose **Windows Credentials** and remove the entries whose name contains `BURNRATE/connections`.
+The uninstaller of version 0.6.42 and older leaves saved keys behind. A newer one says so if it could not remove them. Open Credential Manager in Windows, choose **Windows Credentials** and remove the entries whose name contains `BURNRATE/connections`.
 
 ### Python package
 

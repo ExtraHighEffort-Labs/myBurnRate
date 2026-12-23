@@ -242,7 +242,8 @@ def test_d02_nsis_and_powershell_uninstallers_purge_auth_temp_and_credentials():
     runtime = uninstall.index('Rename "$INSTDIR\\_internal"')
     assert uninstall.index("Sleep 500", runtime) < uninstall.index('Delete "$INSTDIR\\${EXE_NAME}"')
     assert uninstall.index("Abort", runtime) < uninstall.index('DeleteRegKey HKCU "${UNINSTALL_KEY}"')
-    # Credential wipe runs BEFORE BURNRATE.exe is deleted
+    # Credential wipe runs BEFORE BURNRATE.exe is deleted, and keys it could not remove are not left without a word
+    assert uninstall.index('wipe --credentials --yes') < uninstall.index('Your saved keys may still be on this computer.') < uninstall.index('spend.db"')
     assert uninstall.index('wipe --credentials --yes') < uninstall.index('Delete "$INSTDIR\\${EXE_NAME}"')
 
     ps = (ROOT / "scripts" / "BurnrateRuntime.ps1").read_text(encoding="utf-8")

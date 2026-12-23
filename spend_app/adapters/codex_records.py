@@ -129,6 +129,7 @@ class RolloutState:
     # current turn began with. Codex keeps a turn at its speed; a change during it is for the next one.
     speed: str | None = None
     turn_speed: str | None = ""
+    began: tuple = (None, None)  # the last turn that started, and the speed set at that moment
     previous: dict | None = None
     accounted: tuple = (0, 0, 0, 0)
     accounted_total: int = 0
@@ -160,7 +161,7 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
     own_turns = set()
     current_model, legacy_model = state.current_model, state.legacy_model
     legacy_session, turn = state.legacy_session, state.turn
-    speed, turn_speed = state.speed, state.turn_speed
+    speed, turn_speed, began = state.speed, state.turn_speed, state.began
     previous = state.previous
     accounted, accounted_total = state.accounted, state.accounted_total
     pending_values, pending_total = state.pending_values, state.pending_total
@@ -193,7 +194,7 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
 
     def at_turn_speed(name, tid=None):
         # A turn that begins by shortening the thread writes that request before its own context.
-        how = turn_speed if tid is None or tid == turn else speed or ""
+        how = began[1] or "" if tid and tid != turn and tid == began[0] else turn_speed
         return served_key(name, "" if name in NEVER_FAST and how != "flex" else how) if name else "unknown"
 
     for outer in records:
@@ -235,6 +236,7 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
             valid_start = isinstance(start, (int, float)) and session["started_at"] and start >= session["started_at"].timestamp()
             if not replaying or (root_ms is not None and turn_ms is not None and turn_ms >= root_ms) or valid_start:
                 own_turns.add(tid)
+            began = (tid, speed)
             continue
         if settings_applied:
             # A fork copies its parent's settings too; each names the thread it belongs to.
@@ -250,7 +252,7 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
             if _turn_id(payload) != turn or turn is None:
                 # Codex 0.163.0 and later can write a new thread's settings right after its first
                 # context, so an unknown speed (None) waits for the next record.
-                turn_speed = speed
+                turn_speed = speed if began[1] is None or began[0] != _turn_id(payload) else began[1]
             turn = _turn_id(payload) or turn
             if replaying:
                 own = turn in own_turns
@@ -466,7 +468,7 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
         state.session = session.copy()
         state.current_model, state.legacy_model = current_model, legacy_model
         state.legacy_session, state.turn = legacy_session, turn
-        state.speed, state.turn_speed = speed, turn_speed
+        state.speed, state.turn_speed, state.began = speed, turn_speed, began
         state.previous = previous
         state.accounted, state.accounted_total = accounted, accounted_total
         state.pending_values, state.pending_total = pending_values, pending_total

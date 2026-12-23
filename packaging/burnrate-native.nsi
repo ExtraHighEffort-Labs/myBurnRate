@@ -258,8 +258,14 @@ Section "Uninstall"
       Abort
     ${EndIf}
     ; Remove BURNRATE-owned OS Credential Manager entries while BURNRATE.exe is still present.
-    nsExec::Exec '"$INSTDIR\${EXE_NAME}" wipe --credentials --yes'
-    Pop $0
+    StrCpy $0 error
+    ${If} ${FileExists} "$INSTDIR\_internal\*.*" ; without it the app cannot start
+      nsExec::Exec '"$INSTDIR\${EXE_NAME}" wipe --credentials --yes'
+      Pop $0
+    ${EndIf}
+    ${If} $0 != 0
+      MessageBox MB_ICONEXCLAMATION|MB_OK "Your saved keys may still be on this computer. Open Credential Manager in Windows, choose Windows Credentials and remove the entries whose name contains BURNRATE/connections." /SD IDOK
+    ${EndIf}
     Delete "$LOCALAPPDATA\BURNRATE\spend.db"
     Delete "$LOCALAPPDATA\BURNRATE\spend.db-wal"
     Delete "$LOCALAPPDATA\BURNRATE\spend.db-shm"
