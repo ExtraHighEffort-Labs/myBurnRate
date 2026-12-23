@@ -68,6 +68,8 @@ def smoke(app: Path) -> None:
             "BURNRATE_ENABLE_ZAI_QUOTA": "0",
             "BURNRATE_ENABLE_OPENCODE_GO_QUOTA": "0",
             "BURNRATE_ENABLE_MUSE_QUOTA": "0",
+            "BURNRATE_ENABLE_AGY_QUOTA": "0",
+            "BURNRATE_ENABLE_TRAYCER_CLI": "0",
             "BURNRATE_SUMMARY_PREWARM": "0",
             "PYTHONNOUSERSITE": "1",
         }

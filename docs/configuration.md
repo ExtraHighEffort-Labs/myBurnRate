@@ -47,7 +47,8 @@ All optional keys are empty by default (copy `.env.example` to `.env` if needed;
 | `BURNRATE_ENABLE_ZAI_QUOTA` | Default-on Z.AI quota meter (`0` disables in desktop & CLI) |
 | `BURNRATE_ENABLE_OPENCODE_GO_QUOTA` | Default-on OpenCode Go quota meter (`0` disables) |
 | `BURNRATE_ENABLE_MUSE_QUOTA` | Default-on Muse Code quota meter (`0` disables) |
-| `BURNRATE_ENABLE_TRAYCER_CLI` | Set `0` to disable local `traycer.exe` spawns |
+| `BURNRATE_ENABLE_AGY_QUOTA` | Default-on Antigravity limits from `agy usage`, run about every 5 minutes (`0` never starts `agy`; the limits then come from the Antigravity app while it is open) |
+| `BURNRATE_ENABLE_TRAYCER_CLI` | Default-on Traycer command for Claude and Grok limits and running agents (`0` never starts it) |
 | `BURNRATE_ENABLE_CLAUDE_STATUSLINE` | Set `1` to read Claude Code status-line snapshots instead of cached plan files |
 | `BURNRATE_CLAUDE_ACCOUNT_DIRS` / `BURNRATE_CLAUDE_HARNESS_DIRS` | Extra Claude profile / harness roots (`;`-separated on Windows) |
 | `BURNRATE_OPENCODE_PROFILE_DIRS` | Extra OpenCode profile roots (`;`-separated on Windows) |

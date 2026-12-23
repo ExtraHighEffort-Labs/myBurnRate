@@ -84,20 +84,30 @@ def test_consent_switches_apply_now_and_are_saved(client: TestClient, tmp_path: 
 
     for name in ("BURNRATE_ENABLE_ZAI_QUOTA", "BURNRATE_ENABLE_OPENCODE_GO_QUOTA", "BURNRATE_ENABLE_MUSE_QUOTA"):
         monkeypatch.setenv(name, "1")
+    # Set, then removed, so the values this test writes are undone afterwards.
+    for name in ("BURNRATE_ENABLE_AGY_QUOTA", "BURNRATE_ENABLE_TRAYCER_CLI"):
+        monkeypatch.setenv(name, "1")
+        monkeypatch.delenv(name)
     monkeypatch.setattr("spend_app.config.default_app_dir", lambda: tmp_path / "app")
     state = client.get("/api/setup/state").json()
-    assert {item["key"]: item["enabled"] for item in state["consent"]}["zai"] is True
+    # agy and Traycer are on without a setting, so an update takes no reading away.
+    assert {item["key"]: item["enabled"] for item in state["consent"]} == {
+        "zai": True, "opencode_go": True, "muse": True, "agy": True, "traycer": True}
     response = client.post("/api/setup/consent", headers=SETUP, json={
-        "switches": {"zai": False, "opencode_go": False, "muse": False},
+        "switches": {"zai": False, "opencode_go": False, "muse": False, "agy": False, "traycer": False},
     })
     assert response.status_code == 200
     assert {item["key"]: item["enabled"] for item in response.json()["consent"]} == {
-        "zai": False, "opencode_go": False, "muse": False}
+        "zai": False, "opencode_go": False, "muse": False, "agy": False, "traycer": False}
     assert os.environ["BURNRATE_ENABLE_ZAI_QUOTA"] == "0" and os.environ["BURNRATE_ENABLE_OPENCODE_GO_QUOTA"] == "0"
     saved = (tmp_path / "app" / ".env").read_text(encoding="utf-8")
     assert "BURNRATE_ENABLE_ZAI_QUOTA=0" in saved and "BURNRATE_ENABLE_OPENCODE_GO_QUOTA=0" in saved
     assert os.environ["BURNRATE_ENABLE_MUSE_QUOTA"] == "0"
     assert "BURNRATE_ENABLE_MUSE_QUOTA=0" in saved
+    assert "BURNRATE_ENABLE_AGY_QUOTA=0" in saved and "BURNRATE_ENABLE_TRAYCER_CLI=0" in saved
+    from spend_app.limits import agy_quota_enabled, traycer_cli_enabled
+
+    assert not agy_quota_enabled() and not traycer_cli_enabled()
     # There is no Claude switch: Claude's sign-in is never reused.
     for bad_switches in ({"everything": True}, {"claude": True}):
         bad = client.post("/api/setup/consent", headers=SETUP, json={"switches": bad_switches})
@@ -127,6 +137,7 @@ def test_check_says_which_meters_are_current_held_or_missing(client: TestClient,
     assert lanes["muse"]["meter"]["state"] == "unavailable"
     assert lanes["muse"]["meter"]["detail"] == "No usage window was reported for this account."
     assert lanes["opencode"]["consent"] == "zai" and lanes["codex"]["consent"] is None
+    assert lanes["antigravity"]["consent"] == "agy" and lanes["claude-code"]["consent"] is None
     # Measured lanes without a plan get a suggestion; tracked ones do not.
     suggested = {item["tool_key"] for item in data["plans"]["suggestions"]}
     assert {"codex", "antigravity"} <= suggested and "muse" not in suggested

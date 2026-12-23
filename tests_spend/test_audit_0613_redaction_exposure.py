@@ -165,7 +165,14 @@ def test_d12_traycer_cli_opt_out_blocks_subprocess_spawn(tmp_path, monkeypatch):
     spawned = []
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: spawned.append(a))
     monkeypatch.setattr(limits, "_traycer_sender", lambda: ("epic-1", "agent-1"))
+    limits.reset_traycer_profile_breaker()
 
+    with pytest.raises(RuntimeError, match="BURNRATE_ENABLE_TRAYCER_CLI"):
+        limits._traycer_profile_rate_limits("grok")
+    # Being switched off is not a failure: turning it back on must not wait 15 minutes.
+    assert limits._TRAYCER_PROFILE_BREAKER["until"] == 0.0
+    grok = limits._grok_limits_uncached(tmp_path / "missing.jsonl")
+    assert grok["status"] == "unavailable" and "Traycer" not in grok["detail"]
     with pytest.raises(RuntimeError, match="BURNRATE_ENABLE_TRAYCER_CLI"):
         limits._traycer_profile_rate_limits_uncached("claude")
     with pytest.raises(RuntimeError, match="BURNRATE_ENABLE_TRAYCER_CLI"):

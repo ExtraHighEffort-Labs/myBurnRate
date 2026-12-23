@@ -40,6 +40,7 @@ from spend_app.limits import (
     _traycer_profile_rate_limits,
     _zai_limits_uncached,
     _zcode_active_sessions,
+    agy_quota_enabled,
 )
 from spend_app.sync_privacy import ACTIVITY_TOOLS, clear_stored_session_names
 
@@ -1439,9 +1440,11 @@ def default_quota_collectors(
     # Antigravity goes through the official CLI (each probe spawns a
     # language server), so its collector caches for the full 5-minute
     # cadence instead of the usual 10 s; a manual Refresh wakes the lane
-    # and the loader's own 60 s floor still applies.
+    # and the loader's own 60 s floor still applies. The switch has its own
+    # cache entry, so turning agy off or on shows at the next poll.
     result["antigravity"] = lambda: _collect(
-        "antigravity_quota_poll", 300, _antigravity_limits_uncached,
+        "antigravity_quota_poll" if agy_quota_enabled() else "antigravity_quota_poll:agy_off",
+        300, _antigravity_limits_uncached,
         antigravity_quota_samples, "antigravity_local_rpc",
     )
     result.update({

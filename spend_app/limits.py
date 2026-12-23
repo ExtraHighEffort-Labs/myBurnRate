@@ -40,7 +40,7 @@ from spend_app.adapters.local_common import sqlite_read_only, folder_name
 from spend_app.adapters.traycer_local import projection_index, settings_candidates
 from spend_app.connection_paths import source_files as _DEFAULT_CP_SOURCE_FILES
 from spend_app.db import connect
-from spend_app.integration_policy import authorize, identity_headers
+from spend_app.integration_policy import PolicyDenied, authorize, identity_headers, require
 from spend_app.platform_paths import app_support_dir, process_command_lines
 from spend_app.platform_paths import executable as platform_executable
 
@@ -366,6 +366,9 @@ def _antigravity_from_quota_result(payload: dict) -> dict:
 ANTIGRAVITY_UPDATE_DETAIL = "Update the Antigravity CLI (agy) to see quota here."
 ANTIGRAVITY_SIGNIN_DETAIL = "Sign in to the Antigravity CLI (agy) to see quota here."
 ANTIGRAVITY_TRANSIENT_DETAIL = "Antigravity quota is temporarily unavailable."
+ANTIGRAVITY_OFF_DETAIL = (
+    "Reading Antigravity limits with agy is turned off. Switch it on in Settings → Sources, or open Antigravity."
+)
 ANTIGRAVITY_CLI_TIMEOUT_SECONDS = 45.0
 ANTIGRAVITY_CLI_PROBE_TIMEOUT_SECONDS = 10.0
 # Each usage probe starts a language server, so probes are rare: the poller
@@ -386,6 +389,11 @@ def _reset_antigravity_quota_state() -> None:
         _AGY_PROBE_CACHE.clear()
         _ANTIGRAVITY_LAST_RESULT = None
         _ANTIGRAVITY_LAST_PROBE_MONO = 0.0
+
+
+def agy_quota_enabled() -> bool:
+    """Whether BURNRATE may start the ``agy`` command (default: on)."""
+    return authorize("antigravity_cli")[0]
 
 
 def _agy_usable(path: Path) -> bool:
@@ -507,7 +515,9 @@ def _run_agy(
     command: tuple[str, ...], args: list[str], *, timeout: float
 ) -> tuple[int | None, bytes, bytes, bool]:
     """Run one agy command safely. Returns (exit code, stdout, stderr,
-    timed out). Raw output is never logged or stored by the caller."""
+    timed out). Raw output is never logged or stored by the caller.
+    Every agy process starts here, so the switch is checked here."""
+    require("antigravity_cli")
     try:
         process = subprocess.Popen(
             [*command, *args],
@@ -692,22 +702,26 @@ def _antigravity_failure(status: str, detail: str) -> dict:
 
 
 def _antigravity_limits_probe() -> dict:
-    state = "unsupported"
-    command = _resolve_agy_cli()
-    if command is not None:
-        state, windows = _antigravity_cli_windows(
-            command, timeout=ANTIGRAVITY_CLI_TIMEOUT_SECONDS
-        )
-        if state == "exact":
-            return {
-                "key": "antigravity",
-                "name": "Antigravity",
-                "plan": "Google AI",
-                "status": "exact",
-                "observedAt": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
-                "windows": windows,
-                "detail": "Antigravity account quota from the official CLI (agy usage).",
-            }
+    state, windows = "unsupported", []
+    try:
+        require("antigravity_cli")
+        command = _resolve_agy_cli()
+        if command is not None:
+            state, windows = _antigravity_cli_windows(
+                command, timeout=ANTIGRAVITY_CLI_TIMEOUT_SECONDS
+            )
+    except PolicyDenied:
+        state = "off"
+    if state == "exact":
+        return {
+            "key": "antigravity",
+            "name": "Antigravity",
+            "plan": "Google AI",
+            "status": "exact",
+            "observedAt": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+            "windows": windows,
+            "detail": "Antigravity account quota from the official CLI (agy usage).",
+        }
     # Cheap fallback: the localhost RPC reads no process and spawns none.
     # Its failure never decides the note — the CLI state above does.
     try:
@@ -716,6 +730,8 @@ def _antigravity_limits_probe() -> dict:
         )
     except Exception:
         pass
+    if state == "off":
+        return _antigravity_failure("unavailable", ANTIGRAVITY_OFF_DETAIL)
     if state == "signin":
         return _antigravity_failure("unavailable", ANTIGRAVITY_SIGNIN_DETAIL)
     if state == "transient":
@@ -728,6 +744,9 @@ def _antigravity_limits_uncached() -> dict:
     often callers ask (the poller additionally caches for 5 minutes; this
     floor is what a manual Refresh hits)."""
     global _ANTIGRAVITY_LAST_RESULT, _ANTIGRAVITY_LAST_PROBE_MONO
+    if not agy_quota_enabled():
+        # Nothing is started, so there is no probe to space out or reading to reuse.
+        return _antigravity_limits_probe()
     with _ANTIGRAVITY_PROBE_LOCK:
         if (
             _ANTIGRAVITY_LAST_RESULT is not None
@@ -1637,6 +1656,8 @@ def reset_traycer_profile_breaker() -> None:
 
 
 def _traycer_profile_rate_limits(harness: str) -> dict:
+    # Checked before the breaker, so switching Traycer back on works at once.
+    _require_traycer_cli()
     # Circuit breaker + single-flight coalescing: while Traycer is unavailable
     # (it is intentionally disabled on this machine) every 90-second poll would
     # otherwise spawn the CLI twice and, when it hangs, block the poll for up
@@ -1696,9 +1717,12 @@ def _traycer_profile_rate_limits(harness: str) -> dict:
 
 def traycer_cli_enabled(environ=None) -> bool:
     """Whether experimental Traycer CLI process spawns are permitted (default: on)."""
-    env = os.environ if environ is None else environ
-    raw = str(env.get("BURNRATE_ENABLE_TRAYCER_CLI", "1")).strip().lower()
-    return raw not in {"0", "false", "no", "off"}
+    return authorize("traycer_profile", environ=environ)[0]
+
+
+def _require_traycer_cli() -> None:
+    if not traycer_cli_enabled():
+        raise RuntimeError("Traycer CLI probing is disabled by BURNRATE_ENABLE_TRAYCER_CLI")
 
 
 def _run_traycer_cli(
@@ -1710,8 +1734,7 @@ def _run_traycer_cli(
     unavailable_msg: str,
     empty_msg: str,
 ) -> dict:
-    if not traycer_cli_enabled():
-        raise RuntimeError("Traycer CLI probing is disabled by BURNRATE_ENABLE_TRAYCER_CLI")
+    _require_traycer_cli()
     executable = Path.home() / ".traycer" / "cli" / "bin" / platform_executable("traycer")
     if not executable.is_file():
         raise RuntimeError(unavailable_msg)
@@ -1747,8 +1770,7 @@ def _run_traycer_cli(
 
 
 def _traycer_profile_rate_limits_uncached(harness: str) -> dict:
-    if not traycer_cli_enabled():
-        raise RuntimeError("Traycer CLI probing is disabled by BURNRATE_ENABLE_TRAYCER_CLI")
+    _require_traycer_cli()
     sender = _traycer_sender()
     if sender is None:
         raise RuntimeError("Experimental Traycer CLI profile-rate-limits is unavailable")
@@ -1879,7 +1901,7 @@ def _grok_limits_from_log(path: Path = GROK_LOG_PATH, *, now: datetime | None = 
 def _grok_limits_uncached(log_path: Path | None = None, *, now: datetime | None = None) -> dict:
     current = (now or datetime.now(UTC)).astimezone(UTC)
     local = _grok_limits_from_log(log_path or GROK_LOG_PATH, now=current)
-    if local.get("status") == "exact":
+    if local.get("status") == "exact" or not traycer_cli_enabled():
         return local
     try:
         payload = _grok_from_traycer_result(_traycer_profile_rate_limits("grok"), now=current)
