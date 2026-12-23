@@ -674,6 +674,7 @@ def _main() -> int:
         import tempfile
         from spend_app.connection_secrets import wipe_all_credentials
         from spend_app.db_lock import OWN_SIDECAR_SUFFIXES
+        from spend_app.notify import unregister
 
         if not args.yes or (not args.credentials and not args.data):
             print(
@@ -722,6 +723,8 @@ def _main() -> int:
                     removed_paths.append("burnrate-wv2-sessions")
             except OSError:
                 pass
+            if unregister():
+                removed_paths.append("notification name and icon")
             outcome["data"] = {"removed": removed_paths, **({"kept": kept_paths} if kept_paths else {})}
         print(json.dumps(outcome, indent=2))
         return 0

@@ -540,4 +540,7 @@ def test_notifications_carry_the_apps_name_and_logo(monkeypatch, tmp_path) -> No
         installed.unlink()  # an app that has moved
         assert notify._register() and Path(saved("IconUri")) == ROOT / "assets" / "icons" / icon
     finally:
-        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path)
+        removed = notify.unregister()
+    assert removed and not notify.unregister()  # ``burnrate wipe --data`` leaves nothing behind
+    scripts = (ROOT / "scripts" / "BurnrateRuntime.ps1").read_text(encoding="utf-8")
+    assert f"'HKCU:\\{key}'" in scripts

@@ -65,6 +65,14 @@ def test_a_run_out_before_the_reset_leads_and_is_sent_once_with_the_level() -> N
     assert sorted(key.split("|")[0] for key in state["fired"]) == ["dry", "threshold"]
 
 
+def test_a_limit_for_one_model_does_not_say_that_the_whole_tool_runs_out() -> None:
+    forecast = {"state": "dry", "projectedRunDry": iso(NOW + timedelta(hours=6))}
+    card = plan(88, resets=NOW + timedelta(days=3), forecast=forecast, limit="weekly-fable")
+    card["rows"][0]["label"] = "Claude Code Fable weekly"
+    [note] = notify.decide(notify.plan_conditions([card], PREFS, NOW), fresh_state(), now=NOW, quiet=False)
+    assert (note["title"], note["body"]) == ("Claude Code: Fable weekly runs out in 6 h", "88% used, resets in 3 days")
+
+
 def test_early_forecasts_wait_for_half_the_window() -> None:
     forecast = {"state": "tight", "projectedRunDry": iso(NOW + timedelta(hours=3))}
     assert notify.plan_conditions([plan(30, resets=NOW + timedelta(hours=10), forecast=forecast)], PREFS, NOW) == []

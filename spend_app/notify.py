@@ -175,15 +175,18 @@ def plan_conditions(cards: list[dict], preferences: dict, now: datetime) -> list
                 continue
             episode = f"{provider}|{row.get('limitKey')}|{_iso(reset)}"
             window = _window_text(card, row)
+            # A limit for one model or model group stops only that model, so the title has to name it.
+            whole = str(row.get("limitKey") or "") in WINDOW_WORDS
             until_reset = _span((reset - now).total_seconds())
             left = _span(max(0.0, (projected - now).total_seconds())) if runs_dry else ""
             conditions.append({
                 "kinds": [kind for kind, on in (("threshold", over), ("dry", runs_dry)) if on],
                 "keys": [f"{kind}|{episode}" for kind, on in (("threshold", over), ("dry", runs_dry)) if on],
                 "titles": {"threshold": f"{name}: {window} at {_pct(pct)}",
-                           "dry": f"{name} runs out in {left}"},
+                           "dry": f"{name} runs out in {left}" if whole else f"{name}: {window} runs out in {left}"},
                 "bodies": {"threshold": f"Resets in {until_reset}",
-                           "dry": f"{window[:1].upper()}{window[1:]} at {_pct(pct)}, resets in {until_reset}"},
+                           "dry": (f"{window[:1].upper()}{window[1:]} at {_pct(pct)}" if whole else f"{_pct(pct)} used")
+                                  + f", resets in {until_reset}"},
                 "urgent": runs_dry and projected is not None and (projected - now) <= timedelta(hours=URGENT_HOURS),
                 "until": _iso(reset),
             })
@@ -371,12 +374,16 @@ def _picture(name: str) -> str:
     return ""
 
 
+def _registry_key() -> str:
+    return rf"Software\Classes\AppUserModelId\{APP_ID}"
+
+
 def _register() -> bool:
     """Give Windows the app's name and icon for its notifications, unless they are there already."""
     try:
         import winreg
 
-        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"Software\Classes\AppUserModelId\{APP_ID}") as key:
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _registry_key()) as key:
             def saved(name: str) -> str:
                 try:
                     return str(winreg.QueryValueEx(key, name)[0])
@@ -388,6 +395,17 @@ def _register() -> bool:
             icon = _picture("32x32.png")
             if icon and not Path(saved("IconUri") or "missing").is_file():
                 winreg.SetValueEx(key, "IconUri", 0, winreg.REG_SZ, icon)
+        return True
+    except (ImportError, OSError):
+        return False
+
+
+def unregister() -> bool:
+    """Remove that name and icon again, for ``burnrate wipe --data``. A copy that still runs puts them back."""
+    try:
+        import winreg
+
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, _registry_key())
         return True
     except (ImportError, OSError):
         return False

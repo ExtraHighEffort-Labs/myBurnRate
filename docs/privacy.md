@@ -61,6 +61,8 @@ Everything is in one folder:
 
 The app also creates two folders elsewhere. `%TEMP%\burnrate-wv2-sessions` holds the window's browser profile. `%APPDATA%\antigravity-cli` is the working folder the app gives Antigravity's `agy` command. It appears only if you have `agy`.
 
+On Windows the app also saves its name and the path of its icon in the registry, so that notifications carry them. The key is `HKEY_CURRENT_USER\Software\Classes\AppUserModelId\ExtraHighEffort.myBurnRate`. The uninstaller and `burnrate wipe --data` remove it. If you used a portable copy, delete the key yourself.
+
 The database holds:
 
 - **Usage.** Tool, model, time, token counts, cost, a session ID and the project's name. The project's name is the repository or folder name, not its path.
@@ -191,7 +193,7 @@ The uninstaller of version 0.6.42 and older leaves saved keys behind. A newer on
 ### Python package
 
 1. Close the app and stop any `burnrate` process.
-2. Run `burnrate wipe --credentials --data --yes`. It removes saved keys, the database, settings, logs, backups, update files and the window's browser profile.
+2. Run `burnrate wipe --credentials --data --yes`. It removes saved keys, the database, settings, logs, backups, update files, the window's browser profile and the registry key for notifications.
 3. Delete what is left in the data folder, and `%APPDATA%\antigravity-cli` on Windows.
 
 If you installed from source on Windows, `scripts/uninstall-burnrate.ps1 -PurgeData` does steps 1 and 2 and removes the whole data folder.

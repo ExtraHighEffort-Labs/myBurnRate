@@ -395,6 +395,7 @@ def test_the_uninstaller_removes_the_lock_but_wipe_data_keeps_and_reports_it(tmp
     lock_file.write_bytes(b"\0")
     monkeypatch.setenv("SPEND_DATABASE_PATH", str(path))
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr("spend_app.notify.unregister", lambda: False)  # never this computer's registry
     monkeypatch.setattr(sys, "argv", ["burnrate", "wipe", "--data", "--yes"])
     assert cli.main() == 0
     report = json.loads(capsys.readouterr().out)

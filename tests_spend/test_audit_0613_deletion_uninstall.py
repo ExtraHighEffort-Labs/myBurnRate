@@ -214,10 +214,11 @@ def test_d02_wipe_all_credentials_and_cli_wipe_command(tmp_path, monkeypatch, ca
     monkeypatch.setenv("TMP", str(fake_temp))
     monkeypatch.setattr(tempfile, "tempdir", str(fake_temp))
     monkeypatch.setattr("spend_app.connection_secrets.get_vault", lambda _p: vault)
+    monkeypatch.setattr("spend_app.notify.unregister", lambda: True)  # never this computer's registry
     monkeypatch.setattr(sys, "argv", ["burnrate", "wipe", "--credentials", "--data", "--yes"])
     assert cli.main() == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["ok"] is True
+    assert payload["ok"] is True and "notification name and icon" in payload["data"]["removed"]
     assert not db_path.exists()
     assert not (data_dir / "price-feed.json").exists()
     assert not (data_dir / ".burnrate-auth").exists()
