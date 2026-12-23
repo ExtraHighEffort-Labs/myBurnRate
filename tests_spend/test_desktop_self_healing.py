@@ -262,7 +262,7 @@ def test_ensure_service_explicit_port_still_refuses_foreign_without_spawning(
 
     client = NativeClient(settings, port=17331)
     assert client.allow_port_fallback is False
-    with pytest.raises(DesktopError, match="Another service"):
+    with pytest.raises(DesktopError, match="Another program is using port"):
         client.ensure_service()
     assert client.port == 17331
 
@@ -1953,7 +1953,7 @@ def test_foreign_listener_with_ok_healthz_receives_zero_authorization_headers(
 
     # 1) ensure_service(allow_port_fallback=False) on port 17331: ZERO Authorization sent.
     client_strict = NativeClient(settings, port=17331, allow_port_fallback=False)
-    with pytest.raises(DesktopError, match="Another service"):
+    with pytest.raises(DesktopError, match="Another program is using port"):
         client_strict.ensure_service()
     assert seen_headers
     assert all("Authorization" not in h for _, h in seen_headers)
@@ -1965,7 +1965,7 @@ def test_foreign_listener_with_ok_healthz_receives_zero_authorization_headers(
     assert seen_headers == []
 
     # 3) ensure_service(allow_port_fallback=True) when foreign listener sits on 17331 and all fallback ports busy: ZERO Authorization sent.
-    with pytest.raises(DesktopError, match="Another service"):
+    with pytest.raises(DesktopError, match="Another program is using port"):
         client_fb.ensure_service()
     assert seen_headers
     assert all("Authorization" not in h for _, h in seen_headers)
@@ -1997,7 +1997,7 @@ def test_foreign_listener_with_ok_healthz_receives_zero_authorization_headers(
             return _Response(200, {"status": "ok"})
 
     monkeypatch.setattr(native_desktop.httpx, "Client", SpoofingHubInfoClient)
-    with pytest.raises(DesktopError, match="Another service"):
+    with pytest.raises(DesktopError, match="Another program is using port"):
         client_strict.ensure_service()
     assert seen_headers
     assert all("Authorization" not in h for _, h in seen_headers)
@@ -2270,7 +2270,7 @@ def test_post_startup_foreign_listener_401_never_steals_access_key_via_recovery_
 
         # Case A: Daemon exited (no burnrate.pid), cached session exists -> fails closed immediately, ZERO access.key sent!
         client._session_token = "cached-" + "synthetic-" + "owner"
-        with pytest.raises(DesktopError, match="could not be verified"):
+        with pytest.raises(DesktopError, match="not responding"):
             client.request("/api/spend/usage")
         assert client._session_token is None
         assert not any(auth and local_key in auth for _, _, auth in received)
@@ -2289,7 +2289,7 @@ def test_post_startup_foreign_listener_401_never_steals_access_key_via_recovery_
             lambda pid: "python3 -m spend_app.service" if pid == 44590 else None,
         )
         client._session_token = "cached-" + "synthetic-" + "owner"
-        with pytest.raises(DesktopError, match="could not be verified"):
+        with pytest.raises(DesktopError, match="not responding"):
             client.request("/api/spend/usage")
         assert client._session_token is None
         assert not any(p == "/api/auth/bootstrap" for _, p, _ in received)
@@ -2457,11 +2457,11 @@ def test_real_loopback_spoofing_listener_receives_zero_authorization_across_all_
                     client.ensure_service()
                 assert exc_info.value.code == "APP-901"
             else:
-                with pytest.raises(DesktopError, match="Another service"):
+                with pytest.raises(DesktopError, match="Another program is using port"):
                     client.ensure_service()
 
             # 2) _recovery_session() / request() rejects without sending Authorization.
-            with pytest.raises(DesktopError, match="could not be verified"):
+            with pytest.raises(DesktopError, match="not responding"):
                 client.request("/api/spend/usage")
 
             # 3) restart_service() probes supervisor PID without sending Authorization.
@@ -2947,7 +2947,7 @@ def test_ensure_service_contested_port_stops_at_overall_deadline_without_orphan_
         ),
     )
 
-    with pytest.raises(DesktopError, match="taking longer to start"):
+    with pytest.raises(DesktopError, match="Still starting"):
         client.ensure_service()
 
     # Must terminate the first contested child and NOT spawn an orphaned second child on 17333.

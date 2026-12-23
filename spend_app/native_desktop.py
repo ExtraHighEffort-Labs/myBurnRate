@@ -88,6 +88,23 @@ class DesktopError(RuntimeError):
         self.code = code
 
 
+# What a person sees when the background service cannot be used. Each one ends in
+# something the page offers: Restart, or the logs folder.
+SERVICE_NOT_RESPONDING = "The background service is not responding. Press Restart."
+SERVICE_STARTING = "Still starting. This can take a minute on the first run."
+SERVICE_START_FAILED = (
+    "myBurnRate could not start its background service. Press Restart. "
+    "If that fails, open the logs folder."
+)
+
+
+def _port_busy_text(port: int) -> str:
+    return (
+        f"Another program is using port {port}, so myBurnRate could not start. "
+        "Restart your PC, or close that program, then press Restart."
+    )
+
+
 class SourceMutation:
     """One dialog's retryable source change; secrets stay in memory only."""
 
@@ -882,7 +899,7 @@ class NativeClient:
                         if self.base_url == target_base and self._session_token == cached:
                             self._session_token = None
                     raise DesktopError(
-                        "Local BURNRATE service identity could not be verified.",
+                        SERVICE_NOT_RESPONDING,
                         code="APP-901",
                     )
                 return cached
@@ -895,7 +912,7 @@ class NativeClient:
             )
             if not bearer_allowed:
                 raise DesktopError(
-                    "Local BURNRATE service identity could not be verified.",
+                    SERVICE_NOT_RESPONDING,
                     code="APP-901",
                 )
             if real_http or self._has_ownership_files():
@@ -910,7 +927,7 @@ class NativeClient:
                     )
                 if not unauth:
                     raise DesktopError(
-                        "Local BURNRATE service identity could not be verified.",
+                        SERVICE_NOT_RESPONDING,
                         code="APP-901",
                     )
 
@@ -1194,14 +1211,10 @@ class NativeClient:
                         if unauth is None:
                             return None
                         if not unauth:
-                            raise DesktopError(
-                                "Another service is using BURNRATE's local port."
-                            )
+                            raise DesktopError(_port_busy_text(port))
                         self._validate_protocol_version(protocol)
                         if not self._allow_bearer_for_port(port):
-                            raise DesktopError(
-                                "Another service is using BURNRATE's local port."
-                            )
+                            raise DesktopError(_port_busy_text(port))
                         options = {"headers": {"Authorization": "Bearer " + key}}
                     else:
                         options = {}
@@ -1215,9 +1228,7 @@ class NativeClient:
                             continue
                     break
                 if result.status_code != 200:
-                    raise DesktopError(
-                        "Another service is using BURNRATE's local port."
-                    )
+                    raise DesktopError(_port_busy_text(port))
                 data = result.json()
                 if (
                     not isinstance(data, dict)
@@ -1226,9 +1237,7 @@ class NativeClient:
                     or type(data.get("pid")) is not int
                     or data["pid"] <= 0
                 ):
-                    raise DesktopError(
-                        "Another service is using BURNRATE's local port."
-                    )
+                    raise DesktopError(_port_busy_text(port))
                 self._validate_protocol_version(data.get("protocolVersion"))
                 return data["pid"]
         except (httpx.ConnectError, httpx.ConnectTimeout):
@@ -1237,7 +1246,7 @@ class NativeClient:
             raise
         except (httpx.HTTPError, ValueError):
             raise DesktopError(
-                "BURNRATE's local tracker is not answering correctly."
+                SERVICE_NOT_RESPONDING
             ) from None
 
     def _health_check(self, port: int) -> bool:
@@ -1476,7 +1485,7 @@ class NativeClient:
                 if tracker.hard_deadline is not None and now >= tracker.hard_deadline:
                     self._clear_start_state()
                     raise DesktopError(
-                        "The tracker is taking longer to start. Please retry shortly."
+                        SERVICE_STARTING
                     )
                 self._clear_start_state()
                 return False
@@ -1491,11 +1500,22 @@ class NativeClient:
             if tracker.hard_deadline is not None and time.monotonic() >= tracker.hard_deadline:
                 self._clear_start_state()
                 raise DesktopError(
-                    "The tracker is taking longer to start. Please retry shortly."
+                    SERVICE_STARTING
                 )
             time.sleep(0.25)
 
     def ensure_service(self) -> None:
+        try:
+            self._start_or_adopt_service()
+        except DesktopError as exc:
+            # The start code below tells "ours, but wrong" (coded) from "not ours, try the
+            # next port" (no code). Whoever is waiting for the service only needs to know
+            # that it is not running, which is what offers Restart and the logs folder.
+            if exc.code is None:
+                exc.code = "APP-901"
+            raise
+
+    def _start_or_adopt_service(self) -> None:
         with self._lifecycle_lock:
             self._clear_start_state()
             original_port = self.port
@@ -1652,7 +1672,7 @@ class NativeClient:
                             self._set_port(original_port)
                         self._clear_start_state()
                         raise DesktopError(
-                            "The tracker could not start. See BURNRATE's dashboard.log."
+                            SERVICE_START_FAILED
                         )
                     time.sleep(0.25)
 
@@ -1672,9 +1692,7 @@ class NativeClient:
                         continue
                     if self.port != original_port:
                         self._set_port(original_port)
-                    raise foreign_error or DesktopError(
-                        "Another service is using BURNRATE's local port."
-                    )
+                    raise foreign_error or DesktopError(_port_busy_text(self.port))
 
                 break
 
@@ -1682,7 +1700,7 @@ class NativeClient:
                 self._set_port(original_port)
             self._clear_start_state()
             raise DesktopError(
-                "The tracker is taking longer to start. Please retry shortly."
+                SERVICE_STARTING
             )
 
     def restart_service(self) -> dict:
