@@ -13,15 +13,15 @@ HUB_PROTOCOL_VERSION = 2
 
 ERROR_CATALOG: dict[str, dict[str, object]] = {
     "NET-001": {
-        "message": "Can't reach your hub. Check that this computer is on your network.",
+        "message": "Can't reach your sync server. Check your connection and try again.",
         "status": 503,
     },
     "NET-002": {
-        "message": "Your hub didn't accept this app's address.",
+        "message": "Your sync server didn't accept this app's address.",
         "status": 403,
     },
     "NET-003": {
-        "message": "Your hub's security certificate couldn't be checked.",
+        "message": "The security certificate of your sync server couldn't be checked.",
         "status": 502,
     },
     "AUTH-101": {
@@ -57,7 +57,7 @@ ERROR_CATALOG: dict[str, dict[str, object]] = {
         "status": 401,
     },
     "AUTH-110": {
-        "message": "First-time hub registration requires its setup token or a local burnrate hub create-owner operation.",
+        "message": "Enter the setup token from your hub's installation to create the first account.",
         "status": 403,
     },
     "CLOUD-409": {
@@ -93,19 +93,19 @@ ERROR_CATALOG: dict[str, dict[str, object]] = {
         "status": 502,
     },
     "HUB-501": {
-        "message": "Your hub had a problem. Try again later.",
+        "message": "Your sync server had a problem. Try again later.",
         "status": 502,
     },
     "HUB-502": {
-        "message": "Your hub needs updating to work with this version of BURNRATE.",
+        "message": "Your sync server needs an update to work with this version of myBurnRate.",
         "status": 426,
     },
     "APP-901": {
-        "message": "BURNRATE's background service isn't running. Restart the app.",
+        "message": "The background service isn't running. Restart the app.",
         "status": 503,
     },
     "APP-902": {
-        "message": "Update BURNRATE to work with your hub.",
+        "message": "Update myBurnRate to work with your sync server.",
         "status": 426,
     },
     "APP-903": {

@@ -51,8 +51,8 @@ QUIET_REASONS = ("isn't running", "reports usage only for a few hours after you 
 KINDS = (
     ("threshold", "A plan passes its alert level"),
     ("dry", "A plan will run out before it resets"),
-    ("held", "A meter stops updating for over an hour"),
-    ("sync", "Hub sync keeps failing"),
+    ("held", "A limit stops updating for over an hour"),
+    ("sync", "Sync between computers keeps failing"),
     ("source", "A tool stops being recorded"),
 )
 
