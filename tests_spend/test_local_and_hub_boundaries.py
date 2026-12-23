@@ -144,9 +144,10 @@ def test_benchmark_uses_authorized_json_api(tmp_path):
                  "-BaseUrl", f"http://127.0.0.1:{server.server_port}", "-Requests", "2",
                  "-Baseline", str(tmp_path / "unused-baseline.json")],
                 # Allow PowerShell startup and the benchmark's own HTTP timeout
-                # to finish independently on a loaded Windows runner.
+                # to finish independently on a loaded Windows runner. It takes about
+                # 45 seconds there and twice that beside heavy tests. Speed is not checked.
                 stdin=subprocess.DEVNULL,
-                capture_output=True, text=True, timeout=90,
+                capture_output=True, text=True, timeout=240,
                 env=fixture_env,
             )
         finally:
