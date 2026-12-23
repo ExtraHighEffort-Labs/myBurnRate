@@ -32,6 +32,7 @@ Portable copies are updated by hand.
 - Two new switches turn off the `agy` and Traycer commands. A source you turn off now also stays off after a restart or an update.
 - Uninstalling with **Also delete my myBurnRate data** removes your saved keys too. Version 0.6.42 and older leave them in Windows Credential Manager.
 - If Microsoft Edge WebView2 is missing, the app says so and offers a link.
+- Notifications are short and carry the name and logo of myBurnRate. Opening Qoder without sending anything no longer brings up "Qoder isn't being recorded".
 - The app is now called myBurnRate everywhere you see it. Folders and commands keep their names.
 
 The [changelog](https://github.com/ExtraHighEffort-Labs/myBurnRate/blob/v0.6.43/CHANGELOG.md) has everything.
