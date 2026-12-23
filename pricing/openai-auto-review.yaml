@@ -2,7 +2,9 @@
 #
 # OpenAI publishes no model page for `codex-auto-review`
 # (https://developers.openai.com/api/docs/models/codex-auto-review is a 404 as
-# of 2026-09-02). The product owner supplied a pricing screenshot on 2026-09-02
+# of 2026-12-23), and the Codex page on Auto-review names no model
+# (https://learn.chatgpt.com/docs/sandboxing/auto-review).
+# The product owner supplied a pricing screenshot on 2026-09-02
 # showing input $2.50 / output $15.00 / cache read $0.25 per MTok. No cache-write
 # rate was shown; it is set at 1.25x input, the same convention openai.yaml
 # documents for OpenAI models (0 cache-write tokens have been observed for this
@@ -17,7 +19,8 @@
 # wrote: "OpenAI is also upgrading Auto-review in the ChatGPT app and Codex CLI from GPT-5.4 to
 # GPT-5.6 Luna. Combined with Luna's new pricing, Auto-review is expected to cost about 10x less."
 # https://community.openai.com/t/announcing-a-major-price-drop-for-5-6-terra-and-luna-and-fast-mode-for-5-6-sol/1388484
-# From that day the estimate uses GPT-5.6 Luna's list price.
+# From that day the estimate uses GPT-5.6 Luna's list price. No page read on 2026-12-23 says that
+# Auto-review moved on to a newer model.
 provider: openai
 exactness: derived
 source_policy: owner-asserted

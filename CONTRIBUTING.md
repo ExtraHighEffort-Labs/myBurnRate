@@ -141,7 +141,9 @@ prices:
 6. Use `exactness: derived` for published prices. `exact` is only for usage that comes from the provider's own billing.
 7. Run the price tests.
 
-Look at an existing file for prices that depend on prompt length, and for one-hour cache writes.
+Look at an existing file for prices that depend on prompt length, for one-hour cache writes, and for what Fast mode and US-only processing cost (`fast_multiplier`, `us_multiplier`).
+
+When a provider stops a model, add `effective_to` and `retired: true` to its entry and keep it. Older usage still needs the price.
 
 The app also downloads [live prices](docs/pricing.md#live-prices), which cover many new models without a change here. A price you edit by hand wins over the live one. Add `automatic: false` to an entry that the feed must not change.
 

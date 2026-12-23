@@ -20,6 +20,12 @@
 # price. A model without a cache price has no cache discount: its cached input costs what input
 # costs. Rows from 2026-11-19 were checked against the list archived that day:
 # https://web.archive.org/web/20261119203003/https://openrouter.ai/api/v1/models
+#
+# Cached reads of Qwen3 Coder Flash, Qwen3.7 and Qwen Plus use input_cache_read, 20% of input. That is
+# what Alibaba charges for a cache it keeps by itself. A cache the tool sets with cache_control is read
+# at 10%, "Cache Read (5min)" on https://openrouter.ai/qwen/qwen3-coder-flash. A record does not say
+# which of the two it was, so cached input can be valued up to twice too high. Checked 2026-12-23.
+# https://www.alibabacloud.com/help/en/model-studio/context-cache
 provider: openrouter
 exactness: derived
 prices:
@@ -2706,6 +2712,9 @@ prices:
     source_url: https://openrouter.ai/api/v1/models?q=perplexity/sonar
   - model_key: openrouter:perplexity/sonar-deep-research
     aliases: [opencode:perplexity/sonar-deep-research, opencode:sonar-deep-research, sonar-deep-research]
+    # Reasoning tokens cost $3, not $8 (internal_reasoning in OpenRouter's list, and Perplexity's own
+    # table: https://web.archive.org/web/20260103050603/https://docs.perplexity.ai/getting-started/pricing).
+    # The app counts reasoning as output, so the value is too high. Searches and citations are not in it.
     input_per_mtok: 2.00
     cached_input_per_mtok: 2.00
     cache_write_per_mtok: 0.00
