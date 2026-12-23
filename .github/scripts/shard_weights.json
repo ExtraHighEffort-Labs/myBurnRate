@@ -70,6 +70,7 @@
   "tests_spend/test_codex_quota_unit.py": 0.07,
   "tests_spend/test_codex_session_window.py": 0.54,
   "tests_spend/test_codex_speed.py": 0.19,
+  "tests_spend/test_collection_load.py": 2.39,
   "tests_spend/test_collection_probe_equivalence.py": 2.5,
   "tests_spend/test_connections_profiles_api.py": 18.21,
   "tests_spend/test_connections_unit.py": 0.51,

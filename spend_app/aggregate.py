@@ -82,7 +82,7 @@ _MEMO_ENTRY_LIMITS = {
 _MEMO_BUDGETS = {
     "cloud_snapshot": 32 * 1024 * 1024,
     "cloud_live_hour": 200000,
-    "enriched_hour": 24000,
+    "enriched_hour": 8000,
     "usage_slice": 1250000,
     "detail_slice": 150000,
     "native_slice": 1800000,
@@ -760,7 +760,7 @@ class TrackedParts:
     tokens: int = 0
     records: int = 0
     valued_records: int = 0
-    session_ids: set[str] = field(default_factory=set)
+    session_ids: set[str] | tuple[str, ...] = field(default_factory=set)
     # model_key -> rows lacking a price or enough telemetry to value. Non-empty implies
     # complete is False; surfaced so the UI can name what is missing instead
     # of hiding the known total.
@@ -1526,7 +1526,10 @@ def _try_price_event(pricing: PricingEngine, event: dict) -> Decimal | None:
 
 _ENRICH_CACHE: OrderedDict[tuple[tuple, str], dict] = OrderedDict()
 _ENRICH_CACHE_LOCK = threading.Lock()
-_ENRICH_CACHE_MAX = 16384
+# Valuing a reply again takes about 10 microseconds. Keeping one takes about 3 KB, so only enough
+# are kept for the unfinished hour that every refresh reads again.
+_ENRICH_CACHE_MAX = 2048
+_ENRICH_CACHE_BATCH = 1024
 
 
 def _clear_enrich_cache() -> None:
@@ -1583,7 +1586,7 @@ def _enrich(events: list[dict], pricing: PricingEngine, _authority=None, *, _cac
     """
     del _authority  # retained in the signature for caller compatibility
     pricing = _snapshot_pricing(pricing)
-    if _cache and len(events) <= 4096:
+    if _cache and len(events) <= _ENRICH_CACHE_BATCH:
         digest = pricing_digest(pricing)
         return [_enrich_one(tuple(event.items()), pricing, digest) for event in events]
     output = []
@@ -1693,6 +1696,8 @@ def _tracked_from_loaded(
 
 
 _SETTLED_WINDOW_MAX = timedelta(hours=48)
+# Short ranges that are added up from hourly groups. The shorter ones read their few replies directly.
+_HOURLY_WINDOWS = frozenset({"3h", "6h", "12h", "1d"})
 _REPORT_DB: ContextVar[sqlite3.Connection | None] = ContextVar("usage_report_snapshot", default=None)
 
 
@@ -1944,6 +1949,11 @@ def _group_slice(connection, pricing, start, end, machine, zone, sessions):
                     group.add(event, zone)
     except _SharedIdentity:
         return None
+    for groups in tables:
+        for group in groups.values():
+            # A finished group is only read, and there are thousands of them. A set takes
+            # several times the room of a tuple with the same names.
+            group.parts.session_ids = tuple(group.parts.session_ids)
     return tables
 
 
@@ -2050,13 +2060,23 @@ def _tracked_value(
     cap_date: date | None = None,
     machine: str = "all",
 ) -> TrackedParts:
-    enriched, enriched_unpriced = _enriched_usage(connection, pricing, start, end, tool, machine)
     subscriptions, by_tool = _subscription_cost(
         connection, start, end, timezone, cap_date=cap_date
     )
     if tool != "all":
         subscription_tool = _subscription_tool_key(tool)
         subscriptions = by_tool.get(subscription_tool, Decimal(0))
+    # The hourly groups the summary keeps already hold these totals. Loading the replies
+    # themselves kept a day of them in memory only to add up a few numbers.
+    slices = _usage_slices(connection, pricing, start, end, machine, ZoneInfo(timezone), day=True)
+    if slices is not None:
+        parts = TrackedParts(subscriptions=subscriptions)
+        for _begin, groups in slices:
+            for (_model, group_tool), group in groups.items():
+                if tool in ("all", group_tool):
+                    _combine_parts(parts, group.parts)
+        return parts
+    enriched, enriched_unpriced = _enriched_usage(connection, pricing, start, end, tool, machine)
     return _tracked_from_loaded(
         enriched=enriched,
         subscriptions=subscriptions,
@@ -3670,7 +3690,7 @@ def aggregate_summary(
         today_start = datetime.combine(local_now.date(), time.min, zone).astimezone(UTC)
         slices = _usage_slices(
             connection, pricing, window.start, window.end, machine, zone, cuts=[*bucket_starts, today_start],
-            day=window.key == "1d",
+            day=window.key in _HOURLY_WINDOWS,
         )
         enriched, enriched_unpriced = (
             _enriched_usage(connection, pricing, window.start, window.end, tool, machine)
@@ -4249,7 +4269,7 @@ def _entity_measurements(connection, pricing, window, machine, zone, buckets, se
     detail = _DetailSlice()
     slices = _usage_slices(
         connection, pricing, window.start, window.end, machine, zone,
-        cuts=[*starts, month_start], detail=selection, day=window.key == "1d",
+        cuts=[*starts, month_start], detail=selection, day=window.key in _HOURLY_WINDOWS,
     )
     if slices is not None:
         month = defaultdict(Decimal) if window.start <= month_start else None

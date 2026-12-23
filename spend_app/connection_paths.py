@@ -573,8 +573,12 @@ _LISTINGS: OrderedDict[tuple, dict] = OrderedDict()
 _LISTINGS_LOCK = threading.Lock()
 
 
-def _folder_marker(directory: str):
-    """What changes when an entry is added, removed or renamed; None for a link or junction."""
+def _folder_marker(directory: str, *, root: bool = False):
+    """What changes when an entry is added, removed or renamed; None for a link or junction.
+
+    An approved root may itself be a cloud placeholder, such as a folder inside OneDrive.
+    ``confined`` accepts that and refuses only a real link, so the root is held to the same rule.
+    """
     try:
         info = os.lstat(directory)
     except OSError as exc:
@@ -582,7 +586,8 @@ def _folder_marker(directory: str):
             raise
         info = os.lstat(_extended_path(directory))
     attrs = getattr(info, "st_file_attributes", None)
-    if stat.S_ISLNK(info.st_mode) or (attrs or 0) & 0x400 or (attrs is None and is_junction(directory)):
+    reparse = bool((attrs or 0) & 0x400) or (attrs is None and is_junction(directory))
+    if stat.S_ISLNK(info.st_mode) or (reparse and (not root or is_name_surrogate(directory))):
         return None
     return info.st_mtime_ns, info.st_ino, info.st_dev, info.st_ctime_ns, info.st_size
 
@@ -616,7 +621,7 @@ def listed_files(root, suffix, budget=100000, *, skip_dirs=frozenset(), unreadab
     while stack:
         directory, parts = stack.pop()
         try:
-            marker = _folder_marker(directory)
+            marker = _folder_marker(directory, root=directory == top)
             if marker is None:
                 if directory == top:
                     raise LocationError("The saved location changed. Recheck it before collecting.")

@@ -37,6 +37,7 @@ This project is licensed under Apache-2.0.
 - **A download that is cut off** says that the connection was lost. It was reported as a file that failed its check.
 - **Notifications** carry the name, icon and logo of myBurnRate, and are a title and one short line. Windows showed them as Windows PowerShell.
 - **The background service uses far less of your processor and disk on busy days.** It remembered its place in only 12 large Claude Code sessions, and every sub-agent writes a session of its own. With more than 12 active, it read the others from the start every 15 seconds. It now continues up to 64 where it stopped, lists only the folders that changed, and repeats its start-up checks less often.
+- **The background service uses about half the memory on a busy day.** To show today's total, the sidebar kept up to 24,000 of the day's replies in memory. It now adds up the hourly totals that the other pages already use, so it refreshes faster too. With 400,000 made-up replies, 25,000 of them today, the service went from 196 to 90 MB.
 - **Opening Qoder without sending anything** no longer brings up "Qoder isn't being recorded".
 - **Done in setup** keeps the computer name you chose when you signed in. It put the Windows name back.
 - **Changing your plan** ends the old plan's 5-hour limit at once. A Claude limit stayed for up to five hours after a move to Ultra, and Codex reported a limit it no longer had as stuck.

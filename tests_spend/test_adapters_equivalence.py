@@ -3038,7 +3038,11 @@ def test_opencode_ingest_cumulative_randomized_equivalence(tmp_path: Path, seed:
 def _baseline_claude_parse_for_ingest(
     path: Path, stat, tail: dict | None
 ) -> tuple[dict, list[Observation], int, int, bool, int, dict | None]:
-    """Exact baseline from git show 7c90b0d:spend_app/adapters/claude_local.py:_parse_for_ingest."""
+    """Baseline from git show 7c90b0d:spend_app/adapters/claude_local.py:_parse_for_ingest.
+
+    One difference: off Windows the status-change time moves with every write, so 7c90b0d always read
+    the whole file again there. It is left out so both sides continue where they stopped.
+    """
     from spend_app.adapters.claude_records import reduce_records_into
 
     if claude_local.parse_file_with_health is not claude_local._DEFAULT_PARSE_FILE_WITH_HEALTH or (
@@ -3049,7 +3053,7 @@ def _baseline_claude_parse_for_ingest(
         return session, events, len(events), unusable, health.partial, health.parsed, None
 
     ino = getattr(stat, "st_ino", 0)
-    ctime_ns = getattr(stat, "st_ctime_ns", 0)
+    ctime_ns = getattr(stat, "st_ctime_ns", 0) if os.name == "nt" else 0
 
     if (
         tail is not None
@@ -3244,7 +3248,7 @@ def _assert_claude_tuple_equal(actual: tuple, expected: tuple) -> None:
     if tail_e is None:
         assert tail_a is None
     else:
-        assert tail_a == tail_e
+        assert {k: v for k, v in tail_a.items() if k != "end_hash"} == tail_e
         assert list(tail_a["observations"].keys()) == list(tail_e["observations"].keys())
 
 

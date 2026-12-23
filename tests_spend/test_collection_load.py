@@ -310,3 +310,52 @@ def test_redaction_looks_for_the_build_address_on_disk_once(monkeypatch) -> None
 
     monkeypatch.setitem(sys.modules, "spend_app._build_config", Built)
     assert "made-up.example" not in redact.redact("could not reach https://hub.made-up.example/api")
+
+
+def test_file_rewritten_in_place_is_read_from_the_start(tmp_path: Path) -> None:
+    """Same first bytes, same file, larger: only the bytes just before the kept place tell them apart."""
+    claude_local.clear_cache()
+    root, database = tmp_path / "projects", tmp_path / "spend.db"
+    path = root / "app" / "long.jsonl"
+    pricing = PricingEngine.load(ROOT / "pricing")
+
+    def one_pass() -> None:
+        with approved(str(root)):
+            assert claude_local.ingest(
+                database_path=database, pricing=pricing, session_glob=str(root / "**" / "*.jsonl"),
+            )["status"] == "success"
+
+    _write(path, "".join(_reply("long", i, 100_000) for i in range(3)))
+    one_pass()
+    assert _output_tokens(database) == (3, 60)
+    # The first reply is unchanged and longer than the bytes checked at the start of the file.
+    with path.open("r+", encoding="utf-8", newline="\n") as handle:
+        handle.write("".join(_reply("long", i, 100_000) for i in (0, 11, 12, 13)))
+    one_pass()
+    assert _output_tokens(database) == (6, 120)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="cloud placeholders are a Windows folder attribute")
+@pytest.mark.parametrize(("tag", "accepted"), [(0x9000001A, True), (0x9000601A, True), (0xA0000003, False)])
+def test_saved_folder_inside_a_cloud_folder_is_still_listed(tmp_path: Path, monkeypatch, tag, accepted) -> None:
+    root = tmp_path / "projects"
+    _write(root / "app" / "one.jsonl", "{}\n")
+    real = os.lstat
+
+    class Placeholder:
+        def __init__(self, info):
+            self._info = info
+            self.st_file_attributes = info.st_file_attributes | 0x400
+            self.st_reparse_tag = tag
+
+        def __getattr__(self, name):
+            return getattr(self._info, name)
+
+    monkeypatch.setattr(os, "lstat", lambda path, *args, **kwargs: (
+        Placeholder(real(path, *args, **kwargs)) if os.fspath(path) == str(root) else real(path, *args, **kwargs)))
+    if accepted:
+        assert listed_files(root, "**/*.jsonl") == [str(path) for path, _ in source_file_entries(root, "**/*.jsonl")]
+        assert len(listed_files(root, "**/*.jsonl")) == 1
+    else:
+        with pytest.raises(paths.LocationError):
+            listed_files(root, "**/*.jsonl")
