@@ -1,6 +1,7 @@
 """Install, use, upgrade and remove myBurnRate for real, on a throwaway GitHub computer.
 
 usage: check_windows_install.py <new setup.exe> [--upgrade-from <older setup.exe> | --without-webview2 | --standard-user]
+       check_windows_install.py <released setup.exe> --update-in-app <version it should find>
 
 It writes made-up Claude Code and Codex history into the runner's own profile, so it refuses to run
 anywhere else. Totals are worked out here, not read from the app. Pictures go to install-check/.
@@ -326,6 +327,67 @@ def standard_user(new: Path) -> int:
     return report()
 
 
+# --- the update inside the app ---------------------------------------------------------------
+
+
+def in_page(expression: str, seconds: float = 120) -> dict:
+    """What an awaited expression returns in the app's own page, over WebView2's debugging port."""
+    from tests_spend import browser_runtime as browser
+
+    def pages():
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open("http://127.0.0.1:9333/json", timeout=5) as response:
+                return [page for page in json.load(response) if page.get("type") == "page"]
+        except (OSError, ValueError):
+            return []
+
+    last = {}
+    for page in until(pages, 60, 1):
+        connection = browser._ws_connect(page["webSocketDebuggerUrl"], timeout=seconds)
+        try:
+            browser._ws_send_frame(connection, 1, json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {
+                "expression": f"(async () => window.pywebview?.api?.check_for_update ? await ({expression}) : null)()",
+                "awaitPromise": True, "returnByValue": True}}).encode())
+            while last.get("id") != 1:
+                last = json.loads(browser._ws_recv_text(connection))
+        finally:
+            connection.close()
+        value = last.get("result", {}).get("result", {}).get("value")
+        if value is not None:
+            return value
+        last = {}
+    return {}
+
+
+def update_in_app(released: Path, expected: str, history: dict) -> int:
+    """The published update, found, downloaded, verified and installed by a released app."""
+    calls = sum(part[0] for part in history.values())
+    dollars = sum(part[1] for part in history.values())
+    silent(released)
+    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--remote-debugging-port=9333"
+    open_from_start_menu()
+    check("the released version starts", until(service_pid, 90), visible_titles())
+    seen = until(lambda: (quiet_api("/api/spend/usage?period=all&machine=all") or {}).get("total", {}).get("events") in {calls, calls - history["vscode"][0]}, 90, 1)
+    check("it counts the history", seen)
+    found = in_page("window.pywebview.api.check_for_update()")
+    check(f"the app finds {expected}", expected in json.dumps(found), json.dumps(found)[:300])
+    if not found:
+        return report()
+    before = service_pid()
+    try:
+        print("      install:", json.dumps(in_page("window.pywebview.api.install_update()", 240))[:300], flush=True)
+    except (OSError, RuntimeError, ValueError) as exc:
+        print("      the page closed while installing:", type(exc).__name__)  # the app quits for its own update
+    check(f"the app installs {expected} by itself", until(lambda: registered_version() == expected, 240, 1), registered_version())
+    check("and starts again", until(lambda: (service_pid() or before) != before, 90, 1), (before, service_pid()))
+    check("a myBurnRate window is open", window("myBurnRate", 60) or window("BURNRATE", 1), visible_titles())
+    after = until(lambda: (quiet_api("/api/spend/usage?period=all&machine=all") or {}).get("total"), 60, 1) or {}
+    skipped = history["vscode"] if after.get("events") != calls else [0, 0.0]  # 0.6.42 and older skip Codex work from VS Code
+    check("the history is still there", after.get("events") == calls - skipped[0] and abs((after.get("valueUsd") or 0) - dollars + skipped[1]) < 0.005, after.get("events"))
+    picture("updated")
+    return report()
+
+
 # --- the walk --------------------------------------------------------------------------------
 
 
@@ -335,6 +397,7 @@ def main() -> int:
     parser.add_argument("--upgrade-from", type=Path)
     parser.add_argument("--without-webview2", action="store_true")
     parser.add_argument("--standard-user", action="store_true")
+    parser.add_argument("--update-in-app", metavar="VERSION")
     options = parser.parse_args()
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
         print("This removes and replaces myBurnRate and its data. It runs only on a GitHub-hosted runner.", file=sys.stderr)
@@ -348,6 +411,8 @@ def main() -> int:
     if options.standard_user:
         return standard_user(new)
     history = write_history()
+    if options.update_in_app:
+        return update_in_app(new, options.update_in_app.removeprefix("v"), history)
     calls = sum(part[0] for part in history.values())
     dollars = sum(part[1] for part in history.values())
 

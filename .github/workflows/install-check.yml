@@ -16,6 +16,10 @@ name: Install check
       - ".github/scripts/made_up_history.py"
       - ".github/workflows/install-check.yml"
   workflow_dispatch:
+    inputs:
+      update_from:
+        description: Released versions that should update themselves to the latest release
+        default: '["v0.6.41", "v0.6.42"]'
   push:
     branches: ["launch/install-check"]
 
@@ -133,6 +137,44 @@ jobs:
         if: always()
         with:
           name: pictures ${{ strategy.job-index }}
+          path: install-check/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The published update: a released app finds, verifies and installs the latest release by itself.
+  # It says nothing about the code of a pull request, so it runs by hand after a release.
+  published-update:
+    name: in-app update from ${{ matrix.old }}
+    if: github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        old: ${{ fromJSON(inputs.update_from || '["v0.6.40", "v0.6.41"]') }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --quiet --require-hashes -r requirements-ci.txt
+      - name: Update from inside the app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download ${{ matrix.old }} --repo ${{ github.repository }} --pattern '*_x64-setup.exe' --dir old
+          $latest = gh release view --repo ${{ github.repository }} --json tagName --jq .tagName
+          python .github/scripts/check_windows_install.py (Get-ChildItem old -Filter '*_x64-setup.exe').FullName --update-in-app $latest
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: pictures update ${{ matrix.old }}
           path: install-check/
           if-no-files-found: ignore
           retention-days: 7
