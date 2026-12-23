@@ -25,7 +25,7 @@ Repository rules accept changes to `prod`, and to a `release/*` branch that alre
 5. If the live price feed found new prices, run `python scripts/build_price_feed.py --write-cards` and review the change.
 6. Write `docs/releases/RELEASE-<version>.md`. It becomes the text of the GitHub release, so use full links.
    - Start with the change people will notice.
-   - Say how to update each kind of install, what happens to saved data, how to check the download and what is known not to work.
+   - Say how to update each kind of install, and that a hub comes before the computers that send to it. Say what happens to saved data, how to check the download and what is known not to work.
    - Link the installer and the wheel of this version.
    - Delete the notes of the previous release. They stay on GitHub and in `CHANGELOG.md`.
 7. In `CHANGELOG.md`, move the entries under `[Unreleased]` to `## [<version>] - Unreleased`.
@@ -76,7 +76,7 @@ If SignPath is set up, someone also has to approve the signing request. See [cod
 
     Installed copies find it after their next start, within a day, or when someone presses **Check for updates**.
 19. Open the README and the install page on GitHub. Click each download link and run one check command from the page.
-20. Update your own hub. See [running your own hub](self-hosting.md#update-the-hub). From Windows, `scripts/deploy-prod.ps1 -Version <version> -DeployHub -HubHost <ssh host>` checks the tag and both workflows first. Without `-NoPublish` it also publishes the draft.
+20. Update your own hub, and any hub you run for others, before the computers that send to it. An older hub has no price for new model names. See [running your own hub](self-hosting.md#update-the-hub). From Windows, `scripts/deploy-prod.ps1 -Version <version> -DeployHub -HubHost <ssh host>` checks the tag and both workflows first. Without `-NoPublish` it also publishes the draft.
 
 ### If a release is bad
 

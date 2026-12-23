@@ -29,7 +29,7 @@ A price is missing? [What to do](troubleshooting.md#a-price-shows-)
 2. **Tokens are fresh input, cache reads, cache writes and output.** Reasoning tokens are part of the output and are not added twice.
 3. **The price is the one that was valid when the request finished.** A later price change does not alter older usage.
 4. **Long prompts and busy hours count.** Some providers charge more for the whole request above a prompt length, for example above 272,000 tokens at OpenAI. DeepSeek V4.1 Flash and V4 Pro cost twice as much from 01:00 to 04:00 and from 06:00 to 10:00 UTC, Monday to Friday. At DeepSeek itself, Chinese public holidays such as January 1, 2027 have no busy hours.
-5. **A special speed or place counts when the record names it.** That is Fast mode and US-only processing in Claude Code, and Fast, Ultrafast and Flex in Codex 0.144.0 (July 9, 2026) and later. The app multiplies the normal price as the provider's page says and lists the usage as its own model, for example **GPT-6.2 Sol Fast**.
+5. **A special speed or place counts when the record names it.** That is Fast mode and US-only processing in Claude Code, and the speed set for a conversation in Codex 0.144.0 (July 9, 2026) and later: Fast, Ultrafast or Flex. Codex [does not write down every speed](#what-the-value-leaves-out). The app multiplies the normal price as the provider's page says and lists the usage as its own model, for example **GPT-6.2 Sol Fast**.
 6. **Cache reads and writes have their own prices.** Claude's 5-minute and 1-hour cache writes are priced separately. OpenAI cache writes cost 1.25 times fresh input.
 7. **A charge from the provider wins.** The app uses it instead of its own calculation when the source has one: OpenRouter through Traycer, Grok Build, Copilot CLI and the OpenAI and Anthropic organization reports.
 8. **A cost estimated by the tool itself is the last choice.** It is used only when there is no price for the model and the tokens are complete.
@@ -45,7 +45,9 @@ The app does not know about these, so the value of such a request is off:
 
 | Not included | What that does to the value |
 | --- | --- |
-| Fast speed in Codex before version 0.144.0, in other tools, and in older history whose files are gone | Too low. Fast costs 2 to 6 times the Standard price that the app uses. |
+| Fast speed in other tools, and in older history whose files are gone | Too low. Fast costs 2 to 6 times the Standard price that the app uses. |
+| Fast speed that Codex does not write down: before version 0.144.0, in the first turn of a new conversation before version 0.163.0 (October 15, 2026), and when a tool sets the speed for a single turn | Too low, usually by half. Nothing in the file shows it, so there is no `≈`. |
+| Flex that a tool asked for in Codex before version 0.156.0 (September 22, 2026) | Too low, by half. Codex left it out of the request, but its file says Flex. |
 | Codex requests that asked for Fast and got Standard | Too high. OpenAI can move some Fast requests to Standard and bill them that way. Codex records only what it asked for, so these amounts have a `≈`. |
 | A speed without a published price, such as Flex for GPT-6.3 Astra | The app uses the Standard price and marks it `≈`. |
 | Batch and background discounts | Too high, by up to half. |

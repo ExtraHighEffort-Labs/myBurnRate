@@ -67,6 +67,8 @@ Forgot the password? Run `burnrate hub reset-password owner@example.com` on the 
 
 ### Update the hub
 
+**Update the hub before your other computers.** A newer computer can send model names that an older hub has no price for. That usage shows `—` until you update the hub. No usage is lost.
+
 Back up first. Then:
 
 ```sh
@@ -173,7 +175,7 @@ Everyone on your tailnet can reach the address, so the owner account and access 
 
 ### Update a hub without Docker
 
-[Back up](#back-up-a-hub-without-docker) first. On the hub:
+[Back up](#back-up-a-hub-without-docker) first, and update the hub [before your other computers](#update-the-hub). On the hub:
 
 ```sh
 cd /opt/burnrate
