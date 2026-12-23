@@ -99,6 +99,7 @@ function normalizeUpdate(res) {
     notes: res.notes || "",
     pageUrl: res.pageUrl || "",
     canInstall: !!res.canInstall,
+    turnedOff: !!res.turnedOff,
     progress: res.progress && typeof res.progress === "object" ? res.progress : null
   };
 }

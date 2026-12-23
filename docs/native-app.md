@@ -168,7 +168,7 @@ These work with the [Python package](install.md#macos-and-linux), also on Window
 
 ```powershell
 burnrate desktop                 # open the window
-burnrate desktop --demo          # open it with sample data; reads and sends nothing
+burnrate desktop --demo          # open it with sample data; does not read your tools
 burnrate desktop --check-only    # check that this computer can show the window
 burnrate desktop --port 17331    # use this local port
 ```

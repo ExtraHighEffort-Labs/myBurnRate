@@ -1003,7 +1003,7 @@ class Updater:
     def check(self, timeout: float = 10.0) -> dict[str, Any]:
         try:
             if _enabled(self._environ().get(OPT_OUT_ENV)):
-                return self._result()
+                return self._result(turnedOff=True)
             feed = self._read_feed(timeout)
             if not is_newer(feed.version, self.current_version()):
                 return self._result(pageUrl=f"{feed.releases_url}/latest")

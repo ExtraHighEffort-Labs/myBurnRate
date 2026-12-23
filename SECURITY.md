@@ -74,7 +74,7 @@ A change that breaks one of these is a security bug.
 
 ### On your computer
 
-- **Local only.** The service listens on `127.0.0.1:17331`. API requests need the key of this installation. Two addresses answer without it: `/healthz` says that the service is running, and `/api/hub/info` gives the protocol version and mode.
+- **Local only.** The service listens on `127.0.0.1:17331`. API requests need the key of this installation. Two addresses answer without it: `/healthz` says that the service is running, and `/api/hub/info` gives the protocol version.
 - **Read-only access to other tools.** Their databases are opened with `mode=ro` and `PRAGMA query_only=ON`, and their files are opened for reading.
 - **Claude's sign-in stays unread.** The app reads account IDs, plan and saved usage from `.claude.json`. It does not open Claude's credentials file.
 - **No conversations are kept.** The app reads usage out of session files without saving prompts, replies, reasoning, diffs, attachments, code or tool calls. A running session is saved with a fixed tool label or a name the person typed. Names a tool made from a prompt are dropped. Set `BURNRATE_HIDE_LOCAL_TITLES=1` to save only the fixed label. Synced sessions always carry the fixed label.

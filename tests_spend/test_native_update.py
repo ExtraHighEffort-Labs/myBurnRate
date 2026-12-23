@@ -833,6 +833,7 @@ def test_opt_out_env_skips_the_network(tmp_path):
         result["ok"] is True
         and result["available"] is False
         and result["canInstall"] is False
+        and result["turnedOff"] is True
     )
     assert fx.updater.install()["ok"] is False
     assert net.calls == [] and fx.launched == []

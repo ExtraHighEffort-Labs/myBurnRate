@@ -380,7 +380,7 @@ function updatesHtml() {
       </div>
       ${notes ? `<div class="setting-note">${esc(notes.length > 280 ? notes.slice(0, 277) + "\u2026" : notes)}</div>` : ""}`;
   } else if (chk.status === "done" && !chk.error) {
-    body += `<div class="setting-note" role="status">You&#8217;re up to date.</div>`;
+    body += `<div class="setting-note" role="status">${info && info.turnedOff ? "Update checks are turned off on this computer." : "You&#8217;re up to date."}</div>`;
   }
   if (kind === "source") {
     body += `<div class="setting-note">This copy updates through pip or git.</div>`;

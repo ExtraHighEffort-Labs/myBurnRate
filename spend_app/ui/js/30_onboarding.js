@@ -555,7 +555,7 @@ function onboardingHtml() {
     ? `<button class="btn-secondary" id="obConnectAllBtn" type="button" data-ob-connect-all ${ob.connectAllBusy || ob.connectingSource ? "disabled" : ""}>${ob.connectAllBusy ? "Connecting…" : `Connect all (${connectAllCount})`}</button>`
     : "";
   const consent = h11VisibleConsent(scan).filter(item =>
-    !OB_CONSENT_SOURCES[item.key] || tools.some(t => OB_CONSENT_SOURCES[item.key].includes(t.source)));
+    !OB_CONSENT_SOURCES[item.key] || item.found || tools.some(t => OB_CONSENT_SOURCES[item.key].includes(t.source)));
   const status = ss.error || ss.progressText || "";
   const note = onboardingUsageNote(tools, scan);
   const found = tools.length

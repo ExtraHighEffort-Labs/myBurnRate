@@ -118,7 +118,7 @@ Nothing is installed unless every check passes. The version you have keeps worki
 | **GitHub answered with HTTP status …** | Try again later. |
 | **The download was redirected somewhere unexpected** | Your version is too old to follow a new download address. Download the [latest installer](https://github.com/ExtraHighEffort/myBurnRate/releases/latest) once and run it. |
 | **not the expected size**, **checksum does not match** or **not signed by the same publisher** | The file was deleted and not run. Try once more. If it happens again, [report it](https://github.com/ExtraHighEffort/myBurnRate/issues). |
-| **Update checks are turned off on this computer** | `BURNRATE_NO_UPDATE_CHECK=1` is set. Remove it, or update by hand. |
+| **Update checks are turned off on this computer** | `BURNRATE_NO_UPDATE_CHECK=1` is set. [Remove it](configuration.md#set-a-variable), or update by hand. |
 | **This copy updates through pip or git** | See [how to update your kind of installation](install.md#update-an-existing-installation). |
 | **Could not replace myBurnRate files because another process is using them** | Quit myBurnRate, [stop its background service](#stop-the-background-service) and try again. |
 

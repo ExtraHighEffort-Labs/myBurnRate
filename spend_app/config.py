@@ -123,15 +123,39 @@ class Settings:
     logs_path: Path = field(default_factory=default_logs_path)
 
 
-# Names whose value came from the settings file, not from the environment this process was started with.
+# On by default: load_user_env writes and sets the first three.
+DEFAULT_ON = ("BURNRATE_ENABLE_ZAI_QUOTA", "BURNRATE_ENABLE_OPENCODE_GO_QUOTA", "BURNRATE_ENABLE_MUSE_QUOTA")
+# Everything Settings -> Sources can turn off (setup_checks.CONSENT_SWITCHES).
+SOURCE_SWITCHES = (*DEFAULT_ON, "BURNRATE_ENABLE_AGY_QUOTA", "BURNRATE_ENABLE_TRAYCER_CLI")
+# The desktop app tells its service which settings file it uses. With SPEND_DATABASE_PATH set, or with
+# BURNRATE_DATA_ROOT inside the file, the service would otherwise save its switches in another one.
+SETTINGS_FILE_ENV = "BURNRATE_SETTINGS_FILE"
+# The files load_user_env read, the one that counts first.
+_SETTINGS_FILES: list[Path] = []
+# Names whose value came from a settings file, not from the environment the person set.
 _FROM_SETTINGS_FILE: set[str] = set()
+
+
+def settings_file() -> Path:
+    """The file the settings are read from and saved in."""
+    return _SETTINGS_FILES[0] if _SETTINGS_FILES else default_app_dir() / ".env"
+
+
+def _saved_settings() -> dict[str, str]:
+    saved: dict[str, str] = {}
+    for path in reversed(_SETTINGS_FILES or [settings_file()]):
+        saved.update({name: value for name, value in dotenv_values(path).items() if value is not None})
+    return saved
 
 
 def load_user_env() -> None:
     """Load per-user settings from the data root; called by the service and CLI entrypoints."""
     if "PYTEST_CURRENT_TEST" in os.environ:
         return
-    env_file = default_app_dir() / ".env"
+    first = not _SETTINGS_FILES
+    if first:
+        _SETTINGS_FILES.append(Path(os.getenv(SETTINGS_FILE_ENV, "").strip() or default_app_dir() / ".env"))
+    env_file = settings_file()
     if not env_file.exists():
         try:
             env_file.parent.mkdir(parents=True, exist_ok=True)
@@ -149,15 +173,27 @@ def load_user_env() -> None:
             os.chmod(env_file, 0o600)
         except OSError:
             pass
-    given = set(os.environ)
+    given = dict(os.environ)
     load_dotenv(env_file, override=False)
-    for key in (
-        "BURNRATE_ENABLE_ZAI_QUOTA",
-        "BURNRATE_ENABLE_OPENCODE_GO_QUOTA",
-        "BURNRATE_ENABLE_MUSE_QUOTA",
-    ):
+    # Up to 0.6.42 the service kept its own file next to the database.
+    beside_data = default_app_dir() / ".env"
+    if first and beside_data != env_file and beside_data.is_file():
+        _SETTINGS_FILES.append(beside_data)
+        load_dotenv(beside_data, override=False)
+    saved = _saved_settings()
+    for key in DEFAULT_ON:
         os.environ.setdefault(key, "1")
-    _FROM_SETTINGS_FILE.update(set(os.environ) - given)
+        saved.setdefault(key, "1")
+    if first:
+        # A source stays off when it is off in either place. An update hands the new app the
+        # environment of the old one, which can still say 1 for a source switched off since.
+        for key in SOURCE_SWITCHES:
+            if saved.get(key, "").strip().lower() in {"0", "false", "no", "off"}:
+                os.environ[key] = saved[key]
+    # An app that started this one hands on the settings it read, so the same value counts as saved too.
+    _FROM_SETTINGS_FILE.update(
+        name for name, value in os.environ.items() if name not in given or saved.get(name) == value
+    )
 
 
 def saved_environment() -> dict[str, str]:
@@ -169,8 +205,7 @@ def saved_environment() -> dict[str, str]:
     environment = {name: value for name, value in os.environ.items() if name not in _FROM_SETTINGS_FILE}
     if _FROM_SETTINGS_FILE:
         environment.update({
-            name: value for name, value in dotenv_values(default_app_dir() / ".env").items()
-            if name in _FROM_SETTINGS_FILE and value is not None
+            name: value for name, value in _saved_settings().items() if name in _FROM_SETTINGS_FILE
         })
     return environment
 

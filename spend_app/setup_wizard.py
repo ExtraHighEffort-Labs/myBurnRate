@@ -35,7 +35,7 @@ from spend_app.error_codes import (
 from spend_app.diagnostics import detect_local_sources
 from spend_app.plan_service import PlanConflict, PlanError, apply_mutation, effective_terms, list_plans
 from spend_app.pricing import PricingEngine
-from spend_app.setup_checks import collection_progress, consent_state, lane_rows, plan_suggestions, write_consent
+from spend_app.setup_checks import collection_progress, consent_for_setup, lane_rows, plan_suggestions, write_consent
 from spend_app.subscription_transfer import (
     attach_sign_in_history,
     deferred_uploads,
@@ -1401,7 +1401,7 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
                     "eventsCount": int(events_count),
                     "liveAgentsCount": int(agents_count),
                 },
-                "consent": consent_state(),
+                "consent": consent_for_setup(),
                 "apiConnections": _api_connections(settings),
                 "dashboard": dashboard_enabled(),
                 "minPasswordLength": MIN_PASSWORD_LENGTH,
@@ -1417,7 +1417,7 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
         with connect(settings.database_path) as connection:
             plans = plan_suggestions(connection, found["lanes"], settings.timezone)
         return JSONResponse(
-            {**found, "consent": consent_state(), "plans": plans, "checkedAt": utc_now()},
+            {**found, "consent": consent_for_setup(), "plans": plans, "checkedAt": utc_now()},
             headers={"Cache-Control": "no-store"},
         )
 

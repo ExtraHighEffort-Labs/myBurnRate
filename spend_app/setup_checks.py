@@ -168,6 +168,13 @@ def consent_state(environ=None) -> list[dict]:
     ]
 
 
+def consent_for_setup() -> list[dict]:
+    """The switches, with whether the agy command is here: Antigravity itself may not be."""
+    from spend_app.limits import agy_installed
+
+    return [{**item, "found": agy_installed()} if item["key"] == "agy" else item for item in consent_state()]
+
+
 def consent_key_for_lane(lane: str) -> str | None:
     for switch in CONSENT_SWITCHES:
         for pattern in switch["lanes"]:
@@ -180,13 +187,13 @@ def write_consent(changes: dict, *, env_file: Path | None = None) -> tuple[list[
     """Apply switch changes now and keep them in the per-user ``.env``."""
     from dotenv import set_key
 
-    from spend_app.config import default_app_dir
+    from spend_app.config import settings_file
 
     known = {switch["key"]: switch for switch in CONSENT_SWITCHES}
     unknown = [key for key in changes if key not in known]
     if unknown:
         raise ValueError("Unknown setting: " + ", ".join(sorted(unknown)))
-    path = Path(env_file) if env_file is not None else default_app_dir() / ".env"
+    path = Path(env_file) if env_file is not None else settings_file()
     warning = None
     for key, enabled in changes.items():
         value = "1" if bool(enabled) else "0"

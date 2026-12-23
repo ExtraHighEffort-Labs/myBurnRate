@@ -907,6 +907,15 @@ report({
   some: onboardingReadingText([a, off], null), none: onboardingReadingText([off], null), failed: onboardingReadingText([a], failed),
   hero: document.querySelector('.ob-hero, .ob').textContent.replace(/\\s+/g, ' ').trim(),
   mapped: Object.keys(OB_CONSENT_SOURCES),
+  agy: [false, true].map(found => {
+    state.onboarding.data.scan = { ok: true, consent: [{ key: 'agy', label: 'Read Antigravity limits', enabled: true, found }] };
+    return onboardingHtml().includes('Read Antigravity limits');
+  }),
+  updates: [false, true].map(turnedOff => {
+    state.updateInfo = normalizeUpdate({ ok: true, current: '1.0', turnedOff });
+    state.updateCheck = { status: 'done', error: '' };
+    return new DOMParser().parseFromString(updatesHtml(), 'text/html').querySelector('.setting-note').textContent;
+  }),
 });
 """
 
@@ -926,6 +935,9 @@ def test_setup_claims_to_be_finished_only_when_every_tool_is_read(tmp_path):
     assert "nothing else to set up" not in r["hero"]  # Codex was found but is not connected
     # A switch without an entry shows on every first run, whether or not its tool is here.
     assert set(r["mapped"]) == {switch["key"] for switch in CONSENT_SWITCHES}
+    # The agy command can be here without Antigravity, and it is run by default.
+    assert r["agy"] == [False, True]
+    assert r["updates"] == ["You\u2019re up to date.", "Update checks are turned off on this computer."]
 
 
 DONE_PROBE = """

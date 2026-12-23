@@ -41,11 +41,11 @@ The usage records are in the same files as your conversations, so myBurnRate has
 
 ### Does it use my logins?
 
-- **Claude Code and Codex:** no. It reads limits those tools already saved.
+- **Claude Code and Codex:** no. It reads limits those tools already saved. It opens Codex's sign-in file only for the account ID, to tell accounts apart. It never opens Claude's.
 - **Z.AI, OpenCode Go and Muse Code:** yes, to ask the provider for your limits. It uses the sign-in that tool saved on your computer.
 - **Antigravity and Traycer:** it runs their own command, which uses its own sign-in.
 
-You can switch these off in **Settings → Sources**.
+On Windows, you can switch the last two off in **Settings → Sources**. On macOS and Linux, use the [variables](privacy.md#on-by-default).
 
 ### Why does Windows warn me about the installer?
 
@@ -71,7 +71,7 @@ The Windows app doesn't. It reads only files on Windows drives.
 
 ### Can I see several computers together?
 
-Yes, with a hub you run yourself. There is no myBurnRate cloud service to sign up for. [Self-hosting](self-hosting.md)
+Yes, with a sync server (a hub) that you run yourself. There is no myBurnRate cloud service to sign up for. [Self-hosting](self-hosting.md)
 
 ### Is it on PyPI, winget or the Microsoft Store?
 

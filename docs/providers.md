@@ -56,12 +56,12 @@ Keys are kept in the password store of your system, such as Windows Credential M
 | Source | Usage comes from | Limits or balance | Contacts |
 | --- | --- | --- | --- |
 | **Codex** | `~/.codex/sessions` and `archived_sessions`, from the app, the CLI, the VS Code extension and OpenAI's SDKs | Read from the same files every 15 seconds | Nothing |
-| **Claude Code** | `~/.claude/projects` | The last limits saved by Claude Code or Claude Desktop, or the Traycer command (switch). Every 90 seconds in use, otherwise every 5 minutes | Nothing |
+| **Claude Code** | `~/.claude/projects` | The last limits saved by Claude Code or Claude Desktop, or the Traycer command (switch). Every 90 seconds in use, otherwise every 5 minutes | Nothing. Traycer contacts its own service |
 | **OpenCode** | `~/.local/share/opencode` | Z.AI Coding Plan credits (switch). Every 30 seconds in use, otherwise every 5 minutes | `api.z.ai` |
 | **ZCode** | `~/.zcode/cli/db/db.sqlite` | The same Z.AI card as OpenCode | `api.z.ai` |
 | **OpenCode Go** (experimental) | OpenCode's files | 5-hour, weekly and monthly (switch). Every 30 seconds in use, otherwise every 5 minutes | `opencode.ai` |
-| **Muse Code** (experimental) | `~/.local/share/muse/sessions` | 5-hour and weekly (switch). Every 30 seconds in use, otherwise every 5 minutes. Meta reports them only for a few hours after you use Muse | `api.meta.ai` |
-| **Grok Build** (experimental) | `~/.grok` | Weekly, from the tool's own log, or the Traycer command (switch) when that is older than 15 minutes. Checked every 30 seconds in use, otherwise every 5 minutes | Nothing |
+| **Muse Code** (experimental) | `~/.local/share/muse` | 5-hour and weekly (switch). Every 30 seconds in use, otherwise every 5 minutes. Meta reports them only for a few hours after you use Muse | `api.meta.ai` |
+| **Grok Build** (experimental) | `~/.grok` | Weekly, from the tool's own log, or the Traycer command (switch) when that is older than 15 minutes. Checked every 30 seconds in use, otherwise every 5 minutes | Nothing. Traycer contacts its own service |
 | **Antigravity** (experimental) | The open Antigravity app on this computer, and conversations started in T3 Code under `~/.t3` | The `agy` command (switch), every 5 minutes. With the switch off, the open Antigravity app | `127.0.0.1`. `agy` contacts Google |
 | **GitHub Copilot CLI** (experimental) | `~/.copilot/session-state` | None | Nothing |
 | **Qoder** (experimental) | `~/.qoder/projects` | None | Nothing |

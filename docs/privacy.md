@@ -61,7 +61,7 @@ The app also creates two folders elsewhere. `%TEMP%\burnrate-wv2-sessions` holds
 The database holds:
 
 - **Usage.** Tool, model, time, token counts, cost, a session ID and the project's name. The project's name is the repository or folder name, not its path.
-- **Limits.** Percentages, amounts and reset times. Readings are kept for 30 days and prepaid balances for 90.
+- **Limits.** Percentages, amounts and reset times. Readings and prepaid balances are kept for 30 days. The last five of each are kept longer, and the balances of a provider you disconnected for 90 days.
 - **Running sessions.** Model, state, start time and a name. The name is a fixed label such as "Claude Code". A name you typed yourself with `/rename` in Grok Build, or in Traycer, is kept. Names a tool made from your prompt are not. The row goes away soon after the session ends, and within 24 hours at the latest. Set `BURNRATE_HIDE_LOCAL_TITLES=1` to save the fixed label only.
 - **Your plans.** Names, prices and dates.
 - **File locations.** The full path of each session file it has read, so it can skip unchanged files, and the folders you chose.
@@ -73,7 +73,7 @@ Keys you add in the app are not in this folder. They go to Windows Credential Ma
 
 ## What leaves your computer
 
-Set the variables below in `.env` in the data folder, then restart the app. To stop a request before it ever happens, create that file before you open the app for the first time.
+To use a variable from these tables, add it to `.env` in the data folder. Then choose **Quit** in the tray menu, [stop the background service](troubleshooting.md#stop-the-background-service) and open the app again. Closing the window is not enough, because the service keeps its old settings. To stop a request before it ever happens, create that file before you open the app for the first time.
 
 ### On by default
 
@@ -82,13 +82,14 @@ Set the variables below in `.env` in the data folder, then restart the app. To s
 | `raw.githubusercontent.com` | 45 seconds after start, then every 15 minutes | App version. No sign-in. See [live prices](#live-prices) | `BURNRATE_NO_PRICE_FEED=1` |
 | `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | About a minute after start, then daily | App version. No sign-in. See [update checks](#update-checks-native-app) | `BURNRATE_NO_UPDATE_CHECK=1` |
 | `api.z.ai` | Every 30 seconds in use, otherwise every 5 minutes, if a key is found | The Coding Plan key saved by OpenCode, ZCode or glm-acp-agent, or in `Z_AI_API_KEY` | `BURNRATE_ENABLE_ZAI_QUOTA=0` |
-| `opencode.ai` | Same | The OpenCode Console or Go key saved by OpenCode, or in `OPENCODE_API_KEY` | `BURNRATE_ENABLE_OPENCODE_GO_QUOTA=0` |
+| `opencode.ai` | Same | The OpenCode Console or Go key saved by OpenCode, or in `OPENCODE_API_KEY`. A Console key is sent even if you have no Go plan | `BURNRATE_ENABLE_OPENCODE_GO_QUOTA=0` |
 | `api.meta.ai` | Same | The sign-in saved by Muse Code | `BURNRATE_ENABLE_MUSE_QUOTA=0` |
 | Google, through the `agy` command | About every 5 minutes, if `agy` is installed | `agy` uses its own sign-in, which the app never reads | `BURNRATE_ENABLE_AGY_QUOTA=0` |
 | Traycer, through the `traycer` command | While a chat looks active, and when Claude or Grok limits are missing, if Traycer is installed | `traycer` uses its own sign-in, which the app never reads | `BURNRATE_ENABLE_TRAYCER_CLI=0` |
 | Microsoft, through WebView2 | While the window is open | Diagnostic data and safety checks. See [the window](#the-window) | Partly, in Windows settings |
 
-- The five plan checks (Z.AI, OpenCode Go, Muse, `agy` and Traycer) also have switches in **Settings → Sources**. Turning a tool off as a usage source does not turn off its plan check.
+- On Windows, the five plan checks (Z.AI, OpenCode Go, Muse, `agy` and Traycer) also have switches in **Settings → Sources**. They work at once. Turning a tool off as a usage source does not turn off its plan check.
+- The basic window on macOS and Linux has no switches and shows no limits, but its background service still makes these checks. Set the variables above to `0`, or set `BURNRATE_USAGE_ONLY=1` to stop all five.
 - A plan check sends the key and asks for limits. It sends no usage, prompts or project names. It does not start a model request.
 - `agy` and `traycer` are other companies' programs. The app gives them no prompts, but cannot control what else they send.
 - Every service sees your IP address.
@@ -106,7 +107,7 @@ The app also talks to `127.0.0.1`, which is your own computer. The window uses i
 | `api.anthropic.com` | Same | Your organization admin key | Same |
 | Your sync server | While you are signed in | [Your usage records](#sync) | Sign out in **Settings → Computers** |
 
-If a key came from `.env`, remove it there and restart.
+If a key came from `.env`, remove it there, [stop the background service](troubleshooting.md#stop-the-background-service) and open the app again.
 
 ### Live prices
 

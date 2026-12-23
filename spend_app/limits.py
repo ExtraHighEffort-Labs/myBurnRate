@@ -461,6 +461,10 @@ def _agy_candidates() -> list[tuple[str, ...]]:
     return found
 
 
+def agy_installed() -> bool:
+    return bool(_agy_candidates())
+
+
 def _agy_env() -> dict[str, str]:
     """Environment for agy spawns: the allowlisted system variables only
     (HOME/USERPROFILE/PATH and friends, so the CLI's own sign-in is found),

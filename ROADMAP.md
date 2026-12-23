@@ -4,10 +4,6 @@ This is what we intend to work on. It is not a promise, and there are no dates. 
 
 ## Now
 
-These are being finished for the next release.
-
-- **A calmer first start.** Show clearly which tools were found, what to do when nothing was found, and sample data to look at first.
-- **Codex's 5-hour limit.** Show it next to the weekly limit on plans that have one.
 - **Keep updates working.** Versions 0.6.41 and later accept updates from this repository and from ExtraHighEffort-Labs, so they can keep updating if the project's address changes. Version 0.6.40 would then need [one manual download](docs/install.md#update-an-existing-installation), as older versions already do. Your history and settings stay in place.
 
 ## Next

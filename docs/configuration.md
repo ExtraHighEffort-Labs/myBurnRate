@@ -10,7 +10,7 @@ You can use the app without anything on this page. Most settings are in **Settin
 2. Add a line such as `BURNRATE_NO_UPDATE_CHECK=1` and save.
 3. Choose **Quit** in the tray menu, [stop the background service](troubleshooting.md#stop-the-background-service) and open the app again.
 
-On macOS and Linux the file is `~/.local/share/BURNRATE/.env`. A variable set in your system wins over the file. Do not share this file if you put keys in it.
+On macOS and Linux the file is `~/.local/share/BURNRATE/.env`. A variable set in your system wins over the file, except that a source turned off in either place stays off. Do not share this file if you put keys in it.
 
 When you run from the source code, a `.env` in the repository folder is read too. Tokens, server addresses, the data folder and the database path are ignored there. Never commit that file.
 

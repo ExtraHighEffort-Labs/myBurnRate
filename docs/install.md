@@ -91,14 +91,14 @@ Releases do not include a portable zip. You can [build one](native-app.md#build-
 
 ## Try it with sample data
 
-Sample data is made up. This mode does not read your tools and does not save anything.
+Sample data is made up. This mode does not read your tools or record any usage.
 
 - **Windows.** Open **myBurnRate (sample data)** from the Start menu. The installer adds it. An update from inside the app does not, so an older installation can lack it. You can also choose **See it with sample data** when no tool is found.
 - **Python package.** Run `burnrate desktop --demo`.
 
 ## macOS and Linux
 
-For now, macOS and Linux get a basic window. It shows tokens and API value by tool and model. It has no limits, forecasts, backup suggestions, Plans or mini monitor. Those need Windows.
+For now, macOS and Linux get a basic window. It shows tokens and API value by tool and model. It has no limits, forecasts, backup suggestions, Plans or mini monitor. Those need Windows. Its background service still asks for your limits with saved sign-ins. [How to turn that off](privacy.md#on-by-default)
 
 > [!WARNING]
 > Do not run `pip install burnrate`. On PyPI that name belongs to another project. myBurnRate is only on GitHub Releases.
@@ -174,7 +174,7 @@ If an update fails, the version you have stays in place. [What the messages mean
 1. Quit myBurnRate and [back up your data](troubleshooting.md#backup-and-restore).
 2. Download the older installer from the [releases page](https://github.com/ExtraHighEffort/myBurnRate/releases) and run it. It replaces the program and keeps your data. For the Python package, install the older wheel with `python -m pip install`.
 
-An older version cannot open a database that a newer version has upgraded. It then keeps saying that the app was updated and asks you to restart. Install the newer version again, or [restore a backup](troubleshooting.md#backup-and-restore) from before the update. Versions 0.6.37 to 0.6.42 use the same database version, so you can move between them.
+An older version cannot open a database that a newer version has upgraded. It then keeps saying that the app was updated and asks you to restart. Install the newer version again, or [restore a backup](troubleshooting.md#backup-and-restore) from before the update. Versions 0.6.37 to 0.6.43 use the same database version, so you can move between them.
 
 The app will offer the newer version again. Set `BURNRATE_NO_UPDATE_CHECK=1` to stop that. [How to set it](configuration.md#environment-variables)
 
