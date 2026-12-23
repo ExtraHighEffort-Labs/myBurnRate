@@ -658,7 +658,8 @@ def _main() -> int:
         from spend_app.hub_update import update_hub
         return update_hub(ssh=args.ssh, path=args.path, service=args.service, branch=args.branch,
                           tag=args.tag, push_local=args.push_local,
-                          require_host_preflight=args.require_host_preflight, dry_run=args.dry_run)
+                          preflight=args.preflight, require_host_preflight=args.require_host_preflight,
+                          dry_run=args.dry_run)
     if args.command == "hub" and args.hub_command == "reset-password":
         from spend_app.hub_update import reset_hub_password
         return reset_hub_password(settings.database_path, args.email)

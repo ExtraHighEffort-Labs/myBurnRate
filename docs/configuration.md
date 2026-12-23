@@ -15,7 +15,7 @@ burnrate sync --token-file <path> [--once]           # Push local usage (or set 
 burnrate machines list
 burnrate machines revoke --id <machine_id>
 burnrate machines delete-data --id <id> --confirm <id> [--keep-backup]
-burnrate hub update --ssh <host> --tag vX.Y.Z [--require-host-preflight] [--dry-run]
+burnrate hub update --ssh <host> --tag vX.Y.Z [--preflight <path>] [--require-host-preflight] [--dry-run]
 burnrate hub create-owner <email>
 burnrate hub reset-password <email>
 burnrate hub delete-owner <email> --yes
@@ -65,6 +65,7 @@ All optional keys are empty by default (copy `.env.example` to `.env` if needed;
 | `BURNRATE_TRUSTED_PROXIES` | Comma-separated proxy IPs/CIDRs trusted for `X-Forwarded-For` / `X-Forwarded-Proto` (default `127.0.0.1,::1`; wildcards rejected; `none` disables) |
 | `BURNRATE_ALLOWED_HOSTS` / `BURNRATE_ALLOWED_ORIGINS` | Exact external hostnames / origins permitted behind a reverse proxy |
 | `BURNRATE_HUB_SSH` / `BURNRATE_HUB_PATH` / `BURNRATE_HUB_SERVICE` / `BURNRATE_HUB_BRANCH` | Defaults for `burnrate hub update` |
+| `BURNRATE_HUB_PREFLIGHT` | Full path, on the hub, of your own check. `burnrate hub update` runs it with `sudo` and stops before the restart if it is missing or fails (no default) |
 | `BURNRATE_REQUIRE_SIGNED_NATIVE` / `BURNRATE_NATIVE_THUMBPRINTS` | Require Authenticode-signed desktop launches matching pinned SHA-1 thumbprints |
 
 ## Hub address resolution & remote access

@@ -6,6 +6,7 @@ Fast, safe one-command production release & deploy pipeline for BURNRATE.
 With -PrepareCandidate, build and pin the reviewed release-branch image before
 opening a pull request. After the PR is merged and the owner pushes the signed
 version tag, run again to verify the release and optionally deploy it.
+A Git-checkout hub also needs BURNRATE_HUB_PREFLIGHT (see docs/self-hosting.md).
 #>
 [CmdletBinding()]
 param(
@@ -17,8 +18,8 @@ param(
     [switch]$SkipLocalChecks,
     [switch]$NoPublish,
     [switch]$DeployHub,
-    [ValidatePattern('^[\w.-]+$')]
-    [string]$HubHost = "tk-server",
+    [ValidatePattern('^[\w.-]*$')]
+    [string]$HubHost = "",
     [ValidatePattern('^(?:/[\w./-]+)?$')]
     [string]$HubComposeDir = "",
     [switch]$UpdateDesktop
@@ -26,6 +27,10 @@ param(
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
+
+if ($DeployHub -and -not $HubHost) {
+    throw "-DeployHub needs -HubHost: the ssh host or alias of your hub."
+}
 
 function Step([string]$Msg) {
     Write-Host "`n==> $Msg" -ForegroundColor Cyan
