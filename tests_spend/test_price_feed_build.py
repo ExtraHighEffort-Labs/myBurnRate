@@ -144,13 +144,13 @@ def test_openrouter_skips_variants_and_reads_time_of_day_prices() -> None:
         {"id": "a/free", "pricing": {"prompt": "0", "completion": "0"}},
         {"id": "a/picture", "pricing": low, "architecture": {"output_modalities": ["image"]}},
         {"id": "a/clock", "pricing": {**high, "overrides": clock}},  # read while the high price applied
-        {"id": "a/tiers", "pricing": {**low, "overrides": [{**high, "min_prompt_tokens": 1000}, {**high, "min_prompt_tokens": 2000}]}},
+        {"id": "a/both", "pricing": {**low, "overrides": [{**high, "min_prompt_tokens": 1000}, *clock]}},
     ), NOW)
     models = {m.model: m.rates for m in page.models if "filler" not in m.model}
     assert list(models) == ["a/clock"]
     assert models["a/clock"]["input_per_mtok"] == Decimal("0.075")
     assert (models["a/clock"]["peak_hours_utc"], models["a/clock"]["peak_multiplier"]) == ([[1, 15]], 2)
-    assert "a/tiers" in page.problems
+    assert list(page.problems) == ["a/both"]
 
 
 @pytest.mark.parametrize("reader", ["anthropic", "openai", "xai", "zai", "deepseek", "google"])

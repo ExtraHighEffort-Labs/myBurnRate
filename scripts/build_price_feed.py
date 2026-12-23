@@ -73,6 +73,8 @@ def plain(value: object) -> object:
         return format(Decimal(str(value)).normalize(), "f")
     if isinstance(value, (list, tuple)):
         return [plain(item) for item in value]
+    if isinstance(value, dict):
+        return {name: plain(item) for name, item in value.items()}
     return value
 
 
@@ -181,14 +183,22 @@ class Catalog:
 # -- comparing a page with the cards -----------------------------------------------------
 
 
-_DEFAULTS = {"long_context_threshold": None, "long_context_inclusive": False,
-             "long_input_multiplier": 1, "long_output_multiplier": 1}
+_DEFAULTS = {"long_context_threshold": None, "long_context_inclusive": False, "long_context_includes_cache_writes": False,
+             "long_input_multiplier": 1, "long_output_multiplier": 1, "context_tiers": None}
+# How a prompt at the edge of a tier is counted. A card settles that once; it is not a price.
+_EDGES = {"long_context_inclusive", "long_context_includes_cache_writes"}
+
+
+def _tiers(value: object) -> list[dict]:
+    return [{name: Decimal(str(rate)) for name, rate in item.items() if rate is not None} for item in value or []]
 
 
 def _same(name: str, listed: object, card: object) -> bool:
     if name in {"peak_hours_utc", "peak_weekdays"}:
         return list(map(str, listed or [])) == list(map(str, card or []))
-    if name in {"long_context_threshold", "long_context_inclusive"} or listed is None or card is None:
+    if name == "context_tiers":
+        return _tiers(listed) == _tiers(card)
+    if name == "long_context_threshold" or listed is None or card is None:
         return listed == card
     return Decimal(str(listed)) == Decimal(str(card))
 
@@ -200,7 +210,7 @@ def differences(listed: Listed, card: dict, *, whole_tier: bool) -> dict:
     if whole_tier:
         stated = _DEFAULTS | stated
     for name, value in stated.items():
-        if name == "long_context_inclusive":
+        if name in _EDGES:
             continue
         if not _same(name, value, card.get(name, _DEFAULTS.get(name))):
             found[name] = plain(value)
@@ -211,15 +221,17 @@ def suspicious(rates: dict, before: dict | None, listed: Listed) -> str | None:
     """Why these rates must not be published without a person, or None."""
     value = {name: Decimal(str(rates[name])) for name in RATES if rates.get(name) is not None}
     entry, output = value["input_per_mtok"], value["output_per_mtok"]
-    if not entry or not output:
-        if any(value.values()):
-            return "only some of its prices are zero"
+    if not any(value.values()):
         if before is not None:
             return "it became free"
         return None if listed.free else "it is listed as free"
+    if not entry or not output:
+        # A person's card can already say that this model bills only one side.
+        if before is None or any(bool(Decimal(str(before[name]))) != bool(value[name]) for name in ("input_per_mtok", "output_per_mtok")):
+            return "only some of its prices are zero"
     if value["cached_input_per_mtok"] > entry:
         return "cached input costs more than input"
-    if entry > 1000 or output > 3000 or not Decimal("0.2") <= output / entry <= 100:
+    if entry > 1000 or output > 3000 or (entry and output and not Decimal("0.2") <= output / entry <= 100):
         return "its prices look wrong"
     for name in ("cache_write_per_mtok", "cache_write_1h_per_mtok"):
         if value.get(name, Decimal(0)) > entry * 3:
@@ -228,6 +240,24 @@ def suspicious(rates: dict, before: dict | None, listed: Listed) -> str | None:
         old = Decimal(str(before[name])) if before else Decimal(0)
         if old and not 1 / MAX_MOVE <= value[name] / old <= MAX_MOVE:
             return f"{name.removesuffix('_per_mtok')} moved from ${plain(old)} to ${plain(value[name])}"
+    return _suspicious_tiers(_tiers(rates.get("context_tiers")), _tiers((before or {}).get("context_tiers")), value)
+
+
+def _suspicious_tiers(tiers: list[dict], before: list[dict], shorter: dict) -> str | None:
+    old = {tier["min_prompt_tokens"]: tier for tier in before}
+    for tier in tiers:
+        length = plain(tier["min_prompt_tokens"])
+        if tier["cached_input_per_mtok"] > tier["input_per_mtok"]:
+            return f"cached input costs more than input from {length} prompt tokens"
+        for name in ("input_per_mtok", "output_per_mtok"):
+            if tier[name] < shorter[name]:
+                return f"a prompt of {length} tokens costs less than a shorter one"
+            if shorter[name] and tier[name] / shorter[name] > 10:
+                return f"{name.removesuffix('_per_mtok')} is more than ten times higher from {length} prompt tokens"
+            last = old.get(tier["min_prompt_tokens"], {}).get(name)
+            if last and not 1 / MAX_MOVE <= tier[name] / last <= MAX_MOVE:
+                return f"{name.removesuffix('_per_mtok')} from {length} prompt tokens moved from ${plain(last)} to ${plain(tier[name])}"
+        shorter = tier
     return None
 
 
@@ -235,8 +265,9 @@ def new_row(source: Source, key: str, listed: Listed, start: datetime, now: date
     rates = {"cached_input_per_mtok": listed.rates["input_per_mtok"], "cache_write_per_mtok": 0} | listed.rates
     row = {"model_key": key, "aliases": [name for name in expand(source.aliases, listed.model) if name != key]}
     row |= {name: plain(rates[name]) for name in (*RATES, *TIER, *PEAK) if name in rates}
-    if not row.get("long_context_inclusive"):
-        row.pop("long_context_inclusive", None)
+    for name in _EDGES:
+        if not row.get(name):
+            row.pop(name, None)
     return row | {"effective_from": stamp(start), "source_url": source.card_url.format(model=listed.model),
                   "observed_at": stamp(now)}
 
@@ -256,7 +287,8 @@ def compare(source: Source, page: Page, catalog: Catalog, state: dict, now: date
     seen = state.setdefault("sources", {}).setdefault(source.provider, {})
     pending = seen.setdefault("pending", {})
     listed = {model.model: model for model in page.models}
-    review = [f"`{model}` ({source.provider}): {why}" for model, why in sorted(page.problems.items())]
+    review = [f"`{model}` ({source.provider}): {why}" for model, why in sorted(page.problems.items())
+              if not _settled(source, model, catalog, now)]
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     absent_until = min(moment(seen.get("read_at")) or midnight, midnight)
     ready: dict[str, dict] = {}
@@ -312,16 +344,59 @@ def compare(source: Source, page: Page, catalog: Catalog, state: dict, now: date
     return ready, review
 
 
+def _settled(source: Source, model: str, catalog: Catalog, now: datetime) -> bool:
+    """A person already decided this model's price and locked it with ``automatic: false``."""
+    key = catalog.find(source, model)
+    return key is not None and (catalog.current(key, now) or {}).get("automatic") is False
+
+
+def _moved(value: object, old: object) -> bool:
+    return not Decimal(str(old)) or abs(Decimal(str(value)) / Decimal(str(old)) - 1) >= OPENROUTER_MIN_MOVE
+
+
 def _worth_a_row(changes: dict, card: dict, now: datetime) -> bool:
     if now - moment(card["effective_from"]) < OPENROUTER_MIN_AGE and card.get("source_url", "").startswith("https://openrouter.ai/"):
         return False
     for name, value in changes.items():
         old = card.get(name)
-        if name not in RATES or not old or not Decimal(str(old)):
-            return True
-        if abs(Decimal(str(value)) / Decimal(str(old)) - 1) >= OPENROUTER_MIN_MOVE:
+        if name == "context_tiers" and value and old:
+            listed, known = _tiers(value), _tiers(old)
+            if [set(tier) for tier in listed] != [set(tier) for tier in known] or any(
+                _moved(tier[field], before[field]) if field in RATES else tier[field] != before[field]
+                for tier, before in zip(listed, known, strict=True) for field in tier if tier[field] != before[field]
+            ):
+                return True
+        elif name not in RATES or not old or _moved(value, old):
             return True
     return False
+
+
+# -- what an older app may read ----------------------------------------------------------
+
+
+def published(document: dict) -> dict:
+    """The document as it goes into the feed.
+
+    Apps before 0.6.43 skip card fields they do not know, so they would price a long
+    prompt at the short prompt's rate. Rows with ``context_tiers`` therefore travel under
+    ``tieredPrices``, which those apps do not read: the model stays unpriced there. A row
+    with a single tier also leaves them the one-multiplier form they always had.
+    """
+    tiered = [row for row in document["prices"] if row.get("context_tiers")]
+    if not tiered:
+        return document
+    prices = []
+    for row in document["prices"]:
+        tiers = row.get("context_tiers")
+        if not tiers:
+            prices.append(row)
+        elif len(tiers) == 1 and Decimal(str(row["input_per_mtok"])) and Decimal(str(row["output_per_mtok"])):
+            ratio = {side: plain(round(Decimal(str(tiers[0][f"{side}_per_mtok"])) / Decimal(str(row[f"{side}_per_mtok"])), 9))
+                     for side in ("input", "output")}
+            prices.append({k: v for k, v in row.items() if k != "context_tiers"} | {
+                "long_context_threshold": tiers[0]["min_prompt_tokens"] - 1, "long_context_includes_cache_writes": True,
+                "long_input_multiplier": ratio["input"], "long_output_multiplier": ratio["output"]})
+    return {**document, "prices": prices, "tieredPrices": tiered}
 
 
 # -- one run -----------------------------------------------------------------------------
@@ -385,7 +460,7 @@ def build(documents: list[dict], state: dict, texts: dict[str, str | Exception],
         "checkedAt": stamp(now),
         "sources": {name: {"readAt": seen.get("read_at"), "ok": "failing_since" not in seen}
                     for name, seen in sorted(state.get("sources", {}).items())},
-        "documents": catalog.documents,
+        "documents": [published(document) for document in catalog.documents],
         "automatic": sorted(
             ({"modelKey": key, "provider": entry["provider"], "kind": "changed" if entry["base"] or index else "new",
               "effectiveFrom": row["effective_from"], "observedAt": row["observed_at"], "sourceUrl": row["source_url"]}
@@ -440,11 +515,20 @@ _ORDER = ("model_key", "aliases", *RATES, *TIER, *PEAK, "effective_from", "effec
 
 
 def _yaml_row(row: dict) -> str:
+    unknown = set(row) - set(_ORDER) - {"observed_at"}
+    if unknown:  # leaving a field out would change what the card charges
+        raise ValueError(f"{row['model_key']}: cannot write {sorted(unknown)}")
     lines = []
     for name in _ORDER:
         if row.get(name) in (None, []):
             continue
         value = row[name]
+        if name == "context_tiers":
+            lines.append("    context_tiers:")
+            for tier in value:
+                lines += [f"      {'- ' if first == 0 else '  '}{field}: {tier[field]}"
+                          for first, field in enumerate(f for f in ("min_prompt_tokens", *RATES) if tier.get(f) is not None)]
+            continue
         if isinstance(value, bool):
             text = str(value).lower()
         elif isinstance(value, list):

@@ -76,15 +76,17 @@ def parse(document: object, packaged: PricingEngine) -> PricingEngine:
         raise FeedRejected("the feed has an unknown format")
     documents = document.get("documents")
     if not isinstance(documents, list) or not all(
-        isinstance(item, dict) and isinstance(item.get("prices"), list) for item in documents
+        isinstance(item, dict) and isinstance(item.get("prices"), list)
+        and isinstance(item.get("tieredPrices", []), list) for item in documents
     ):
         raise FeedRejected("the feed has no rate cards")
-    if sum(len(item["prices"]) for item in documents) > MAX_PRICES:
+    if sum(len(item["prices"]) + len(item.get("tieredPrices", [])) for item in documents) > MAX_PRICES:
         raise FeedRejected("the feed is too long")
     try:
         if parse_version(str(document.get("catalogVersion"))) < parse_version(__version__):
             raise FeedRejected("the feed was built for an older release")
-        engine = PricingEngine.from_documents((Path(str(item.get("file"))), _citable(item)) for item in documents)
+        engine = PricingEngine.from_documents(
+            (Path(str(item.get("file"))), _citable(_with_tiers(item))) for item in documents)
     except FeedRejected:
         raise
     except (ValueError, KeyError, TypeError, AttributeError, ArithmeticError) as exc:
@@ -93,6 +95,16 @@ def parse(document: object, packaged: PricingEngine) -> PricingEngine:
     if len(known & {price.model_key for price in engine.prices}) < MIN_COVERAGE * len(known):
         raise FeedRejected("the feed is missing rate cards that this app has")
     return engine
+
+
+def _with_tiers(document: dict) -> dict:
+    """The document with its ``tieredPrices`` in place of the simpler rows older apps read."""
+    tiered = document.get("tieredPrices")
+    if not tiered:
+        return document
+    exact = {(row["model_key"], row["effective_from"]) for row in tiered}
+    kept = [row for row in document["prices"] if (row["model_key"], row["effective_from"]) not in exact]
+    return {**document, "prices": kept + tiered}
 
 
 def _citable(document: dict) -> dict:

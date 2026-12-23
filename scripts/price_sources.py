@@ -21,7 +21,8 @@ from html.parser import HTMLParser
 MILLION = Decimal(1_000_000)
 RATES = ("input_per_mtok", "cached_input_per_mtok", "cache_write_per_mtok",
          "cache_write_1h_per_mtok", "output_per_mtok")
-TIER = ("long_context_threshold", "long_context_inclusive", "long_input_multiplier", "long_output_multiplier")
+TIER = ("long_context_threshold", "long_context_inclusive", "long_context_includes_cache_writes",
+        "long_input_multiplier", "long_output_multiplier", "context_tiers")
 _DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 _PRICE = re.compile(r"\$\s?([0-9][0-9,]*(?:\.[0-9]+)?)")
 
@@ -67,16 +68,34 @@ def price(cell: str) -> Decimal | None:
 def tier(short: dict, long: dict, *, threshold: int, inclusive: bool) -> dict:
     """The long-context card fields for two price rows of one model.
 
-    A card holds one multiplier for every input class and one for output, so rows
-    that move differently are not expressible.
+    One multiplier for every input class and one for output when the page's prices
+    move that way, otherwise the long prompt's own rates.
     """
     ratios = {name: round(long[name] / short[name], 9) for name in RATES
               if short.get(name) and long.get(name) is not None}
     inputs = {value for name, value in ratios.items() if name != "output_per_mtok"}
     if len(inputs) != 1 or "output_per_mtok" not in ratios:
-        raise Unsupported("long-context prices do not share one multiplier")
+        return context_tiers(short, [(threshold if inclusive else threshold + 1, long)])
     return {"long_context_threshold": threshold, "long_context_inclusive": inclusive,
             "long_input_multiplier": inputs.pop(), "long_output_multiplier": ratios["output_per_mtok"]}
+
+
+def context_tiers(short: dict, longer: list[tuple[int, dict]]) -> dict:
+    """The card field for prompt lengths that each have their own rates.
+
+    ``longer`` holds (first prompt length, rates). Every tier must state what the
+    short prompt states; a rate that is missing is never filled in.
+    """
+    tiers = []
+    for minimum, rates in sorted(longer, key=lambda item: item[0]):
+        stated = {name for name in RATES if short.get(name) is not None}
+        if stated != {name for name in RATES if rates.get(name) is not None}:
+            raise Unsupported("a long-context tier that leaves out a price")
+        full = {"cached_input_per_mtok": rates["input_per_mtok"], "cache_write_per_mtok": Decimal(0)} | rates
+        tiers.append({"min_prompt_tokens": minimum, **{name: full[name] for name in RATES if name in full}})
+    if len({item["min_prompt_tokens"] for item in tiers}) != len(tiers):
+        raise Unsupported("two long-context tiers that start at the same length")
+    return {"context_tiers": tiers}
 
 
 def _rates(**values: Decimal | None) -> dict:
@@ -167,7 +186,9 @@ def anthropic(text: str, now: datetime) -> Page:
         if len(entries) != 2 or short is None or limit is None:
             raise Unsupported("listed more than once without a prompt-length tier")
         base = one(short[1])
-        return base | tier(base, one(long[1]), threshold=int(limit[1].replace(",", "")), inclusive=False)
+        # Anthropic counts cache reads and writes in the prompt length.
+        return base | tier(base, one(long[1]), threshold=int(limit[1].replace(",", "")), inclusive=False) | {
+            "long_context_includes_cache_writes": True}
 
     return _collect(Page(), ((model, lambda e=entries: read(e)) for model, entries in grouped.items()))
 
@@ -510,13 +531,21 @@ def openrouter(text: str, now: datetime) -> Page:
             if any("min_prompt_tokens" in item for item in overrides):
                 raise Unsupported("a long-context tier and time-of-day prices together")
             return _clock(overrides, rates)
-        if len(overrides) > 1:
-            raise Unsupported("more than one long-context tier")
-        if overrides:
-            limit = overrides[0].get("min_prompt_tokens")
-            if type(limit) is not int:
+        # OpenRouter's schema (components.schemas.PricingOverride): the entry with the highest
+        # threshold strictly below the total prompt prices the whole request, and a price it
+        # leaves out stays at the base price.
+        longer = []
+        for item in overrides:
+            limit = item.get("min_prompt_tokens")
+            if type(limit) is not int or set(item) - {"min_prompt_tokens"} - set(pricing):
                 raise Unsupported("a price tier that is not a prompt length")
-            found |= tier(found, rates(overrides[0]), threshold=limit, inclusive=True)
+            longer.append((limit, found | rates(item)))
+        if len(longer) == 1:
+            found |= tier(found, longer[0][1], threshold=longer[0][0], inclusive=False)
+        elif longer:
+            found |= context_tiers(found, [(limit + 1, item) for limit, item in longer])
+        if longer and "context_tiers" not in found:
+            found["long_context_includes_cache_writes"] = True
         return found
 
     listed = []

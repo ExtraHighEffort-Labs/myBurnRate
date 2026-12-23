@@ -146,7 +146,7 @@ def test_overview_leads_with_the_run_out_and_shows_every_tool_once(tmp_path):
 
     assert r["say"][0] == "Claude Code runs out" and re.match(r"^around \d", r["say"][1])
     assert re.match(r"^1h (09|10)m left ?· ?(6[34] min|1h 0[34]m) gap", r["then"])
-    assert re.match(r"^Use Grok Build until \d.*Preview$", r["decision"])
+    assert re.match(r"^Use Grok Build until (?:[A-Z][a-z]{2} )?\d.*Preview$", r["decision"])
 
     claude = r["cards"]["claude-code"]
     assert claude["title"] == "Claude Code" and claude["sub"] == "Claude Max · In use now"
