@@ -54,7 +54,7 @@ RULES: list[tuple[str, re.Pattern[str]]] = [
     ("SLACK_TOKEN", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
     ("JWT_LIKE", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
     ("PRIVATE_KEY_HEADER", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")),
-    ("MINISIGN_SECRET_KEY", re.compile(r"^untrusted comment: minisign encrypted secret key", re.I)),
+    ("MINISIGN_SECRET_KEY", re.compile(r"^untrusted comment: minisign encrypted secret key", re.IGNORECASE)),
     ("TAILSCALE_KEY", re.compile(r"\btskey-[a-z]+-[A-Za-z0-9_-]{12,}\b")),
     ("GOOGLE_API_KEY", re.compile(r"\bAIza[A-Za-z0-9_-]{35}\b")),
     ("GENERIC_BEARER", re.compile(r"\bBearer\s+[A-Za-z0-9._\-+=/]{24,}\b")),
