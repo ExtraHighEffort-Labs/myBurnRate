@@ -1,57 +1,113 @@
-# Providers & Sources
+# Supported tools and accounts
 
-Every source separates **usage**, **quota**, **reported charges**, **credentials** and **mutation risk**. Local readers are read-only (`mode=ro` + `PRAGMA query_only=ON` for SQLite, read-only opens for JSONL and logs). myBurnRate never modifies another tool's files and never reads, reuses or refreshes Claude's sign-in.
+myBurnRate reads files your AI tools already keep on your computer. It opens them read-only and never changes them. It never reads, uses or refreshes Claude's sign-in.
 
-Paths use Windows conventions (`~` is `%USERPROFILE%`).
+`~` means your user folder, `%USERPROFILE%` on Windows. This page is about the Windows app. The [macOS and Linux window](install.md#macos-and-linux) reads the same files and shows less.
 
 ## Connecting sources
 
-Configure sources, quota switches and API keys in **Settings → Sources** (or the first-run scan), or via `/api/connections`. Setup is optional and can be reopened anytime.
+The app looks for supported tools in their usual folders when it first starts. Most people have nothing to set up. To change something, open **Settings → Sources**.
 
-1. Choose **Auto-detect (recommended)** or **Choose manually**.
-2. Review the detected location, capabilities and bounded verification result.
-3. Click **Connect** (or **Connect selected**). Changes apply on the next collection cycle, no restart.
-4. Manage a saved binding with **Recheck**, **Change location**, **Disable** or **Reconnect**. Disabling never deletes recorded history, harness files or external keys.
+- **Tools on this PC** lists what was found. **Check again** looks once more.
+- **Usage & balance sources** lists every source. Choose **Configure** or **Choose folder**, pick the folder and choose **Check and use this folder**.
+- **Stop tracking**, under **Configure**, turns a source off. Recorded history stays.
 
-Auto-detect runs only on request, on the computer running myBurnRate, without scanning drives, reading credentials or launching commands. Manual paths accept absolute or `~/` paths; uploads, URLs, network shares, device paths and wildcards are rejected, and symlinks escaping the approved root are skipped. Verification checks existence, permissions, expected shape and a bounded sample (at most 3 files, 256 directory entries). `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `GROK_HOME` and `XDG_DATA_HOME` take precedence as externally managed locations.
+A folder you choose yourself gives usage only. The app then shows no limits and no running sessions for that source, so numbers from two accounts are not mixed.
 
-### Default vs. custom local locations
+The app does not accept a whole drive, your user folder, a network folder, a web address or a path with wildcards. It cannot read tools inside WSL from Windows. [What to do about WSL](troubleshooting.md#tools-inside-wsl-are-missing)
 
-| Source | Accepted locations | Default location gives | Custom location gives |
+If you set `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `GROK_HOME` or `XDG_DATA_HOME` for your Windows user, the app uses those folders.
+
+### Limits read with a saved sign-in
+
+Some tools do not keep their limits in a file. For these the app uses a sign-in that is already on your computer. All five are on by default when the tool is there. Turn them off under **Read limits with a saved sign-in** in **Settings → Sources**, or with the variable.
+
+| Switch | What it uses | Contacts | Variable, set to `0` |
 | --- | --- | --- | --- |
-| Codex | `~/.codex`, `sessions`, `archived_sessions`, or a `.jsonl` or `.jsonl.zst` file | Usage, activity, weekly and five-hour quota | Usage only |
-| Claude Code | `~/.claude`, `projects`, `transcripts`, or a `.jsonl` file | Usage, activity, cached plan quota | Usage only |
-| OpenCode | `~/.local/share/opencode`, `opencode*.db`, or `storage/message` JSON | Usage, Z.AI / Go quota | Usage only |
-| ZCode | `~/.zcode`, `cli/db/db.sqlite`, or `projects` transcripts | Usage, activity, shared Z.AI quota | Usage only |
-| Grok Build *(experimental)* | `~/.grok`, `unified.jsonl`, or session `updates.jsonl` / `signals.json` | Usage, activity, weekly quota | Usage only |
-| Traycer *(experimental)* | `~/.traycer`, `host/epic-state`, or `chat.db` | Usage, activity | Usage only |
-| Antigravity *(experimental)* | Localhost RPC + T3 Code ACP (`~/.t3/.../antigravity-acp/conversations/*.db`), or manual cache | Usage, activity, quota from the `agy` command or RPC; T3 ACP usage even when desktop IDE is closed | Usage only (cache replaces RPC) |
-| GitHub Copilot CLI *(experimental)* | `~/.copilot`, `session-state`, or `events.jsonl` | Per-call usage + metered nano-AIU cost | Usage only |
-| Qoder *(experimental)* | `~/.qoder`, `projects`, or a `.jsonl` file | Token-bearing & credit-only usage (`$20 / 1,500 credits` list rate) | Usage only |
-| MiniMax Agent *(experimental)* | `~/.minimax`, or `v2/sqlite/runtime-state.sqlite` | Per-call token usage (`local_runtime_token_usage`) | Usage only |
+| **Read Z.AI credits with your Coding Plan key** | The key saved by OpenCode or ZCode, `Z_AI_API_KEY`, or the key in `~/.config/glm-acp-agent` | `api.z.ai` | `BURNRATE_ENABLE_ZAI_QUOTA` |
+| **Read OpenCode Go usage with OpenCode's sign-in** | OpenCode's saved sign-in | `opencode.ai` | `BURNRATE_ENABLE_OPENCODE_GO_QUOTA` |
+| **Read Muse quota with Muse Code's sign-in** | Muse Code's saved sign-in | `api.meta.ai` | `BURNRATE_ENABLE_MUSE_QUOTA` |
+| **Read Antigravity limits with the agy command** | The `agy` command, which uses its own sign-in. The app never sees it. | `agy` contacts Google | `BURNRATE_ENABLE_AGY_QUOTA` |
+| **Read limits and running agents with the Traycer command** | The Traycer command, which uses its own sign-in. The app never sees it. | Traycer contacts its own services | `BURNRATE_ENABLE_TRAYCER_CLI` |
 
-A **custom** or disabled binding suppresses the default-profile quota and activity readers, so another profile's readings are never mixed in.
+These requests ask only for limits. They do not run a model. Turning ZCode or OpenCode off as a source does not turn off the Z.AI switch.
 
 ### Connecting documented provider APIs
 
-**Settings → Sources → Add provider API** takes official read-only reporting keys, never consumer logins:
+These four are off until you add a key. Open **Settings → Sources**, choose **Configure** beside the account, paste the key and choose **Test & connect**. **Disconnect** removes it.
 
-| Connection | Credential | Capability | Reference |
+| Account | Key it needs | What you get |
+| --- | --- | --- |
+| **OpenRouter balance** | A **management** key. A normal API key does not work. | [Prepaid balance](https://openrouter.ai/docs/api/api-reference/credits/get-remaining-credits) |
+| **DeepSeek balance** | An API key | [Prepaid balance](https://api-docs.deepseek.com/api/get-user-balance) in US dollars. An account that reports only CNY shows no balance. |
+| **OpenAI Admin** | An organization [Admin API key](https://developers.openai.com/api/reference/administration/overview) | Usage and charges for the whole organization |
+| **Anthropic Admin** | An organization [Admin API key](https://platform.claude.com/docs/en/manage-claude/usage-cost-api) | Usage and charges for the whole organization |
+
+Keys are kept in the password store of your system, such as Windows Credential Manager. They are not in the app's database.
+
+## Supported sources matrix
+
+**Experimental** means the tool does not document these files or this connection. An update of that tool can break it. The other sources keep working.
+
+**How often usage is read:** every 15 seconds while a tool is in use, once a minute if you used it in the last day, and every 5 minutes otherwise. The refresh button reads everything at once.
+
+**How to turn a source off:** **Settings → Sources → Configure → Stop tracking**. Sources marked "switch" also have a switch in the [table above](#limits-read-with-a-saved-sign-in).
+
+| Source | Usage comes from | Limits or balance | Contacts |
 | --- | --- | --- | --- |
-| OpenAI Admin | Org Admin key (`OPENAI_ADMIN_KEY`) | Org usage + reported charges | [OpenAI Admin API](https://platform.openai.com/docs/api-reference/admin-api-keys) |
-| Anthropic Admin | Console Org Admin key (`ANTHROPIC_ADMIN_KEY`) | Org usage + reported charges | [Anthropic Usage & Cost](https://platform.claude.com/docs/en/manage-claude/usage-cost-api) |
-| OpenRouter | **Management** key (`OPENROUTER_MANAGEMENT_KEY`) | Prepaid USD balance | [OpenRouter Credits](https://openrouter.ai/docs/api/api-reference/credits/get-remaining-credits) |
-| DeepSeek | API key (`DEEPSEEK_BALANCE_KEY`) | Prepaid USD balance (CNY-only reports unavailable) | [DeepSeek Balance](https://api-docs.deepseek.com/api/get-user-balance) |
+| **Codex** | `~/.codex/sessions` and `archived_sessions` | Read from the same files every 15 seconds | Nothing |
+| **Claude Code** | `~/.claude/projects` | The last limits saved by Claude Code or Claude Desktop, or the Traycer command (switch). Every 90 seconds in use, otherwise every 5 minutes | Nothing |
+| **OpenCode** | `~/.local/share/opencode` | Z.AI Coding Plan credits (switch). Every 30 seconds in use, otherwise every 5 minutes | `api.z.ai` |
+| **ZCode** | `~/.zcode/cli/db/db.sqlite` | The same Z.AI card as OpenCode | `api.z.ai` |
+| **OpenCode Go** (experimental) | OpenCode's files | 5-hour, weekly and monthly (switch). Every 30 seconds in use, otherwise every 5 minutes | `opencode.ai` |
+| **Muse Code** (experimental) | `~/.local/share/muse/sessions` | 5-hour and weekly (switch). Every 30 seconds in use, otherwise every 5 minutes. Meta reports them only for a few hours after you use Muse | `api.meta.ai` |
+| **Grok Build** (experimental) | `~/.grok` | Weekly, from the tool's own log, or the Traycer command (switch) when that is older than 15 minutes. Checked every 30 seconds in use, otherwise every 5 minutes | Nothing |
+| **Antigravity** (experimental) | The open Antigravity app on this computer, and conversations started in T3 Code under `~/.t3` | The `agy` command (switch), every 5 minutes. With the switch off, the open Antigravity app | `127.0.0.1`. `agy` contacts Google |
+| **GitHub Copilot CLI** (experimental) | `~/.copilot/session-state` | None | Nothing |
+| **Qoder** (experimental) | `~/.qoder/projects` | None | Nothing |
+| **MiniMax Agent** (experimental) | `~/.minimax/v2/sqlite` | None | Nothing |
+| **Traycer** (experimental) | `~/.traycer`. Runs you started from Traycer | Adds limits for Claude Code and Grok Build (switch) | Traycer contacts its own services |
+| **OpenRouter** | Runs in OpenCode and Traycer | Prepaid balance with your key. Every minute in use, otherwise every 5 minutes | `openrouter.ai` |
+| **DeepSeek** | Runs in OpenCode | Prepaid balance with your key. Every minute in use, otherwise every 5 minutes | `api.deepseek.com` |
+| **OpenAI Admin** | Your organization's reports, every 15 minutes | None | `api.openai.com` |
+| **Anthropic Admin** | Your organization's reports, every 15 minutes | None | `api.anthropic.com` |
 
-**Test and connect** makes at most two bounded requests to the fixed official endpoint: no inference, redirects, history pagination or auth retries. Keys entered in the app live only in the OS credential store (Credential Manager, Keychain or Secret Service); SQLite holds opaque references. Credential-bearing clients use 15–30 s timeouts, `trust_env=False` and `follow_redirects=False`.
+When a service refuses or fails, the app waits longer before it asks again, up to an hour. The app also contacts GitHub for prices and updates. [Everything the app contacts](privacy.md)
+
+**Not supported:** the xAI API, Requesty and Cursor. Older versions read Cursor. The first start of a newer version saves `backups/pre-cursor-removal-*.db` in the data folder and then removes the Cursor rows.
+
+### Which limits a plan has
+
+The app shows the limits it finds. A missing 5-hour limit is often correct.
+
+- **Codex:** Plus and Business Standard have a 5-hour and a weekly limit. Pro and Business Premium have only the weekly one. [OpenAI's plan page](https://learn.chatgpt.com/docs/pricing)
+- **Claude:** Ultra has no 5-hour limit.
+
+### How old a Claude reading can be
+
+Claude Code saves its limits only now and then, and the app does not ask Anthropic itself. It uses a saved reading for up to 7 days and shows when it was taken. If you used Claude Code in the last 5 minutes and the reading is more than a day old, Overview says the tool is on an old reading.
+
+## More than one account
+
+Give each account its own folder. The app finds folders with these names and offers them under the tool in **Settings → Sources**. Choose **Add**. Each one gets its own card.
+
+| Tool | Folder name | How the tool uses it | Other places |
+| --- | --- | --- | --- |
+| Claude Code | `~/.claude-work` | `CLAUDE_CONFIG_DIR` | `BURNRATE_CLAUDE_ACCOUNT_DIRS` |
+| Codex | `~/.codex-work` | `CODEX_HOME` | `BURNRATE_CODEX_PROFILE_DIRS` |
+| OpenCode | `~/.opencode-work` | `XDG_DATA_HOME` | `BURNRATE_OPENCODE_PROFILE_DIRS` |
+
+"work" is an example. Set the variable only for the window or shortcut that starts the second account. For folders elsewhere, list them in the variable in the last column, with `;` between them on Windows.
+
+Two folders with the same account count as one. The app does not show email addresses.
+
+If two Claude accounts share one `projects` folder, the app tells them apart by the `session-env` folder in each account's own folder. Without it, those runs go to the main account.
 
 ## Check what was counted
 
-Open **Diagnostics → What was counted?** for seven days of usage on this computer. Each source shows its latest check and recorded event, incomplete readings and any models awaiting a rate. The last update counts rows changed by the latest retained batch for that source, across its profiles. Repricing alone does not count. Older runs cannot supply this figure. For Copilot and Qoder, the last changed-file read also separates new and corrected calls, repeated observations, and previously stored duplicates removed. These read counts cover the files parsed in that pass. They are separate from the seven-day event totals. Claude shows a breakdown of historical read issues as files are parsed. Older counts may be unclassified until the next read.
+**Sources & diagnostics → What was counted?** shows the last 7 days on this computer, per source. **Needs review** filters it to missing prices, incomplete records and failed reads.
 
-Qoder can supply original and billed credits separately on the same call at the same time. Conflicting readings leave the billed amount unknown until a later complete measurement arrives. The list value remains available.
-
-For a read-only preview, use the following commands. They never start collection, reprice history or push data. Use `--database` to specify a different existing tracker database.
+With the [Python package](install.md#macos-and-linux) you can compare the app's records with a tool's files. This only reads.
 
 ```powershell
 burnrate coverage --days 7
@@ -61,86 +117,28 @@ burnrate coverage --compare-source copilot --location "~/.copilot/session-state"
 burnrate coverage --compare-source qoder --location "~/.qoder/projects"
 ```
 
-The date window applies to the local totals and pricing preview. The optional comparison examines the selected default profile's files across dates. It stops after a bounded scan and reports `limited` when it cannot cover everything. Unmatched transcript identities are candidates for review. Unsupported origins, historic IDs and sessions without reported usage can prevent a match. Keep organization feeds and synced computers separate when reconciling a provider statement.
+It says `limited` when there were too many files to check them all. A run without a match is something to look at. It is not always missing usage.
 
-The default Codex home includes active and archived sessions. Selecting a single file or subfolder limits collection to that selection. Packed copies use the same event identities as plain JSONL. The decoder limits each archive to a 64 MiB window, 32 MiB per line and 1 GiB of decoded data. Incomplete or oversized archives are retried without storing a partial prefix.
+### Runs seen by two tools
 
-For Copilot CLI, an itemized token count takes precedence for its class. Missing classes can be filled from the same call's top-level measurements. The metered charge remains separate. Qoder shows list credits and billed credits separately when available. A missing billing flag stays unknown. A promotion with an explicit non-billable flag has zero billed credits. A call with tokens and credit evidence is valued only once.
-
-## Supported sources matrix
-
-**Supported** = official local files. **Experimental** = undocumented files, localhost RPC or CLI; each fails independently. **Opt-in official** = vendor API, skipped until you add a key.
-
-| Source | Stability | Interface | Network host | Usage & spend | Quota / balance |
-| --- | --- | --- | --- | --- | --- |
-| **Codex Desktop** | Supported | `~\.codex\sessions\**\*.jsonl`, `state_5.sqlite`, `thread_history_1.sqlite` | None | Per-turn tokens exact; spend `exact` when card is `exact` | Weekly `pct` + reset, and the five-hour window on plans that have one, from verified `limit_id=codex` (6 h freshness) |
-| **Claude Code** | Supported (quota experimental) | `~\.claude\projects\**\*.jsonl`; quota from `.claude.json` cache, Claude Desktop `plan-usage-history.json` or Traycer CLI | None | Per-request tokens exact (incl. 5m/1h cache writes); spend `exact` | 5h + weekly `pct` (resets from cache or Traycer; Desktop history has none) |
-| **OpenCode** | Supported | `~\.local\share\opencode\opencode.db` (v1/v2 `session_v2`+`session_message`, legacy JSON) and extra profiles (`~\.opencode-*`) | `api.z.ai` (if Z.AI quota on) | Granular tokens (project from `session_v2`/`session`; OpenRouter/DeepSeek/Go add separate reasoning); spend `derived` | Shared Z.AI 5h + weekly `credits` |
-| **ZCode** | Supported | `~\.zcode\cli\db\db.sqlite` (`model_usage`, `turn_usage`), `.zcode/projects` | Shares Z.AI quota | Per-request tokens exact; spend `derived` | Shared Z.AI 5h + weekly `credits` |
-| **OpenCode Go** | Experimental (default on) | `opencode.db` (`providerID=opencode-go`) + OpenCode credential store (read-only) | `opencode.ai` (`/zen/go/v1/usage`) | Per-message tokens (reasoning added to output); `derived` | 5h + weekly + monthly `pct` + reset (no card without Go plan) |
-| **Muse Code** | Experimental (default on) | Local Muse files + `~/.config/muse/auth.json` | `api.meta.ai` (`/muse-code/key`) | Local tokens; `derived` (`pricing/meta.yaml`) | 5h + weekly `pct` + reset |
-| **Grok Build CLI** | Experimental (default on) | `~\.grok\logs\unified.jsonl`, session `updates.jsonl`, `active_sessions.json` | None (Traycer CLI fallback) | Per-call / completed-turn tokens exact; `costUsdTicks` or `derived` | Weekly `pct` + reset (15 min local freshness) |
-| **Google Antigravity** | Experimental (default on) | `%APPDATA%\Antigravity\logs\main.log` (port + ephemeral CSRF) and T3 Code ACP `~\.t3\userdata\providers\antigravity\*\antigravity-acp\conversations\*.db` | `https://127.0.0.1:<port>/` gRPC-Web (none for T3 ACP SQLite); Google through `agy usage` | Generator tokens exact; `derived` (`pricing/google.yaml`); T3 ACP uses distinct `antigravity-acp:` IDs | Gemini + 3P 5h & weekly `pct` |
-| **GitHub Copilot CLI** | Experimental (default on) | `~\.copilot\session-state\**\events.jsonl` (`session.start` + `session.usage_record`) | None | Per-call tokens exact; metered `totalNanoAiu / 1e11` USD or `derived` (`pricing/copilot.yaml`) | None |
-| **Qoder** | Experimental (default on) | `~\.qoder\projects\**\*.jsonl` (deduplicated by `sessionId` + `request_id`/`message.id`) | None | Direct tokens (`derived` card) or credit-only rows (`original_credits × $20/1,500` derived list value; `billable` tracked separately) | None |
-| **MiniMax Agent** | Experimental (default on) | `~\.minimax\v2\sqlite\runtime-state.sqlite` (`local_runtime_token_usage` + `local_runtime_sessions`) | None | Per-call tokens exact; `derived` (`pricing/openrouter.yaml` MiniMax list rates) | None |
-| **Traycer** | Experimental (default on) | `~\.traycer\host\epic-state\**\chat\chat.db`, `app-assets.db`, optional `traycer.exe` | None (local CLI spawn) | OpenRouter & historical Grok projections only | Activity + fallback Claude/Grok limits |
-| **OpenRouter** | Opt-in official (balance); usage via Traycer | Traycer `chat.db`; balance via Management key | `openrouter.ai` (`/api/v1/credits`) | Tokens via Traycer; provider cost or `derived` | Prepaid USD (`is_payg=1`, no invented cap) + runway |
-| **DeepSeek** | Opt-in official | Connected API key | `api.deepseek.com` (`/user/balance`) | None | Prepaid USD (`is_payg=1`) + runway |
-| **OpenAI Admin** | Opt-in official | Connected Org Admin key | `api.openai.com` (`/v1/organization/usage/completions`, `/costs`) | Exact org tokens + reported charges (7-day UTC revisit) | None |
-| **Anthropic Admin** | Opt-in official | Connected Org Admin key | `api.anthropic.com` (`/v1/organizations/usage_report/messages`, `/cost_report`, `/me`) | Exact org tokens + reported charges (7-day UTC revisit) | None |
-| **Direct xAI / Requesty** | **Not connected** | None | None | Not ingested (Requesty is never a rate authority) | Unavailable by design |
-
-**Retired — Cursor:** no longer collected (its usage duplicates SuperGrok). On first run each database saves a verified backup to `backups/pre-cursor-removal-*.db` before removing Cursor rows, and hubs ignore Cursor rows from older spokes.
-
-## Multiple accounts, profiles & balances
-
-**Claude Code accounts.** Give a second account its own `CLAUDE_CONFIG_DIR` (for example `~\.claude-work`). `~/.claude-*` profiles (plus directories in `BURNRATE_CLAUDE_ACCOUNT_DIRS`, `;`-separated on Windows) are discovered and shown as separate cards (**Claude Code · Work**).
-
-- Profiles signed in to the same account as the default lane are deduplicated; email addresses are never shown.
-- A Traycer-managed profile of the same account (`~/.traycer/host/harness-accounts/claude-code`, or roots in `BURNRATE_CLAUDE_HARNESS_DIRS`) is also read, and the newest valid cached reading wins so an idle folder never freezes the meter.
-- Transcripts in shared `~/.claude/projects` are attributed to the matching account through that profile's `session-env/<sessionId>` markers (created by a Claude `SessionStart` hook). Sub-agent transcripts follow the session that started them.
-
-**Claude reading age.** The meter is whatever Claude Code, Claude Desktop or Traycer last fetched, cached for up to seven days with its real timestamp.
-
-- The card shows its age (`last reading 3m ago`; `reading age unknown` for older records or computers on an older version), and each bar's tooltip does too.
-- A reading over 24 hours old on a tool used in the last five minutes gets an `Old reading` warning, and Diagnostics lists the meter as held. (A day, because Claude Code often goes 30+ minutes without refreshing while in use.) An idle tool's reading just ages.
-- On a hub, the reading taken last wins once every computer reading that limit is updated; until then the row polled last is shown.
-
-**OpenCode profiles.** Start OpenCode with a separate `XDG_DATA_HOME` (for example `~\.opencode-work`, or directories in `BURNRATE_OPENCODE_PROFILE_DIRS`); each Console account becomes its own Go lane with separate quota polling (`BURNRATE_ENABLE_OPENCODE_GO_QUOTA`). Usage is grouped by the provider recorded on each request (**OpenCode · Isoquant**, Z.AI Coding Plan, OpenCode Go); a shared model name never merges providers. Legacy cumulative records without clear provider evidence stay as **OpenCode · Unknown provider** or **OpenCode · Go (profile unknown)** until message records refine them.
-
-**Pay-as-you-go balances.** OpenRouter and DeepSeek cards show remaining prepaid USD, never a fake percentage. After a day of hourly snapshots the card estimates **runway** (*about 12 days at your current spend*) from the last 14 days, ignoring top-ups.
-
-## Double-count & attribution rules
-
-| Pair | Rule |
-| --- | --- |
-| Codex Desktop vs. Traycer | Local ingest accepts known Codex CLI/Desktop originators; Traycer-launched Codex is excluded from `traycer_local`. |
-| OpenCode vs. Traycer OpenRouter | OpenCode skips `providerID=traycer-openrouter`; Traycer is the per-turn authority. |
-| Grok Build vs. Traycer Grok | Native `unified.jsonl` wins from the earlier of the log head and the earliest persisted `grok_local` timestamp; older Traycer rows stay, overlapping newer ones are skipped. |
-| Grok calls vs. completed turns | Calls fold into a completed `updates.jsonl` turn only when timing places them inside it and token components reconcile. |
-| OpenCode vs. ZCode quota | One shared Z.AI Coding Plan card (`provider_key=opencode`). |
-| Reasoning tokens | Detail only when the harness already includes them in output (Claude, Codex, Grok, Antigravity, Copilot CLI); added to output only when reported separately (OpenCode Go, DeepSeek API, OpenRouter in OpenCode). |
-| Antigravity IDE vs. T3 ACP | IDE RPC events use `antigravity-local:` IDs; T3 Code Antigravity ACP conversation DBs use distinct `antigravity-acp:` IDs so neither collides with the other. |
-| Copilot CLI usage vs. shutdown | Per-call `session.usage_record` events are ingested immediately by `(sourceSessionId, sequence)`; `session.shutdown` summaries are skipped to prevent double-counting. |
-| Qoder streaming & credits | Repeated assistant frames deduplicate by `(sessionId, request_id)` / `message.id`. Credit-only proxied calls (`qmodel_latest`, `mmodel_latest`, `xmodel`) are accepted without quarantine and valued at `$20 / 1,500 credits` list rate. |
-| Organization admin streams | Combined across computers only when the organization ID matches; kept apart from personal sessions. If a pass does not confirm the organization, buckets go to the one last confirmed for that key, or the pass is retried; a bucket is never stored twice. |
+- A run started from Traycer is not counted again when it is already in the other tool's own files.
+- OpenRouter runs that OpenCode sent through Traycer are counted from Traycer only.
+- OpenCode and ZCode share one Z.AI plan, so they share one limit card.
+- Reasoning tokens are added only when the tool lists them separately from output.
+- Reports from OpenAI Admin and Anthropic Admin stay apart from your own runs. They can cover the same usage, so do not add them together.
+- A Codex run is counted only when Codex itself (desktop app, command line, editor extension or SDK) or T3 Code started it. Runs started by another app are skipped.
 
 ## Optional Claude status-line snapshot
 
-Claude Code's [status line](https://code.claude.com/docs/en/statusline) exposes `rate_limits.five_hour` and `rate_limits.seven_day`. To use it instead of cached plan files, set `BURNRATE_ENABLE_CLAUDE_STATUSLINE=1` in both processes and point Claude's status-line command at:
+This needs the Python package. Claude Code can pass its current limits to a [status-line command](https://code.claude.com/docs/en/statusline). The app can read them from there, so they are newer than the saved ones.
+
+1. Set `BURNRATE_ENABLE_CLAUDE_STATUSLINE=1` for the app and for Claude Code. [How to set it](configuration.md#environment-variables)
+2. Use this as Claude Code's status-line command, with your own paths. The app's data folder is `%LOCALAPPDATA%\BURNRATE`, but write the full path here:
 
 ```text
-<python> -m spend_app.claude_statusline --database "C:\path\to\BURNRATE\spend.sqlite3"
+<python> -m spend_app.claude_statusline --database "C:\path\to\BURNRATE\spend.db"
 ```
 
-The helper never opens SQLite: it keeps only allowlisted rate-limit metadata from bounded stdin and writes it atomically to the adjacent `snapshots` folder. Snapshots expire after 15 minutes or at reset.
+The command never opens the database. It saves only the limits, in the `snapshots` folder beside it. A snapshot is used for 15 minutes.
 
-## Per-source behavior & live-session rules
-
-- **Live sessions.** An open editor or idle shell is never live. Codex: active non-archived thread (`completed_at IS NULL`, updated within 6 h). Claude: trailing `user` event without a terminal assistant `stop_reason`. Grok: running PID **and** session-folder activity within 5 min. ZCode: `turn_usage.status='running'`. Antigravity: `BUSY`/`RUNNING`. Traycer: `turn.started` + active CLI (15 s cache, or 90 s lifecycle fallback; `turn.stopped` without usage is diagnostics-only `no_data`).
-- **Codex.** The Limits card shows the default profile's saved `config.toml` speed (`Standard`, `Fast`, `Ultrafast`) without changing historical pricing. Quota accepts only explicit `limit_id=codex` snapshots with a 10,080-minute weekly window; model-specific pools and snapshots older than 6 hours or past reset become unavailable. When the same snapshot also has a 300-minute window, as it does on [plans with a five-hour limit](https://learn.chatgpt.com/docs/pricing), the card shows it and Codex counts as available only while both have room. Plans without one show the weekly limit alone. A five-hour window whose reset has passed shows 100% left with no reset time.
-- **Traycer CLI.** `traycer.exe agent profile-rate-limits|list` runs hidden with a 15-minute failure circuit breaker; turn it off in **Settings → Sources** or with `BURNRATE_ENABLE_TRAYCER_CLI=0`.
-- **Antigravity.** When `agy` is installed, the app runs `agy usage --json` about every 5 minutes to read the limits. `agy` asks Google with its own sign-in, which the app never reads. Turn it off in **Settings → Sources** or with `BURNRATE_ENABLE_AGY_QUOTA=0`. The localhost call (`verify=False` on `127.0.0.1`) keeps only model, timing, opaque IDs and numeric usage. See [privacy.md](privacy.md).
-
-myBurnRate is not affiliated with these vendors; interfaces change and experimental lanes can fail independently.
+myBurnRate is not connected with any of these companies.
