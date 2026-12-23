@@ -98,7 +98,7 @@ There is no myBurnRate account to create, and the app has no analytics or teleme
 | Balances, organization usage and sync | Only after you set them up | Disconnect or sign out in **Settings** |
 | Diagnostic data, to Microsoft | While the window is open. It comes from WebView2, the Windows part that draws the window | [Partly, in Windows](docs/privacy.md#the-window) |
 
-The names starting with `BURNRATE_` go in the app's settings file: [how to set one](docs/configuration.md#set-a-variable). If you updated from 0.6.43 or earlier, the limit requests you had [stay on](docs/privacy.md#plan-checks).
+The names starting with `BURNRATE_` go in the app's settings file: [how to set one](docs/configuration.md#set-a-variable). If you updated from 0.6.42 or earlier, the limit requests you had [stay on](docs/privacy.md#plan-checks).
 
 For Claude Code and Codex it reads limits those tools already save. It never reads your Claude sign-in. [Everything it reads and sends](docs/privacy.md) · [Security policy](SECURITY.md)
 
@@ -112,9 +112,8 @@ Three different things are easy to mix up:
 
 | Display | Meaning |
 | --- | --- |
-| `$12.50` | An exact amount from a reliable source |
-| `≈ $12.50` | Recorded usage at published prices |
-| `$12.50+` | At least this much. Part of the usage has no known price |
+| `$12.50` | What the tokens would cost at public API prices. An estimate, not a bill |
+| `$12.50+`, or **Subtotal** beside the total | At least this much. Part of the usage has no known price |
 | `—` | Not known. It is never shown as zero |
 
 [How prices are worked out](docs/pricing.md#methodology), and [what they leave out](docs/pricing.md#what-the-value-leaves-out)

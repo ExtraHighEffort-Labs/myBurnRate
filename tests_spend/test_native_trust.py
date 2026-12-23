@@ -189,8 +189,8 @@ def test_nsis_guard_checks_ownership_before_program_file_changes():
     assert install.index('$GuardResult == 2') < install.index(r'RMDir /r "$INSTDIR\_internal"')
     assert install.index("SetErrorLevel 1") < install.index(r'File /r')
     uninstall = nsi.split('Section "Uninstall"', 1)[1]
-    assert uninstall.index("Call un.RunInstallGuard") < uninstall.index(r'RMDir /r "$INSTDIR\_internal"')
-    assert uninstall.index("SetErrorLevel 1") < uninstall.index(r'RMDir /r "$INSTDIR\_internal"')
+    assert uninstall.index("Call un.RunInstallGuard") < uninstall.index(r'Rename "$INSTDIR\_internal"')
+    assert uninstall.index("SetErrorLevel 1") < uninstall.index(r'Rename "$INSTDIR\_internal"')
     assert "taskkill.exe" not in nsi
 
 

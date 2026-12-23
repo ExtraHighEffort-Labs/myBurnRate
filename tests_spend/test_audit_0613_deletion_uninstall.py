@@ -239,7 +239,7 @@ def test_d02_nsis_and_powershell_uninstallers_purge_auth_temp_and_credentials():
         assert expected in uninstall, expected
         assert uninstall.index(expected) > gate
     # A file Windows still holds stops the uninstall while it can be repeated: before the registration goes.
-    runtime = uninstall.index('RMDir /r "$INSTDIR\\_internal"')
+    runtime = uninstall.index('Rename "$INSTDIR\\_internal"')
     assert uninstall.index("Sleep 500", runtime) < uninstall.index('Delete "$INSTDIR\\${EXE_NAME}"')
     assert uninstall.index("Abort", runtime) < uninstall.index('DeleteRegKey HKCU "${UNINSTALL_KEY}"')
     # Credential wipe runs BEFORE BURNRATE.exe is deleted

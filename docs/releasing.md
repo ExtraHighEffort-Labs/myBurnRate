@@ -17,7 +17,7 @@ Repository rules accept changes to `prod`, and to a `release/*` branch that alre
 1. Branch from `prod`.
 2. If dependencies changed, refresh `uv.lock` and the four exported files. See [dependency locks](../CONTRIBUTING.md#dependency-locks).
 3. Set the version in `pyproject.toml` and `spend_app/__init__.py`.
-4. Update every version in the documentation:
+4. Update every version in the documentation. Sentences about what an older version did, such as "0.6.42 or earlier", keep their number:
    - the download links, file names and commands in `README.md` and `docs/install.md`
    - any other page that names the old version. `git grep -n "<old version>" -- README.md docs .github` finds them.
 
@@ -30,20 +30,21 @@ Repository rules accept changes to `prod`, and to a `release/*` branch that alre
    - Delete the notes of the previous release. They stay on GitHub and in `CHANGELOG.md`.
 7. In `CHANGELOG.md`, move the entries under `[Unreleased]` to `## [<version>] - Unreleased`.
 8. In `deploy/hub/compose.yaml`, set both hub images to the plain `:<version>` tag, without a digest.
+9. In `.github/workflows/install-check.yml`, add an upgrade from the previous version, and put that version in the `update_from` default.
 
 ### Build the hub image
 
-9. Commit, then push that commit as `release/<version>`.
-10. Run the [Hub image workflow](../.github/workflows/hub-image.yml) by hand on `release/<version>` with `version=<version>`. It publishes `ghcr.io/extrahigheffort/myburnrate-hub:<version>-rc.<run>` for x86-64 and ARM and prints its digest.
-11. On your work branch, set both images in `deploy/hub/compose.yaml` to `<version>-rc.<run>@sha256:<digest>`. In `CHANGELOG.md`, replace `Unreleased` with the date. Commit both together. A test refuses a dated changelog without a digest, and a missing digest without `Unreleased`.
+10. Commit, then push that commit as `release/<version>`.
+11. Run the [Hub image workflow](../.github/workflows/hub-image.yml) by hand on `release/<version>` with `version=<version>`. It publishes `ghcr.io/extrahigheffort/myburnrate-hub:<version>-rc.<run>` for x86-64 and ARM and prints its digest.
+12. On your work branch, set both images in `deploy/hub/compose.yaml` to `<version>-rc.<run>@sha256:<digest>`. In `CHANGELOG.md`, replace `Unreleased` with the date. Commit both together. A test refuses a dated changelog without a digest, and a missing digest without `Unreleased`.
 
-`scripts/deploy-prod.ps1 -Version <version> -PrepareCandidate` does steps 9 to 11 from a `release/<version>` branch. Its last push goes to that same branch. If GitHub refuses it, push the commit to your work branch instead.
+`scripts/deploy-prod.ps1 -Version <version> -PrepareCandidate` does steps 10 to 12 from a `release/<version>` branch. Its last push goes to that same branch. If GitHub refuses it, push the commit to your work branch instead.
 
 ### Merge and tag
 
-12. Open a pull request to `prod` and wait for the checks. They start when it is no longer a draft. **[Install check](../.github/workflows/install-check.yml)** installs, upgrades and removes the app for real on throwaway computers, with made-up history. Look at its pictures too.
-13. Merge it. Sign the tag `v<version>` on the merge commit with the release signing key and push it.
-14. Approve the `release` environment when GitHub asks. Two workflows start from the tag:
+13. Open a pull request to `prod` and wait for the checks. They start when it is no longer a draft. **[Install check](../.github/workflows/install-check.yml)** installs, upgrades and removes the app for real on throwaway computers, with made-up history. GitHub does not require it before a merge, so wait for it yourself, and look at its pictures too.
+14. Merge it. Sign the tag `v<version>` on the merge commit with the release signing key and push it.
+15. Approve the `release` environment when GitHub asks. Two workflows start from the tag:
     - **Hub image** checks that the candidate still has the digest in `deploy/hub/compose.yaml`. It then publishes the same image as `:<version>` and `:latest` with a build attestation.
     - **[Release](../.github/workflows/release.yml)** builds the installer and the wheel, signs both for updates, and creates a draft release.
 
@@ -51,7 +52,7 @@ If SignPath is set up, someone also has to approve the signing request. See [cod
 
 ### Check the draft
 
-15. Compare the draft with this list. It should have exactly these files:
+16. Compare the draft with this list. It should have exactly these files:
 
     | File | What it is |
     | --- | --- |
@@ -63,12 +64,12 @@ If SignPath is set up, someone also has to approve the signing request. See [cod
     | `icon.ico` | App icon |
     | `SHA256SUMS` | Hashes of the files above |
 
-16. Read the draft's title and text as a new visitor would.
-17. Download the installer from the draft and [check it](#check-a-download). Update an older copy on a test computer, and confirm that its history and settings are still there.
+17. Read the draft's title and text as a new visitor would.
+18. Download the installer from the draft and [check it](#check-a-download). Update an older copy on a test computer, and confirm that its history and settings are still there.
 
 ### Publish
 
-18. Publish the draft and mark it as the latest release:
+19. Publish the draft and mark it as the latest release:
 
     ```sh
     gh release edit v<version> --draft=false --latest
@@ -76,8 +77,8 @@ If SignPath is set up, someone also has to approve the signing request. See [cod
 
     Installed copies find it after their next start, within a day, or when someone presses **Check for updates**.
     Then run **Install check** by hand on `prod`. Its "in-app update" jobs start older released versions and let them find, verify and install this one. If one fails, go to [If a release is bad](#if-a-release-is-bad).
-19. Open the README and the install page on GitHub. Click each download link and run one check command from the page.
-20. Update your own hub, and any hub you run for others, before the computers that send to it. An older hub has no price for new model names. See [running your own hub](self-hosting.md#update-the-hub). From Windows, `scripts/deploy-prod.ps1 -Version <version> -DeployHub -HubHost <ssh host>` checks the tag and both workflows first. Without `-NoPublish` it also publishes the draft.
+20. Open the README and the install page on GitHub. Click each download link and run one check command from the page.
+21. Update your own hub, and any hub you run for others, before the computers that send to it. An older hub has no price for new model names. See [running your own hub](self-hosting.md#update-the-hub). From Windows, `scripts/deploy-prod.ps1 -Version <version> -DeployHub -HubHost <ssh host>` checks the tag and both workflows first. Without `-NoPublish` it also publishes the draft.
 
 ### If a release is bad
 

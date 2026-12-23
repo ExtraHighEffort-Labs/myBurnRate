@@ -37,7 +37,7 @@ The [changelog](https://github.com/ExtraHighEffort/myBurnRate/blob/v0.6.43/CHANG
 ## Known limits
 
 - The installer is not code-signed, so Windows may warn you. If Smart App Control is on, Windows blocks it. [More about Windows warnings](https://github.com/ExtraHighEffort/myBurnRate/blob/v0.6.43/docs/install.md#windows-warnings)
-- Codex and Claude Code do not save every request. [What is not counted](https://github.com/ExtraHighEffort/myBurnRate/blob/v0.6.43/docs/providers.md#usage-that-is-not-counted)
+- Some usage is not counted, such as the request with which Claude Code shortens a long thread, and Codex runs started by an app that myBurnRate does not know. [What is not counted](https://github.com/ExtraHighEffort/myBurnRate/blob/v0.6.43/docs/providers.md#usage-that-is-not-counted)
 - macOS and Linux get a basic window without limits or forecasts. A new installation there does not ask any provider for your limits.
 - Tools inside WSL are not read by the Windows app.
 

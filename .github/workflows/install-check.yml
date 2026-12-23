@@ -8,13 +8,19 @@ name: Install check
     paths:
       - "packaging/**"
       - "pyproject.toml"
+      - "requirements-build.txt"
+      - "spend_app/cli.py"
       - "spend_app/config.py"
+      - "spend_app/connection_secrets.py"
+      - "spend_app/db.py"
       - "spend_app/native_*.py"
       - "spend_app/service.py"
       - "spend_app/setup_checks.py"
+      - "spend_app/wealthfront/host.py"
       - "spend_app/webview2_runtime.py"
       - ".github/scripts/check_*_install.*"
       - ".github/scripts/made_up_history.py"
+      - ".github/scripts/prepare-nsis.ps1"
       - ".github/scripts/press_in_app.ps1"
       - ".github/workflows/install-check.yml"
   workflow_dispatch:
@@ -149,7 +155,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        old: ${{ fromJSON(inputs.update_from || '["v0.6.40", "v0.6.41"]') }}
+        old: ${{ fromJSON(inputs.update_from || '["v0.6.41", "v0.6.42"]') }}
     runs-on: windows-2025
     timeout-minutes: 15
     defaults:

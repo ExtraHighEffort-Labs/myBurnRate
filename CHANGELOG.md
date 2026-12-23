@@ -15,7 +15,7 @@ This project is licensed under Apache-2.0.
 
 - **A calmer first start.** Setup lists only the tools it found, reads each limit, and stays until you choose Done. If it finds none, you can check again, choose a folder or open sample data.
 - **Sample data** opens from setup. The installer also adds **myBurnRate (sample data)** to the Start menu. An update inside the app does not add it.
-- **Switches** in **Settings → Sources** for the `agy` and Traycer commands. Up to 0.6.42 the app started them when they were installed, and there was no way to turn that off.
+- **Switches** in **Settings → Sources** for the `agy` and Traycer commands. Up to 0.6.42 the app started them when they were installed, and Settings had no switch for them.
 - **A clear message when Microsoft Edge WebView2 is missing**, with a link to get it and a button for the basic window. An empty window opened before.
 - The Windows app includes the licences of everything it contains, in `THIRD_PARTY_LICENSES.txt`.
 

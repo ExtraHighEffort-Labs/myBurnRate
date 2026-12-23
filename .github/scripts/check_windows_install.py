@@ -239,6 +239,44 @@ def plan_checks() -> dict:
     return {name: values.get(name) for name in ("BURNRATE_PLAN_CHECKS", "BURNRATE_ENABLE_ZAI_QUOTA")}
 
 
+def number(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
+
+
+def counted_by(version: str, history: dict) -> tuple[int, float]:
+    """The calls and dollars this version finds: 0.6.42 and older skip Codex work from VS Code."""
+    parts = [part for name, part in history.items() if name != "vscode" or number(version) >= (0, 6, 43)]
+    return sum(part[0] for part in parts), sum(part[1] for part in parts)
+
+
+def put_claude_files(away: bool) -> None:
+    """Claude Code deletes old session files, so saved history must not depend on them."""
+    here, there = HOME / ".claude/projects", HOME / "claude-files-away"
+    source, target = (here, there) if away else (there, here)
+
+    def move() -> bool:
+        try:
+            source.rename(target)
+        except OSError:
+            return False  # the app is reading them
+        here.mkdir(exist_ok=True)
+        return True
+
+    if not away and here.exists():
+        here.rmdir()
+    check("Claude Code's files are deleted" if away else "Claude Code's files are put back", until(move, 30))
+
+
+def uninstall_in_use() -> None:
+    """While another program holds a file, the app stays whole, so that it can be uninstalled later."""
+    version, files = registered_version(), sum(1 for _ in PROGRAM.rglob("*"))
+    with next((PROGRAM / "_internal").glob("*.dll")).open("rb"):
+        code = subprocess.run([str(PROGRAM / "uninstall.exe"), "/S", f"_?={PROGRAM}"], timeout=90, check=False).returncode  # "_?=": wait for it
+    left = sum(1 for _ in PROGRAM.rglob("*"))
+    check("an uninstall that cannot finish removes nothing", code == 2 and left == files and registered_version() == version,
+          f"exit {code}, {left} of {files} files, registered {registered_version()}")
+
+
 def uninstall_quietly() -> None:
     subprocess.run([str(PROGRAM / "uninstall.exe"), "/S"], timeout=60, check=False)
     until(lambda: not PROGRAM.exists() and registered_version() is None, 60)
@@ -347,13 +385,12 @@ def press_in_app(*names: str, seconds: int = 60) -> bool:
 
 def update_in_app(released: Path, expected: str, history: dict) -> int:
     """The published update, found, downloaded, verified and installed by a released app."""
-    calls = sum(part[0] for part in history.values())
-    dollars = sum(part[1] for part in history.values())
     silent(released)
     open_from_start_menu()
     check("the released version starts", until(service_pid, 90), visible_titles())
-    seen = until(lambda: (quiet_api("/api/spend/usage?period=all&machine=all") or {}).get("total", {}).get("events") in {calls, calls - history["vscode"][0]}, 90, 1)
-    check("it counts the history", seen)
+    ok, detail = usage_is(*counted_by(version_of(released), history))
+    check("it counts the history, to the cent", ok, detail)
+    put_claude_files(away=True)
     checked = press_in_app("More", "Settings", "General", "Check for updates")
     check("Settings can check for updates", checked)
     before = service_pid()
@@ -365,9 +402,8 @@ def update_in_app(released: Path, expected: str, history: dict) -> int:
     check(f"the app installs {expected} by itself", until(lambda: registered_version() == expected, 240, 1), registered_version())
     check("and starts again", until(lambda: (service_pid() or before) != before, 90, 1), (before, service_pid()))
     check("a myBurnRate window is open", window("myBurnRate", 60) or window("BURNRATE", 1), visible_titles())
-    after = until(lambda: (quiet_api("/api/spend/usage?period=all&machine=all") or {}).get("total"), 60, 1) or {}
-    skipped = history["vscode"] if after.get("events") != calls else [0, 0.0]  # 0.6.42 and older skip Codex work from VS Code
-    check("the history is still there", after.get("events") == calls - skipped[0] and abs((after.get("valueUsd") or 0) - dollars + skipped[1]) < 0.005, after.get("events"))
+    ok, detail = usage_is(*counted_by(expected, history))
+    check("the history is still there, to the cent", ok, detail)
     picture("updated")
     return report()
 
@@ -425,17 +461,17 @@ def main() -> int:
         silent(old)
         open_from_start_menu()
         check("the old version starts", until(service_pid, 90), visible_titles())
-        # 0.6.42 and older skip Codex work from VS Code.
-        ok, detail = usage_is(calls - history["vscode"][0], dollars - history["vscode"][1])
+        ok, detail = usage_is(*counted_by(version_of(old), history))
         check("the old version counts the history", ok, detail)
         turned_off = until(lambda: quiet_api("/api/setup/consent", {"switches": {"zai": False}}), 20, 1)
         check("the old version turns a plan check off", turned_off and plan_checks()["BURNRATE_ENABLE_ZAI_QUOTA"] == "0", plan_checks())
+        put_claude_files(away=True)
         before = service_pid()
         silent(new, "/UPDATE")
         check("the update starts the app again", until(lambda: (service_pid() or before) != before, 90), (before, service_pid()))
         kept = until(lambda: plan_checks() if plan_checks()["BURNRATE_PLAN_CHECKS"] else None, 30) or plan_checks()
         check("the update keeps the plan checks that were on, and the one that was off",
-              kept == {"BURNRATE_PLAN_CHECKS": "on", "BURNRATE_ENABLE_ZAI_QUOTA": "0"}, kept)
+              kept == {"BURNRATE_PLAN_CHECKS": "ask" if number(version_of(old)) >= (0, 6, 43) else "on", "BURNRATE_ENABLE_ZAI_QUOTA": "0"}, kept)
     else:
         by_hand(new)
         installed_files(version_of(new))
@@ -455,7 +491,11 @@ def main() -> int:
 
     vault = Vault(DATA / "spend.db")
     references = [vault.put(f"made-up-key-{number}") for number in (1, 2)]
+    if not old:
+        uninstall_in_use()
     uninstall_quietly()
+    if not old:
+        put_claude_files(away=True)
     silent(new)
     open_from_start_menu()
     check("a new installation finds the old history", until(service_pid, 90))
@@ -463,6 +503,7 @@ def main() -> int:
     check("the totals are the same after installing again", ok, detail)
     picture("5-app-again")
     uninstall_everything()
+    put_claude_files(away=False)
     left = [reference for reference in references if vault.backend().get_password(vault.service, reference) is not None]
     check("everything is gone: saved keys", not left, f"{len(left)} of {len(references)} left")
     check("the tools' own files are untouched", len(list((HOME / ".claude/projects").rglob("*.jsonl"))) == 20 and len(list((HOME / ".codex/sessions").rglob("*.jsonl"))) == 20)

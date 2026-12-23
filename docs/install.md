@@ -98,7 +98,7 @@ Sample data is made up. This mode does not read your tools or record any usage.
 
 ## macOS and Linux
 
-For now, macOS and Linux get a basic window. It shows tokens and API value by tool and model. It has no limits, forecasts, backup suggestions, Plans or mini monitor. Those need Windows. A new installation does not ask any provider for your limits. One updated from 0.6.43 or earlier goes on asking until you turn it off. [How to change that](privacy.md#plan-checks)
+For now, macOS and Linux get a basic window. It shows tokens and API value by tool and model. It has no limits, forecasts, backup suggestions, Plans or mini monitor. Those need Windows. A new installation does not ask any provider for your limits. One updated from 0.6.42 or earlier goes on asking until you turn it off. [How to change that](privacy.md#plan-checks)
 
 > [!WARNING]
 > Do not run `pip install burnrate`. On PyPI that name belongs to another project. myBurnRate is only on GitHub Releases.
@@ -113,6 +113,8 @@ You need a graphical desktop and Python 3.12 with Tk. If you don't have that Pyt
    ```bash
    uv tool install --python 3.12 ./burnrate-0.6.43-py3-none-any.whl
    ```
+
+   If the terminal does not find `burnrate` in the next step, run `uv tool update-shell` and open a new terminal.
 
    With your own Python 3.12: run `python3.12 -m tkinter` first. If no small test window opens, install Tk. On Ubuntu 24.04 that is `python3.12-tk`, with Homebrew `python-tk@3.12`. Then create an environment.
 

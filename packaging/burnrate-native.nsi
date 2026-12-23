@@ -279,12 +279,16 @@ Section "Uninstall"
     RMDir "$APPDATA\antigravity-cli" ; the empty folder agy is started in
   ${EndIf}
 
-  ; Windows can hold files for a few seconds after the app has stopped. Give up before the
-  ; registration goes, so the person can uninstall again and no half-removed folder is left.
+  ; Windows can hold files for a few seconds after the app has stopped, and then refuses to rename
+  ; their folder. So the app goes in one piece or stays in one piece, still registered, and can be
+  ; uninstalled again. It has to work then: only the app can remove its saved keys.
   StrCpy $R4 0
   ${Do}
-    RMDir /r "$INSTDIR\_internal"
+    RMDir /r "$INSTDIR\_internal.old"
+    Rename "$INSTDIR\_internal" "$INSTDIR\_internal.old"
+    RMDir /r "$INSTDIR\_internal.old"
     ${IfNot} ${FileExists} "$INSTDIR\_internal\*.*"
+    ${AndIfNot} ${FileExists} "$INSTDIR\_internal.old\*.*"
       ${Break}
     ${EndIf}
     IntOp $R4 $R4 + 1

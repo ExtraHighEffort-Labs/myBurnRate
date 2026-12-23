@@ -191,8 +191,10 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
             observations[key] = Observation(row, (), stamp.timestamp(), "response")
             health.note_ok()
 
-    def at_turn_speed(name):
-        return served_key(name, "" if name in NEVER_FAST and turn_speed != "flex" else turn_speed) if name else "unknown"
+    def at_turn_speed(name, tid=None):
+        # A turn that begins by shortening the thread writes that request before its own context.
+        how = turn_speed if tid is None or tid == turn else speed or ""
+        return served_key(name, "" if name in NEVER_FAST and how != "flex" else how) if name else "unknown"
 
     for outer in records:
         payload = outer.get("payload")
@@ -269,7 +271,7 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
                 continue
             if unrecorded != used["values"]:
                 # Codex shortens a thread at the turn's own speed (core/src/compact.rs, 0.162.0 and 0.175.0).
-                replies = (*replies[-7:], (response, when, at_turn_speed(model_from(payload) or current_model), used))
+                replies = (*replies[-7:], (response, when, at_turn_speed(model_from(payload) or current_model, _turn_id(payload)), used))
             unrecorded = None
             continue
         if kind == "compacted":
