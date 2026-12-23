@@ -303,17 +303,18 @@ def wait_for(handle: int, seconds: float) -> int | None:
 
 
 def standard_user(new: Path) -> int:
-    user, password = "Zoë de Test", "A1!" + secrets.token_hex(5)  # longer than 14 characters and "net user" asks a question
-    made = subprocess.run(["net", "user", user, password, "/add"], capture_output=True, text=True, check=False)
+    user = "Zoë de Test"
+    phrase = "A1!" + secrets.token_hex(5)  # longer than 14 characters and "net user" asks a question
+    made = subprocess.run(["net", "user", user, phrase, "/add"], capture_output=True, text=True, check=False)
     check("a second Windows account without administrator rights", made.returncode == 0, made.stderr.strip()[:200])
     shared = Path("C:/Users/Public") / new.name
     shutil.copy(new, shared)
-    handle, _ = run_as(user, password, str(shared), "/S")
+    handle, _ = run_as(user, phrase, str(shared), "/S")
     code = wait_for(handle, 180)
     program = Path("C:/Users") / user / "AppData/Local/Programs/BURNRATE"
     check("it installs without administrator rights", code == 0 and (program / "BURNRATE.exe").is_file(), f"exit {code}, {program}")
 
-    handle, _ = run_as(user, password, str(program / "BURNRATE.exe"), "--service", "--port", "17441")
+    handle, _ = run_as(user, phrase, str(program / "BURNRATE.exe"), "--service", "--port", "17441")
 
     def answers():
         try:
@@ -325,7 +326,7 @@ def standard_user(new: Path) -> int:
     check("its background service starts", until(answers, 90, 1), f"exit {wait_for(handle, 0)}")
     database = Path("C:/Users") / user / "AppData/Local/BURNRATE/spend.db"
     check("its history is in that person's own folder", database.is_file(), database)
-    handle, _ = run_as(user, password, str(program / "uninstall.exe"), "/S")
+    handle, _ = run_as(user, phrase, str(program / "uninstall.exe"), "/S")
     wait_for(handle, 60)
     check("it uninstalls without administrator rights", until(lambda: not program.exists(), 60) and database.is_file())
     return report()
