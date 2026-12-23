@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/myBurnRate_0.6.43_x64-setup.exe"><img alt="Download for Windows x64" src="https://img.shields.io/badge/Download_for_Windows_x64-151412?style=for-the-badge"></a>
-  <a href="docs/install.md#macos-and-linux"><img alt="Basic window for macOS and Linux" src="https://img.shields.io/badge/macOS_%26_Linux_(basic)-6B5FB5?style=for-the-badge"></a>
+  <a href="docs/install.md#linux"><img alt="Basic window for Linux" src="https://img.shields.io/badge/Linux_(basic)-6B5FB5?style=for-the-badge"></a>
 </p>
 
 <p align="center">
@@ -57,7 +57,7 @@ The **mini monitor** sits in a corner of your screen and shows the time left. Po
 > [!NOTE]
 > The installer is not signed yet, so Windows may say **Windows protected your PC**. [Check the download](docs/install.md#verify-a-download) first, then choose **More info → Run anyway**. If Smart App Control is on, Windows blocks unsigned apps and has no exception for a single app. [More about Windows warnings](docs/install.md#windows-warnings)
 
-**macOS and Linux.** For now you get a [basic window](docs/install.md#macos-and-linux) with tokens and API value by tool and model. Forecasts, backup suggestions, Plans and the mini monitor need Windows. It installs from a Python 3.12 wheel.
+**Linux.** For now you get a [basic window](docs/install.md#linux) with tokens and API value by tool and model. Forecasts, backup suggestions, Plans and the mini monitor need Windows. It installs from a Python 3.12 wheel. macOS is not supported.
 
 > [!WARNING]
 > Do not run `pip install burnrate`. On PyPI that name belongs to an unrelated project. myBurnRate is only on GitHub Releases.
@@ -128,7 +128,7 @@ Three different things are easy to mix up:
 
 On Windows, the [PowerShell installer](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/latest/download/install-native.ps1) checks the installer's size, checksum and update signature. [Read the script and the steps](docs/install.md#windows-powershell) first.
 
-In a Python 3.12 virtual environment, install the wheel and open the sample data. No Python 3.12? [Use uv](docs/install.md#macos-and-linux).
+In a Python 3.12 virtual environment, install the wheel and open the sample data. No Python 3.12? [Use uv](docs/install.md#linux).
 
 ```bash
 python -m pip install "https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/burnrate-0.6.43-py3-none-any.whl"

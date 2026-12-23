@@ -34,7 +34,6 @@ NOT_A_DRAFT = "github.event.pull_request.draft != true"
 REQUIRED_CHECKS = {
     "pytest (windows-latest)",
     "pytest (ubuntu-latest)",
-    "pytest (macos-latest)",
     "Python correctness and product lint",
     "supply chain (lock, npm)",
     "frontend",

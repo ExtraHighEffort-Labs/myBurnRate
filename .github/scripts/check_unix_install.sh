@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Follow docs/install.md for macOS and Linux on a throwaway GitHub computer: install the wheel, open the
+# Follow docs/install.md for Linux on a throwaway GitHub computer: install the wheel, open the
 # sample data, open the app on made-up history, stop it and remove everything.
 # usage: check_unix_install.sh <wheel> [uv]
 set -u
@@ -7,7 +7,7 @@ set -u
 wheel=$(cd "$(dirname "$1")" && pwd)/$(basename "$1"); here=$(cd "$(dirname "$0")" && pwd)
 pictures=$PWD/install-check; mkdir -p "$pictures"; data=${XDG_DATA_HOME:-$HOME/.local/share}/BURNRATE; failed=0
 check() { if [ "$2" = 0 ]; then echo "ok    $1${3:+  [$3]}"; else echo "FAIL  $1${3:+  [$3]}"; failed=$((failed+1)); fi; }
-shot() { if [ "$(uname)" = Darwin ]; then screencapture -x "$pictures/$1.png"; else import -window root "$pictures/$1.png"; fi 2>&1 | head -2; }
+shot() { import -window root "$pictures/$1.png" 2>&1 | head -2; }
 [ -e "$data" ] && { echo "myBurnRate is already here."; exit 2; }
 
 if [ "${2:-}" = uv ]; then

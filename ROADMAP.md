@@ -13,11 +13,12 @@ This is what we intend to work on. It is not a promise, and there are no dates. 
 
 ## Later
 
-- **The full window on macOS and Linux.** Today they get a basic window with tokens and API value.
+- **The full window on Linux.** Today it gets a basic window with tokens and API value.
 - **Usage from WSL.** The Windows app cannot read the files of tools that run inside WSL.
 
 ## Not planned
 
+- **A version for macOS.** 0.6.42 was the last one that supported it.
 - **Sitting between your tool and its provider.** The app reads usage after the fact. It does not forward model requests.
 - **Reading Claude's sign-in.** Claude limits come from what Claude Code, Claude Desktop or Traycer already saved or report.
 - **Analytics.** The app does not report how you use it.

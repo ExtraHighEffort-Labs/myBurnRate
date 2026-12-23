@@ -111,7 +111,7 @@ Open **Settings → Plans**. The app suggests plans it recognizes. A price count
 
 Nothing here cancels or changes the subscription at the provider.
 
-With the [Python package](install.md#macos-and-linux) you can do the same from the command line. The plan and price are examples.
+With the [Python package](install.md#linux) you can do the same from the command line. The plan and price are examples.
 
 ```powershell
 burnrate subscription add --tool-key claude-code --name "Claude Code" --amount-usd 20 --cadence monthly --start-date 2026-09-01

@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -71,7 +71,7 @@ jobs:
             --ignore=tests_spend/test_s03_real_db.py `
             -m "not real_db and not browser"
 
-  # Windows runs this suite in about 27 minutes on one runner against about 2 on the others, and
+  # Windows runs this suite in about 27 minutes on one runner against about 2 on Linux, and
   # more than two workers on one runner made it slower, not faster. So the same two workers run
   # on several runners at once. .github/scripts/shard_tests.py puts every test file in exactly
   # one shard. To change the number of shards, edit only the list below.

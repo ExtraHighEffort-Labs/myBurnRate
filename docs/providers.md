@@ -2,7 +2,7 @@
 
 myBurnRate reads files your AI tools already keep on your computer. It opens them read-only and never changes your records. Reading a database can leave [two small helper files](privacy.md#what-it-reads) beside it. The app never reads, uses or refreshes Claude's sign-in.
 
-`~` means your user folder, `%USERPROFILE%` on Windows. This page is about the Windows app. The [macOS and Linux window](install.md#macos-and-linux) reads the same files and shows less.
+`~` means your user folder, `%USERPROFILE%` on Windows. This page is about the Windows app. The [Linux window](install.md#linux) reads the same files and shows less.
 
 ## Connecting sources
 
@@ -111,7 +111,7 @@ If two Claude accounts share one `projects` folder, the app tells them apart by 
 
 **Sources & diagnostics → What was counted?** shows the last 7 days on this computer, per source. **Needs review** filters it to missing prices, incomplete records and failed reads.
 
-With the [Python package](install.md#macos-and-linux) you can compare the app's records with a tool's files. This only reads.
+With the [Python package](install.md#linux) you can compare the app's records with a tool's files. This only reads.
 
 ```powershell
 burnrate coverage --days 7

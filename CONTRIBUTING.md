@@ -23,7 +23,7 @@ Please leave version numbers, release notes and tags to the maintainer.
 
 ## Development setup
 
-You need Python 3.12 and Git. The full window works only on Windows. The service, the readers and most tests also work on macOS and Linux.
+You need Python 3.12 and Git. The full window works only on Windows. The service, the readers and most tests also work on Linux.
 
 Windows PowerShell:
 
@@ -35,7 +35,7 @@ py -3.12 -m venv .venv
 python -m pip install -e ".[dev]"
 ```
 
-macOS or Linux:
+Linux:
 
 ```sh
 git clone https://github.com/ExtraHighEffort-Labs/myBurnRate.git
@@ -90,7 +90,7 @@ python -m pytest tests_spend/test_pricing.py -q
 | The page in the window | `python -m spend_app.ui.build`, then `python -m pytest tests_spend/test_ui_bundle_freshness.py tests_spend/test_wealthfront_ui.py tests_spend/test_wealthfront_layout.py -q` |
 | Python code | The tests of that module, then `python -m ruff check --select E9,F63,F7,F82 spend_app tests_spend` |
 
-`python -m pytest -n auto` runs everything. This takes a few minutes on macOS and Linux and can take 20 minutes or more on Windows. You can leave it to the pull request checks.
+`python -m pytest -n auto` runs everything. This takes a few minutes on Linux and can take 20 minutes or more on Windows. You can leave it to the pull request checks.
 
 Commit the rebuilt `wealthfront_ui.html` together with changes in `spend_app/ui/`.
 

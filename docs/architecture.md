@@ -33,7 +33,7 @@ myBurnRate has two parts. A local service reads usage files, stores usage in SQL
 
 </details>
 
-The data folder is `%LOCALAPPDATA%\BURNRATE` on Windows and `~/.local/share/BURNRATE` on macOS and Linux. `BURNRATE_DEV=1` keeps data inside the repository instead.
+The data folder is `%LOCALAPPDATA%\BURNRATE` on Windows and `~/.local/share/BURNRATE` on Linux. `BURNRATE_DEV=1` keeps data inside the repository instead.
 
 ## Where to look
 

@@ -1,6 +1,6 @@
 # Desktop app guide
 
-This guide is for the Windows window. macOS and Linux get a [basic window](install.md#macos-and-linux) with tokens and API value only.
+This guide is for the Windows window. Linux gets a [basic window](install.md#linux) with tokens and API value only.
 
 - [Overview](#overview): when does my tool run out, and what can I use then?
 - [Spend](#spend): what did my usage cost at API prices?
@@ -164,7 +164,7 @@ A managed Python copy, if **Settings → General** shows one, updates with the s
 
 ## Command-line options
 
-These work with the [Python package](install.md#macos-and-linux), also on Windows:
+These work with the [Python package](install.md#linux), also on Windows:
 
 ```powershell
 burnrate desktop                 # open the window

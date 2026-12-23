@@ -62,7 +62,7 @@ Limits come from the tool or its provider. If neither gives a current number, my
 
 Then look at the tool's switch in **Settings → Sources**. It must be on for Z.AI, OpenCode Go, Muse Code and Antigravity.
 
-- **"Not on"**, **"Not turned on"**, **"Turned off"** or **"Waiting for your OK"** is not a fault. This limit needs a sign-in or command of another tool, and nobody has said yes yet or someone said no. Turn on the switch if you want it. On macOS and Linux, set [the variable](configuration.md#limits-and-accounts) to `1`.
+- **"Not on"**, **"Not turned on"**, **"Turned off"** or **"Waiting for your OK"** is not a fault. This limit needs a sign-in or command of another tool, and nobody has said yes yet or someone said no. Turn on the switch if you want it. On Linux, set [the variable](configuration.md#limits-and-accounts) to `1`.
 - **"Could not refresh limits. Showing the last known readings."** The app tries again by itself. Check your internet connection if it stays.
 - **"X is on an old reading."** The source has not given a new number for a while. The next use of the tool usually fixes it.
 - **A folder you chose yourself** gives usage only. A limit is read only from the tool's default folder or from an added profile.
@@ -143,7 +143,7 @@ To see whether it is myBurnRate, run `Invoke-RestMethod http://127.0.0.1:17331/h
 
 The Windows app reads the folders of your Windows account. It does not look inside WSL, and it refuses `\\wsl$` and `\\wsl.localhost` paths.
 
-- To see the usage by itself, install the [Python package](install.md#macos-and-linux) inside WSL. You get the basic window if your WSL can show graphical apps.
+- To see the usage by itself, install the [Python package](install.md#linux) inside WSL. You get the basic window if your WSL can show graphical apps.
 - To see it together with your Windows usage, treat WSL as a second computer. Both then sync to [a server you run](self-hosting.md).
 
 ### OpenRouter, DeepSeek, OpenAI or Anthropic data is missing
@@ -173,7 +173,7 @@ Your usage is safe on this computer and is sent when sync works again.
 
 This is about the Python package and source copies.
 
-- **Python.** Version 3.12 is required. On Windows, create a new environment with `py -3.12 -m venv .venv` and install again. On macOS and Linux use `python3.12 -m venv`, or [uv](install.md#macos-and-linux) if your system has no Python 3.12.
+- **Python.** Version 3.12 is required. On Windows, create a new environment with `py -3.12 -m venv .venv` and install again. On Linux use `python3.12 -m venv`, or [uv](install.md#linux) if your system has no Python 3.12.
 - **Pricing YAML.** A price file that is missing or not valid stops the load, so that no price is invented. Install again, or check the folder in `SPEND_PRICING_PATH`.
 
 ## Diagnosing stale or missing data
@@ -211,7 +211,7 @@ It only reads. It does not contact a provider or print secrets. Remove local pat
 
 ### The logs
 
-They are in `%LOCALAPPDATA%\BURNRATE\logs` on Windows and `~/.local/share/BURNRATE/logs` on macOS and Linux.
+They are in `%LOCALAPPDATA%\BURNRATE\logs` on Windows and `~/.local/share/BURNRATE/logs` on Linux.
 
 | File | From |
 | --- | --- |
@@ -244,7 +244,7 @@ Stop-Process -Id (Get-Content "$env:LOCALAPPDATA\BURNRATE\run\burnrate.pid")
 
 If you used `install.ps1` from a source copy, run `.\scripts\stop-burnrate.ps1` instead. Otherwise its scheduled task starts the service again.
 
-**macOS and Linux.** Close the window, then run this.
+**Linux.** Close the window, then run this.
 
 ```bash
 kill "$(cat ~/.local/share/BURNRATE/run/burnrate.pid)"
@@ -254,7 +254,7 @@ The service starts again when you open myBurnRate.
 
 ## Backup and restore
 
-The app makes a checked backup about once a day while it runs. It keeps the newest five in `%LOCALAPPDATA%\BURNRATE\backups`, or `~/.local/share/BURNRATE/backups` on macOS and Linux. Their names start with `auto-verified-`.
+The app makes a checked backup about once a day while it runs. It keeps the newest five in `%LOCALAPPDATA%\BURNRATE\backups`, or `~/.local/share/BURNRATE/backups` on Linux. Their names start with `auto-verified-`.
 
 **Make your own backup**
 

@@ -1,6 +1,6 @@
 # Install myBurnRate
 
-On Windows, use the [installer](#windows). On macOS and Linux there is a [basic window](#macos-and-linux). To update a copy you already have, go to [Update an existing installation](#update-an-existing-installation).
+On Windows, use the [installer](#windows). On Linux there is a [basic window](#linux). macOS is not supported. To update a copy you already have, go to [Update an existing installation](#update-an-existing-installation).
 
 ## Windows
 
@@ -38,7 +38,7 @@ Most people need only the installer. Each [release](https://github.com/ExtraHigh
 
 | File | What it is for |
 | --- | --- |
-| `burnrate-0.6.43-py3-none-any.whl` | The Python package, for [macOS and Linux](#macos-and-linux) or the command line |
+| `burnrate-0.6.43-py3-none-any.whl` | The Python package, for [Linux](#linux) or the command line |
 | `install-native.ps1` | The [PowerShell installer](#windows-powershell) |
 | `SHA256SUMS` | The checksum of every file, to [check a download](#verify-a-download) |
 | Files ending in `.sig` | Signatures the app checks before it updates itself |
@@ -96,9 +96,9 @@ Sample data is made up. This mode does not read your tools or record any usage.
 - **Windows.** Open **myBurnRate (sample data)** from the Start menu. The installer adds it. An update from inside the app does not, so an older installation can lack it. You can also choose **See it with sample data** when no tool is found.
 - **Python package.** Run `burnrate desktop --demo`.
 
-## macOS and Linux
+## Linux
 
-For now, macOS and Linux get a basic window. It shows tokens and API value by tool and model. It has no limits, forecasts, backup suggestions, Plans or mini monitor. Those need Windows. A new installation does not ask any provider for your limits. One updated from 0.6.42 or earlier goes on asking until you turn it off. [How to change that](privacy.md#plan-checks)
+For now, Linux gets a basic window. It shows tokens and API value by tool and model. It has no limits, forecasts, backup suggestions, Plans or mini monitor. Those need Windows. A new installation does not ask any provider for your limits. One updated from 0.6.42 or earlier goes on asking until you turn it off. [How to change that](privacy.md#plan-checks)
 
 > [!WARNING]
 > Do not run `pip install burnrate`. On PyPI that name belongs to another project. myBurnRate is only on GitHub Releases.
@@ -116,7 +116,7 @@ You need a graphical desktop and Python 3.12 with Tk. If you don't have that Pyt
 
    If the terminal does not find `burnrate` in the next step, run `uv tool update-shell` and open a new terminal.
 
-   With your own Python 3.12: run `python3.12 -m tkinter` first. If no small test window opens, install Tk. On Ubuntu 24.04 that is `python3.12-tk`, with Homebrew `python-tk@3.12`. Then create an environment.
+   With your own Python 3.12: run `python3.12 -m tkinter` first. If no small test window opens, install Tk. On Ubuntu 24.04 that is `python3.12-tk`. Then create an environment.
 
    ```bash
    python3.12 -m venv ~/.venvs/myburnrate
@@ -134,6 +134,8 @@ You need a graphical desktop and Python 3.12 with Tk. If you don't have that Pyt
 With your own Python, a new terminal needs `~/.venvs/myburnrate/bin/burnrate desktop`. Your data is in `~/.local/share/BURNRATE`, or in `$XDG_DATA_HOME/BURNRATE` if you set that variable.
 
 The same file works in Python 3.12 on Windows. There it opens the full window and gives you the [`burnrate` command](configuration.md#command-line).
+
+**If you use it on a Mac:** version 0.6.42 was the last one that supported macOS. Newer versions are not tested there. Your data is in `~/.local/share/BURNRATE`, and the [steps to remove the Python package](#uninstall) work on a Mac too.
 
 ## Verify a download
 
@@ -154,7 +156,6 @@ gh attestation verify burnrate-0.6.43-py3-none-any.whl --repo ExtraHighEffort-La
 | System | Command |
 | --- | --- |
 | Windows PowerShell | `Get-FileHash .\myBurnRate_0.6.43_x64-setup.exe -Algorithm SHA256` |
-| macOS | `shasum -a 256 burnrate-0.6.43-py3-none-any.whl` |
 | Linux | `sha256sum burnrate-0.6.43-py3-none-any.whl` |
 
 A checksum alone does not show who made the file, because `SHA256SUMS` comes from the same page. The first check does.

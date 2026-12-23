@@ -1,7 +1,7 @@
 """Made-up Claude Code and Codex history for the installation checks, with totals worked out here.
 
 usage: made_up_history.py                      writes it into the home folder and prints "<calls> <dollars>"
-       made_up_history.py --check "<that>"     waits until the running app shows the same total (macOS and Linux)
+       made_up_history.py --check "<that>"     waits until the running app shows the same total (Linux)
 """
 
 from __future__ import annotations

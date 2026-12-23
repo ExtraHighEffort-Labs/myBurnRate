@@ -58,7 +58,7 @@ This project is licensed under Apache-2.0.
 
 ### Changed
 
-- **A new installation asks before it uses another tool's sign-in or command.** The plan checks for Z.AI, OpenCode Go, Muse, `agy` and Traycer started seconds after the first start, before setup was finished. Setup now asks once, with one button for yes and one for no. Until you say yes, no sign-in is read for them, no command runs and nothing is sent. **If you update, nothing changes:** what was on stays on. Limits that Claude Code, Codex and Grok save on your computer appear without a question. On macOS and Linux, a new installation makes these checks only if you [set a variable](docs/configuration.md#limits-and-accounts).
+- **A new installation asks before it uses another tool's sign-in or command.** The plan checks for Z.AI, OpenCode Go, Muse, `agy` and Traycer started seconds after the first start, before setup was finished. Setup now asks once, with one button for yes and one for no. Until you say yes, no sign-in is read for them, no command runs and nothing is sent. **If you update, nothing changes:** what was on stays on. Limits that Claude Code, Codex and Grok save on your computer appear without a question. On Linux, a new installation makes these checks only if you [set a variable](docs/configuration.md#limits-and-accounts).
 - **The app is called myBurnRate everywhere you see it.** Windows, notifications and the tray still said BURNRATE. Folders, settings and the `burnrate` command keep their names, so nothing moves.
 - **Hub owners: update the hub before your other computers.** An updated computer sends Fast usage under its own name, such as GPT-6.2 Sol Fast. An older hub has no price for it and shows `—` until you update the hub. No usage is lost.
 - **Hub owners:** the maintainer's own server check is no longer built in. If you run a check before a hub restarts, set `BURNRATE_HUB_PREFLIGHT` to its path or pass `--preflight`. `scripts/deploy-prod.ps1 -DeployHub` now needs `-HubHost`.
@@ -68,6 +68,10 @@ This project is licensed under Apache-2.0.
 - [Pricing](docs/pricing.md#what-the-value-leaves-out) lists what the value leaves out, such as batch discounts, and [which prices rest on an assumption](docs/pricing.md#prices-that-rest-on-an-assumption).
 - **Inception Mercury** has no price after December 28, 2026, the last day of its API. Usage until then keeps its value.
 - Ultrafast for GPT-6.2 Astra and Sol goes from 3 to 6 times the Standard price on March 1, 2027, when OpenAI's promotion ends.
+
+### Removed
+
+- **macOS is no longer supported.** It had a basic window from the Python package. Version 0.6.42 was the last one tested on a Mac. Your data stays in `~/.local/share/BURNRATE` until you [remove it](docs/install.md#uninstall).
 
 ## [0.6.42] - 2026-12-22
 

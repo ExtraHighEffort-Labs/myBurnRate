@@ -46,7 +46,7 @@ The usage records are in the same files as your conversations, so myBurnRate has
 - **Z.AI, OpenCode Go and Muse Code:** only if you allow it, to ask the provider for your limits. It uses the sign-in that tool saved on your computer.
 - **Antigravity and Traycer:** if you allow it, it runs their own command, which uses its own sign-in.
 
-The last two stay off until you say yes, in setup or in **Settings → Sources**. If you updated from 0.6.42 or earlier, they stay as they were. On macOS and Linux, use the [variables](privacy.md#plan-checks).
+The last two stay off until you say yes, in setup or in **Settings → Sources**. If you updated from 0.6.42 or earlier, they stay as they were. On Linux, use the [variables](privacy.md#plan-checks).
 
 ### Why does Windows warn me about the installer?
 
@@ -58,9 +58,11 @@ It checks for new usage every 15 seconds and reads only what changed. The first 
 
 ## Tools and computers
 
-### Can I use it on macOS or Linux?
+### Can I use it on Linux or a Mac?
 
-You get a basic window with tokens and API value. Forecasts, backup suggestions, Plans and the mini monitor need Windows for now. [Install it](install.md#macos-and-linux)
+On Linux you get a basic window with tokens and API value. Forecasts, backup suggestions, Plans and the mini monitor need Windows for now. [Install it](install.md#linux)
+
+macOS is not supported. Version 0.6.42 was the last one that supported it.
 
 ### Does it count Codex in VS Code?
 

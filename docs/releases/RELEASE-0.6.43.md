@@ -11,7 +11,7 @@ This release counts Codex in VS Code and Fast mode at its real price, reads Code
 | Installed Windows app on 0.6.41 or 0.6.42 | Open **Settings → General → Check for updates → Install & restart**. |
 | New Windows 10 or 11 installation | [Download the x64 installer](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/myBurnRate_0.6.43_x64-setup.exe). |
 | Installed Windows app on 0.6.40 or older | Download the installer once and run it over your copy. Your history stays. |
-| Python 3.12 on Windows, macOS or Linux | [Download the wheel](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/burnrate-0.6.43-py3-none-any.whl) and install it in your existing environment. |
+| Python 3.12 on Windows or Linux | [Download the wheel](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/burnrate-0.6.43-py3-none-any.whl) and install it in your existing environment. |
 
 Portable copies are updated by hand.
 
@@ -22,6 +22,7 @@ Portable copies are updated by hand.
 - **Some past totals change.** Corrected prices apply to your history. Codex Auto-review drops a lot, because it was valued about 12 times too high from July 30. Older GPT, Gemini, Grok, GLM and DeepSeek usage that showed a dash now has a value.
 - **Your limits stay as they are.** New installations now ask before the app uses another tool's sign-in or command. If you update, you are not asked. What was on stays on, and you can change it in **Settings → Sources**.
 - **If you run your own hub,** update it before the computers that send to it. An older hub shows no value for Fast usage until you do. If you run a check before each restart, set `BURNRATE_HUB_PREFLIGHT` first.
+- **macOS is no longer supported.** Version 0.6.42 was the last one for a Mac. Your history there stays in `~/.local/share/BURNRATE`.
 
 ## What is new
 
@@ -41,7 +42,7 @@ The [changelog](https://github.com/ExtraHighEffort-Labs/myBurnRate/blob/v0.6.43/
 
 - The installer is not code-signed, so Windows may warn you. If Smart App Control is on, Windows blocks it. [More about Windows warnings](https://github.com/ExtraHighEffort-Labs/myBurnRate/blob/v0.6.43/docs/install.md#windows-warnings)
 - Some usage is not counted, such as the request with which Claude Code shortens a long thread, and Codex runs started by an app that myBurnRate does not know. [What is not counted](https://github.com/ExtraHighEffort-Labs/myBurnRate/blob/v0.6.43/docs/providers.md#usage-that-is-not-counted)
-- macOS and Linux get a basic window without limits or forecasts. A new installation there does not ask any provider for your limits.
+- Linux gets a basic window without limits or forecasts. A new installation there does not ask any provider for your limits.
 - Tools inside WSL are not read by the Windows app.
 
 ## Verify the files

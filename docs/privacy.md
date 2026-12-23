@@ -46,7 +46,7 @@ The app only reads these files. It never changes another tool's records. `~` is 
 Everything is in one folder:
 
 - Windows: `%LOCALAPPDATA%\BURNRATE`
-- macOS and Linux: `~/.local/share/BURNRATE`
+- Linux: `~/.local/share/BURNRATE`
 
 | Saved | Details |
 | --- | --- |
@@ -72,7 +72,7 @@ The database holds:
 
 Versions before 0.6.43 could save session names made from your prompts. The first check after you update clears them from the database. Older automatic backups can still hold them until five newer ones have replaced them. To remove them sooner, delete the files in `backups\`. The app makes a new backup each day.
 
-Keys you add in the app are not in this folder. They go to Windows Credential Manager, macOS Keychain or the Linux Secret Service. Keys you put in `.env` are plain text in that file.
+Keys you add in the app are not in this folder. They go to Windows Credential Manager or the Linux Secret Service. Keys you put in `.env` are plain text in that file.
 
 ## What leaves your computer
 
@@ -103,7 +103,7 @@ These five ask how much of a plan is left. Each uses a sign-in or command anothe
 - **New installation:** all five are off. Setup asks once about the tools it found, and until you say yes the app reads no sign-in for them, starts no command and contacts nobody. A tool you install later stays off too. Turn it on in **Settings → Sources**.
 - **Updated from 0.6.42 or earlier:** what was on stays on, and what you turned off stays off. Those versions turned all five on by themselves.
 - **To change one on Windows,** use its switch in **Settings → Sources**. It works at once. Turning a tool off as a usage source does not turn off its plan check.
-- **On macOS and Linux** the basic window has no switches and shows no limits. A new installation makes none of these checks unless you set a variable to `1`. After an update from 0.6.42 or earlier the background service goes on as before. Set the variables to `0`, or set `BURNRATE_USAGE_ONLY=1`, to stop all five.
+- **On Linux** the basic window has no switches and shows no limits. A new installation makes none of these checks unless you set a variable to `1`. After an update from 0.6.42 or earlier the background service goes on as before. Set the variables to `0`, or set `BURNRATE_USAGE_ONLY=1`, to stop all five.
 - A plan check sends the key and asks for limits. It sends no usage, prompts or project names. It does not start a model request.
 - `agy` and `traycer` are other companies' programs. The app gives them no prompts, but cannot control what else they send.
 - Keys go only to the address in the table. The app does not follow redirects with them and ignores proxy settings for these requests.
@@ -169,7 +169,7 @@ If you find a case where this is not true, [report it as a security problem](../
 
 ## What other people on the PC can see
 
-- **Another Windows account** cannot open the data folder. On Windows, only you, the system and administrators have access. On macOS and Linux, only you do. An administrator can read everything in it.
+- **Another Windows account** cannot open the data folder. On Windows, only you, the system and administrators have access. On Linux, only you do. An administrator can read everything in it.
 - **Someone using your account** can open the app and the data folder. So can any program you run.
 - **Someone looking at your screen** can see project names, spending and limits in the window, the mini monitor and notifications.
 - **Other computers** cannot reach the service. It listens on `127.0.0.1` only, and requests need the key in `.burnrate-auth`. Without the key, a program on your computer can learn only that myBurnRate is running and which version of its sync protocol it uses.
