@@ -98,6 +98,18 @@ What you do not get:
 - Late usage is only marked when a sync server received it, after the server was updated to a version that keeps track. It is not shown while one tool is selected.
 - A computer that has not synced lately is named, because its newer usage is still missing.
 - If your sync server is older or cannot be reached, only this computer is compared, and the line says so instead of an amount.
+### Monthly usage target
+
+Open a project from **Projects** and choose **Set a target** to pick an API value for one month. The card then shows this month's usage, how much of the target it is, and an estimate for the end of the month. A target is not a spending limit. It never stops a tool.
+
+- It counts this calendar month in this computer's timezone, all tools and all connected computers, whatever period the card shows.
+- You get one notification when the project passes the early warning (80% unless you change it) and one when it passes 100%. If it passes both at once, you get one. The next month starts again, and so does a target you change.
+- The estimate continues the month's average pace. There is none in the first 3 days.
+- The target is saved on the computer where you set it, and only that computer notifies you. It is not sent to your sync server.
+
+The card says **At least** and lists the reason when some usage may be missing: usage without a price or a project, a tool that could not be read, a sync that is behind, or another computer that is not connected. It says the estimate stays within the target only when it knows of nothing missing. It cannot see a tool that another computer failed to read.
+
+Projects are matched by name. Two folders with the same name count as one project. Usage recorded by Traycer has no folder name, so it never counts toward a target. You can set up to 40 targets. Usage without a project cannot have one.
 
 ## Plans
 
@@ -160,8 +172,9 @@ Windows notifications come from the background service, so they work with the wi
 | **A limit stops updating for over an hour** | The app cannot read it. |
 | **Sync between computers keeps failing** | It has failed for 15 minutes. |
 | **A tool stops being recorded** | Its files can no longer be read. |
+| **A project passes its usage target** | This month's usage passed a warning level of [its target](#monthly-usage-target). Checked every 5 minutes. |
 
-Each one is a title and one short line under the name and logo of myBurnRate. It appears once per limit period or problem. Between 22:00 and 07:00 only a run-out less than 2 hours away is sent. The others wait until 07:00. `BURNRATE_DESKTOP_NOTIFICATIONS=0` turns them all off. [How to set it](configuration.md#environment-variables)
+Each one is a title and one short line under the name and logo of myBurnRate. It appears once per limit period, problem or monthly target level. Between 22:00 and 07:00 only a run-out less than 2 hours away is sent. The others wait until 07:00. A target passed during the last night of a month is not sent, because its month is over by then. `BURNRATE_DESKTOP_NOTIFICATIONS=0` turns them all off. [How to set it](configuration.md#environment-variables)
 
 ## Mini monitor
 

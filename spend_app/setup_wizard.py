@@ -1494,6 +1494,30 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
             return JSONResponse({"error": f"Windows did not show it: {exc}"}, status_code=502)
         return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
 
+    @router.get("/api/setup/project-targets")
+    def setup_project_targets():
+        from spend_app.project_targets import targets_report
+
+        return JSONResponse(targets_report(settings, pricing), headers={"Cache-Control": "no-store"})
+
+    @router.post("/api/setup/project-targets")
+    async def setup_save_project_target(request: Request):
+        refused = _setup_request_refused(request)
+        if refused:
+            return refused
+        from spend_app.project_targets import save_target
+        from starlette.concurrency import run_in_threadpool
+
+        try:
+            body = await _bounded_json(request)
+            if "usd" not in body:
+                raise ValueError("Enter an amount.")
+            saved = await run_in_threadpool(
+                save_target, settings.database_path, body.get("project"), body["usd"], body.get("levels"))
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=422)
+        return JSONResponse({"targets": saved}, headers={"Cache-Control": "no-store"})
+
     @router.post("/api/setup/diagnostics")
     async def setup_diagnostics(request: Request):
         refused = _setup_request_refused(request)

@@ -191,6 +191,7 @@ function dropRuns() {
   Object.assign(runsBook, { key: "", at: 0, report: null, failed: "" });
   runsList.request++;
   runsList.report = null;
+  dropTargets();
   if (cardOpen() && document.getElementById("runRows")) closeCard();
   dropChanges();
 }
@@ -354,7 +355,7 @@ function entityView(arg) {
     ${row.was !== undefined ? datum("Replayed on " + view.rate.name, fmtMoney(row.value), "t-accent") : ""}${countRows}
     ${used > 0 && row.tokens > 0 && !row.mark ? datum("Average per million tokens", fmtMoney(used / row.tokens * 1e6)) : ""}
     ${parts.length ? `<h3>${partsTitle}</h3>${parts.slice(0, 12).map(p => datum(p.name, p.value === null ? "Unpriced" : h9Usd(p.value) + p.mark)).join("")}${parts.length > 12 ? `<p class="help">${parts.length - 12} more</p>` : ""}` : ""}
-    ${detail}${cardActions(actions || cardAction("close", "Done"))}` };
+    ${kind === "project" && key ? targetBlock(key) : ""}${detail}${cardActions(actions || cardAction("close", "Done"))}` };
 }
 
 function openEntityCard(arg) {

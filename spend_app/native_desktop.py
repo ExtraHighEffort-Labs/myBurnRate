@@ -983,6 +983,7 @@ class NativeClient:
                             # H11 settings
                             "/api/setup/scan",
                             "/api/setup/notifications/test",
+                            "/api/setup/project-targets",
                             "/api/setup/diagnostics",
                             "/api/sync/trigger",
                         )
@@ -2122,6 +2123,22 @@ def demo_changes(period="today", tool=None) -> dict:
         "tool": tool,
         "scope": "all-computers",
         **report,
+def demo_project_targets() -> dict:
+    """One sample target, 20 days into a 30-day month like the sample usage."""
+    from spend_app.project_targets import standing
+
+    now = datetime.now(UTC)
+    start, end = now - timedelta(days=20), now + timedelta(days=10)
+    project = _DEMO_PROJECTS[0][0]
+    [row] = demo_runs("month", project=project)["projects"]
+    target = {"usd": 600.0, "levels": [80, 100]}
+    return {
+        "timezone": None,
+        "from": start.isoformat(),
+        "to": end.isoformat(),
+        "generatedAt": now.isoformat(),
+        "notifications": {"available": False, "on": True},
+        "targets": [{"project": project, **standing(target, row, ["unassigned"], now=now, start=start, end=end)}],
     }
 
 
@@ -2872,6 +2889,8 @@ class DemoClient:
 
             query = parse_qs(urlsplit(path).query)
             return demo_changes((query.get("period") or ["today"])[0], (query.get("tool") or [None])[0])
+        if path.startswith("/api/setup/project-targets"):
+            return demo_project_targets()
         if path.startswith("/api/spend/rates"):
             return {"models": copy.deepcopy(_DEMO_RATES)}
         if path.startswith("/api/spend/health"):
