@@ -380,6 +380,7 @@ const CARD_ACTIONS = {
   replay: openReplay,
   "apply-replay": applyReplay,
   plan: openPlanCard,
+  "other-price": openOtherPrice,
   "plans-retry": () => loadPlanReport(true),
   simulate: openPauseTest,
   "apply-pause": applyPause,

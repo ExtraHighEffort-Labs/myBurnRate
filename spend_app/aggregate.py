@@ -3638,7 +3638,9 @@ def compare_plan_terms(
                     counted.add((key, day))
                     total.merge(daily)
         for sub in current_subscriptions([term], today):
-            sub["comparison"] = {**ref.public(), "accruedUsd": float(cost)}
+            sub["comparison"] = {
+                **ref.public(), "accruedUsd": float(cost), "startDate": term["start_date"], "endDate": term["end_date"],
+            }
             subscriptions.append(sub)
     accrual = sum(by_tool.values(), Decimal(0))
     _, basis, multiple = plan_value_comparison(

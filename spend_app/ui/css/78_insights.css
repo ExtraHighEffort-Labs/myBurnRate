@@ -23,3 +23,7 @@
 .target-gaps { margin: 0 0 6px; padding-left: 16px; color: var(--ink-secondary); font-size: 0.92rem; line-height: 1.42; }
 .sheet input[type="number"] { width: 100%; max-width: 100%; padding: 6px 8px; border: 1px solid var(--border-input); border-radius: 8px; background: var(--bg-canvas); color: var(--ink); font: inherit; }
 .sheet input[aria-invalid="true"] { border-color: var(--ember); }
+.assumptions { margin: 3px 0 6px; padding-left: 16px; color: var(--ink-secondary); font-size: 0.92rem; line-height: 1.42; }
+.assumptions li + li { margin-top: 3px; }
+.unsaved-plans { margin-top: 10px; }
+.unsaved-plans h3 { font: 560 0.97rem/1.25 var(--font); letter-spacing: inherit; color: var(--ink-secondary); }
