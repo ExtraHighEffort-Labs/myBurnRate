@@ -356,6 +356,11 @@ def test_get_connections_contract_shape_dedup_and_grouping(
         for det in row["detected"]:
             assert set(det.keys()) == required_detected_keys
 
+    # Only a source with limits may promise them.
+    assert "usage and limits" in by_source["codex_local"]["capabilityNote"]
+    for source in ("copilot_local", "qoder_local", "minimax_local", "traycer_local", "openrouter", "openai_admin"):
+        assert "limit" not in by_source[source]["capabilityNote"], source
+
     # supportsProfiles values: False for traycer_local & API sources, True for supported local providers
     assert by_source["traycer_local"]["supportsProfiles"] is False
     for api_src in ("openrouter", "deepseek", "openai_admin", "anthropic_admin"):

@@ -194,7 +194,7 @@ Point at the pill for more tools, today's spend and **Refresh now**. **Pill limi
 
 **Settings** has four tabs.
 
-- **Sources:** the tools and balances the app reads. [Connecting sources](providers.md#connecting-sources)
+- **Sources:** the tools and balances the app reads. [Connecting sources](providers.md#connecting-sources) **What works with each tool** lists usage, API value, limits and balance for every tool, and the ones that are not supported. Search it by name or by a related name, such as "GLM". Setup has the same list under **Other tools it can read**. It is a fixed list and does not say what is on your computer.
 - **Computers:** use more than one computer. [Self-hosting](self-hosting.md)
 - **Plans:** your plans and prices.
 - **General:** theme, window, tray, mini monitor, notifications, a show/hide hotkey, updates and diagnostics.

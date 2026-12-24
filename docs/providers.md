@@ -49,6 +49,40 @@ Keys are kept in the password store of your system, such as Windows Credential M
 
 **Experimental** means the tool does not document these files or this connection. An update of that tool can break it. The other sources keep working.
 
+<!-- What works with each tool. Made by python -m spend_app.provider_directory --write -->
+
+| Tool | API value comes from | Limit or balance | What it needs |
+| --- | --- | --- | --- |
+| **Claude Code** | Anthropic's API prices | 5-hour and weekly. Claude Ultra has only the weekly one. | Nothing |
+| **Codex** | OpenAI's API prices | 5-hour and weekly. Some plans have only the weekly one. | Nothing |
+| **OpenCode** | API prices of the model you used | No limits of its own. The Z.AI Coding Plan and OpenCode Go you can use in it have theirs. | Nothing |
+| **Z.AI Coding Plan** | Z.AI's API prices | 5-hour and weekly. Both count credits. | For limits, turn on “Read Z.AI credits with your Coding Plan key” in Settings → Sources. |
+| **ZCode** | Z.AI's API prices | 5-hour and weekly. The same ones as Z.AI Coding Plan. | For limits, turn on “Read Z.AI credits with your Coding Plan key” in Settings → Sources. |
+| **OpenCode Go** (experimental) | OpenCode Go's own prices | 5-hour, weekly and monthly | For limits, turn on “Read OpenCode Go usage with OpenCode's sign-in” in Settings → Sources. |
+| **Grok Build** (experimental) | The charge it records, or xAI's API prices | Weekly. Read from its own log, so use it once for a new reading. | Nothing |
+| **Antigravity** (experimental) | API prices of the model you used | 5-hour and weekly. Gemini models have their own, and Claude and GPT models share theirs. | The app open. For limits, that or “Read Antigravity limits with the agy command” in Settings → Sources. |
+| **Muse Code** (experimental) | Meta's API prices | 5-hour and weekly. Meta reports them only for a few hours after you use Muse. | For limits, turn on “Read Muse quota with Muse Code's sign-in” in Settings → Sources. |
+| **GitHub Copilot CLI** (experimental) | The charge it records, or GitHub's published prices | No limits | Nothing |
+| **Qoder** (experimental) | API prices of the model. Credits without tokens count at Qoder's list price. | No limits | Nothing |
+| **MiniMax Agent** (experimental) | API prices of the model you used | No limits | Nothing |
+| **Traycer** (experimental) | A charge the provider reported, or API prices of the model | No limits of its own. It can add those of Claude Code and Grok Build. | To add them, turn on “Read limits and running agents with the Traycer command” in Settings → Sources. |
+| **OpenRouter** | The charge it reports through Traycer, or OpenRouter's prices | Prepaid balance, with a management key | A management key, for the balance. A normal API key does not work. |
+| **DeepSeek** | DeepSeek's API prices | Prepaid balance in US dollars, with an API key | An API key, for the balance. An account that reports only CNY shows no balance. |
+| **OpenAI Admin** | The charges OpenAI reports | No limits | An organization Admin API key. A ChatGPT sign-in does not work. |
+| **Anthropic Admin** | The charges Anthropic reports | No limits | An organization Admin API key. A Claude sign-in does not work. |
+
+On Linux you get usage and API value only. macOS is not supported. The Windows app does not read tools inside WSL.
+
+**Not supported:**
+
+- **Cursor:** Older versions read it. This one does not.
+- **xAI API:** Only Grok Build is read, not direct use of the API.
+- **Requesty:** Its usage and balance are not read.
+
+<!-- End of what works with each tool -->
+
+### Where each source is read
+
 **How often usage is read:** every 15 seconds while a tool is in use, once a minute if you used it in the last day, and every 5 minutes otherwise. The refresh button reads everything at once.
 
 **How to turn a source off:** **Settings → Sources → Configure → Stop tracking**. Sources marked "switch" also have a switch in the [table above](#limits-read-with-a-saved-sign-in).
@@ -74,7 +108,7 @@ Keys are kept in the password store of your system, such as Windows Credential M
 
 When a service refuses or fails, the app waits longer before it asks again, up to an hour. The app also contacts GitHub for prices and updates. [Everything the app contacts](privacy.md)
 
-**Not supported:** the xAI API, Requesty and Cursor. Older versions read Cursor. The first start of a newer version saves `backups/pre-cursor-removal-*.db` in the data folder and then removes the Cursor rows.
+Older versions read Cursor. The first start of a newer version saves `backups/pre-cursor-removal-*.db` in the data folder and then removes the Cursor rows.
 
 ### Which limits a plan has
 

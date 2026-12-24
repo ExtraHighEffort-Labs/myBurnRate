@@ -471,6 +471,7 @@ function onboardingExtrasHtml(scan) {
   const { data } = state.onboarding;
   const apis = Array.isArray(data.apiSources) ? data.apiSources : [];
   const others = (Array.isArray(data.tools) ? data.tools : []).filter(t => !t.detected && !t.active);
+  const directory = directoryHtml("setup", data.directory);
   const hub = data.hubConnected
     ? `This PC is connected to your sync server. <button class="ob-link" type="button" data-ob-hub>Manage</button>`
     : `Using myBurnRate on another computer? <button class="ob-link" type="button" data-ob-hub>Connect this one</button>`;
@@ -480,7 +481,8 @@ function onboardingExtrasHtml(scan) {
       ${scan && scan.ok ? onboardingMoreHtml("sync", data.hubConnected ? "Your other computers" : "Use more than one computer",
         `<div class="h11-ob-account h5-ob-account">${h5HubAccountHtml("onboarding")}</div>`) : ""}
       ${others.length ? onboardingMoreHtml("tools", onboardingFoundTools().length ? "Other tools it can read" : "Tools it can read",
-        `<p class="ob-help">${esc(new Intl.ListFormat("en").format(others.map(t => t.name || t.source)))}. A tool shows up here by itself once you have used it on this PC.</p>`) : ""}
+        directory ? `<p class="ob-help">A tool is added to Your tools by itself once you have used it on this PC.</p>${directory}`
+          : `<p class="ob-help">${esc(new Intl.ListFormat("en").format(others.map(t => t.name || t.source)))}. A tool shows up here by itself once you have used it on this PC.</p>`) : ""}
     </div>
     ${scan && scan.ok ? "" : `<div class="ob-foot">${hub}</div>`}`;
 }

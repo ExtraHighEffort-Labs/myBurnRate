@@ -27,3 +27,19 @@
 .assumptions li + li { margin-top: 3px; }
 .unsaved-plans { margin-top: 10px; }
 .unsaved-plans h3 { font: 560 0.97rem/1.25 var(--font); letter-spacing: inherit; color: var(--ink-secondary); }
+.dir { display: grid; grid-template-columns: minmax(0, 1fr); padding: 5px 12px 8px; }
+.ob-more-tools .dir { padding-inline: 2px; }
+.dir-count, .dir-note { margin: 0; color: var(--ink-secondary); font-size: 0.92rem; line-height: 1.4; }
+.dir-count:not(:empty) { padding-block: 5px 2px; }
+.dir > .dir-note { padding-top: 6px; }
+.dir-tool + .dir-tool { border-top: 1px solid var(--divider); }
+.dir-tool > summary { display: flex; align-items: center; gap: 9px; min-height: 36px; padding-block: 4px; cursor: pointer; list-style: none; }
+.dir-tool > summary::-webkit-details-marker { display: none; }
+.dir-tool > summary:hover { background: var(--row-hover); }
+.dir-tool[open] > summary .chevron { transform: rotate(90deg); }
+.dir-text { display: grid; flex: 1; min-width: 0; font-size: 0.96rem; line-height: 1.35; overflow-wrap: anywhere; }
+.dir-text b { font-weight: 620; }
+.dir-line, .dir-tag, .dir-facts dt { color: var(--ink-secondary); font-size: 0.92rem; }
+.dir-tool > :is(.dir-note, .dir-facts) { margin: 0; padding: 0 0 8px 33px; }
+.dir-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 10px; font-size: 0.92rem; line-height: 1.4; }
+.dir-facts dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
