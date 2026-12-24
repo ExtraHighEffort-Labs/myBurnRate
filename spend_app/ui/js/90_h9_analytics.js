@@ -1299,6 +1299,7 @@ async function fetchH9Summary(requestScope, reqId, showErrors, opts) {
       state.h9Deferred = !!state.diagnosticsOpen;
       if (!document.hidden) rememberClientView(h9SummaryCache, requestScope, { at: Date.now(), summary: res.summary });
       renderH9Summary(res.summary);
+      refreshCard();
       scheduleRangePreviews();
     } else {
       showAnalysisFailure(requestScope, showErrors, res?.error);

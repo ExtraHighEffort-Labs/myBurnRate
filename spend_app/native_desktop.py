@@ -1931,7 +1931,10 @@ def demo_report(period="today", machine="all") -> dict:
             "valueUsd": value,
             "complete": True,
             "events": runs * 6,
+            "pricedEvents": runs * 6,
             "unpricedEvents": 0,
+            "pendingRateEvents": 0,
+            "incompleteEvents": 0,
             "input": fresh,
             "cached": cached,
             "writes": writes,
@@ -1945,7 +1948,7 @@ def demo_report(period="today", machine="all") -> dict:
             tools[tool] = {**model, "key": tool, "name": _DEMO_TOOLS[tool][0], "organization": False, "models": [model]}
             continue
         row["models"].append(model)
-        for field in ("tokens", "events", "input", "cached", "writes", "output"):
+        for field in ("tokens", "events", "pricedEvents", "input", "cached", "writes", "output"):
             row[field] += model[field]
         row["valueUsd"] = round(row["valueUsd"] + value, 2)
     rows = list(tools.values())
@@ -1963,7 +1966,10 @@ def demo_report(period="today", machine="all") -> dict:
             "tokens": total_tokens,
             "events": sum(row["events"] for row in rows),
             "complete": True,
+            "pricedEvents": sum(row["pricedEvents"] for row in rows),
             "unpricedEvents": 0,
+            "pendingRateEvents": 0,
+            "incompleteEvents": 0,
         },
         "tools": rows,
         "timezone": None,  # the page then uses the viewer's own

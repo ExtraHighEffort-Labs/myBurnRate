@@ -1,1 +1,13 @@
 /* What is included, what changed, targets, another price, and what works with each tool */
+
+/* What's included */
+.included-btn { flex-shrink: 0; margin-left: 4px; font-size: 0.9rem; }
+.included-part + .included-part { margin-top: 8px; border-top: 1px solid var(--line); }
+.included-part > :is(.datum, .actions) { margin-top: 0; }
+.included-part .datum strong { flex-shrink: 1; overflow-wrap: anywhere; }
+.dialog-body .included-part > p.t-warn { color: var(--ember); }
+.included-models { margin: 0 0 4px; padding: 0 0 0 10px; list-style: none; }
+.included-models li { display: flex; align-items: baseline; justify-content: space-between; gap: 9px; padding-block: 2px; color: var(--ink-secondary); font-size: 0.92rem; }
+.included-models span { min-width: 0; overflow-wrap: anywhere; }
+.included-models b { flex-shrink: 0; font-weight: 500; font-variant-numeric: tabular-nums; }
+.dialog-body .included-limit { margin-top: 9px; padding-top: 7px; border-top: 1px solid var(--line); font-size: 0.9rem; }
