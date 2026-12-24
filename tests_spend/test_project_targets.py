@@ -149,7 +149,7 @@ def test_no_usage_is_zero_and_unpriced_usage_is_unknown(settings):
 
 # ---- incomplete data never reads as within ----
 
-@pytest.mark.parametrize("gap", [*("unpriced", "unassigned", "traycer", "collection", "stalled", "computers")])
+@pytest.mark.parametrize("gap", ["unpriced", "unassigned", "organization", "traycer", "collection", "stalled", "lost", "computers"])
 def test_a_gap_on_this_computer_is_never_within(settings, monkeypatch, gap):
     add(settings, ("1", 3, {}))
     save_target(settings.database_path, "northwind", 1000)
@@ -159,6 +159,12 @@ def test_a_gap_on_this_computer_is_never_within(settings, monkeypatch, gap):
             unpriced(connection, "u", 2, session="u", project="northwind")
         elif gap == "unassigned":
             record(connection, "2", 2, session=None, project=None)
+        elif gap == "organization":
+            record(connection, "org", 2, session=None, project="proj_1", source="openai_admin")
+        elif gap == "lost":
+            connection.execute("INSERT INTO ingest_runs(source, started_at, status, error) VALUES('codex_local', ?, 'partial', ?)",
+                               (iso_utc(NOW), "Unpriced models: x; codex_file_unavailable"))
+            gap = "collection"
         elif gap == "traycer":
             record(connection, "2", 2, project="chat 7", source="traycer_local")
     if gap == "collection":
@@ -179,7 +185,7 @@ class Hub:
         self.asked = []
         self.project = {"project": "northwind", "tokens": 10, "valueUsd": 5.0, "complete": True}
         self.report = {"scope": "all-computers", "from": iso_utc(START), "generatedAt": iso_utc(NOW), "projects": [self.project],
-                       "otherProjects": None, "total": {"tokens": 0, "valueUsd": None, "complete": True}}
+                       "otherProjects": None, "organizationUsage": False, "total": {"tokens": 0, "valueUsd": None, "complete": True}}
         self.machines = [{"id": "pc", "online": False}, {"id": "laptop", "online": True}]
         monkeypatch.setattr("spend_app.sync.fetch_from_configured_hub", self.fetch)
         monkeypatch.setattr(project_targets, "_setup", lambda _settings: {
@@ -211,6 +217,8 @@ def test_a_connected_computer_counts_every_computer_through_its_server(settings,
     ({"copy": {"hubCached": True}}, "old"),
     ({"copy": {"generatedAt": iso_utc(NOW - timedelta(minutes=20))}}, "old"),
     ({"copy": {"generatedAt": None}}, "old"),
+    ({"copy": {"organizationUsage": True}}, "organization"),
+    ({"copy": {"organizationUsage": None}}, "server"),
     ({"project": {"complete": False}}, "unpriced"),
     ({"project": {"complete": None}}, "unpriced"),
     ({"copy": {"projects": [{"project": None, "tokens": 4, "valueUsd": 1.0, "complete": True}]}}, "unassigned"),
@@ -332,6 +340,8 @@ def test_levels_passed_together_send_one_notification(settings, spend):
     # A lower level chosen after the target was passed is no news either.
     spend["northwind"] = 130
     save_target(settings.database_path, "northwind", 100, [90])
+    assert watch() == []
+    spend["northwind"] = 95
     assert watch() == []
 
 
@@ -552,6 +562,39 @@ def test_what_was_typed_is_checked_before_it_is_saved(tmp_path):
         read("5", "100").field, read("5", "7.5").field, read("5", "", true).field];""")
     assert out == [{"usd": 120.5, "levels": [75, 100]}, {"usd": 9, "levels": [100]}, "targetUsd", "targetUsd", "targetUsd",
                    "targetWarn", "targetWarn", "targetWarn"]
+
+
+def test_a_harmless_note_of_the_last_read_is_no_gap(settings):
+    add(settings, ("1", 3, {}))
+    save_target(settings.database_path, "northwind", 1000)
+    with connect(settings.database_path) as connection:
+        for note in ("codex_file_unavailable", "Unpriced models: x; codex_unsupported_originator"):
+            connection.execute("INSERT INTO ingest_runs(source, started_at, status, error) VALUES('codex_local', ?, 'partial', ?)",
+                               (iso_utc(NOW), note))
+    assert one(settings)["state"] == "within"
+
+
+def test_the_month_is_measured_once_for_every_target(settings, monkeypatch):
+    from spend_app import spend_runs
+
+    add(settings, *((f"big{n}", 3, {"project": f"p{n}", "tokens": (90_000 + n, 0, 0, 10)}) for n in range(45)))
+    for name in ("northwind", "p0", "p1"):
+        save_target(settings.database_path, name, 1000)
+    asked = []
+    measure = spend_runs._measure
+    monkeypatch.setattr(spend_runs, "_measure", lambda *a, **k: asked.append(1) or measure(*a, **k))
+    amounts = [target["usedUsd"] for target in targets_report(settings, PRICING, now=NOW)["targets"]]
+    assert asked == [1] and amounts[0] == 0 and min(amounts[1:]) > 0
+
+
+def test_a_target_outside_the_list_can_still_be_opened(tmp_path):
+    answer = {"ok": True, "targets": [TARGET, {**TARGET, "project": "listed"}], "notifications": {"available": True, "on": True}}
+    out = run_page(tmp_path, """
+      targetBook.report = fixture; targetBook.at = Date.now();
+      const card = targetOnlyView("northwind");
+      return [otherTargetsHtml(new Set(["listed", null])), card.title, card.body, targetOnlyView("unknown")];""", fixture=answer, api=BRIDGE)
+    assert 'data-do="entity:project::northwind"' in out[0] and "::listed" not in out[0] and "12% of $100.00" in out[0]
+    assert out[1] == "northwind" and 'data-do="target-remove:northwind"' in out[2] and out[3] is None
 
 
 def test_the_form_stays_when_only_the_server_comes_or_goes(tmp_path):

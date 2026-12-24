@@ -285,7 +285,9 @@ def decide(conditions: list[dict], state: dict, *, now: datetime, quiet: bool) -
         fresh = [(kind, key) for kind, key in zip(condition["kinds"], condition["keys"])
                  if key not in fired and state["kinds"].get(kind, True)]
         if fresh and fresh[0][0] == "budget" and condition["keys"][0] in fired:
-            continue  # a lower level added after a higher one was announced is no news
+            for _kind, key in fresh:  # a lower level added after a higher one was announced is no news, now or after a dip
+                fired[key] = _iso(now)
+            continue
         if not fresh or (quiet and not condition.get("urgent")):
             continue
         # A run-out is the stronger news when both arrive together.

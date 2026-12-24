@@ -108,9 +108,9 @@ Open a project from **Projects** and choose **Set a target** to pick an API valu
 - The estimate continues the month's average pace. There is none in the first 3 days.
 - The target is saved on the computer where you set it, and only that computer notifies you. Your sync server never gets the amount or the warning levels, but the app may ask it for that project's usage by name.
 
-The card says **At least** and lists the reason when some usage may be missing: usage without a price or a project, a tool that could not be read, a sync that is behind, or another computer that is not connected. It says the estimate stays within the target only when it knows of nothing missing. It cannot see a tool that another computer failed to read.
+The card says **At least** and lists the reason when some usage may be missing: usage without a price or a project, your organization's API usage, a tool that could not be read, a sync that is behind, or another computer that is not connected. It says the estimate stays within the target only when it knows of nothing missing. It cannot see a tool that another computer failed to read.
 
-Projects are matched by name. Two folders with the same name count as one project. Traycer records usage by chat, not by folder, so it does not count toward the target of the folder you worked in. You can set up to 40 targets. Usage without a project cannot have one.
+Projects are matched by name. Two folders with the same name count as one project. Traycer records usage by chat, not by folder, so it does not count toward the target of the folder you worked in. You can set up to 40 targets. Usage without a project cannot have one. A target whose project is not in the list for the period you chose is shown below the list.
 
 ## Plans
 

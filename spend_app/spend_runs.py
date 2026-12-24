@@ -18,7 +18,7 @@ from spend_app.native_usage import PERIODS, period_start
 from spend_app.organization import ORGANIZATION_SOURCES
 from spend_app.pricing import pricing_digest, snapshot_pricing
 from spend_app.sync import list_machines, row_machine_id, strip_machine_prefix
-from spend_app.timeutil import iso_utc, parse_utc
+from spend_app.timeutil import epoch_micros, iso_utc, parse_utc
 
 MAX_RUNS = 200
 MAX_EXPORT = 5000
@@ -125,6 +125,20 @@ def _measure(connection, pricing, start, end, machine, *, runs: bool = True) -> 
     return rows
 
 
+def _organization_usage(connection, start, end, machine) -> bool | None:
+    if machine not in ("all", "local"):
+        return None  # not looked at for one other computer
+    sources = sorted(ORGANIZATION_SOURCES)
+    own = " AND NOT (raw_id >= 'm:' AND raw_id < 'm;')" if machine == "local" else ""
+    return any(
+        connection.execute(
+            f"SELECT EXISTS(SELECT 1 FROM {table} WHERE occurred_epoch_us >= ? AND occurred_epoch_us < ?"
+            f" AND source IN ({','.join('?' for _ in sources)}){own})", (epoch_micros(start), epoch_micros(end), *sources),
+        ).fetchone()[0]
+        for table in ("usage_events", "unpriced_usage_events")
+    )
+
+
 def _by_value(entry):
     tally = entry[1]
     return -tally.value, -tally.total()
@@ -180,11 +194,12 @@ def _run_rows(sessions: dict[str, dict[tuple, Tally]], names: dict[str, str], li
 def runs_report(
     settings, pricing, *, now: datetime, period: str = "today", start: datetime | None = None,
     end: datetime | None = None, machine: str = "all", tool: str | None = None, model: str | None = None,
-    project: str | None = None, limit: int = MAX_RUNS,
+    project: str | None = None, limit: int = MAX_RUNS, named=(),
 ) -> dict:
     """Runs and projects of a period, or of ``start``..``end`` inside it.
 
     ``project`` is a recorded project name; an empty string asks for usage without one.
+    ``named`` adds the totals of these projects, also of those too small for the list.
     """
     pricing = snapshot_pricing(pricing)
     now = now.astimezone(UTC)
@@ -195,6 +210,11 @@ def runs_report(
     with connect_readonly(settings.database_path) as connection, aggregate._report_snapshot(connection):
         rows = _measure(connection, pricing, since, until, machine) if until > since else {}
         names = {row["id"]: row["name"] for row in list_machines(connection, now=now)}
+        organization = _organization_usage(connection, since, until, machine)
+    totals = {name: Tally() for name in named}
+    for (_session, _tool, name, _model), tally in rows.items():
+        if name in totals:
+            totals[name].merge(tally)
     return {
         "period": period,
         "periodLabel": PERIODS[period],
@@ -204,6 +224,9 @@ def runs_report(
         "generatedAt": iso_utc(now),
         "machine": machine,
         "scope": "all-computers" if machine == "all" else "computer",
+        # Left out below, so that a caller can say so.
+        "organizationUsage": organization,
+        **({"named": {name: tally.public() for name, tally in totals.items()}} if named else {}),
         **summarize(rows, names, tool=tool, model=model, project=project, limit=limit),
     }
 

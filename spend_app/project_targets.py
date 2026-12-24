@@ -32,6 +32,8 @@ NO_ESTIMATE_BEFORE = timedelta(days=3)
 CHECK_EVERY = timedelta(minutes=5)
 OLD_COPY_AFTER = timedelta(minutes=15)
 
+# A read that ended with one of these left usage out. Other notes, such as a missing price, did not.
+_LOST = re.compile(r"quarantined malformed rows|_folder_|_(file|source|database)_unavailable|_file_malformed", re.IGNORECASE)
 # Traycer records a chat's ID where other tools record a folder.
 _CHAT_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 _checked: dict[str, datetime] = {}
@@ -135,12 +137,12 @@ def _read_month(settings, pricing, now: datetime, projects, *, spoke: bool, wait
                     and parse_utc(copy.get("from")) == start):
                 return copy
         own = runs_report(settings, pricing, now=now, period="all", start=start,
-                          machine="local" if spoke else "all", project=project, limit=1)
+                          machine="local" if spoke else "all", limit=1, named=projects)
         return {**own, "scope": "local-fallback"} if spoke else own
 
     report = read(hub=spoke)
     hub = spoke and report.get("scope") != "local-fallback"
-    rows = {row.get("project"): row for row in report["projects"]}
+    rows = {row.get("project"): row for row in report["projects"]} | (report.get("named") or {})
     found = {}
     for project in projects:
         row = rows.get(project)
@@ -169,6 +171,9 @@ def _report_gaps(report: dict, unassigned: dict, now: datetime) -> list[str]:
         gaps.append("old")
     if unassigned.get("tokens") != 0:
         gaps.append("unassigned")
+    # An older server does not say. That is not the same as none.
+    if report.get("organizationUsage") is not False:
+        gaps.append("organization" if report.get("organizationUsage") else "server")
     if any(_CHAT_ID.fullmatch(str(row.get("project") or "")) for row in report["projects"]):
         gaps.append("traycer")
     return gaps
@@ -190,8 +195,11 @@ def _computer_gaps(settings, now: datetime, setup: dict) -> list[str]:
             f"SELECT 1 FROM {table} WHERE occurred_epoch_us>=? AND source='traycer_local' LIMIT 1", (start,)
         ).fetchone() for table in ("usage_events", "unpriced_usage_events"))
         machines = list_machines(connection, now=now)
+        lost = any(_LOST.search(row[0] or "") for row in connection.execute(
+            "SELECT error FROM ingest_runs WHERE status='partial' AND id IN"
+            " (SELECT MAX(id) FROM ingest_runs WHERE source NOT LIKE 'sync:%' GROUP BY source)"))
     issues = health["issues"]
-    if any(issue["kind"] in {"ingest", "source"} for issue in issues) or any(source["state"] for source in sources):
+    if lost or any(issue["kind"] in {"ingest", "source"} for issue in issues) or any(source["state"] for source in sources):
         gaps.append("collection")
     if traycer:
         gaps.append("traycer")

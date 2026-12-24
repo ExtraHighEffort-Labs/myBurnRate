@@ -13,6 +13,8 @@ const TARGET_GAPS = {
   collection: "A tool on this computer could not be fully read.",
   computers: "Another computer is not connected now. Its latest usage may be missing.",
   unassigned: "Some usage this month has no project.",
+  organization: "Your organization’s API usage is not recorded by project.",
+  server: "Your sync server is older and does not say whether other usage is missing.",
   traycer: "Traycer usage is recorded by chat, not by project.",
   early: "It is too early in the month to estimate its end."
 };
@@ -39,8 +41,23 @@ async function loadTargets() {
   if (request !== targetBook.request) return;
   const ok = !!res?.ok && Array.isArray(res.targets) && (res.viewEpoch ?? null) === usageViewEpoch;
   Object.assign(targetBook, { at: Date.now(), report: ok ? res : null, loading: false, failed: !ok });
+  if (viewShown("spend") && state.breakdown === "project") renderBreakdown();
   refreshCard();
 }
+
+/* Saved targets whose project is not in the list on screen, so that they can still be seen and removed. */
+function otherTargetsHtml(listed) {
+  if (!targetsReady()) return "";
+  loadTargets();
+  const rows = (targetBook.report?.targets || []).filter(t => !listed.has(t.project));
+  return rows.length ? `<p class="entries-empty">Targets of projects not listed here</p>` + rows.map(t =>
+    `<button type="button" class="entry" data-do="${esc("entity:project::" + t.project)}" aria-haspopup="dialog"><span class="entry-top"><span class="repo">${icon("projects", 17)}</span><b>${esc(t.project)}</b><small>this month</small><span class="cost">${
+      h9Finite(t.pct) === null ? "Unpriced" : `${Math.floor(t.pct)}% of ${esc(fmtMoney(t.usd))}`}</span></span></button>`).join("") : "";
+}
+
+/* The card of such a project holds only its target. */
+const targetOnlyView = project => targetOf(project) ? { title: project, logo: `<span class="repo">${icon("projects", 22)}</span>`,
+  body: `<p>This project is not in the list for the period you chose.</p>${targetBlock(project)}${cardActions(cardAction("close", "Done"))}` } : null;
 
 function retryTargets() {
   targetBook.at = 0;
@@ -152,6 +169,8 @@ async function saveTarget(form) {
   button.disabled = false;
   if (!saved) return;
   announce("Target saved");
+  // A project outside the list has no card until its target is read again.
+  if (!runsReport()?.projects.some(p => p.project === project)) await loadTargets();
   if (cardOpen() && form.isConnected) openEntityCard("project::" + project);
 }
 

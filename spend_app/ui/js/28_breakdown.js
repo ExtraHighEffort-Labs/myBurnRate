@@ -143,6 +143,7 @@ function paintGroups(group) {
         rows.map(row => entryHtml(row, high, { lead: `<span class="repo">${icon("projects", 17)}</span>`, name: row.project || "No project", todo: "entity:project::" + (row.project || "") })).join("") +
         (rest ? `<p class="entries-empty">${rest.count} more ${rest.count === 1 ? "project" : "projects"} · ${esc(fmtMoney(rest.valueUsd))}</p>` : "") ||
         '<p class="entries-empty">No projects recorded in this period.</p>';
+      markup += otherTargetsHtml(new Set(rows.map(row => row.project)));
     }
   }
   const focused = list.contains(document.activeElement) ? document.activeElement.dataset.do : null;
@@ -322,7 +323,7 @@ function entityView(arg) {
     parts = (runs?.projects || []).flatMap(p => p.models.filter(m => m.tool === tool && m.key === key).map(m => ({ name: p.project || "No project", value: h9Finite(m.valueUsd), mark: m.complete === false ? "+" : "" })));
   } else if (kind === "project") {
     const found = runs?.projects.find(p => (p.project || "") === key);
-    if (!found) return null;
+    if (!found) return targetOnlyView(key);
     row = projectRows(found, view);
     title = found.project || "No project";
     logo = `<span class="repo">${icon("projects", 22)}</span>`;
