@@ -6,7 +6,7 @@ On Windows, use the [installer](#windows). On Linux there is a [basic window](#l
 
 You need Windows 10 or 11 on an x64 PC. You do not need administrator rights.
 
-1. Download [myBurnRate_0.6.43_x64-setup.exe](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/myBurnRate_0.6.43_x64-setup.exe).
+1. Download [myBurnRate_0.6.44_x64-setup.exe](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.44/myBurnRate_0.6.44_x64-setup.exe).
 2. [Check the download](#verify-a-download). This is worth a minute, because the installer is not code-signed yet.
 3. Run it. If Windows stops you, read [Windows warnings](#windows-warnings).
 4. Open **myBurnRate** from the Start menu or the desktop.
@@ -34,16 +34,16 @@ The folders, the command and the wheel use the older name `BURNRATE` or `burnrat
 
 ### The other files in a release
 
-Most people need only the installer. Each [release](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/tag/v0.6.43) also has these files.
+Most people need only the installer. Each [release](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/tag/v0.6.44) also has these files.
 
 | File | What it is for |
 | --- | --- |
-| `burnrate-0.6.43-py3-none-any.whl` | The Python package, for [Linux](#linux) or the command line |
+| `burnrate-0.6.44-py3-none-any.whl` | The Python package, for [Linux](#linux) or the command line |
 | `install-native.ps1` | The [PowerShell installer](#windows-powershell) |
 | `SHA256SUMS` | The checksum of every file, to [check a download](#verify-a-download) |
 | Files ending in `.sig` | Signatures the app checks before it updates itself |
 | `native-latest.json` | Tells the app which version is the newest |
-| `burnrate-0.6.43.tar.gz`, `icon.ico` | The source code and the app icon |
+| `burnrate-0.6.44.tar.gz`, `icon.ico` | The source code and the app icon |
 
 ### Windows warnings
 
@@ -66,11 +66,11 @@ The window uses Microsoft Edge WebView2. Windows 11 includes it, and so do most 
 
 `install-native.ps1` downloads and installs the **latest** version. Before it runs the installer, it checks the address, size, SHA-256 checksum and update signature. For a fixed version, use the installer above.
 
-1. Download [install-native.ps1](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/install-native.ps1) and read it.
+1. Download [install-native.ps1](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.44/install-native.ps1) and read it.
 2. Check where it came from with [GitHub CLI](https://cli.github.com/).
 
    ```powershell
-   gh attestation verify .\install-native.ps1 --repo ExtraHighEffort-Labs/myBurnRate --source-ref refs/tags/v0.6.43
+   gh attestation verify .\install-native.ps1 --repo ExtraHighEffort-Labs/myBurnRate --source-ref refs/tags/v0.6.44
    ```
 
 3. Run it. This allows only this one script and leaves your PowerShell policy as it is.
@@ -79,7 +79,7 @@ The window uses Microsoft Edge WebView2. Windows 11 includes it, and so do most 
    powershell -ExecutionPolicy Bypass -File .\install-native.ps1
    ```
 
-Add `-NoLaunch` if you do not want the app to open afterwards. To install a file you already downloaded without a window, run `.\myBurnRate_0.6.43_x64-setup.exe /S`.
+Add `-NoLaunch` if you do not want the app to open afterwards. To install a file you already downloaded without a window, run `.\myBurnRate_0.6.44_x64-setup.exe /S`.
 
 ### Portable copy
 
@@ -105,13 +105,13 @@ For now, Linux gets a basic window. It shows tokens and API value by tool and mo
 
 You need a graphical desktop and Python 3.12 with Tk. If you don't have that Python, use [uv](https://docs.astral.sh/uv/getting-started/installation/), which brings its own. Ubuntu 26.04 no longer offers Python 3.12.
 
-1. Download [burnrate-0.6.43-py3-none-any.whl](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/burnrate-0.6.43-py3-none-any.whl) and [check it](#verify-a-download).
+1. Download [burnrate-0.6.44-py3-none-any.whl](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.44/burnrate-0.6.44-py3-none-any.whl) and [check it](#verify-a-download).
 2. Install the file from the download folder, in one of two ways.
 
    With uv:
 
    ```bash
-   uv tool install --python 3.12 ./burnrate-0.6.43-py3-none-any.whl
+   uv tool install --python 3.12 ./burnrate-0.6.44-py3-none-any.whl
    ```
 
    If the terminal does not find `burnrate` in the next step, run `uv tool update-shell` and open a new terminal.
@@ -121,7 +121,7 @@ You need a graphical desktop and Python 3.12 with Tk. If you don't have that Pyt
    ```bash
    python3.12 -m venv ~/.venvs/myburnrate
    source ~/.venvs/myburnrate/bin/activate
-   python -m pip install ./burnrate-0.6.43-py3-none-any.whl
+   python -m pip install ./burnrate-0.6.44-py3-none-any.whl
    ```
 
 3. Look at the sample data, then open your own.
@@ -144,19 +144,19 @@ There are two checks. The first shows where the file was built. The second shows
 **1. Where it was built.** GitHub records which workflow built each release file. [GitHub CLI](https://cli.github.com/) checks that record. Run the line for your file in the download folder.
 
 ```powershell
-gh attestation verify myBurnRate_0.6.43_x64-setup.exe --repo ExtraHighEffort-Labs/myBurnRate --source-ref refs/tags/v0.6.43
+gh attestation verify myBurnRate_0.6.44_x64-setup.exe --repo ExtraHighEffort-Labs/myBurnRate --source-ref refs/tags/v0.6.44
 ```
 
 ```bash
-gh attestation verify burnrate-0.6.43-py3-none-any.whl --repo ExtraHighEffort-Labs/myBurnRate --source-ref refs/tags/v0.6.43
+gh attestation verify burnrate-0.6.44-py3-none-any.whl --repo ExtraHighEffort-Labs/myBurnRate --source-ref refs/tags/v0.6.44
 ```
 
-**2. The checksum.** Download [SHA256SUMS](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/SHA256SUMS) from the same release. Get the checksum of your file and compare the whole value with the line for that file name. Capital and small letters are the same here.
+**2. The checksum.** Download [SHA256SUMS](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.44/SHA256SUMS) from the same release. Get the checksum of your file and compare the whole value with the line for that file name. Capital and small letters are the same here.
 
 | System | Command |
 | --- | --- |
-| Windows PowerShell | `Get-FileHash .\myBurnRate_0.6.43_x64-setup.exe -Algorithm SHA256` |
-| Linux | `sha256sum burnrate-0.6.43-py3-none-any.whl` |
+| Windows PowerShell | `Get-FileHash .\myBurnRate_0.6.44_x64-setup.exe -Algorithm SHA256` |
+| Linux | `sha256sum burnrate-0.6.44-py3-none-any.whl` |
 
 A checksum alone does not show who made the file, because `SHA256SUMS` comes from the same page. The first check does.
 
@@ -174,7 +174,7 @@ Your data stays when you update. A daily backup is kept in the `backups` folder 
 | --- | --- |
 | Windows installer | **Settings → General → Check for updates**, then **Install & restart**. The app also looks by itself once a day. |
 | Managed Python runtime (shown under **Settings → General**) | The same buttons. |
-| Python package | Close the app and [stop its background service](troubleshooting.md#stop-the-background-service). Then activate the environment and run `python -m pip install --upgrade ./burnrate-0.6.43-py3-none-any.whl` in the folder with the new file. With uv, run the `uv tool install` line again with `--force`. |
+| Python package | Close the app and [stop its background service](troubleshooting.md#stop-the-background-service). Then activate the environment and run `python -m pip install --upgrade ./burnrate-0.6.44-py3-none-any.whl` in the folder with the new file. With uv, run the `uv tool install` line again with `--force`. |
 | Portable copy | Quit the app and [stop its background service](troubleshooting.md#stop-the-background-service). Then build the new version and replace the whole folder. |
 | Source checkout on Windows | Run `git pull`, then `.\install.ps1` again. |
 
@@ -187,7 +187,7 @@ If an update fails, the version you have stays in place. [What the messages mean
 1. Quit myBurnRate and [back up your data](troubleshooting.md#backup-and-restore).
 2. Download the older installer from the [releases page](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases) and run it. It replaces the program and keeps your data. For the Python package, install the older wheel with `python -m pip install`.
 
-An older version cannot open a database that a newer version has upgraded. It then keeps saying that the app was updated and asks you to restart. Install the newer version again, or [restore a backup](troubleshooting.md#backup-and-restore) from before the update. Versions 0.6.37 to 0.6.43 use the same database version, so you can move between them.
+An older version cannot open a database that a newer version has upgraded. It then keeps saying that the app was updated and asks you to restart. Install the newer version again, or [restore a backup](troubleshooting.md#backup-and-restore) from before the update. Versions 0.6.37 to 0.6.44 use the same database version, so you can move between them.
 
 The app will offer the newer version again. Set `BURNRATE_NO_UPDATE_CHECK=1` to stop that. [How to set it](configuration.md#environment-variables)
 

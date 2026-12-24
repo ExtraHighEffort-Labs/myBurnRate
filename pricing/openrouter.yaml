@@ -3439,3 +3439,12 @@ prices:
     output_per_mtok: 0.00
     effective_from: 2026-10-13T12:09:20Z
     source_url: https://openrouter.ai/api/v1/models?q=scaledown/summarize
+  # Read from the provider's official page by scripts/build_price_feed.py, 2026-12-24.
+  - model_key: openrouter:tencent/hy4.1-flash
+    aliases: [opencode:tencent/hy4.1-flash]
+    input_per_mtok: 0.035
+    cached_input_per_mtok: 0.0015
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.1405
+    effective_from: 2026-12-24T00:00:00Z
+    source_url: https://openrouter.ai/api/v1/models?q=tencent/hy4.1-flash
