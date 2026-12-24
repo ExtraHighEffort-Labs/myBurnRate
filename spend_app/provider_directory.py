@@ -96,6 +96,7 @@ class Tool:
             "summary": self.summary,
             "usage": self.usage,
             "prices": self.prices,
+            "limits": [WINDOWS[key].capitalize() for key in self.limits],
             "limitsText": self.limits_text if self.supported else "",
             "balance": self.balance,
             "needs": self.needs,

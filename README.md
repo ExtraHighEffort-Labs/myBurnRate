@@ -122,7 +122,8 @@ Three different things are easy to mix up:
 | Display | Meaning |
 | --- | --- |
 | `$12.50` | What the tokens would cost at public API prices. An estimate, not a bill |
-| `$12.50+`, or **Subtotal** beside the total | At least this much. Part of the usage has no known price |
+| `$12.50+` | At least this much. Part of the usage has no known price |
+| **May be incomplete** beside the total | Part of the usage has no known price, or your other computers could not be read. Select it to see why |
 | `—` | Not known. It is never shown as zero |
 
 [How prices are worked out](docs/pricing.md#methodology), and [what they leave out](docs/pricing.md#what-the-value-leaves-out)

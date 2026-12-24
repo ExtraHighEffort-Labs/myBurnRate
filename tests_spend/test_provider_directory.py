@@ -169,11 +169,15 @@ def test_settings_shows_every_tool_and_counts_a_search(tmp_path):
         """
         state.settingsData = { directory: fixture };
         const out = { all: directoryCardHtml() };
-        document.getElementById("dirTools_settings").children =
-          fixture.tools.map(t => ({ dataset: { dirTool: t.key }, hidden: false }));
+        const group = keep => {
+          const rows = fixture.tools.filter(keep).map(t => ({ dataset: { dirTool: t.key }, hidden: false }));
+          return { rows, hidden: false, querySelectorAll: () => rows };
+        };
+        const groups = [group(t => t.supported), group(t => !t.supported)];
+        document.getElementById("dirTools_settings").children = groups;
         const search = query => {
           findInDirectory("settings", query);
-          return [document.getElementById("dirTools_settings").children.filter(r => !r.hidden).map(r => r.dataset.dirTool),
+          return [groups.filter(g => !g.hidden).flatMap(g => g.rows).filter(r => !r.hidden).map(r => r.dataset.dirTool),
             document.getElementById("dirCount_settings").textContent];
         };
         out.glm = search("glm");
@@ -190,9 +194,13 @@ def test_settings_shows_every_tool_and_counts_a_search(tmp_path):
     )
     text = plain(out["all"].replace("<", " <"))
     assert out["all"].count("<details") == len(TOOLS)
-    assert "GitHub Copilot CLI Experimental Usage · No limits" in text
+    groups = {plain(name): plain(rows.replace("<", " <")) for name, rows in
+              re.findall(r"<h4>(.*?)</h4>(.*?)</section>", out["all"], re.DOTALL)}
+    assert list(groups) == ["Usage and limits", "Usage and balance", "Usage only", "Not supported"]
+    assert "GitHub Copilot CLI" in groups["Usage only"] and "OpenRouter" in groups["Usage and balance"]
+    assert "Weekly" not in groups["Usage only"] and "Claude Code" in groups["Usage and limits"]
     assert "Limits No limits Works on Windows and Linux" in text
-    assert "Cursor Not supported" in text
+    assert "Cursor" in groups["Not supported"]
     assert "macOS is not supported" in text
     assert out["glm"] == [["zai", "zcode"], f"2 of {len(TOOLS)} tools"]
     assert out["none"] == [[], "No matching tools. Try another name."]

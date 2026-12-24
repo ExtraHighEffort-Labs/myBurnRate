@@ -3,6 +3,7 @@
 const RUNS_FRESH_MS = 30000;
 const RUNS_PAGE = 10;
 const RUNS_MOST = 200;
+const ENTITY_PARTS = 5;
 const runsBook = { key: "", at: 0, report: null, loading: "", failed: "" };
 const runsList = { request: 0, title: "", note: "", query: null, report: null, page: 0, failed: "" };
 
@@ -351,12 +352,17 @@ function entityView(arg) {
   const actions = (apiHas("fetch_runs") ? cardAction("runs:" + arg, "View runs", "quiet") : "") +
     (kind === "model" ? row.split && whatIf.rates.length ? cardAction(`replay:model:${tool}:${key}`, "Try another model") : ""
       : kind === "tool" && state.tool !== tool ? cardAction("usage:" + tool, "Show only this") : "");
-  return { title, sub, logo, body: `<p>${esc([heading, runsText(row.runs)].filter(Boolean).join(" · "))}</p>
-    <div class="headline"${moneyText(money).length > 9 ? ' data-long="true"' : ""}>${esc(moneyText(money))}</div><p>${used === null ? "No known price for this usage" : row.mark ? "Estimated API value. Some usage has no price" : "Estimated API value"}</p>
-    ${row.was !== undefined ? datum("Replayed on " + view.rate.name, fmtMoney(row.value), "t-accent") : ""}${countRows}
-    ${used > 0 && row.tokens > 0 && !row.mark ? datum("Average per million tokens", fmtMoney(used / row.tokens * 1e6)) : ""}
+  const high = Math.max(0, ...parts.map(p => p.value || 0));
+  const part = p => `<li><span>${esc(p.name)}</span><strong>${esc(p.value === null ? "Unpriced" : h9Usd(p.value) + p.mark)}</strong><span class="bar" aria-hidden="true"><i style="width:${high > 0 ? ((p.value || 0) / high * 100).toFixed(1) : 0}%"></i></span></li>`;
+  const rest = parts.slice(ENTITY_PARTS);
+  return { title, sub, logo, body: `<div class="headline"${moneyText(money).length > 9 ? ' data-long="true"' : ""}>${esc(moneyText(money))}</div>
+    <p>${esc([used === null ? "No known price for this usage" : row.mark ? "Estimated API value. Some usage has no price" : "Estimated API value", heading, runsText(row.runs)].filter(Boolean).join(" · "))}</p>
+    ${row.was !== undefined ? datum("Replayed on " + view.rate.name, fmtMoney(row.value), "t-accent") : ""}
     ${kind === "project" && key ? targetBlock(key) : ""}
-    ${parts.length ? `<h3>${partsTitle}</h3>${parts.slice(0, 12).map(p => datum(p.name, p.value === null ? "Unpriced" : h9Usd(p.value) + p.mark)).join("")}${parts.length > 12 ? `<p class="help">${parts.length - 12} more</p>` : ""}` : ""}
+    ${parts.length ? `<h3>${partsTitle}</h3><ul class="parts">${parts.slice(0, ENTITY_PARTS).map(part).join("")}</ul>${
+      rest.length ? `<details class="later" data-fold="parts"><summary>${rest.length} more</summary><ul class="parts">${rest.map(part).join("")}</ul></details>` : ""}` : ""}
+    <details class="later" data-fold="tokens"><summary>Token counts</summary>${countRows}
+    ${used > 0 && row.tokens > 0 && !row.mark ? datum("Average per million tokens", fmtMoney(used / row.tokens * 1e6)) : ""}</details>
     ${detail}${cardActions(actions || cardAction("close", "Done"))}` };
 }
 

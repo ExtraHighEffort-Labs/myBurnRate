@@ -15,7 +15,8 @@
 | You see | Meaning |
 | --- | --- |
 | `$12.50` | What the tokens would cost at public API prices. |
-| `$12.50+`, or **Subtotal** beside the total | Some usage has no known price or is incomplete. The real value is higher. |
+| `$12.50+` | Some usage has no known price or is incomplete. The real value is higher. |
+| **May be incomplete** beside the total | The same, or your other computers could not be read. Select it to see why. |
 | `—` | Nothing in it has a price. This is not zero. |
 | `$0` | The usage really costs nothing, for example with a free model. |
 

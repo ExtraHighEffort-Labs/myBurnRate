@@ -583,7 +583,7 @@ function paintHeroText(data, animate = true) {
   if (state.tool === "all" && !isMoreWindowActive()) {
     paintHeroFigures(animate);
     paintHeroCredits(unavailable ? null : total);
-    updatePriceDisclosure(!unavailable && Number(total.events || 0) > 0 && total.complete === false, total.valueUsd != null);
+    markIncluded(!unavailable && Number(total.events || 0) > 0 && total.complete === false, total.valueUsd != null);
     const providers = getNormalizedProviders(data).filter(p => !p.organization);
     document.getElementById("heroTokensContext").textContent = unavailable || reportIsEmpty(data) ? ""
       : providerCountText(data.tools?.length ? data.tools : providers);

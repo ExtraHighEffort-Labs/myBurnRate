@@ -180,11 +180,6 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if (!state.diagnosticsOpen && state.h9View !== "detail" && !document.getElementById("pricingExplanation").hidden) {
-    e.preventDefault();
-    closePriceDisclosure(true);
-    return;
-  }
   const ob = state.onboarding;
   const onboardingActive = setupShown();
   if (ob && ob.expanded) {

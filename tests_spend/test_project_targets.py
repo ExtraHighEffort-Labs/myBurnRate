@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -515,12 +516,12 @@ def block(tmp_path, target, **report):
 
 def test_the_card_gives_assurance_only_without_gaps(tmp_path):
     full = block(tmp_path, TARGET)
-    assert "Used this month, all tools$12.00" in full and "$100.00 · 12% used" in full and "stays within the target" in full
-    assert "Saved on this computer. Counts usage from every connected computer. Not a spending limit." in full
+    assert "This month so far$12.00 of $100.0012% of target" in full and "about $40.00 by month end, within the target." in full
     # Even an answer that claims "within" is not believed next to a gap, or without its list of gaps.
     for gaps in (["sync"], ["something new"], None):
         text = block(tmp_path, {**TARGET, "gaps": gaps})
-        assert "At least $12.00 recorded." in text and "within the target" not in text, gaps
+        assert "at least $40.00 by month end." in text and "within the target" not in text, gaps
+        assert "At least $12.00 recorded." in block(tmp_path, {**TARGET, "gaps": gaps, "projectedUsd": None})
     assert "Some usage may be missing." in block(tmp_path, {**TARGET, "gaps": ["something new"]})
 
 
@@ -528,18 +529,48 @@ def test_the_card_tells_unknown_zero_and_passed_apart(tmp_path):
     unknown = block(tmp_path, {**TARGET, "usedUsd": None, "pct": None, "projectedUsd": None, "state": "unknown", "gaps": ["unpriced"]})
     assert "Unpriced" in unknown and "$0.00" not in unknown and "month end" not in unknown
     assert "$0.00" in block(tmp_path, {**TARGET, "usedUsd": 0, "pct": 0, "projectedUsd": 0})
-    assert "This project passed its target." in block(tmp_path, {**TARGET, "usedUsd": 120, "pct": 120, "state": "passed", "crossed": 100})
+    passed = {**TARGET, "usedUsd": 120, "pct": 120, "projectedUsd": 300, "state": "passed", "crossed": 100}
+    assert "This project passed its target. At this pace, about $300.00 by month end." in block(tmp_path, passed)
     over = block(tmp_path, {**TARGET, "usedUsd": 85, "pct": 85, "projectedUsd": 300, "state": "heading_over", "crossed": 80})
-    assert "would end over the target. It passed the 80% warning level." in over
+    assert "about $200.00 over the target by month end." in over and "85% of target" in over and "Early warning at 80%, reached." in over
     early = block(tmp_path, {**TARGET, "projectedUsd": None, "state": "unknown", "gaps": ["early"]})
-    assert "too early in the month" in early and "Estimated month end" not in early
+    assert "too early in the month" in early and "Expected by month end" not in early
     assert "$12.00 recorded so far." in early and "At least" not in early
 
 
-def test_the_card_says_whether_it_can_notify(tmp_path):
-    assert "Set a target" in block(tmp_path, None) and "one notification" in block(tmp_path, None)
-    assert "not available here" in block(tmp_path, TARGET, notifications={"available": False, "on": True})
-    assert "off in Settings" in block(tmp_path, TARGET, notifications={"available": True, "on": False})
+def test_the_form_says_whether_it_can_notify_and_what_a_target_is(tmp_path):
+    def form(target=None, **alerts):
+        return plain(run_page(tmp_path, """
+          let body = "";
+          targetBook.report = fixture; showCard = view => { body = view.title + view.body; };
+          openTargetForm("northwind");
+          return body;""", fixture={"targets": [target] if target else [], "notifications": {"available": True, "on": True, **alerts}}, api=BRIDGE))
+
+    assert "Set a monthly target" in block(tmp_path, None)
+    assert "one notification at the early warning and one at 100%" in form()
+    assert "This does not stop or limit usage. It counts every connected computer and is saved on this one." in form()
+    assert "Remove" not in form() and "Remove" in form(TARGET)
+    assert "cannot show notifications" in form(available=False) and "off in Settings" in form(on=False)
+
+
+def test_a_saved_warning_level_stays_a_choice(tmp_path):
+    out = run_page(tmp_path, """
+      const bodies = [];
+      showCard = view => bodies.push(view.body);
+      for (const levels of fixture) { targetBook.report = { targets: [{ project: "northwind", usd: 5, levels }] }; openTargetForm("northwind"); }
+      return bodies;""", fixture=[[65, 100], [100], [80, 100]], api=BRIDGE)
+    choices = [[level + ("*" if on else "") for level, on in re.findall(r'name="targetWarn" value="(\d+)"( checked)?>', body)] for body in out]
+    assert choices == [["0", "50", "65*", "70", "80", "90"], ["0*", "50", "70", "80", "90"], ["0", "50", "70", "80*", "90"]]
+
+
+def test_the_meter_keeps_the_target_in_view_when_the_month_goes_past_it(tmp_path):
+    out = run_page(tmp_path, """return [targetMeter({ usd: 100, used: 50, projected: 200 }),
+      targetMeter({ usd: 100, used: null, projected: null }), targetMeter({ usd: 100, used: 20, projected: 60 })];""")
+    parts = [re.findall(r'<(\w)( class="is-over")? style="(?:left:([\d.]+)%;?)?(?:width:([\d.]+)%)?"', markup) for markup in out]
+    # Pale up to the target, marked past it, and the parts meet.
+    assert parts[0] == [("s", "", "23.6", "23.6"), ("s", ' class="is-over"', "47.2", "47.2"), ("i", "", "", "23.6"), ("u", "", "47.2", "")]
+    assert parts[1] == [("i", "", "", "0.0"), ("u", "", "94.3", "")]
+    assert [part[:2] for part in parts[2]] == [("s", ""), ("i", ""), ("u", "")]
 
 
 def test_a_project_name_is_escaped_and_an_old_app_shows_no_target(tmp_path):
@@ -557,11 +588,9 @@ def test_a_project_name_is_escaped_and_an_old_app_shows_no_target(tmp_path):
 
 def test_what_was_typed_is_checked_before_it_is_saved(tmp_path):
     out = run_page(tmp_path, """
-      const read = (usd, warn, bad) => readTarget({ value: usd, validity: { badInput: false } }, { value: warn, validity: { badInput: !!bad } });
-      return [read("120.50", "75"), read("9", ""), read("", "80").field, read("0", "80").field, read("1000001", "80").field,
-        read("5", "100").field, read("5", "7.5").field, read("5", "", true).field];""")
-    assert out == [{"usd": 120.5, "levels": [75, 100]}, {"usd": 9, "levels": [100]}, "targetUsd", "targetUsd", "targetUsd",
-                   "targetWarn", "targetWarn", "targetWarn"]
+      const read = (usd, early, bad) => readTarget({ value: usd, validity: { badInput: !!bad } }, early);
+      return [read("120.50", 70), read("9", 0), ...[["", 80], ["0", 80], ["1000001", 80], ["5", 80, true]].map(args => !!read(...args).error)];""")
+    assert out == [{"usd": 120.5, "levels": [70, 100]}, {"usd": 9, "levels": [100]}, True, True, True, True]
 
 
 def test_a_harmless_note_of_the_last_read_is_no_gap(settings):
@@ -594,7 +623,7 @@ def test_a_target_outside_the_list_can_still_be_opened(tmp_path):
       const card = targetOnlyView("northwind");
       return [otherTargetsHtml(new Set(["listed", null])), card.title, card.body, targetOnlyView("unknown")];""", fixture=answer, api=BRIDGE)
     assert 'data-do="entity:project::northwind"' in out[0] and "::listed" not in out[0] and "12% of $100.00" in out[0]
-    assert out[1] == "northwind" and 'data-do="target-remove:northwind"' in out[2] and out[3] is None
+    assert out[1] == "northwind" and 'data-do="target-edit:northwind"' in out[2] and out[3] is None
 
 
 def test_the_form_stays_when_only_the_server_comes_or_goes(tmp_path):
@@ -618,10 +647,9 @@ def test_the_last_free_target_is_said_before_saving(tmp_path):
         window.pywebview.api.set_project_target = async () => { saved++; return { ok: false }; };
         targetBook.report = fixture;
         document.getElementById("targetUsd").value = "5";
-        document.getElementById("targetWarn").value = "80";
         const button = { disabled: false };
-        await saveTarget({ dataset: { project: "northwind" }, querySelector: () => button });
-        await saveTarget({ dataset: { project: "p1" }, querySelector: () => button });
+        await saveTarget({ dataset: { project: "northwind" }, querySelector: q => q.startsWith("button") ? button : { value: "80" } });
+        await saveTarget({ dataset: { project: "p1" }, querySelector: q => q.startsWith("button") ? button : { value: "80" } });
         return [said, saved];
       })();""", fixture=full, api=BRIDGE)
     assert out[0][0] == f"You can set up to {project_targets.MAX_TARGETS} targets. Remove one from its project first."

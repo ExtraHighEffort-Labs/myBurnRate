@@ -736,7 +736,7 @@ async function loadDiagnostics(background = false) {
   }
 }
 
-window.openDiagnostics = async function({ coverage = false, from = coverage ? "reviewCoverage" : "diagBtn" } = {}) {
+window.openDiagnostics = async function({ coverage = false, from = "diagBtn" } = {}) {
   const scrollBody = document.getElementById("scrollBody");
   if (scrollBody && !state.diagnosticsOpen) {
     beforeDiagnostics = keepScroll();

@@ -1,11 +1,11 @@
 /* One card in the browser's top layer: identity, estimate, limits and actions each get a row. */
 .sheet {
-  width: min(394px, calc(100% - 20px));
+  width: min(408px, calc(100% - 20px));
   max-width: none;
   max-height: 94dvh;
   padding: 0;
   border: 1px solid var(--rail);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--surface-raised);
   color: var(--ink);
   box-shadow: var(--shadow-sheet);
@@ -24,20 +24,20 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  min-height: 42px;
-  padding: 5px 8px 5px 13px;
+  min-height: 48px;
+  padding: 7px 10px 7px 16px;
   border-bottom: 1px solid var(--line);
   background: var(--surface-raised);
 }
 .dialog-head h1 { font-size: 1.2rem; line-height: 1.2; overflow-wrap: anywhere; }
 .dialog-head h1:focus-visible { outline: none; }
-.dialog-head small { display: block; color: var(--ink-secondary); font-size: 0.9rem; }
+.dialog-head small { display: block; color: var(--ink-secondary); font-size: 0.9rem; overflow-wrap: anywhere; }
 .dialog-head > div { min-width: 0; }
 .dialog-head .icon-btn { width: 30px; min-height: 30px; margin-left: auto; }
-.dialog-body { padding: 7px 13px 11px; }
+.dialog-body { padding: 10px 16px 15px; }
 .dialog-body p { margin: 2px 0 6px; color: var(--ink-secondary); line-height: 1.42; text-wrap: pretty; }
 .dialog-body h2 { font-size: 1.55rem; }
-.dialog-body h3 { margin: 10px 0 3px; }
+.dialog-body h3 { margin: 16px 0 5px; }
 .dialog-body .headline { font-size: 2.4rem; }
 .item, .datum, .pay-line { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 29px; padding: 4px 0; }
 .sheet .item { justify-content: flex-start; min-height: 31px; padding-inline: 6px; font-weight: 545; text-align: left; }
@@ -54,7 +54,7 @@
 .datum { justify-content: space-between; }
 .datum + .datum, .pay-line + .pay-line, details + details, .datum + details { border-top: 1px solid var(--line); }
 .datum span { min-width: 0; color: var(--soft); overflow-wrap: anywhere; }
-.datum strong { flex-shrink: 0; font-variant-numeric: tabular-nums; text-align: right; }
+.datum strong { flex-shrink: 0; margin-left: auto; font-variant-numeric: tabular-nums; text-align: right; }
 .datum.t-accent span, .datum.t-accent strong { color: var(--accent); }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 9px; }
 .sheet .action { min-height: 31px; padding: 5px 11px; border-radius: 8px; font-size: 0.96rem; font-weight: 605; }
@@ -125,8 +125,8 @@
 @media (max-width: 385px) { .savings-list small { display: block; margin-left: 0; } }
 @media (max-height: 610px) { .savings-list { max-height: 225px; overflow-y: auto; } }
 @media (max-width: 370px) {
-  .dialog-head { padding-inline: 11px 6px; }
-  .dialog-body { padding: 6px 11px 10px; }
+  .dialog-head { padding-inline: 13px 7px; }
+  .dialog-body { padding: 8px 13px 12px; }
   .outlook h2 { font-size: 1.13rem; }
   .outlook span, .meter-row span { font-size: 0.84rem; }
   .account .actions button { font-size: 0.916rem; }

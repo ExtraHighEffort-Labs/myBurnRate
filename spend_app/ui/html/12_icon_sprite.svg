@@ -28,6 +28,10 @@
   <symbol id="i-projects" viewBox="0 0 24 24"><path d="M2.7 6.2a2 2 0 0 1 2-2h5l2.5 3h7.1a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4.7a2 2 0 0 1-2-2z M3 10h18"/></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><path d="m10 2-.7 2.4-2 .95-2.35-.7-2 3.5L4.7 10v3.7L3 15.5 5 19l2.45-.6 2 1 .55 2.1h4l.65-2.2 2.05-1 2.35.65 2-3.5-1.8-1.8v-3.6l1.8-1.9-2-3.5-2.35.7-2.1-1L14 2zM15.4 12a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 0 1 6.8 0"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 4.2 2.6 17.6a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0zM12 9.5v4.2m0 3v.2"/></symbol>
+  <symbol id="i-rise" viewBox="0 0 24 24"><path d="m3 17 6-6 4 4 8-8m-6 0h6v6"/></symbol>
+  <symbol id="i-fall" viewBox="0 0 24 24"><path d="m3 7 6 6 4-4 8 8m-6 0h6v-6"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0m-4.5 0a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0M12 12v.1"/></symbol>
   <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 3h6l-1 5 3 3v2H7v-2l3-3zM12 13v8"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H4m6-6-6 6 6 6"/></symbol>
 </svg>
