@@ -66,22 +66,31 @@ Then open myBurnRate. It lists the tools it found, and there is usually nothing 
 
 ## Supported tools
 
+<!-- What works with each tool. Made by python -m spend_app.provider_directory --write -->
+
 | Tool | Usage and API value | Limit or balance |
 | --- | --- | --- |
-| Claude Code, with extra accounts | Local transcripts | 5-hour and weekly |
-| Codex, with extra profiles | Local sessions from the app, the CLI and VS Code | Weekly, and 5-hour on plans that have it |
-| OpenCode with Z.AI Coding Plan, and ZCode | Local sessions | Shared 5-hour and weekly credits |
-| OpenCode Go, with extra profiles *(experimental)* | Local sessions | 5-hour, weekly and monthly |
-| Grok Build *(experimental)* | Local sessions | Weekly |
-| Google Antigravity *(experimental)* | Local usage | Gemini and third-party windows |
-| Muse Code *(experimental)* | Local usage | 5-hour and weekly |
-| GitHub Copilot CLI *(experimental)* | Per-call usage and metered cost | — |
-| Qoder *(experimental)* | Tokens and credits | — |
-| MiniMax Agent *(experimental)* | Local token counts | — |
-| Traycer *(experimental)* | Runs you started from Traycer | Adds Claude Code and Grok Build limits |
-| OpenRouter | Runs in OpenCode and Traycer | Prepaid balance, with a management key |
-| DeepSeek | Runs in OpenCode | Prepaid balance, with an API key |
-| OpenAI and Anthropic organizations | Optional admin API | — |
+| Claude Code | Its session files. You can add more accounts. | 5-hour and weekly. Claude Ultra has only the weekly one. |
+| Codex | Session files of the app, the CLI and VS Code. You can add more profiles. | 5-hour and weekly. Some plans have only the weekly one. |
+| OpenCode | Its local database. You can add more profiles. | No limits of its own. The Z.AI Coding Plan and OpenCode Go you can use in it have theirs. |
+| Z.AI Coding Plan | Runs in OpenCode and ZCode, counted under those tools | 5-hour and weekly. Both count credits. |
+| ZCode | Its local database. Only runs on the Z.AI Coding Plan. | 5-hour and weekly. The same ones as Z.AI Coding Plan. |
+| OpenCode Go *(experimental)* | Runs in OpenCode. You can add more profiles. | 5-hour, weekly and monthly |
+| Grok Build *(experimental)* | Its session files | Weekly. Read from its own log, so use it once for a new reading. |
+| Antigravity *(experimental)* | The open Antigravity app, and conversations started in T3 Code | 5-hour and weekly. Gemini models have their own, and Claude and GPT models share theirs. |
+| Muse Code *(experimental)* | Its session files | 5-hour and weekly. Meta reports them only for a few hours after you use Muse. |
+| GitHub Copilot CLI *(experimental)* | Each call in its session files | No limits |
+| Qoder *(experimental)* | Tokens and credits in its session files | No limits |
+| MiniMax Agent *(experimental)* | Token counts in its local database | No limits |
+| Traycer *(experimental)* | Runs you started from Traycer | No limits of its own. It can add those of Claude Code and Grok Build. |
+| OpenRouter | Runs in OpenCode and Traycer, counted under those tools | Prepaid balance, with a management key |
+| DeepSeek | Runs in OpenCode, counted under that tool | Prepaid balance in US dollars, with an API key |
+| OpenAI Admin | OpenAI's reports for your whole organization | No limits |
+| Anthropic Admin | Anthropic's reports for your whole organization | No limits |
+
+**Not supported:** Cursor, xAI API and Requesty.
+
+<!-- End of what works with each tool -->
 
 *Experimental* means the tool can change its files without notice, and that source can stop until myBurnRate catches up. Tools that run inside WSL are not read by the Windows app. [Where each source is read](docs/providers.md)
 

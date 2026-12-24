@@ -33,6 +33,7 @@ from spend_app.native_links import is_allowed_external_url
 from spend_app.native_onboarding import build_onboarding_data, build_setup_scan_data
 from spend_app.native_prefs import PreferenceStore, store_for
 from spend_app.native_tray import TrayController, run_on_ui
+from spend_app.provider_directory import directory
 from spend_app.tab_window import (
     PILL_LIMIT_KEY,
     SURFACE_KEY,
@@ -1600,6 +1601,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                 "machines": machines.get("machines") or [],
                 "setup": setup.get("setup") or {},
                 "hubAvailable": bool(setup.get("hubAvailable", False)),
+                "directory": directory(),
             }
             return self._enrich_account_payload(payload, fetch_remote_machines=True)
         except DesktopError as exc:

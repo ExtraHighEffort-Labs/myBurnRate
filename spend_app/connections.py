@@ -30,6 +30,7 @@ from spend_app.connection_paths import (
 )
 from spend_app.db import connect
 from spend_app.organization import ORGANIZATION_SOURCES
+from spend_app.provider_directory import source_note
 from spend_app.providers import (
     REGISTRY,
     default_grok_root,
@@ -616,7 +617,7 @@ class Service:
                 "revision": 0,
                 "location": "" if meta.shape == "api" else format_home_location(default_location(spec, self.settings)),
                 "capabilities": ["balance"] if spec.key in BALANCE_SOURCES else (["usage", "provider charges"] if meta.shape == "api" else ["usage"]),
-                "capabilityNote": "The usual folder gives usage and limits. A folder you choose yourself gives usage only.",
+                "capabilityNote": source_note(spec.key),
                 "credentialHelp": meta.credential_help,
                 "externallyManaged": external(spec, self.settings),
                 "state": "already_monitored" if monitored else "not_connected",

@@ -157,8 +157,9 @@ Open an issue first with the [new tool form](https://github.com/ExtraHighEffort-
 2. **Register it** in `spend_app/providers.py`: the default folder, a `ConnectionSpec` and a provider entry. Mark it `experimental` if the tool does not document its files.
 3. **Add its name, color and logo.** `git grep minimax_local` and `git grep '"minimax"'` show every place an existing tool appears.
 4. **Add prices** if the models have none yet.
-5. **Write tests** with files made up in the test. Cover normal data, no data, incomplete data and reading the same file twice.
-6. **Update the docs**: [providers](docs/providers.md), [privacy](docs/privacy.md#what-it-reads) and the table in the README.
+5. **Say what works with it** in `spend_app/provider_directory.py`: usage, prices, limits, balance and what it needs. Leave the limits empty if the app reads none. Then run `python -m spend_app.provider_directory --write`. It updates the tables in the README and on the providers page.
+6. **Write tests** with files made up in the test. Cover normal data, no data, incomplete data and reading the same file twice.
+7. **Update the docs**: [where the source is read](docs/providers.md#where-each-source-is-read) and [privacy](docs/privacy.md#what-it-reads).
 
 A check that goes online needs more: an entry with its exact address in `spend_app/integration_policy.py`, a switch in **Settings → Sources** if it reuses another tool's sign-in, and a row in the [privacy page](docs/privacy.md#what-leaves-your-computer).
 
