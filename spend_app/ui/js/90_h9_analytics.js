@@ -183,14 +183,14 @@ function h9SyncHeroFromFilter(redrawChart = true, animate = false) {
       document.getElementById("metricRateNote").textContent = H9_SHORT_WINDOWS.has(state.analyticsWindow) ? "per hour" : "per day";
       document.getElementById("metricPlansNote").textContent =
         state.machine !== "all" || report.scope === "local-fallback" ? "all computers" : activeTool ? "all tools" : "of plan cost";
-      updatePriceDisclosure(false, false);
+      markIncluded(false, false);
       if (redrawChart) renderChart();
       return;
     }
     const totals = summary?.totals;
     const records = Number(totals?.records || 0);
     const val = h9Finite(totals?.trackedValue) ?? h9Finite(totals?.knownValue);
-    updatePriceDisclosure(records > 0 && totals?.trackedValue == null, val != null);
+    markIncluded(records > 0 && totals?.trackedValue == null, val != null);
     document.getElementById("heroTokensContext").textContent = activeTool ? `filtered to ${reportToolName()}`
       : totals && records === 0 ? "" : providerCountText(summary.tools || []);
     document.getElementById("metricCache").textContent = totals?.cacheReusePct == null
@@ -1299,6 +1299,7 @@ async function fetchH9Summary(requestScope, reqId, showErrors, opts) {
       state.h9Deferred = !!state.diagnosticsOpen;
       if (!document.hidden) rememberClientView(h9SummaryCache, requestScope, { at: Date.now(), summary: res.summary });
       renderH9Summary(res.summary);
+      refreshCard();
       scheduleRangePreviews();
     } else {
       showAnalysisFailure(requestScope, showErrors, res?.error);

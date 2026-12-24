@@ -14,6 +14,8 @@ import shutil
 from collections.abc import Callable, Mapping
 from pathlib import Path, PureWindowsPath
 
+from spend_app.provider_directory import directory
+
 #: Connection states in which BURNRATE is already collecting from a source.
 ACTIVE_STATES = frozenset(
     {"already_monitored", "awaiting_ingest", "waiting_activity", "receiving_usage"}
@@ -336,6 +338,7 @@ def demo_onboarding_data() -> dict:
         "ok": True,
         "setupCompleted": True,
         "tools": tools_out,
+        "directory": directory(),
         "apiSources": [
             {
                 "source": source,
@@ -570,6 +573,7 @@ def build_onboarding_data(
     payload = {
         "ok": not error,
         "tools": tools,
+        "directory": directory(),
         "apiSources": api_sources,
         "hubConnected": hub_connected,
         "setupCompleted": setup_completed,

@@ -33,6 +33,7 @@ from spend_app.native_links import is_allowed_external_url
 from spend_app.native_onboarding import build_onboarding_data, build_setup_scan_data
 from spend_app.native_prefs import PreferenceStore, store_for
 from spend_app.native_tray import TrayController, run_on_ui
+from spend_app.provider_directory import directory
 from spend_app.tab_window import (
     PILL_LIMIT_KEY,
     SURFACE_KEY,
@@ -167,6 +168,17 @@ def _runs_query(query) -> str:
             params[name] = value
     if type(query.get("limit")) is int:
         params["limit"] = query["limit"]
+    return urlencode(params)
+
+
+def _changes_query(query) -> str:
+    """The comparison the changes endpoint knows. All time has nothing before it."""
+    query = query if isinstance(query, dict) else {}
+    period = query.get("period")
+    if period not in ("today", "week", "month"):
+        raise ValueError("Unknown period.")
+    params = {"period": period, "machine": str(query.get("machine") or "all").strip() or "all"}
+    params.update((name, query[name]) for name in ("end", "tool") if isinstance(query.get(name), str) and query[name])
     return urlencode(params)
 
 
@@ -1588,6 +1600,19 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         except (OSError, RuntimeError, ValueError, KeyError, TypeError):
             return {"ok": False, "error": "Could not load run history."}
 
+    def fetch_changes(self, query: dict | None = None) -> dict:
+        """The period on screen against the same stretch before it."""
+        try:
+            path = "/api/spend/changes?" + _changes_query(query)
+            report, scope = self._read_for_account(lambda client: client.request(path))
+            if not isinstance(report, dict) or not isinstance(report.get("change"), dict):
+                return {"ok": False, "error": "Could not load what changed."}
+            return {"ok": True, "report": report, **scope}
+        except DesktopError as exc:
+            return {"ok": False, "error": str(exc)}
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+            return {"ok": False, "error": "Could not load what changed."}
+
     def get_settings_data(self) -> dict:
         try:
             client = self._ensure_ready()
@@ -1600,6 +1625,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                 "machines": machines.get("machines") or [],
                 "setup": setup.get("setup") or {},
                 "hubAvailable": bool(setup.get("hubAvailable", False)),
+                "directory": directory(),
             }
             return self._enrich_account_payload(payload, fetch_remote_machines=True)
         except DesktopError as exc:

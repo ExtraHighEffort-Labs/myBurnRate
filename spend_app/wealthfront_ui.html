@@ -3364,8 +3364,6 @@ html.is-diagnostics #scrollBody { display: none !important; }
 
 /* Compact window. Stretch the report area when the user widens the app. */
 
-.pricing-explanation[hidden],
-.price-actions button[hidden],
 .analysis-notice[hidden],
 .model-controls[hidden],
 .model-results[hidden],
@@ -3376,7 +3374,6 @@ html.is-diagnostics #scrollBody { display: none !important; }
 .coverage-filters[hidden],
 #diagCoverageList [hidden] { display: none; }
 
-.price-actions,
 .model-controls,
 .model-results,
 .model-sort,
@@ -3391,7 +3388,6 @@ html.is-diagnostics #scrollBody { display: none !important; }
   gap: 6px;
   flex-wrap: wrap;
 }
-.price-actions button,
 .analysis-notice button,
 #unpricedOnly,
 #modelDirection,
@@ -3410,44 +3406,6 @@ html.is-diagnostics #scrollBody { display: none !important; }
   border: 1px solid transparent;
   background-color: transparent;
 }
-.price-actions button:hover {
-  background: var(--surface-raised);
-  color: var(--ink);
-}
-.price-actions button {
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-}
-.pricing-explanation {
-  display: grid;
-  gap: 6px;
-  padding: 10px;
-  border: 1px solid var(--divider);
-  background: var(--surface-subtle);
-  border-radius: 8px;
-  color: var(--ink-secondary);
-  font-size: 12px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-.pricing-explanation > * { margin: 0; min-width: 0; }
-.pricing-explanation h3 { font-size: 13px; color: var(--ink); }
-.pricing-explanation ul { list-style: none; padding: 0; }
-.pricing-explanation li {
-  border-top: 1px solid var(--divider);
-  padding-block: 4px;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 8px;
-  flex-wrap: wrap;
-  color: var(--ink);
-}
-.pricing-explanation li b { font-variant-numeric: tabular-nums; font-weight: 600; }
-.price-actions { gap: 5px; flex-wrap: wrap; }
-.price-actions:not(:has(button:not([hidden]))) { display: none; }
-
 #unpricedOnly[aria-pressed="true"],
 .coverage-filters button[aria-pressed="true"] {
   background: var(--soft-focus);
@@ -3636,7 +3594,6 @@ html.is-diagnostics #scrollBody { display: none !important; }
   #diagCoverageList .diag-item { min-width: 0; }
 }
 @media (pointer: coarse) {
-  .price-actions button,
 :is(.model-search, .source-search) input,
 #modelSort,
 #modelDirection,
@@ -3675,7 +3632,7 @@ html.is-diagnostics #scrollBody { display: none !important; }
 :where(.topbar, .panel, .dock-wrap, .sheet) button:hover:not(:disabled) { background-color: var(--hover); }
 :where(.topbar, .panel, .dock-wrap, .sheet) button:disabled { cursor: default; opacity: 0.45; }
 :where(.panel, .sheet) :is(p, h1, h2, h3) { margin: 0; }
-:where(.panel, .sheet) :is(h1, h2, h3) { font-family: var(--display); font-weight: 780; line-height: 1.25; letter-spacing: -0.03em; }
+:where(.panel, .sheet) :is(h1, h2, h3) { font-family: var(--display); font-weight: 780; line-height: 1.25; letter-spacing: -0.03em; word-spacing: 0.08em; }
 :where(.panel, .sheet) h3 { font-size: 1.07rem; }
 :where(.panel, .sheet) :is(b, strong) { font-weight: 625; }
 .i { display: block; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -4003,8 +3960,6 @@ body:not(.dragging-active) .tool:hover b { text-decoration: underline; text-deco
 .hero-credits { overflow-wrap: anywhere; }
 /* Where the figures come from sits behind the info button once they are here. */
 .hero:not(.is-loading, .is-failed) .hero-note { display: none; }
-.subtotal-pill { gap: 3px; min-height: 22px; padding: 2px 7px; border-radius: 6px; background: var(--warn-bg); color: var(--warn); font-size: 0.87rem; font-weight: 600; }
-.subtotal-pill[aria-expanded="true"] .i { transform: rotate(180deg); }
 .activity { margin-top: 6px; }
 .chart-wrap { position: relative; height: clamp(84px, 23cqi, 110px); cursor: crosshair; border-radius: 4px; }
 .chart-wrap::before { content: ""; position: absolute; inset: 0 0 50%; border-block: 1px dashed var(--line); }
@@ -4046,7 +4001,7 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 .repo { display: inline-grid; place-items: center; flex-shrink: 0; width: 19px; color: var(--ink-secondary); }
 .entries-empty { padding: 16px 2px; color: var(--ink-secondary); font-size: 0.93rem; }
 .models .model-controls { margin-top: 4px; }
-#showMoreModels { align-self: flex-start; margin-top: 2px; padding: 2px; color: var(--accent); font-weight: 590; }
+#showMoreModels { align-self: flex-start; margin-top: 8px; padding: 2px 10px; color: var(--accent); font-weight: 590; }
 
 /* Tool filter */
 .pop-menu {
@@ -4149,7 +4104,7 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
   .sp-head { margin-top: 2px; }
   #paneSpend .headline:not([data-long="true"]), .plan-head .headline:not(.is-words) { font-size: 2.6rem; }
   .sp-head .diff { position: absolute; top: 78px; right: var(--pad); }
-  .activity { margin-top: 3px; }
+  .activity { margin-top: 7px; }
   .chart-wrap { height: 70px; }
   .whatif { margin-block: 4px 2px; padding-block: 4px; }
   .choices { margin-block: 3px; }
@@ -4248,7 +4203,7 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 }
 
 @media (pointer: coarse) {
-  .picks button, .text-btn, .quiet-btn, .link-btn, .choice, .subtotal-pill, .h9-tool-pill, .decision { min-height: 40px; }
+  .picks button, .text-btn, .quiet-btn, .link-btn, .choice, .h9-tool-pill, .decision { min-height: 40px; }
   .tool, .provider-lane, .entry { min-height: 44px; }
   .icon-btn, .scope-trigger { min-width: 36px; height: 40px; }
 }
@@ -4262,12 +4217,12 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 
 /* One card in the browser's top layer: identity, estimate, limits and actions each get a row. */
 .sheet {
-  width: min(394px, calc(100% - 20px));
+  width: min(408px, calc(100% - 20px));
   max-width: none;
   max-height: 94dvh;
   padding: 0;
   border: 1px solid var(--rail);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--surface-raised);
   color: var(--ink);
   box-shadow: var(--shadow-sheet);
@@ -4286,20 +4241,20 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
   display: flex;
   align-items: center;
   gap: 9px;
-  min-height: 42px;
-  padding: 5px 8px 5px 13px;
+  min-height: 48px;
+  padding: 7px 10px 7px 16px;
   border-bottom: 1px solid var(--line);
   background: var(--surface-raised);
 }
 .dialog-head h1 { font-size: 1.2rem; line-height: 1.2; overflow-wrap: anywhere; }
 .dialog-head h1:focus-visible { outline: none; }
-.dialog-head small { display: block; color: var(--ink-secondary); font-size: 0.9rem; }
+.dialog-head small { display: block; color: var(--ink-secondary); font-size: 0.9rem; overflow-wrap: anywhere; }
 .dialog-head > div { min-width: 0; }
 .dialog-head .icon-btn { width: 30px; min-height: 30px; margin-left: auto; }
-.dialog-body { padding: 7px 13px 11px; }
+.dialog-body { padding: 10px 16px 15px; }
 .dialog-body p { margin: 2px 0 6px; color: var(--ink-secondary); line-height: 1.42; text-wrap: pretty; }
 .dialog-body h2 { font-size: 1.55rem; }
-.dialog-body h3 { margin: 10px 0 3px; }
+.dialog-body h3 { margin: 16px 0 5px; }
 .dialog-body .headline { font-size: 2.4rem; }
 .item, .datum, .pay-line { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 29px; padding: 4px 0; }
 .sheet .item { justify-content: flex-start; min-height: 31px; padding-inline: 6px; font-weight: 545; text-align: left; }
@@ -4316,7 +4271,7 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 .datum { justify-content: space-between; }
 .datum + .datum, .pay-line + .pay-line, details + details, .datum + details { border-top: 1px solid var(--line); }
 .datum span { min-width: 0; color: var(--soft); overflow-wrap: anywhere; }
-.datum strong { flex-shrink: 0; font-variant-numeric: tabular-nums; text-align: right; }
+.datum strong { flex-shrink: 0; margin-left: auto; font-variant-numeric: tabular-nums; text-align: right; }
 .datum.t-accent span, .datum.t-accent strong { color: var(--accent); }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 9px; }
 .sheet .action { min-height: 31px; padding: 5px 11px; border-radius: 8px; font-size: 0.96rem; font-weight: 605; }
@@ -4387,8 +4342,8 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 @media (max-width: 385px) { .savings-list small { display: block; margin-left: 0; } }
 @media (max-height: 610px) { .savings-list { max-height: 225px; overflow-y: auto; } }
 @media (max-width: 370px) {
-  .dialog-head { padding-inline: 11px 6px; }
-  .dialog-body { padding: 6px 11px 10px; }
+  .dialog-head { padding-inline: 13px 7px; }
+  .dialog-body { padding: 8px 13px 12px; }
   .outlook h2 { font-size: 1.13rem; }
   .outlook span, .meter-row span { font-size: 0.84rem; }
   .account .actions button { font-size: 0.916rem; }
@@ -4400,6 +4355,195 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 
 .diag-topbar .ops-pill { min-height: 30px; padding: 4px 11px; border: 1px solid var(--rail); border-radius: 8px; background: none; color: var(--ink); font: 560 0.96rem/1.35 var(--font); cursor: pointer; }
 .diag-topbar .ops-pill:hover { background: var(--hover); }
+
+/* What is included, what changed, targets, another price, and what works with each tool.
+   Every card opens on its answer, shows it once as a picture, and keeps the details below. */
+
+/* ---- Shared parts ---- */
+.answer { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; margin-top: 2px; }
+.answer > div { min-width: 0; }
+.answer strong { font-size: 2rem; font-weight: 660; line-height: 1.15; letter-spacing: -0.055em; font-variant-numeric: tabular-nums; }
+.answer span:not(.chip) { color: var(--ink-secondary); font-size: 1.02rem; font-variant-numeric: tabular-nums; }
+.answer small { display: block; color: var(--ink-secondary); font-size: 0.9rem; }
+.chip { display: inline-block; flex-shrink: 0; padding: 2px 7px; border-radius: 6px; background: var(--press); color: var(--soft); font-size: 0.87rem; font-weight: 600; line-height: 1.35; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chip.is-warn { background: var(--warn-bg); color: var(--warn); }
+.verdict { margin: 2px 0 9px !important; font: 720 1.6rem/1.15 var(--font) !important; letter-spacing: -0.045em !important; text-wrap: balance; }
+.dialog-body .notice-line { display: flex; align-items: flex-start; gap: 8px; margin: 5px 0; color: var(--ink-secondary); font-size: 0.95rem; line-height: 1.42; }
+.notice-line > .i { margin-top: 2px; }
+.notice-line > span { min-width: 0; overflow-wrap: anywhere; }
+.dialog-body .notice-line b { color: var(--ink); }
+
+/* Amounts on one scale. The older or smaller side is paler. */
+.versus { display: grid; grid-template-columns: max-content minmax(40px, 1fr) max-content; align-items: center; gap: 8px 11px; margin: 12px 0 14px; color: var(--soft); font-size: 0.95rem; }
+.versus > i { height: 8px; border-radius: 3px; background: var(--rail); overflow: hidden; }
+.versus > span { max-width: 9.5em; line-height: 1.25; }
+.versus > i > i { display: block; height: 100%; border-radius: inherit; background: var(--fuel); transform-origin: left; }
+.versus > i.is-before > i { background: color-mix(in srgb, var(--fuel) 52%, var(--rail)); }
+.versus strong { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* One amount in dollars */
+.money-field { display: flex; align-items: center; gap: 5px; padding: 0 12px; border: 1px solid var(--border-input); border-radius: 10px; background: var(--bg-canvas); color: var(--ink-secondary); transition: border-color 0.14s; }
+.money-field:hover { border-color: var(--ink-tertiary); }
+.money-field:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.money-field:has([aria-invalid="true"]) { border-color: var(--ember); outline-color: var(--ember); }
+.sheet label:not(.pay-line, .sr-only):has(+ .money-field) { margin-bottom: 7px; }
+.money-field + p:not(:empty) { margin-top: 7px; }
+.money-field > span:first-child { font-size: 1.4rem; font-weight: 560; }
+.money-field > span:last-child { flex-shrink: 0; font-size: 0.95rem; }
+.sheet .money-field input { flex: 1; min-width: 0; width: 100%; height: 42px; padding: 0; border: 0; outline: 0; background: none; color: var(--ink); font: 640 1.4rem/1 var(--font); letter-spacing: -0.035em; font-variant-numeric: tabular-nums; appearance: textfield; user-select: text; }
+.sheet .money-field input::-webkit-inner-spin-button { appearance: none; }
+
+/* Bars grow from their start when a card opens. */
+@keyframes grow { from { transform: scaleX(0); } }
+.sheet.is-new :is(.versus > i > i, .meter > i, .meter > s, .change-bar > i, .share-bar, .parts .bar > i) { animation: grow 0.55s var(--spring) backwards; }
+
+/* ---- What's included ---- */
+.panel .included-btn { margin-left: auto; padding-inline: 6px; }
+.panel .included-btn.has-gap { min-height: 23px; margin-right: 0; padding: 2px 8px; border-radius: 6px; background: var(--warn-bg); color: var(--warn); font-size: 0.87rem; font-weight: 600; }
+.share-bar { display: flex; gap: 2px; height: 8px; border-radius: 3px; overflow: hidden; transform-origin: left; }
+.share-bar > * { flex: 1 1 0; background: var(--fuel); }
+.share-bar > u { min-width: 5px; background: var(--ember); }
+.check .share-bar { margin-top: 8px; }
+.dialog-body .check .share-bar + p { margin: 5px 0 0 !important; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.checks { margin: 8px 0 0; padding: 0; list-style: none; }
+.check { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: start; gap: 2px 10px; padding: 11px 0; border-top: 1px solid var(--line); }
+.check > .i { margin-top: 2px; color: var(--ink-tertiary); }
+.check b { font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.check p { margin: 1px 0 0 !important; font-size: 0.93rem; overflow-wrap: anywhere; }
+.check.is-gap > .i { color: var(--ember); }
+.check.is-pass > .i { color: var(--mint); }
+/* What is fine takes one quiet line. */
+.check:not(.is-gap) { padding-block: 6px; }
+.check:not(.is-gap) b { color: var(--ink-secondary); font-weight: 480; }
+.check.is-pass + .check.is-pass { border-top: 0; padding-top: 0; }
+.check.is-busy > .i { animation: spin 0.9s linear infinite; }
+.sheet .check-fix { min-width: 92px; min-height: 28px; padding: 3px 10px; border: 1px solid var(--rail); font-size: 0.91rem; font-weight: 590; white-space: nowrap; }
+.check details { margin-top: 2px; }
+.sheet .check summary { justify-content: flex-start; min-height: 24px; color: var(--accent); font-size: 0.92rem; }
+.check-list { margin: 0; padding: 0; list-style: none; }
+.check-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 9px; padding-block: 2px; color: var(--ink-secondary); font-size: 0.92rem; }
+.check-list span { min-width: 0; overflow-wrap: anywhere; }
+.check .check-list b { flex-shrink: 0; font-weight: 500; font-variant-numeric: tabular-nums; }
+.dialog-body .included-limit { margin: 8px 0 0; padding-top: 9px; border-top: 1px solid var(--line); font-size: 0.9rem; }
+
+/* ---- What changed ---- */
+.panel .changes-line { justify-content: flex-start; gap: 9px; width: 100%; min-height: 34px; margin-block: 9px 5px; padding: 5px 10px; border-radius: 9px; background: var(--press); color: var(--ink-secondary); font-size: 0.95rem; line-height: 1.35; text-align: left; }
+.panel .changes-line:hover:not(:disabled) { background: var(--hover); }
+#changesIcon { display: flex; color: var(--fuel); }
+#changesText { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+#changesText strong { color: var(--ink); }
+.changes-line > b { display: flex; align-items: center; flex-shrink: 0; gap: 3px; margin-left: auto; color: var(--accent); font-size: 0.91rem; font-weight: 590; white-space: nowrap; }
+.change-head { flex-wrap: wrap; margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--line); }
+.dialog-body .change-head h3 { margin: 0; }
+.change-rows { display: grid; gap: 11px; margin: 10px 0 15px; padding: 0; list-style: none; }
+.change-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; }
+.change-name { min-width: 0; font-weight: 545; overflow-wrap: anywhere; }
+.change-row strong { font-variant-numeric: tabular-nums; }
+.change-row small { grid-column: 1 / -1; color: var(--ink-secondary); font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+.change-bar { position: relative; grid-column: 1 / -1; display: block; height: 4px; border-radius: 2px; background: linear-gradient(var(--ink-tertiary), var(--ink-tertiary)) center / 1px 100% no-repeat, var(--rail); }
+.change-bar > i { position: absolute; inset: 0 auto 0 50%; border-radius: 0 3px 3px 0; background: var(--fuel); transform-origin: left; }
+.is-less .change-bar > i { inset: 0 50% 0 auto; border-radius: 3px 0 0 3px; background: color-mix(in srgb, var(--fuel) 52%, var(--rail)); transform-origin: right; }
+.is-one-way .change-bar { background: var(--rail); }
+.is-one-way .change-bar > i { inset: 0 auto 0 0; border-radius: inherit; transform-origin: left; }
+
+/* ---- A project's monthly target ---- */
+.target { margin-top: 12px; padding: 11px 13px 10px; border-radius: 10px; background: var(--surface-subtle); box-shadow: inset 0 0 0 1px var(--line); }
+.dialog-body .target h3 { margin: 0; font-size: 1rem; }
+.target .text-btn { min-height: 24px; padding-inline: 6px; margin-right: -6px; }
+.target .answer { justify-content: space-between; }
+.target .answer strong { font-size: 1.65rem; }
+.target > .item, .dialog-body > .item { margin-block: 4px; }
+.dialog-body .target p.t-warn, .dialog-body #targetForm p.t-warn { color: var(--ember); }
+.dialog-body .target p { margin-bottom: 2px; }
+.parts .bar > i { transform-origin: left; }
+.meter { position: relative; display: block; height: 8px; margin: 12px 0 9px; border-radius: 3px; background: var(--rail); }
+.meter > :is(i, s) { position: absolute; inset-block: 0; transform-origin: left; }
+.meter > i { left: 0; border-radius: 3px 0 0 3px; background: var(--fuel); }
+/* Where it is heading: paler, and orange once it is past the target. */
+.meter > s { background: color-mix(in srgb, var(--fuel) 45%, var(--rail)); }
+.meter > s.is-over { background: color-mix(in srgb, var(--ember) 62%, var(--rail)); border-radius: 0 3px 3px 0; }
+.meter > u { position: absolute; top: -4px; width: 2px; height: 16px; border-radius: 1px; background: var(--ink); box-shadow: 0 0 0 1.5px var(--surface-subtle); transform: translateX(-50%); }
+.is-hot .meter > i { background: var(--ember); }
+.dialog-body .target .meter-key { display: flex; flex-wrap: wrap; gap: 2px 13px; margin: 0 0 7px; font-size: 0.87rem; }
+.meter-key span::before { content: ""; display: inline-block; width: 9px; height: 6px; margin-right: 5px; border-radius: 2px; background: var(--fuel); vertical-align: 1px; }
+.is-hot .meter-key span:first-child::before { background: var(--ember); }
+.meter-key span + span::before { background: color-mix(in srgb, var(--fuel) 45%, var(--rail)); }
+.is-hot .meter-key span + span:not(:last-child)::before { background: color-mix(in srgb, var(--ember) 62%, var(--rail)); }
+.meter-key span:last-child::before { width: 2px; height: 10px; background: var(--ink); vertical-align: -1px; }
+.target .later { border-top: 1px solid var(--line); margin-top: 7px; padding-top: 3px; }
+.target-gaps, .assumptions { margin: 0 0 4px; padding-left: 16px; color: var(--ink-secondary); font-size: 0.92rem; line-height: 1.42; }
+:is(.target-gaps, .assumptions) li + li { margin-top: 3px; }
+#targetForm p:empty { margin: 0; }
+.levels { margin: 12px 0 9px; padding: 0; border: 0; min-width: 0; }
+.levels legend { padding: 0; margin-bottom: 4px; color: var(--soft); font-weight: 550; }
+.levels label:not(.pay-line, .sr-only) { flex: 1; margin: 0; }
+.levels input { position: absolute; opacity: 0; pointer-events: none; }
+.levels label > span { display: grid; place-items: center; min-height: 28px; border-radius: 6px; color: var(--ink-secondary); font-size: 0.92rem; cursor: pointer; }
+.levels :checked + span { background: var(--seg-thumb); color: var(--ink); box-shadow: var(--seg-shadow); }
+.levels :focus-visible + span { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.sheet .action.is-left { margin: 0 auto 0 -12px; border-color: transparent; background: none; color: var(--danger-ink); }
+
+/* ---- One model, project or tool: what it is made of ---- */
+.parts { display: grid; gap: 8px; margin: 6px 0 9px; padding: 0; list-style: none; }
+.parts li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; }
+.parts li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.parts strong { font-weight: 590; font-variant-numeric: tabular-nums; }
+.parts .bar { grid-column: 1 / -1; height: 4px; }
+.dialog-body > .later { border-top: 1px solid var(--line); padding-block: 3px; }
+.later > .parts { margin-top: 4px; }
+
+/* ---- Another price ---- */
+.sheet .choices { margin: 8px 0 16px; }
+.sheet .choice[aria-pressed="true"], .sheet .choice[aria-pressed="true"]:hover { border-color: var(--fuel); background: var(--tint); color: var(--accent); font-weight: 640; }
+.other-result { min-height: 128px; }
+.dialog-body .other-result p b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.unsaved-plans { margin-top: 12px; }
+.unsaved-plans h3 { font: 560 0.97rem/1.25 var(--font); letter-spacing: inherit; color: var(--ink-secondary); }
+
+/* ---- What works with each tool ---- */
+.dir { display: grid; grid-template-columns: minmax(0, 1fr); padding: 8px 12px 10px; }
+.ob-more-tools .dir { padding-inline: 2px; }
+.dir-count, .dir-note { margin: 0; color: var(--ink-secondary); font-size: 0.92rem; line-height: 1.4; }
+.dir-count:not(:empty) { padding-block: 6px 0; }
+.dir > .dir-note { padding-top: 8px; }
+.dir-group h4 { margin: 13px 0 3px; color: var(--ink-secondary); font: 560 0.9rem/1.3 var(--font); }
+.dir-tool > summary { display: flex; align-items: center; gap: 9px; min-height: 36px; padding: 4px 6px; margin-inline: -6px; border-radius: 8px; cursor: pointer; list-style: none; }
+.dir-tool > summary::-webkit-details-marker { display: none; }
+.dir-tool > summary:hover { background: var(--row-hover); }
+.dir-tool > summary .chevron { flex-shrink: 0; }
+.dir-tool[open] > summary .chevron { transform: rotate(90deg); }
+.dir-text { flex: 1 1 90px; min-width: 0; font-size: 0.98rem; line-height: 1.35; overflow-wrap: anywhere; }
+.dir-text b { font-weight: 600; }
+.dir-tag, .dir-facts dt { color: var(--ink-secondary); font-size: 0.9rem; }
+.dir-chips .chip { font-variant-numeric: normal; font-weight: 560; }
+.dir-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; }
+.dir-tool > :is(.dir-note, .dir-facts) { margin: 0; padding: 2px 0 10px 33px; }
+.dir-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 12px; font-size: 0.93rem; line-height: 1.42; }
+.dir-facts dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+
+/* The button goes below its text, so names keep the whole line. */
+@media (max-width: 420px) {
+  .check { grid-template-columns: 16px minmax(0, 1fr); }
+  .sheet .check-fix { grid-column: 2; justify-self: start; margin-top: 6px; }
+}
+@media (max-width: 370px) {
+  .answer strong { font-size: 1.75rem; }
+  .verdict { font-size: 1.42rem !important; }
+  .versus { gap: 8px; font-size: 0.9rem; }
+  .target { padding-inline: 11px; }
+}
+@container panel (width < 391px) {
+  .panel .changes-line { gap: 7px; padding-inline: 9px; font-size: 0.9rem; }
+  .panel .included-btn { font-size: 0.86rem; }
+}
+@media (pointer: coarse) {
+  .sheet .check-fix, .levels label > span, .panel .changes-line, .panel .included-btn.has-gap { min-height: 40px; }
+}
+@media (forced-colors: active) {
+  .versus > i, .meter, .change-bar, .share-bar { outline: 1px solid GrayText; }
+  :is(.versus > i, .meter, .change-bar) > *, .share-bar > *, .meter-key span::before { forced-color-adjust: none; }
+  .levels :checked + span { outline: 2px solid Highlight; }
+}
 
 /* =========================================================================
    Glass window (opt-in): html[data-glass="on"] only.
@@ -4579,6 +4723,10 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
   <symbol id="i-projects" viewBox="0 0 24 24"><path d="M2.7 6.2a2 2 0 0 1 2-2h5l2.5 3h7.1a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4.7a2 2 0 0 1-2-2z M3 10h18"/></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><path d="m10 2-.7 2.4-2 .95-2.35-.7-2 3.5L4.7 10v3.7L3 15.5 5 19l2.45-.6 2 1 .55 2.1h4l.65-2.2 2.05-1 2.35.65 2-3.5-1.8-1.8v-3.6l1.8-1.9-2-3.5-2.35.7-2.1-1L14 2zM15.4 12a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 0 1 6.8 0"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 4.2 2.6 17.6a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0zM12 9.5v4.2m0 3v.2"/></symbol>
+  <symbol id="i-rise" viewBox="0 0 24 24"><path d="m3 17 6-6 4 4 8-8m-6 0h6v6"/></symbol>
+  <symbol id="i-fall" viewBox="0 0 24 24"><path d="m3 7 6 6 4-4 8 8m-6 0h6v-6"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0m-4.5 0a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0M12 12v.1"/></symbol>
   <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 3h6l-1 5 3 3v2H7v-2l3-3zM12 13v8"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H4m6-6-6 6 6 6"/></symbol>
 </svg>
@@ -4746,25 +4894,12 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
               </div>
               <div class="caption">
                 <span><span id="heroEyebrow">At API rates</span><span id="heroDot"> · </span><span id="heroTokens">Loading usage…</span></span>
-                <button class="subtotal-pill" id="subtotalPill" type="button" style="display:none" hidden aria-expanded="false" aria-controls="pricingExplanation" title="Why is this a subtotal?">
-                  <span>Subtotal</span><svg class="i" width="11" height="11" aria-hidden="true"><use href="#i-down"/></svg>
-                </button>
                 <button class="icon-btn" id="basisBtn" type="button" title="About estimates" aria-label="About estimates"><svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-info"/></svg></button>
+                <button class="text-btn included-btn" id="includedBtn" type="button" aria-haspopup="dialog">What’s included?</button>
               </div>
               <p class="help hero-credits" id="heroCredits" hidden></p>
               <p class="help hero-note"><span id="heroMeta">Starting…</span> <span id="heroTokensContext"></span></p>
             </div>
-
-            <section class="pricing-explanation" id="pricingExplanation" aria-labelledby="pricingReason" hidden>
-              <h3 id="pricingReason">Some usage has no price</h3>
-              <p id="pricingScope"></p>
-              <ul id="pricingGaps" aria-label="Models with unpriced usage"></ul>
-              <p id="pricingHelp"></p>
-              <div class="price-actions">
-                <button type="button" id="reviewCoverage" hidden>What was counted?</button>
-                <button type="button" id="heroRefreshPricing" data-recovery-action="refresh_pricing" hidden>Refresh pricing</button>
-              </div>
-            </section>
 
             <div class="activity">
               <div class="chart-wrap" id="chartWrap" tabindex="0" role="group" aria-label="Usage timeline. Use the left and right arrow keys to inspect each interval.">
@@ -4778,6 +4913,7 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
                 <span id="chartAxisEnd"></span>
               </div>
             </div>
+            <button type="button" class="changes-line" id="changesBtn" aria-haspopup="dialog" hidden><span id="changesIcon"></span><span id="changesText">What changed</span><b>See why<svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-right"/></svg></b></button>
           </div>
 
           <div class="analysis-notice" id="analysisNotice" hidden>
@@ -5048,6 +5184,7 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
               <svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-right"/></svg>
             </button>
             <div class="plan-notes" id="planNotes" hidden></div>
+            <div class="unsaved-plans" id="unsavedPlans" hidden></div>
           </div>
         </div>
       </section>
@@ -5548,6 +5685,7 @@ function syncUiBusy() {
 function showToast(msg) {
   const el = document.getElementById("toast");
   el.textContent = msg;
+  if (cardOpen()) announce(msg);
   // A popover joins the top layer last, so a message is never hidden behind an open card.
   if (el.showPopover) {
     if (el.matches(":popover-open")) el.hidePopover();
@@ -5562,10 +5700,10 @@ function showToast(msg) {
 }
 
 function announce(msg) {
-  const el = document.getElementById("liveRegion");
-  if (!el) return;
-  el.textContent = "";
-  setTimeout(() => { el.textContent = msg; }, 30);
+  // Chosen when it speaks: a card may open or close right after the message.
+  const region = () => cardOpen() ? cardLive : document.getElementById("liveRegion");
+  if (region()) region().textContent = "";
+  setTimeout(() => { if (region()) region().textContent = msg; }, 30);
 }
 
 function apiAvailable() {
@@ -6118,11 +6256,16 @@ function providerCountText(tools) {
   return count ? "across " + count + (count === 1 ? " provider" : " providers") : "";
 }
 
-function heroMetaText(data) {
+/* The computers behind the shown figures. */
+function machinesInReport(data) {
   const machines = data.machines || [];
-  const selected = data.scope === "local-fallback"
+  return data.scope === "local-fallback"
     ? machines.filter(m => m.isLocal)
     : state.machine === "all" ? machines : machines.filter(m => m.id === state.machine);
+}
+
+function heroMetaText(data) {
+  const selected = machinesInReport(data);
   const count = Math.max(1, selected.length);
   const offline = selected.filter(m => m.online === false).length;
   const scope = data.scope === "local-fallback" ? "This computer only" :
@@ -6160,7 +6303,7 @@ function paintHeroText(data, animate = true) {
   if (state.tool === "all" && !isMoreWindowActive()) {
     paintHeroFigures(animate);
     paintHeroCredits(unavailable ? null : total);
-    updatePriceDisclosure(!unavailable && Number(total.events || 0) > 0 && total.complete === false, total.valueUsd != null);
+    markIncluded(!unavailable && Number(total.events || 0) > 0 && total.complete === false, total.valueUsd != null);
     const providers = getNormalizedProviders(data).filter(p => !p.organization);
     document.getElementById("heroTokensContext").textContent = unavailable || reportIsEmpty(data) ? ""
       : providerCountText(data.tools?.length ? data.tools : providers);
@@ -6829,7 +6972,6 @@ function renderReport(data) {
   document.getElementById("scopeLabel").textContent = scopeName;
   document.getElementById("scopeBtn").title = "Computer scope · " + scopeName;
   updateToolReset();
-  if (!document.getElementById("pricingExplanation").hidden) paintPriceDisclosure();
 
   // Skip rebuilding DOM while holding or actively dragging so pointer state stays intact
   if (dragState.active || dragState.pointerId !== null) {
@@ -7616,6 +7758,27 @@ document.getElementById("cashStrip").addEventListener("click", () => {
 const card = { live: null, feed: "" };
 const cardOpen = () => document.getElementById("sheet").open;
 
+/* Everything outside an open card is inert, so its messages are spoken from inside it. */
+const cardLive = document.createElement("p");
+cardLive.className = "sr-only";
+cardLive.setAttribute("role", "status");
+
+function fillCard(sheet, markup) {
+  sheet.innerHTML = card.markup = markup;
+  sheet.append(cardLive);
+}
+
+/* What a redraw must find again: an action, a fold by its name, or the Close button. */
+const foldName = el => el.dataset.fold || el.querySelector("summary")?.textContent || "";
+function cardFocus(el) {
+  if (el?.dataset?.do) return root => Array.from(root.querySelectorAll("[data-do]")).find(b => b.dataset.do === el.dataset.do && !b.disabled);
+  if (el?.matches?.("summary")) {
+    const name = foldName(el.parentElement);
+    return root => Array.from(root.querySelectorAll("details")).find(d => foldName(d) === name)?.querySelector("summary");
+  }
+  return el?.matches?.("[data-close-dialog]") ? root => root.querySelector("[data-close-dialog]") : () => null;
+}
+
 function cardHtml({ title, sub = "", logo = "", body }) {
   // The card opens on its name unless it has a field to type in.
   const start = body.includes(" autofocus>") ? "" : " autofocus";
@@ -7628,8 +7791,13 @@ function showCard(view, live = null) {
   const sheet = document.getElementById("sheet");
   if (!view) return closeCard();
   document.getElementById("opsMenu").close();
-  sheet.innerHTML = card.markup = cardHtml(view);
+  fillCard(sheet, cardHtml(view));
+  cardLive.textContent = "";
   card.live = live;
+  // Bars grow once, when a card opens. Fresh readings change them without a show.
+  sheet.classList.add("is-new");
+  clearTimeout(card.shown);
+  card.shown = setTimeout(() => sheet.classList.remove("is-new"), 700);
   if (!sheet.open) {
     closeScopePopover(false);
     closeH9RangePopover(false);
@@ -7648,15 +7816,15 @@ function refreshCard() {
   if (!view) return closeCard();
   const markup = cardHtml(view);
   if (markup === card.markup) return;
-  const focused = sheet.contains(document.activeElement) ? document.activeElement.dataset.do : null;
-  const open = Array.from(sheet.querySelectorAll("details"), d => d.open);
+  const again = sheet.contains(document.activeElement) ? cardFocus(document.activeElement) : () => null;
+  const open = new Set(Array.from(sheet.querySelectorAll("details")).filter(d => d.open).map(foldName));
   const top = sheet.scrollTop;
-  sheet.innerHTML = card.markup = markup;
-  sheet.querySelectorAll("details").forEach((d, i) => { d.open = !!open[i]; });
+  clearTimeout(card.shown);
+  sheet.classList.remove("is-new");
+  fillCard(sheet, markup);
+  sheet.querySelectorAll("details").forEach(d => { d.open = open.has(foldName(d)); });
   sheet.scrollTop = top;
-  if (!sheet.contains(document.activeElement)) {
-    (Array.from(sheet.querySelectorAll("[data-do]")).find(b => b.dataset.do === focused) || sheet.querySelector("[autofocus]")).focus({ preventScroll: true });
-  }
+  if (!sheet.contains(document.activeElement)) (again(sheet) || sheet.querySelector("[autofocus]")).focus({ preventScroll: true });
 }
 
 function closeCard() {
@@ -7743,7 +7911,7 @@ function toolView(key) {
       const more = tool.gaps.filter(g => g.from > ms && g !== gap && g.from < ms + forecast.hours * HZ_HOUR);
       const families = tool.partial.filter(p => p.to > ms).slice(0, 3);
       if (families.length) parts.push(families.map(p => datum(p.name + " only", p.from <= ms ? gapBack(p) : `Out ${hzWhen(p.from)}`, "is-family")).join(""));
-      if (more.length) parts.push(`<details class="later"><summary>${more.length} more ${more.length === 1 ? "gap" : "gaps"} ahead</summary>${more.map(g => datum(hzWhen(g.from), gapBack(g))).join("")}</details>`);
+      if (more.length) parts.push(`<details class="later" data-fold="gaps"><summary>${more.length} more ${more.length === 1 ? "gap" : "gaps"} ahead</summary>${more.map(g => datum(hzWhen(g.from), gapBack(g))).join("")}</details>`);
     } else if (windows.length) {
       parts.push(windows.map(w => quotaRow(tool, w, ms)).join(""));
     }
@@ -7762,7 +7930,7 @@ function toolView(key) {
   const value = finiteOrNull(prov.valueUsd);
   const spent = value > 0 ? fmtMoney(value) + (prov.complete === false ? "+" : "")
     : prov.tokens > 0 ? `${fmtTokens(prov.tokens)} tokens` : prov.creditEvents ? "Credits" : "No usage";
-  parts.push(`<details class="usage-line"><summary><span>${span} at API rates</span><strong>${esc(spent)}</strong></summary>${providerDrawerHtml(prov)}</details>`);
+  parts.push(`<details class="usage-line" data-fold="usage"><summary><span>${span} at API rates</span><strong>${esc(spent)}</strong></summary>${providerDrawerHtml(prov)}</details>`);
   const { lead, cover, gap } = leadInfo();
   if (cover === tool && gap) parts.push(`<div class="backup-note">${icon("check", 14)} Can cover the next gap for ${esc(lead.label)}.</div>`);
   const actions = [
@@ -7979,15 +8147,22 @@ const CARD_ACTIONS = {
   settings: tab => { closeCard(); openSettings(tab); },
   page: view => { closeCard(); switchReportView(view); },
   usage: key => { closeCard(); showUsageOf(key); },
+  included: fixIncluded,
   entity: openEntityCard,
   detail: openEntityDetail,
   runs: openRuns,
   "runs-retry": () => { loadRuns(true); renderBreakdown(); },
   "runs-page": page => paintRuns(Number(page)),
   "runs-save": saveRuns,
+  "changes-by": by => rankChangesBy(by),
+  "target-edit": openTargetForm,
+  "target-remove": removeTarget,
+  "target-retry": retryTargets,
   replay: openReplay,
   "apply-replay": applyReplay,
   plan: openPlanCard,
+  "other-price": openOtherPrice,
+  "try-price": tryPrice,
   "plans-retry": () => loadPlanReport(true),
   simulate: openPauseTest,
   "apply-pause": applyPause,
@@ -8181,7 +8356,7 @@ function planFacts() {
     !s.compared && !s.recorded && !planLimitInUse(s.key, providers));
   const days = (Date.parse(data.generatedAt) - Date.parse(data.activeFrom)) / HZ_DAY;
   const spare = idle.flatMap(s => s.plans).map(planMonthly);
-  return { data, subs, providers, pending, sources, idle, paid: sources.flatMap(s => s.plans),
+  return { data, subs, providers, pending, sources, idle, days, paid: sources.flatMap(s => s.plans),
     // A quiet day or week says little. Only a longer stretch is worth acting on.
     spare: idle.length && days >= PLAN_PAUSE_DAYS && spare.every(n => n !== null) ? spare.reduce((a, b) => a + b, 0) : 0 };
 }
@@ -8227,6 +8402,7 @@ function renderPlans() {
   document.querySelectorAll("[data-plan-period]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.planPeriod === planPeriodNow())));
   if (!state.report) return;
   const facts = planFacts();
+  paintUnsavedPlans(facts);
   const list = document.getElementById("plansList");
   const empty = document.getElementById("plansEmpty");
   const save = document.getElementById("savePlan");
@@ -8332,25 +8508,29 @@ document.getElementById("planPeriods").addEventListener("click", event => {
 });
 
 /* ---- one plan ---- */
+const planValueText = ({ compared, value, partial }) => !compared ? "No usage" : value === null ? "Unpriced" : fmtMoney(value) + (partial ? "+" : "");
+
 function planView(key) {
   const facts = planFacts();
   const source = facts?.sources.find(s => s.key === key);
   if (!source) return null;
-  const { plans, value, partial, cost, compared } = source;
+  const { plans, value, partial, cost } = source;
   const idle = facts.idle.includes(source);
   const { lead, gap, cover } = leadInfo();
   const covers = gap && cover && plans.some(p => planTool(p, plans, facts.providers) === cover.key);
   const note = idle ? `Nothing was recorded ${planSpanWords(facts.data)}. Check ${plans.length > 1 ? "they are" : "it is"} connected before you pause.`
     : plans.length > 1 ? "These plans share one source. The logs cannot tell them apart, so they are compared together."
-    : covers ? `This plan can cover the next gap for ${lead.label}.`
+    : covers ? `If ${lead.label} runs out, you could use this plan instead.`
     : value === null || !(cost > 0) ? "There is not enough to compare in this period."
     : partial ? "Part of this usage has no known price, so its real value is higher."
     : value >= cost ? "API value is at least as high as the plan cost." : "API value is below the plan cost for this period.";
   const period = { today: "Today", week: "Last 7 days", month: "This month", all: "All time" }[facts.data.period] || "This period";
   return { title: plans.map(p => p.name).join(" + "), sub: `${period} · ${planAccount(facts.data) ? "All computers" : "This computer"}`, logo: sizedLogo(planLogoKey(plans[0]), 27),
-    body: `${datum("API value", compared ? value === null ? "Unpriced" : fmtMoney(value) + (partial ? "+" : "") : "No usage")}
-    ${datum("Plan cost for this period", cost > 0 ? fmtMoney(cost) : "—")}${plans.map(p => datum(plans.length > 1 ? p.name : "Price", planPrice(p))).join("")}
-    <p>${esc(note)}</p>${cardActions((plansAreEditable() ? cardAction("settings:plans", "Edit price", "quiet") : "") + cardAction("simulate", "Simulate a pause"))}` };
+    body: `${source.compared && value !== null && cost > 0 ? `<div class="answer"><div><strong>${fmtMultiple(value / cost)}${partial ? "+" : ""}</strong> <span>plan cost</span></div></div>` : ""}
+    ${versusHtml([{ name: "API value", value: source.compared ? value : null, text: planValueText(source) }, { name: "Cost so far", value: cost, text: cost > 0 ? fmtMoney(cost) : "—", kind: "is-before" }])}
+    <p>${esc(note)}</p>${plans.map((p, i) => plansAreEditable() && i === plans.length - 1
+      ? `<div class="datum"><span>${esc(plans.length > 1 ? p.name : "Full price")}</span><strong>${esc(planPrice(p))}</strong><button type="button" class="text-btn" data-do="settings:plans" aria-label="Edit price">${icon("edit", 13)}Edit</button></div>`
+      : datum(plans.length > 1 ? p.name : "Full price", planPrice(p))).join("")}${cardActions(cardAction("other-price:" + key, "Try another price", "quiet") + cardAction("simulate", "What if I pause it?", "quiet"))}` };
 }
 
 function openPlanCard(key) {
@@ -8493,113 +8673,6 @@ document.getElementById("heroToolReset").addEventListener("click", () => {
   (picker.hidden ? document.getElementById("scopeBtn") : picker).focus({ preventScroll: true });
   announce("Showing all tools");
 });
-
-/* Keep the disclosure tied to the same report as the amount. In particular,
-   Today's total is not the rolling 24-hour analysis or the local 7-day audit. */
-function updatePriceDisclosure(partial, hasValue) {
-  const button = document.getElementById("subtotalPill");
-  const panel = document.getElementById("pricingExplanation");
-  const scope = h9ScopeKey();
-  if (!partial || panel.dataset.scope !== scope) closePriceDisclosure(false);
-  button.hidden = !partial;
-  button.style.display = partial ? "" : "none";
-  if (!partial) return;
-  const label = button.querySelector("span");
-  const text = hasValue ? "Subtotal" : "Why unpriced?";
-  if (label && label.textContent !== text) label.textContent = text;
-  button.title = hasValue ? "Why is this a subtotal?" : "Why is there no price?";
-  if (!panel.hidden) paintPriceDisclosure();
-}
-
-function closePriceDisclosure(restore) {
-  const panel = document.getElementById("pricingExplanation");
-  if (panel.hidden) return;
-  const button = document.getElementById("subtotalPill");
-  panel.hidden = true;
-  button.setAttribute("aria-expanded", "false");
-  if (restore) button.focus({ preventScroll: true });
-}
-
-function paintPriceDisclosure() {
-  const summary = filteredHeroSummary();
-  const report = state.report;
-  if (!report) return;
-  const totals = summary?.totals;
-  const selected = state.tool !== "all" || isMoreWindowActive();
-  if (selected && !totals) return;
-  const rows = [];
-  let events = null;
-  let tokens = null;
-  if (totals) {
-    tokens = h9Finite(totals.unpricedTokens);
-    const gaps = Array.isArray(totals.unpricedModels) ? totals.unpricedModels : [];
-    if (gaps.length && gaps.every(m => h9Finite(m?.records) != null)) {
-      events = gaps.reduce((n, m) => n + Number(m.records), 0);
-    }
-    for (const model of gaps) {
-      const name = model?.name || model?.modelKey || (typeof model === "string" ? model : "");
-      if (name) rows.push([name, h9Finite(model?.records)]);
-    }
-  } else {
-    events = h9Finite(report.total?.unpricedEvents);
-    // A partially priced model's complete token count would overstate the gap.
-    let measured = 0, counted = 0, allKnown = true;
-    for (const tool of report.tools || []) {
-      if (tool.organization) continue;
-      for (const m of tool.models || []) {
-        const n = h9Finite(m.unpricedEvents);
-        if (!n && m.complete !== false) continue;
-        const name = m.name || m.key || "Unknown model";
-        rows.push([[name, tool.name || tool.key].filter(Boolean).join(" · "), n]);
-        if (!n || m.pricedEvents !== 0 || n !== m.events || h9Finite(m.tokens) == null) allKnown = false;
-        measured += Number(m.tokens || 0);
-        counted += n || 0;
-      }
-    }
-    if (allKnown && counted > 0 && counted === events) tokens = measured;
-    else if (report.total?.pricedEvents === 0) tokens = h9Finite(report.total.tokens);
-  }
-  // A filtered summary may lack the flag. Never borrow it from a different window.
-  const telemetry = (totals || report.total)?.telemetryComplete;
-  const incomplete = telemetry === false;
-  const missing = [events > 0 ? h9Num(events) + (events === 1 ? " event" : " events") : "",
-    tokens > 0 ? fmtTokens(tokens) + " tokens" : ""].filter(Boolean);
-  const inWindow = document.getElementById("heroTitle").textContent;
-  const scope = [inWindow, document.getElementById("scopeLabel").textContent,
-    state.tool !== "all" ? reportToolName() : ""].filter(Boolean);
-  document.getElementById("pricingScope").textContent = scope.join(" · ");
-  document.getElementById("pricingReason").textContent = missing.length ?
-    missing.join(" · ") + (incomplete ? " without a value" : " without a price") :
-    (incomplete ? "Incomplete token counts" : "Some usage has no price");
-  const list = document.getElementById("pricingGaps");
-  list.hidden = !rows.length;
-  const markup = rows.map(([name,n]) => `<li><span>${esc(name)}</span>${n > 0 ? `<b>${h9Num(n)} ${n === 1 ? "event" : "events"}</b>` : ""}</li>`).join("");
-  if (list._markup !== markup) {
-    list.innerHTML = markup;
-    list._markup = markup;
-  }
-  const refresh = document.getElementById("heroRefreshPricing");
-  refresh.hidden = !apiHas("refresh_pricing") || !!state.demo;
-  document.getElementById("reviewCoverage").hidden = !apiHas("get_usage_coverage") || !!state.demo;
-  document.getElementById("pricingHelp").textContent =
-    incomplete ?
-    "Some token counts are incomplete. Measured tokens are included, but the subtotal leaves out usage we can’t value. Refreshing rates can’t restore missing counts." :
-    (telemetry === true ?
-      "Measured tokens are included. The subtotal only includes usage with a known price." :
-      "Measured tokens are included. A rate or part of the token breakdown may be missing.") +
-    (refresh.hidden ? "" : " Refresh pricing downloads the latest rates and applies them to all history.");
-}
-
-document.getElementById("subtotalPill").addEventListener("click", e => {
-  const panel = document.getElementById("pricingExplanation");
-  if (!panel.hidden) return closePriceDisclosure(true);
-  endScrub();
-  panel.dataset.scope = h9ScopeKey();
-  paintPriceDisclosure();
-  panel.hidden = false;
-  e.currentTarget.setAttribute("aria-expanded", "true");
-});
-document.getElementById("reviewCoverage").addEventListener("click", () => openDiagnostics({ coverage: true }));
 
 /* Match the roles in the tool and chart controls with one tab stop and native activation. */
 function bindRadioKeys(group) {
@@ -8834,6 +8907,7 @@ function applyReplay() {
 const RUNS_FRESH_MS = 30000;
 const RUNS_PAGE = 10;
 const RUNS_MOST = 200;
+const ENTITY_PARTS = 5;
 const runsBook = { key: "", at: 0, report: null, loading: "", failed: "" };
 const runsList = { request: 0, title: "", note: "", query: null, report: null, page: 0, failed: "" };
 
@@ -8936,6 +9010,7 @@ function renderBreakdown() {
   // The report already lists one tool's models while its longer analysis loads.
   const used = facts ? !facts.unavailable && facts.used : usageModels().length > 0;
   box.hidden = !used;
+  paintChangesLine();
   document.querySelectorAll("#breakdownTabs button").forEach(b => {
     b.setAttribute("aria-pressed", String(b.dataset.group === group));
     b.hidden = b.dataset.group === "project" ? !apiHas("fetch_runs") : b.dataset.group === "details" && !apiHas("fetch_analytics_summary");
@@ -8973,6 +9048,7 @@ function paintGroups(group) {
         rows.map(row => entryHtml(row, high, { lead: `<span class="repo">${icon("projects", 17)}</span>`, name: row.project || "No project", todo: "entity:project::" + (row.project || "") })).join("") +
         (rest ? `<p class="entries-empty">${rest.count} more ${rest.count === 1 ? "project" : "projects"} · ${esc(fmtMoney(rest.valueUsd))}</p>` : "") ||
         '<p class="entries-empty">No projects recorded in this period.</p>';
+      markup += otherTargetsHtml(new Set(rows.map(row => row.project)));
     }
   }
   const focused = list.contains(document.activeElement) ? document.activeElement.dataset.do : null;
@@ -9016,19 +9092,21 @@ const runsAreLocal = report => report.scope === "local-fallback" && state.report
 /* An answer for another account never replaces this one's. */
 const runsBelongHere = res => !!res?.ok && Array.isArray(res.report?.runs) && (res.viewEpoch ?? null) === usageViewEpoch;
 
-/* The account changed: its runs leave the lists, an open card and any answer still on its way. */
-function dropRuns() {
+/* The account changed, or the server came or went: its runs leave the lists, an open card and any answer still on its way. */
+function dropRuns(accountChanged = true) {
   Object.assign(runsBook, { key: "", at: 0, report: null, failed: "" });
   runsList.request++;
   runsList.report = null;
+  dropTargets(accountChanged);
   if (cardOpen() && document.getElementById("runRows")) closeCard();
+  dropChanges();
 }
 
 async function loadRuns(force = false) {
   const key = runsKey();
   const query = runsQuery();
   const account = usageViewEpoch;
-  if (!query || runsBook.loading === key || (!force && runsBook.key === key && Date.now() - runsBook.at < RUNS_FRESH_MS)) return;
+  if (!query || runsBook.loading === key || (!force && runsBook.key === key && Date.now() - runsBook.at < RUNS_FRESH_MS)) return loadChanges();
   runsBook.loading = key;
   runsBook.failed = "";
   let res = null;
@@ -9044,6 +9122,7 @@ async function loadRuns(force = false) {
   }
   if (viewShown("spend")) renderBreakdown();
   refreshCard();
+  loadChanges();
 }
 
 /* The rows behind one figure: everything, a model, a project, a tool or one interval of the chart. */
@@ -9149,7 +9228,7 @@ function entityView(arg) {
     parts = (runs?.projects || []).flatMap(p => p.models.filter(m => m.tool === tool && m.key === key).map(m => ({ name: p.project || "No project", value: h9Finite(m.valueUsd), mark: m.complete === false ? "+" : "" })));
   } else if (kind === "project") {
     const found = runs?.projects.find(p => (p.project || "") === key);
-    if (!found) return null;
+    if (!found) return targetOnlyView(key);
     row = projectRows(found, view);
     title = found.project || "No project";
     logo = `<span class="repo">${icon("projects", 22)}</span>`;
@@ -9177,11 +9256,17 @@ function entityView(arg) {
   const actions = (apiHas("fetch_runs") ? cardAction("runs:" + arg, "View runs", "quiet") : "") +
     (kind === "model" ? row.split && whatIf.rates.length ? cardAction(`replay:model:${tool}:${key}`, "Try another model") : ""
       : kind === "tool" && state.tool !== tool ? cardAction("usage:" + tool, "Show only this") : "");
-  return { title, sub, logo, body: `<p>${esc([heading, runsText(row.runs)].filter(Boolean).join(" · "))}</p>
-    <div class="headline"${moneyText(money).length > 9 ? ' data-long="true"' : ""}>${esc(moneyText(money))}</div><p>${used === null ? "No known price for this usage" : row.mark ? "Estimated API value. Some usage has no price" : "Estimated API value"}</p>
-    ${row.was !== undefined ? datum("Replayed on " + view.rate.name, fmtMoney(row.value), "t-accent") : ""}${countRows}
-    ${used > 0 && row.tokens > 0 && !row.mark ? datum("Average per million tokens", fmtMoney(used / row.tokens * 1e6)) : ""}
-    ${parts.length ? `<h3>${partsTitle}</h3>${parts.slice(0, 12).map(p => datum(p.name, p.value === null ? "Unpriced" : h9Usd(p.value) + p.mark)).join("")}${parts.length > 12 ? `<p class="help">${parts.length - 12} more</p>` : ""}` : ""}
+  const high = Math.max(0, ...parts.map(p => p.value || 0));
+  const part = p => `<li><span>${esc(p.name)}</span><strong>${esc(p.value === null ? "Unpriced" : h9Usd(p.value) + p.mark)}</strong><span class="bar" aria-hidden="true"><i style="width:${high > 0 ? ((p.value || 0) / high * 100).toFixed(1) : 0}%"></i></span></li>`;
+  const rest = parts.slice(ENTITY_PARTS);
+  return { title, sub, logo, body: `<div class="headline"${moneyText(money).length > 9 ? ' data-long="true"' : ""}>${esc(moneyText(money))}</div>
+    <p>${esc([used === null ? "No known price for this usage" : row.mark ? "Estimated API value. Some usage has no price" : "Estimated API value", heading, runsText(row.runs)].filter(Boolean).join(" · "))}</p>
+    ${row.was !== undefined ? datum("Replayed on " + view.rate.name, fmtMoney(row.value), "t-accent") : ""}
+    ${kind === "project" && key ? targetBlock(key) : ""}
+    ${parts.length ? `<h3>${partsTitle}</h3><ul class="parts">${parts.slice(0, ENTITY_PARTS).map(part).join("")}</ul>${
+      rest.length ? `<details class="later" data-fold="parts"><summary>${rest.length} more</summary><ul class="parts">${rest.map(part).join("")}</ul></details>` : ""}` : ""}
+    <details class="later" data-fold="tokens"><summary>Token counts</summary>${countRows}
+    ${used > 0 && row.tokens > 0 && !row.mark ? datum("Average per million tokens", fmtMoney(used / row.tokens * 1e6)) : ""}</details>
     ${detail}${cardActions(actions || cardAction("close", "Done"))}` };
 }
 
@@ -9780,6 +9865,7 @@ function onboardingExtrasHtml(scan) {
   const { data } = state.onboarding;
   const apis = Array.isArray(data.apiSources) ? data.apiSources : [];
   const others = (Array.isArray(data.tools) ? data.tools : []).filter(t => !t.detected && !t.active);
+  const directory = directoryHtml("setup", data.directory);
   const hub = data.hubConnected
     ? `This PC is connected to your sync server. <button class="ob-link" type="button" data-ob-hub>Manage</button>`
     : `Using myBurnRate on another computer? <button class="ob-link" type="button" data-ob-hub>Connect this one</button>`;
@@ -9789,7 +9875,8 @@ function onboardingExtrasHtml(scan) {
       ${scan && scan.ok ? onboardingMoreHtml("sync", data.hubConnected ? "Your other computers" : "Use more than one computer",
         `<div class="h11-ob-account h5-ob-account">${h5HubAccountHtml("onboarding")}</div>`) : ""}
       ${others.length ? onboardingMoreHtml("tools", onboardingFoundTools().length ? "Other tools it can read" : "Tools it can read",
-        `<p class="ob-help">${esc(new Intl.ListFormat("en").format(others.map(t => t.name || t.source)))}. A tool shows up here by itself once you have used it on this PC.</p>`) : ""}
+        directory ? `<p class="ob-help">A tool is added to Your tools by itself once you have used it on this PC.</p>${directory}`
+          : `<p class="ob-help">${esc(new Intl.ListFormat("en").format(others.map(t => t.name || t.source)))}. A tool shows up here by itself once you have used it on this PC.</p>`) : ""}
     </div>
     ${scan && scan.ok ? "" : `<div class="ob-foot">${hub}</div>`}`;
 }
@@ -10484,6 +10571,875 @@ function bindOnboarding() {
   });
 }
 
+/* ---------- What's included: what a total counts, and what it may be missing ----------
+   Each gap has its own section and fix, because closing one says nothing about the others. */
+const included = { seq: 0, status: "", freshness: null };
+/* A field the server did not send stays null: unknown, never zero. */
+function includedNumbers() {
+  if (isMoreWindowActive()) {
+    const totals = filteredHeroSummary()?.totals;
+    if (!totals) return null;
+    const models = Array.isArray(totals.unpricedModels) ? totals.unpricedModels.map(m => [m.name || m.modelKey, h9Finite(m.records)]) : [null];
+    const sum = models.every(m => m && m[1] !== null) ? models.reduce((n, m) => n + m[1], 0) : null;
+    return { long: true, partial: totals.trackedValue == null, events: h9Finite(totals.records), models: models.filter(Boolean),
+      unpriced: sum === 0 && h9Finite(totals.unpricedTokens) !== 0 ? null : sum };
+  }
+  const oneTool = state.tool !== "all";
+  const tools = (state.report.tools || []).filter(t => oneTool ? t.key === state.tool : !t.organization);
+  const total = oneTool ? tools[0] || { events: 0 } : state.report.total || {};
+  const pending = h9Finite(total.pendingRateEvents), incomplete = h9Finite(total.incompleteEvents);
+  const split = pending !== null && incomplete !== null;
+  const named = count => tools.flatMap(t => (t.models || []).map(m => [[m.name || m.key, oneTool ? "" : t.name].filter(Boolean).join(" · "), count(m)]))
+    .filter(m => m[1] > 0).sort((a, b) => b[1] - a[1]);
+  const models = named(m => h9Finite(split ? m.pendingRateEvents : m.unpricedEvents));
+  const unpriced = h9Finite(total.unpricedEvents);
+  // A refresh cannot price these: their token counts are incomplete, and the tool gave no amount of its own.
+  const lost = split ? Math.max(0, unpriced - pending) : 0;
+  const lostModels = lost ? named(m => h9Finite(m.unpricedEvents) - h9Finite(m.pendingRateEvents)) : [];
+  return { split, partial: total.complete === false, events: h9Finite(total.events), priced: h9Finite(total.pricedEvents), unpriced,
+    pending, incomplete, lost, lostModels, telemetry: total.telemetryComplete, models };
+}
+
+const includedCount = (n, word) => `${h9Num(n)} ${word}${n === 1 ? "" : "s"}`;
+
+/* ---- the checks: a gap, a pass, or something that cannot be said ----
+   `fix` is [what, label, busy label]. `more` is extra markup under the line. */
+const gapCheck = (title, line = "", fix = null, more = "") => ({ state: "gap", title, line, fix, more });
+const passCheck = title => ({ state: "pass", title });
+const openCheck = (title, line = "", fix = null) => ({ state: "open", title, line, fix });
+
+function includedPriceChecks(n) {
+  if (!n) return [openCheck("Prices are not known yet", "This period has not loaded, or could not be read.")];
+  if (n.events === 0) return [openCheck("No usage is recorded for this selection")];
+  const can = apiHas("refresh_pricing") && !state.demo;
+  const fix = can ? ["prices", "Refresh pricing", state.pricingRefreshBusy && "Refreshing…"] : null;
+  // Only an answer from the sync server names this computer, and that server priced it.
+  const elsewhere = can && state.report.localMachineId && state.report.scope !== "local-fallback" ? "Your sync server prices these figures, so they can stay the same after a refresh here." : "";
+  // The amount is marked as partial, but nothing says by how much.
+  if (n.partial && !n.unpriced) return [gapCheck("Some usage has no known price", ["How much is not known.", elsewhere].filter(Boolean).join(" "), fix)];
+  if (n.unpriced === null) return [openCheck("How many events have a price is not known")];
+  if (n.unpriced === 0) return [passCheck("Every recorded event has a price")];
+  const gap = n.split ? n.pending : n.unpriced;
+  if (!gap) return [];
+  const lines = [includedNames(n.models),
+    n.split ? "The API value leaves them out." : "A price or part of the token counts is missing.",
+    elsewhere];
+  return [gapCheck(`${includedCount(gap, "event")} without a ${n.split ? "price" : "value"}`, lines.filter(Boolean).join(" "),
+    fix, includedBarHtml(n) + includedModelsHtml(n.models, "models"))];
+}
+
+/* One or two models are named in the line, more go in a list. */
+const includedNames = models => models.length > 2 ? "" : models.map(m => m[0] + ".").join(" ");
+const includedModelsHtml = (models, fold) => models.length < 3 ? "" : `<details data-fold="${fold}"><summary>Which models</summary><ul class="check-list">${models.map(([name, count]) =>
+  `<li><span>${esc(name)}</span><b>${esc(includedCount(count, "event"))}</b></li>`).join("")}</ul></details>`;
+
+function includedTokenChecks(n) {
+  if (!n || n.events === 0) return [];
+  if (n.long) return [openCheck("Incomplete token counts are not listed for this range", "Choose Today, 7 days, Month or All to see them.")];
+  if (n.split ? n.incomplete === 0 : n.telemetry === true) return [passCheck("No incomplete token counts found")];
+  if (!n.split && n.telemetry !== false) return [openCheck("Whether token counts are incomplete is not known")];
+  const see = includedHere() && apiHas("get_usage_coverage") && !state.demo ? ["counted", "See details"] : null;
+  const out = !n.lost ? "" : n.incomplete === 1 ? "It has no value, so the API value leaves it out."
+    : `${n.lost >= n.incomplete ? "They have" : `${h9Num(n.lost)} of them ${n.lost === 1 ? "has" : "have"}`} no value, so the API value leaves ${n.lost === 1 ? "it" : "them"} out.`;
+  return [gapCheck(n.split ? `${includedCount(n.incomplete, "event")} with incomplete token counts` : "Some token counts are incomplete",
+    [n.lost ? includedNames(n.lostModels) : "", out, "Real usage may be higher. A pricing refresh cannot fix this."].filter(Boolean).join(" "), see,
+    n.lost ? (n.pending ? "" : includedBarHtml(n)) + includedModelsHtml(n.lostModels, "incomplete") : "")];
+}
+
+function includedComputerChecks() {
+  const data = state.report;
+  const fix = ["computers", "Open computers"];
+  if (data.scope === "local-fallback") return [gapCheck("Only this computer is counted", data.warning || "Your other computers could not be read.", fix)];
+  const computers = machinesInReport(data);
+  if (!computers.length) return [openCheck("Which computers are online is not known")];
+  const away = computers.filter(m => m.online !== true);
+  if (!away.length) return [passCheck("No computer in this view is offline")];
+  return away.map((m, i) => m.online === false
+    ? gapCheck(`${m.name || m.id} is offline`, `${m.lastSeenAt ? `Last seen ${fmtDiagTimestamp(m.lastSeenAt)}` : "Never seen"}. Newer usage may be missing.`, i ? null : fix)
+    : openCheck(`Whether ${m.name || m.id} is online is not known`));
+}
+
+/* Sources and waiting events are read on this computer only. */
+function includedHere() {
+  return state.machine === "all" || state.report?.scope === "local-fallback" || state.machine === (state.report?.localMachineId || "local");
+}
+
+function includedSourceChecks() {
+  if (!includedHere()) return [openCheck("Sources and sync are not shown for another computer", "Open myBurnRate there to check them.")];
+  if (included.status === "checking") return [{ state: "busy", title: "Checking the tools on this computer…" }];
+  if (!included.freshness) return [openCheck("The tools on this computer could not be checked", "", ["check", "Try again"])];
+  const issues = included.freshness.issues.filter(i => i.kind === "source" || i.kind === "ingest");
+  const bad = issues.filter(i => i.severity !== "info");
+  const words = { failed: "could not be read", stale: "has not been read lately", stalled: "stopped" };
+  const checks = bad.map(issue => {
+    const api = diagApiSourceKey(issue.key);
+    const fix = issue.kind === "ingest" ? apiHas("restart_service") ? ["restart", "Restart", state.restartingService && "Restarting…"] : null
+      : api && /rejected|did not accept|401|403|auth/i.test(String(issue.detail || "")) ? ["key:" + api, "Update key"] : ["sources", "Open sources"];
+    return gapCheck(`${diagDisplayName(issue.short || issue.name || issue.key)} ${words[issue.state] || "needs a look"}`,
+      [issue.state === "stale" && h9Finite(issue.ageSeconds) !== null ? "Newer usage may be missing." : issue.detail,
+        h9Finite(issue.ageSeconds) === null ? "" : `Last read ${diagAgoText(issue.ageSeconds)} ago.`].filter(Boolean).reverse().join(" "), fix);
+  });
+  // The first read after a start hides sources that look old, so nothing can be said about them yet.
+  if (issues.length > bad.length) checks.push(openCheck("Still reading your tools after the service started", "", ["check", "Check again"]));
+  return checks.length ? checks : [passCheck("No tool on this computer failed or is overdue")];
+}
+
+function includedSyncChecks() {
+  const sync = state.report.sync;
+  if (state.demo || (sync && sync.role !== "spoke")) return [];
+  const issues = (included.freshness?.issues || []).filter(i => i.kind === "sync");
+  const hub = issues.find(i => i.key === "hub");
+  const stuck = !!(hub || sync?.failing || sync?.circuitOpen || sync?.lastError);
+  if (!includedHere() && !stuck) return [];
+  if (!sync) return [openCheck("What waits to sync could not be checked")];
+  const waiting = h9Finite(sync.pendingEvents);
+  const rejected = sync.lastError === "hub_rejected";
+  const count = waiting === null ? "" : h9Num(waiting) + (sync.pendingEventsCapped ? "+" : "") + (waiting === 1 ? " event is" : " events are") + " waiting to sync";
+  const where = !(waiting > 0) ? "" : state.report.scope === "local-fallback" ? "These events are in this total, but your other computers do not see them yet." : "These events can be from any date and join the totals after the next sync.";
+  const checks = [];
+  if (stuck) {
+    checks.push(gapCheck(waiting > 0 ? count : "Sync is not working", [hub?.detail || (rejected ? "This computer was signed out of sync. Sign in again to continue."
+      : "This computer could not reach your sync server. Your usage is saved here and will sync later."), where].filter(Boolean).join(" "),
+      rejected ? ["signin", "Sign in"] : apiHas("trigger_sync") ? ["sync", "Sync now", state.syncTrigger.busy && "Syncing…"] : null));
+  } else if (waiting === null) checks.push(openCheck("What waits to sync is not known"));
+  else checks.push(waiting ? openCheck(count, where) : passCheck("Nothing found waiting to sync"));
+  for (const issue of issues) if (issue.key === "hub-upgrade" || issue.key === "hub-recovery") checks.push(gapCheck("Sync needs attention", issue.detail));
+  return checks;
+}
+
+/* ---- the card ---- */
+const CHECK_ICONS = { gap: "alert", pass: "check", open: "info", busy: "refresh" };
+
+function checkHtml({ state: kind, title, line = "", fix = null, more = "" }) {
+  const [what, label, busy] = fix || [];
+  return `<li class="check is-${kind}">${icon(CHECK_ICONS[kind], 15)}<div><b>${esc(title)}</b>${line ? `<p>${esc(line)}</p>` : ""}${more}</div>${
+    fix ? `<button type="button" class="check-fix" data-do="${esc("included:" + what)}"${busy ? " disabled" : ""}>${esc(busy || label)}</button>` : ""}</li>`;
+}
+
+/* How many recorded events have a price. Only shown with that gap, so it is never read as the whole answer. */
+function includedBarHtml(n) {
+  if (!(n.events > 0) || !(n.unpriced > 0)) return "";
+  const priced = n.priced ?? n.events - n.unpriced;
+  const rest = n.pending && n.lost ? ` ${h9Num(n.lost)} more ${n.lost === 1 ? "has" : "have"} no value because ${n.lost === 1 ? "its" : "their"} token counts are incomplete.` : "";
+  return `<div class="share-bar" aria-hidden="true"><i style="flex-grow:${priced}"></i><u style="flex-grow:${n.unpriced}"></u></div>
+    <p>${h9Num(priced)} of ${esc(includedCount(n.events, "recorded event"))} ${priced === 1 ? "has" : "have"} a price.${rest}</p>`;
+}
+
+/* Not every gap makes the total low, so this gives no direction. */
+function includedVerdict(checks) {
+  const gaps = checks.filter(c => c.state === "gap").length;
+  return gaps ? `${gaps} ${gaps === 1 ? "thing" : "things"} to check` : checks.some(c => c.state === "busy") ? "Checking…"
+    : checks.some(c => c.state === "open") ? "Nothing found, but not all is known" : "Nothing known is missing";
+}
+
+function includedView() {
+  const data = state.report;
+  const put = id => document.getElementById(id).textContent;
+  const sub = [put("heroTitle"), data?.scope === "local-fallback" ? "This computer only" : put("scopeLabel"), state.tool === "all" ? "" : reportToolName()].filter(Boolean).join(" · ");
+  const lost = data?.scope === "unavailable";
+  const numbers = data && !lost ? includedNumbers() : null;
+  const checks = !data ? [openCheck("Your usage has not loaded yet")]
+    : lost ? [gapCheck("This computer’s usage could not be read", data.warning || ""), ...includedSyncChecks()]
+    : [...includedPriceChecks(numbers), ...includedTokenChecks(numbers), ...includedComputerChecks(), ...includedSourceChecks(), ...includedSyncChecks()];
+  const order = { gap: 0, busy: 1, open: 2, pass: 3 };
+  checks.sort((a, b) => order[a.state] - order[b.state]);
+  const age = h9Finite(data?.hubCacheAgeSeconds);
+  const notes = [data?.hubCached ? `These figures are a saved copy from your sync server${age === null ? "" : `, read ${diagAgoText(age)} ago`}.` : "",
+    state.tool !== "all" && included.freshness ? "Tools on this computer are all listed, not only the selected one." : ""].filter(Boolean);
+  return { title: "What’s included?", sub, body: `<h2 class="verdict">${includedVerdict(checks)}</h2>
+    <ul class="checks">${checks.map(checkHtml).join("")}</ul>${notes.map(note => `<p class="help">${esc(note)}</p>`).join("")}
+    <p class="included-limit">This covers recorded usage only. It cannot show usage that was never read.</p>` };
+}
+
+/* The button beside the amount says so when the report itself shows a gap. An offline computer is not one:
+   a closed laptop is normal, and the card lists it. */
+function markIncluded(partial, hasValue) {
+  const button = document.getElementById("includedBtn");
+  const gap = partial || state.report?.scope === "local-fallback";
+  button.classList.toggle("has-gap", gap);
+  button.textContent = partial && !hasValue ? "Why unpriced?" : gap ? "May be incomplete" : "What’s included?";
+}
+
+/* One read each time the card opens. The page's own polling never repeats it. */
+async function readIncludedSources() {
+  const seq = ++included.seq;
+  included.freshness = null;
+  included.status = "";
+  if (!includedHere() || !apiHas("get_diagnostics_data")) return;
+  included.status = "checking";
+  let res = null;
+  try { res = await window.pywebview.api.get_diagnostics_data(); } catch { res = null; }
+  if (seq !== included.seq) return;
+  included.status = "";
+  included.freshness = res?.ok && Array.isArray(res.freshness?.issues) ? res.freshness : null;
+  refreshCard();
+  if (card.live === includedView) announce(document.querySelector("#sheet .verdict").textContent);
+}
+
+function openIncluded() {
+  readIncludedSources();
+  showCard(includedView(), includedView);
+}
+
+async function fixIncluded(what, button) {
+  const [name, key] = what.split(":");
+  const here = { check: () => {}, prices: window.triggerRefreshPricing, sync: window.retryHubSyncNow, restart: window.restartLocalService }[name];
+  if (!here) {
+    // These open their own page, which would sit behind the card.
+    closeCard();
+    if (name === "signin") window.openRecoverySignIn();
+    else if (name === "key") window.openUpdateApiKey(key);
+    else if (name === "sources" || name === "computers") openSettings(name);
+    else if (name === "counted") window.openDiagnostics({ coverage: true, from: "includedBtn" });
+    return;
+  }
+  await here(button);
+  if (card.live !== includedView) return;
+  // The button was disabled while it worked, which drops the focus.
+  const dropped = () => document.activeElement === document.body || document.activeElement?.id === "cardTitle";
+  const refocus = () => dropped() && (Array.from(document.querySelectorAll("#sheet [data-do]")).find(b => b.dataset.do === "included:" + what && !b.disabled) ||
+    document.getElementById("cardTitle"))?.focus({ preventScroll: true });
+  refocus();
+  if (name !== "prices") readIncludedSources();
+  refreshCard();
+  refocus();
+}
+document.getElementById("includedBtn").addEventListener("click", openIncluded);
+
+/* ---------- What changed: this period against the same stretch before it ---------- */
+const CHANGE_BASES = { today: "yesterday by this time", week: "the 7 days before", month: "the same part of last month" };
+const CHANGE_GROUPS = [["projects", "Projects"], ["tools", "Tools"], ["models", "Models"]];
+const CHANGE_ROWS = 8;
+const changesBook = { key: "", at: 0, report: null, loading: "", by: "projects" };
+
+/* `end` is where the report on screen stops, so both show the same total. */
+function changesQuery() {
+  const report = state.report;
+  const period = report?.period || state.period;
+  if (!apiHas("fetch_changes") || !report || report.scope === "unavailable" || isMoreWindowActive() ||
+    period !== state.period || !Object.hasOwn(CHANGE_BASES, period)) return null;
+  return { period, machine: state.machine || "all", ...(state.tool !== "all" ? { tool: state.tool } : {}), ...(report.to ? { end: report.to } : {}) };
+}
+
+const changesReport = () => changesQuery() && changesBook.key === runsKey() ? changesBook.report : null;
+
+/* The account changed: its comparison leaves the line and an open card. */
+function dropChanges() {
+  Object.assign(changesBook, { key: "", at: 0, report: null });
+  if (cardOpen() && card.live === changesView) closeCard();
+}
+
+/* Runs after the run history, never beside it: the service reads one long report at a time. */
+async function loadChanges() {
+  const key = runsKey();
+  const query = changesQuery();
+  const account = usageViewEpoch;
+  if (!query || !viewShown("spend") || runsBook.loading || changesBook.loading === key ||
+    (changesBook.key === key && Date.now() - changesBook.at < RUNS_FRESH_MS)) return;
+  changesBook.loading = key;
+  let res = null;
+  try { res = await window.pywebview.api.fetch_changes(query); } catch { res = null; }
+  if (changesBook.loading === key) changesBook.loading = "";
+  if (key !== runsKey()) return;
+  if (account !== usageViewEpoch) return loadChanges();
+  if (res?.ok && res.report?.change && (res.viewEpoch ?? null) === usageViewEpoch) Object.assign(changesBook, { key, at: Date.now(), report: res.report });
+  else if (changesBook.key !== key) changesBook.report = null;
+  paintChangesLine();
+  refreshCard();
+}
+
+/* ---- words ---- */
+const changeBase = report => report.baseline?.capped ? report.period === "month" ? "all of last month" : "all of yesterday" : CHANGE_BASES[report.period];
+const signedText = (n, format) => (n > 0 ? "+" : "−") + format(Math.abs(n));
+const signedUsd = n => Math.abs(n) < 0.005 ? "$0.00" : signedText(n, h9Usd);
+
+/* Empty when nothing is known about the time before. */
+function changesLine(report) {
+  const change = report?.change;
+  if (!change || !report.baseline) return "";
+  if (report.scope === "local-fallback") return "Compared on this computer only";
+  if (change.pctReason === "no-history") return "Not enough history for a full comparison";
+  const tokens = spendUnit() === "tokens" || h9Finite(change.valueUsd) === null;
+  const moved = h9Finite(tokens ? change.tokens : change.valueUsd);
+  if (moved === null) return "";
+  const base = changeBase(report);
+  const partial = !tokens && !change.complete ? ", where prices are known" : "";
+  if (Math.abs(moved) < (tokens ? 1 : 0.005)) return "No change from " + base + partial;
+  const amount = tokens ? fmtTokens(Math.abs(moved)) + (moved > 0 ? " more tokens" : " fewer tokens") : h9Usd(Math.abs(moved)) + (moved > 0 ? " more" : " less");
+  const behind = moved < 0 && report.behind?.length;
+  return `${amount} than ${base}${partial}` +
+    (behind ? ` · ${behind} ${behind === 1 ? "computer" : "computers"} not synced` : "");
+}
+
+function paintChangesLine() {
+  const report = changesReport();
+  const text = changesLine(report);
+  const button = document.getElementById("changesBtn");
+  button.hidden = !text;
+  if (!text) return;
+  // The amount leads; the period it is measured against stays quiet.
+  putHtml(document.getElementById("changesText"), esc(text).replace(/^\S+ (?:more tokens|fewer tokens|more|less)(?= than )/, "<strong>$&</strong>"));
+  // An arrow only where the words name a direction.
+  putHtml(document.getElementById("changesIcon"), icon(/ (?:more|more tokens) than /.test(text) ? "rise" : / (?:less|fewer tokens) than /.test(text) ? "fall" : "info", 16));
+}
+
+/* ---- the card ---- */
+const sideText = side => side.valueUsd === null ? "Unpriced" : fmtMoney(side.valueUsd) + (side.complete ? "" : "+");
+/* A side without any price is not a zero, so the difference to it says nothing. */
+const changeOf = row => row.changeUsd === null || [row.current, row.baseline].some(side => side?.valueUsd === null) ? null : row.changeUsd;
+
+/* With both directions in a list, more grows to the right of the middle and less to the left. */
+function changeRow(name, row, high, full) {
+  const change = changeOf(row);
+  const size = !change || !(high > 0) ? 0 : Math.max(1, Math.min(1, Math.abs(change) / high) * full);
+  return `<li class="change-row${change < 0 ? " is-less" : ""}"><span class="change-name">${esc(name)}</span><strong>${change === null ? "Not known" : esc(signedUsd(change))}</strong>
+    <span class="change-bar" aria-hidden="true">${size ? `<i style="width:${size.toFixed(1)}%"></i>` : ""}</span>${row.current ? `<small>Was ${esc(sideText(row.baseline))}, now ${esc(sideText(row.current))}</small>` : ""}</li>`;
+}
+
+function changeRanking(report, by) {
+  const { rest } = report[by];
+  const rows = report[by].rows.filter(row => row.changeUsd === null || Math.abs(row.changeUsd) >= 0.005);
+  const names = { projects: row => row.project || "No project", tools: row => row.name, models: row => row.name };
+  const shown = rows.slice(0, CHANGE_ROWS);
+  const hidden = rows.slice(CHANGE_ROWS);
+  const more = hidden.length + (rest?.count || 0);
+  const known = [...hidden, ...(rest ? [rest] : [])].map(row => row.changeUsd).filter(n => n !== null);
+  const last = more ? { changeUsd: known.length ? known.reduce((a, b) => a + b, 0) : null } : null;
+  const moves = [...shown, ...(last ? [last] : [])].map(row => changeOf(row) || 0);
+  const high = Math.max(0, ...moves.map(Math.abs));
+  const oneWay = !(moves.some(n => n > 0) && moves.some(n => n < 0));
+  const full = oneWay ? 100 : 50;
+  return shown.length || more ? `<ul class="change-rows${oneWay ? " is-one-way" : ""}">${shown.map(row => changeRow(names[by](row), row, high, full)).join("")}${more ? changeRow(`${more} more`, last, high, full) : ""}</ul>` : "<p>No difference to show.</p>";
+}
+
+/* Two or three amounts on one scale. */
+function versusHtml(rows) {
+  const high = Math.max(0, ...rows.map(row => row.value || 0));
+  return `<div class="versus">${rows.map(row => `<span>${esc(row.name)}</span><i class="${row.kind || ""}" aria-hidden="true"><i style="width:${high > 0 ? Math.max(row.value > 0 ? 1 : 0, (row.value || 0) / high * 100).toFixed(1) : 0}%"></i></i><strong>${esc(row.text)}</strong>`).join("")}</div>`;
+}
+
+/* One sentence when there is nothing to split, the amounts when there is. */
+function changeSplitHtml({ split, complete }) {
+  if (!split) return "";
+  const parts = [["Usage", split.usageUsd], ["Price changes", split.rateUsd], ["Cannot be split", split.unsplitUsd]];
+  const only = Math.abs(split.rateUsd) < 0.005 && Math.abs(split.unsplitUsd) < 0.005;
+  if (only && Math.abs(split.usageUsd) < 0.005) return "";
+  return `<h3>Why it changed</h3>${only ? `<p>${split.usageUsd > 0 ? "You used more" : "You used less"}. No price changed.</p>`
+    : parts.filter(([name, n]) => name === "Usage" || Math.abs(n) >= 0.005).map(([name, n]) => datum(name, signedUsd(n))).join("")}${
+    Math.abs(split.unsplitUsd) >= 0.005 ? '<p class="help">The provider reported the amount, or the model was used before its price was known.</p>' : ""}${
+    complete ? "" : '<p class="help">Only usage with a known price is split. The rest can hide more or less work.</p>'}`;
+}
+
+/* Why there is no percentage. */
+function changeGap(report, day) {
+  const base = changeBase(report);
+  return {
+    "no-history": report.historyFrom ? `Your records start ${day(report.historyFrom)}, partway through ${{ today: "yesterday", week: "the 7 days before", month: "last month" }[report.period]}. There is no percentage.` : "",
+    "zero-baseline": `There was no API value ${report.period === "today" ? "" : "in "}${base}, so there is no percentage.`,
+    partial: "Some usage has no known price. This is the change in the known part, without a percentage.",
+    unpriced: "One of the two periods has no known price, so the change in API value is not known."
+  }[report.change.pctReason] || "";
+}
+
+function changeNotes(report, day) {
+  const names = rows => rows.map(row => row.name).join(", ");
+  const span = side => day(side.from) === day(side.to) ? `from ${day(side.from)}` : `from ${day(side.from)} to ${day(side.to)}`;
+  const notes = [];
+  if (report.newTools?.length) notes.push(["sources", `First recorded in this period: ${names(report.newTools)}.`]);
+  if (report.newComputers?.length) notes.push(["devices", `Added in this period: ${names(report.newComputers)}. Their older usage counts too.`]);
+  for (const row of report.delayed || []) {
+    for (const [side, late] of [[row.current, ""], [row.baseline, " That is in the earlier period."]]) {
+      if (side) notes.push(["clock", `${side.partial ? "Up to " : ""}${h9Num(side.events)} ${side.events === 1 ? "request" : "requests"} ${span(side)} arrived from ${row.name || "a removed computer"} more than a day late.${late}`]);
+    }
+  }
+  return notes;
+}
+
+function changesView() {
+  const report = changesReport();
+  if (!report?.baseline) return null;
+  const { change, current, baseline } = report;
+  const day = iso => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: report.timezone || undefined });
+  const base = changeBase(report);
+  const value = h9Finite(change.valueUsd);
+  const pct = h9Finite(change.pct);
+  const notes = changeNotes(report, day);
+  const local = report.scope === "local-fallback";
+  const help = [local ? "Only this computer’s usage. Other computers are missing here, so a lower number does not mean less use. Update your sync server or check its connection to see every computer." : "",
+    changeGap(report, day),
+    baseline.capped ? `${report.period === "month" ? "Last month" : "Yesterday"} was shorter, so this compares with ${base}.` : "",
+    ...(report.behind || []).map(row => `${row.name} last synced ${day(row.lastSeenAt)}, ${hzClock(Date.parse(row.lastSeenAt))}. Newer usage from it is not in these numbers yet.`)].filter(Boolean);
+  const say = value === null ? `Compared with ${base}` : Math.abs(value) < 0.005 ? `No change in API value from ${base}` : `${value > 0 ? "More" : "Less"} API value than ${base}`;
+  const chip = pct === null || Math.abs(value) < 0.005 ? "" : `<span class="chip">${Math.abs(pct) < 1 ? "under 1" : esc(signedText(pct, n => h9Num(Math.round(n))))}%</span>`;
+  return { title: "What changed", sub: [document.getElementById("heroTitle").textContent, report.tool ? toolLabel(report.tool) : ""].filter(Boolean).join(" · "), body: `
+    <div class="answer"><div class="headline">${esc(value === null ? "—" : signedUsd(value))}</div>${chip}</div><p>${esc(say)}</p>
+    ${help.map(text => `<p class="notice-line">${icon("info", 14)}<span>${esc(text)}</span></p>`).join("")}
+    ${versusHtml([{ name: document.getElementById("heroTitle").textContent || "This period", value: current.valueUsd, text: sideText(current) }, { name: baseline.capped ? { today: "Yesterday", month: "Last month" }[report.period] : { today: "Yesterday by now", week: "7 days before", month: "Last month by now" }[report.period], value: baseline.valueUsd, text: sideText(baseline), kind: "is-before" }])}
+    ${changeSplitHtml(change)}
+    <div class="between change-head"><h3 id="changesWhere">Where it changed</h3>
+    <div class="picks changes-by" role="group" aria-labelledby="changesWhere">${CHANGE_GROUPS.map(([by, name]) =>
+      `<button type="button" data-do="changes-by:${by}" aria-pressed="${by === changesBook.by}">${name}</button>`).join("")}</div></div>
+    ${changeRanking(report, changesBook.by)}
+    ${notes.length ? `<h3>Good to know</h3>${notes.map(([mark, note]) => `<p class="notice-line">${icon(mark, 14)}<span>${esc(note)}</span></p>`).join("")}<p class="help">These are already in the numbers above, on the day they were used.</p>` : ""}` };
+}
+
+const openChanges = () => showCard(changesView(), changesView);
+
+function rankChangesBy(by) {
+  changesBook.by = by;
+  refreshCard();
+}
+document.getElementById("changesBtn").addEventListener("click", openChanges);
+
+/* ---------- Usage targets: a monthly API value for one project ----------
+   A target is always this month, every tool and every computer, whatever period the card behind it shows. */
+const TARGETS_FRESH_MS = 60000;
+const TARGET_MOST = 1000000;
+const TARGETS_MOST = 40;
+const targetBook = { request: 0, at: 0, report: null, loading: false, failed: false };
+const TARGET_NOTE = "This does not stop or limit usage. It counts every connected computer and is saved on this one.";
+const TARGET_GAPS = {
+  unpriced: "Some of this project’s usage has no known price.",
+  hub: "Only this computer’s usage was read. The sync server did not answer.",
+  old: "The sync server’s last answer is old.",
+  sync: "Some usage on this computer has not reached the sync server.",
+  collection: "A tool on this computer could not be fully read.",
+  computers: "Another computer is not connected now. Its latest usage may be missing.",
+  unassigned: "Some usage this month has no project.",
+  organization: "Your organization’s API usage is not recorded by project.",
+  server: "Your sync server is older and does not say whether other usage is missing.",
+  traycer: "Traycer usage is recorded by chat, not by project.",
+  early: "It is too early in the month to estimate its end."
+};
+
+const targetsReady = () => apiHas("get_project_targets") && apiHas("set_project_target");
+const targetOf = project => (targetBook.report?.targets || []).find(t => t.project === project);
+
+/* Also refuses an answer that is still on its way. */
+const forgetTargets = () => Object.assign(targetBook, { request: targetBook.request + 1, at: 0, report: null, loading: false, failed: false });
+
+/* Targets are saved by project name, so another account's projects could match. Its amounts never stay.
+   A server that only came or went leaves the form and what is typed in it. */
+function dropTargets(accountChanged = true) {
+  forgetTargets();
+  if (accountChanged && cardOpen() && document.getElementById("targetForm")) closeCard();
+}
+
+async function loadTargets() {
+  if (!targetsReady() || targetBook.loading || Date.now() - targetBook.at < TARGETS_FRESH_MS) return;
+  const request = ++targetBook.request;
+  targetBook.loading = true;
+  let res = null;
+  try { res = await window.pywebview.api.get_project_targets(); } catch { res = null; }
+  if (request !== targetBook.request) return;
+  const ok = !!res?.ok && Array.isArray(res.targets) && (res.viewEpoch ?? null) === usageViewEpoch;
+  Object.assign(targetBook, { at: Date.now(), report: ok ? res : null, loading: false, failed: !ok });
+  if (viewShown("spend") && state.breakdown === "project") renderBreakdown();
+  refreshCard();
+}
+
+/* Saved targets whose project is not in the list on screen, so that they can still be seen and removed. */
+function otherTargetsHtml(listed) {
+  if (!targetsReady()) return "";
+  loadTargets();
+  const rows = (targetBook.report?.targets || []).filter(t => !listed.has(t.project));
+  return rows.length ? `<p class="entries-empty">Targets of projects not listed here</p>` + rows.map(t =>
+    `<button type="button" class="entry" data-do="${esc("entity:project::" + t.project)}" aria-haspopup="dialog"><span class="entry-top"><span class="repo">${icon("projects", 17)}</span><b>${esc(t.project)}</b><small>this month</small><span class="cost">${
+      h9Finite(t.pct) === null ? "Unpriced" : `${Math.floor(t.pct)}% of ${esc(fmtMoney(t.usd))}`}</span></span></button>`).join("") : "";
+}
+
+/* The card of such a project holds only its target. */
+const targetOnlyView = project => targetOf(project) ? { title: project, logo: `<span class="repo">${icon("projects", 22)}</span>`,
+  body: `<p>This project is not in the list for the period you chose.</p>${targetBlock(project)}${cardActions(cardAction("close", "Done"))}` } : null;
+
+function retryTargets() {
+  targetBook.at = 0;
+  targetBook.failed = false;
+  refreshCard();
+}
+
+/* ---- in the project's card ---- */
+function targetAlertText() {
+  const alerts = targetBook.report?.notifications;
+  if (!alerts?.available) return "This computer cannot show notifications. Open the project to see how close it is.";
+  return alerts.on ? "You get one notification at the early warning and one at 100%." : "Its notification is off in Settings → General.";
+}
+
+function targetState(t, amount, low) {
+  const end = h9Finite(t.projectedUsd);
+  const pace = usd => `At this pace, ${low ? "at least" : "about"} ${fmtMoney(usd)}`;
+  if (t.state === "passed") return "This project passed its target." + (end === null ? "" : ` ${pace(end)} by month end.`);
+  if (t.state === "heading_over") return `${pace(end - t.usd)} over the target by month end.`;
+  if (t.state === "within") return end === null ? "At this pace, the month stays within the target." : `${pace(end)} by month end, within the target.`;
+  if (amount !== null && end !== null) return `${pace(end)} by month end.`;
+  return amount === null ? "None of the usage recorded this month has a known price." : `${low ? "At least " : ""}${fmtMoney(amount)} recorded${low ? "" : " so far"}.`;
+}
+
+/* Used, where the month is heading, and the target, on one scale. A little track stays free after the longest part. */
+function targetMeter({ usd, used, projected }) {
+  const spent = used || 0, ahead = Math.max(spent, projected || 0);
+  const end = Math.max(usd, ahead) * 1.06;
+  const at = n => (n / end * 100).toFixed(1);
+  const part = (from, to, kind) => to > from ? `<s${kind} style="left:${at(from)}%;width:${at(to - from)}%"></s>` : "";
+  return `<span class="meter" aria-hidden="true">${part(spent, Math.min(ahead, usd), "")}${part(Math.max(spent, usd), ahead, ' class="is-over"')}<i style="width:${at(spent)}%"></i><u style="left:${at(usd)}%"></u></span>`;
+}
+
+function targetHtml(t) {
+  const used = h9Finite(t.usedUsd), projected = h9Finite(t.projectedUsd), pct = h9Finite(t.pct);
+  // An older or damaged answer without its gaps is not a complete one.
+  const gaps = Array.isArray(t.gaps) ? t.gaps : ["other"];
+  const low = gaps.some(gap => gap !== "early");
+  const state = t.state === "within" && gaps.length ? "unknown" : t.state;
+  const hot = state === "passed" || state === "heading_over";
+  const early = (t.levels || []).find(level => level < 100);
+  const why = gaps.map(gap => TARGET_GAPS[gap] || "Some usage may be missing.");
+  return `<div class="answer"><div><small>${low && used !== null ? "This month, at least" : "This month so far"}</small><strong>${used === null ? "Unpriced" : fmtMoney(used)}</strong> <span>of ${fmtMoney(t.usd)}</span></div>${
+    pct === null ? "" : `<span class="chip${hot ? " is-warn" : ""}">${Math.floor(pct)}%${low ? "+" : ""} of target</span>`}</div>
+    ${targetMeter({ ...t, used, projected })}
+    <p class="meter-key" aria-hidden="true"><span>Used</span>${projected === null ? "" : "<span>Expected by month end</span>"}<span>Target</span></p>
+    <p class="${hot ? "t-warn" : ""}">${esc(targetState({ ...t, state }, used, low))}</p>
+    ${early ? `<p class="help">Early warning at ${early}%${h9Finite(t.crossed) >= early ? ", reached" : ""}.</p>` : ""}
+    ${low ? `<details class="later" data-fold="missing"><summary>What may be missing</summary><ul class="target-gaps">${why.map(text => `<li>${esc(text)}</li>`).join("")}</ul></details>`
+      : why.length ? `<p class="help">${esc(why.join(" "))}</p>` : ""}`;
+}
+
+/* The card asks for a target whenever it is drawn. A recent answer is kept, also a failed one. */
+function targetBlock(project) {
+  if (!targetsReady()) return "";
+  loadTargets();
+  const { report, failed } = targetBook;
+  const target = targetOf(project);
+  // One quiet row until there is a target.
+  if (report && !target) return cardRow("target-edit:" + project, "Set a monthly target", icon("target", 16));
+  const body = failed ? '<p>The target could not be read. <button type="button" class="link-btn" data-do="target-retry">Try again</button></p>'
+    : !report ? '<p role="status">Reading the target…</p>' : targetHtml(target);
+  return `<section class="target${target?.state === "passed" ? " is-hot" : ""}" aria-labelledby="targetTitle"><div class="between"><h3 id="targetTitle">Monthly target</h3>${
+    target ? `<button type="button" class="text-btn" data-do="${esc("target-edit:" + project)}">${icon("edit", 13)}Edit</button>` : ""}</div>${body}</section>`;
+}
+
+/* ---- setting it ---- */
+/* The form is a card of its own without a live rebuild, so new readings never replace what is typed. */
+const TARGET_LEVELS = [50, 70, 80, 90];
+function openTargetForm(project) {
+  const target = targetOf(project);
+  const early = target ? target.levels.find(level => level < 100) ?? 0 : 80;
+  // A level saved by another version stays available.
+  const levels = [0, ...new Set([...TARGET_LEVELS, ...(early ? [early] : [])])].sort((a, b) => a - b);
+  showCard({ title: target ? "Edit monthly target" : "Set a monthly target", sub: project, body: `<form id="targetForm" data-project="${esc(project)}" novalidate>
+    <label for="targetUsd">Target for this project, at API prices</label>
+    <span class="money-field"><span aria-hidden="true">$</span><input id="targetUsd" name="targetUsd" type="number" autocomplete="off" value="${esc(target?.usd ?? "")}" inputmode="decimal" min="0.01" max="${TARGET_MOST}" step="0.01" required aria-describedby="targetUsdError targetHelp" autofocus><span aria-hidden="true">a month</span></span>
+    <p class="t-warn" id="targetUsdError" role="alert"></p>
+    <p class="help">${esc(TARGET_NOTE)}</p>
+    <fieldset class="levels"><legend>Warn me at</legend><div class="picks">${levels.map(level =>
+      `<label><input type="radio" name="targetWarn" value="${level}"${level === early ? " checked" : ""}><span>${level ? level + "%" : "Off"}</span></label>`).join("")}</div></fieldset>
+    <p class="help" id="targetHelp">${esc(targetAlertText())}</p>
+    ${cardActions((target ? cardAction("target-remove:" + project, "Remove", "quiet is-left") : "") + cardAction("entity:project::" + project, "Cancel", "quiet") + '<button type="submit" class="action primary">Save target</button>')}</form>` });
+}
+
+/* What was typed, or why it cannot be used. */
+function readTarget(usdField, early) {
+  const usd = Math.round(Number(usdField.value) * 100) / 100;
+  if (usdField.validity?.badInput || !(usd >= 0.01 && usd <= TARGET_MOST)) return { error: "Enter an amount from $0.01 to $1,000,000." };
+  return { usd, levels: early > 0 ? [early, 100] : [100] };
+}
+
+function markTargetField(id, error) {
+  document.getElementById(id + "Error").textContent = error;
+  const field = document.getElementById(id);
+  if (error) field.setAttribute("aria-invalid", "true");
+  else field.removeAttribute("aria-invalid");
+}
+
+/* A saved change is read again before it is shown. False when nothing was saved. */
+async function changeTarget(project, usd, levels) {
+  let res = null;
+  try { res = await window.pywebview.api.set_project_target(project, usd, levels); } catch { res = null; }
+  if (res?.ok) forgetTargets();
+  else showToast(res?.error || "Could not save this target.");
+  return !!res?.ok;
+}
+
+async function saveTarget(form) {
+  const project = form.dataset.project;
+  const field = document.getElementById("targetUsd");
+  const draft = readTarget(field, Number(form.querySelector('input[name="targetWarn"]:checked')?.value || 0));
+  markTargetField("targetUsd", draft.error || "");
+  if (draft.error) return field.focus();
+  if (!targetOf(project) && targetBook.report?.targets.length >= TARGETS_MOST) return showToast(`You can set up to ${TARGETS_MOST} targets. Remove one from its project first.`);
+  const button = form.querySelector("button[type=submit]");
+  button.disabled = true;
+  const saved = await changeTarget(project, draft.usd, draft.levels);
+  button.disabled = false;
+  if (!saved) return void (button.isConnected && button.focus());
+  announce("Target saved");
+  // A project outside the list has no card until its target is read again.
+  if (!runsReport()?.projects.some(p => p.project === project)) await loadTargets();
+  if (cardOpen() && form.isConnected) openEntityCard("project::" + project);
+}
+
+async function removeTarget(project, button) {
+  button.disabled = true;
+  const removed = await changeTarget(project, null);
+  button.disabled = false;
+  if (!removed) return void (button.isConnected && button.focus());
+  announce("Target removed");
+  // The person may have moved on while it was removed.
+  if (!button.isConnected) return;
+  // A project outside the list has no card without its target.
+  if (runsReport()?.projects.some(p => p.project === project)) openEntityCard("project::" + project);
+  else closeCard();
+}
+document.getElementById("sheet").addEventListener("submit", e => {
+  if (e.target.id !== "targetForm") return;
+  e.preventDefault();
+  if (!e.target.querySelector("button[type=submit]").disabled) saveTarget(e.target);
+});
+document.getElementById("sheet").addEventListener("input", e => {
+  if (e.target.id === "targetUsd" && e.target.hasAttribute("aria-invalid")) markTargetField("targetUsd", "");
+});
+
+/* ---------- Another price: what a different fee would mean for the same usage ----------
+   Arithmetic on the report the Plans view already holds. Nothing here is saved or sent. */
+const OTHER_PRICE_MOST = 1000000;
+const COMMON_PRICES = [20, 100, 200];
+const otherPrice = { key: "", text: "" };
+
+/* A monthly price in dollars, or null when nothing usable is typed. */
+function typedPrice(text) {
+  const amount = finiteOrNull(String(text).trim());
+  return amount !== null && amount >= 0 && amount <= OTHER_PRICE_MOST ? Math.round(amount * 100) / 100 : null;
+}
+
+/* Fees build up by the day, so the cost of a period is a number of monthly fees. The other price is charged for the same
+   number. Plans on one source are replaced together, so the usage they share counts once. */
+function comparePrice(source, price) {
+  const fees = source.plans.map(planMonthly);
+  const monthly = fees.every(fee => fee > 0) ? fees.reduce((a, b) => a + b, 0) : null;
+  // An older hub only sends a cost for the whole source, which can include earlier prices.
+  const known = monthly !== null && source.cost > 0 && source.plans.every(p => finiteOrNull(p.comparison?.accruedUsd) !== null);
+  const months = known ? source.cost / monthly : null;
+  return { cost: months === null || price === null ? null : price * months,
+    breakEven: months === null || source.value === null ? null : source.value / months };
+}
+
+/* Why the figures support no conclusion. Empty when price, days and usage are known for the whole period. */
+function priceDoubts(source, { data, days }) {
+  const { plans, compared, value, partial } = source;
+  if (!planAccount(data)) return ["Usage from your other computers is not included."];
+  const doubts = [];
+  if (data.hubCached || data.warning) doubts.push("This report is a saved copy, so newer usage may be missing.");
+  if (!compared) return [...doubts, "No usage was recorded in this period."];
+  if (value === null) doubts.push("This usage has no known price.");
+  else if (partial && plans.some(p => !p.comparison?.complete)) doubts.push("Part of this usage has no known price, so its real value is higher.");
+  if (comparePrice(source, 0).cost === null) doubts.push("The price or cost of this plan is not known.");
+  if (plans.length > 1) doubts.push("These plans share one source, and the records do not say which plan paid.");
+  // sv-SE writes a date as 2026-12-07, like the plan's own dates.
+  const day = iso => new Date(iso).toLocaleDateString("sv-SE", data.timezone ? { timeZone: data.timezone } : {});
+  const terms = plans.map(p => p.comparison || {});
+  if (terms.some(t => !t.startDate || t.endDate === undefined)) doubts.push("Your sync server does not say which days this price covers.");
+  else if (terms.some(t => t.startDate > day(data.activeFrom) || (t.endDate && t.endDate < day(data.generatedAt)))) doubts.push("This price covers only part of the period.");
+  if (!(days >= PLAN_PAUSE_DAYS)) doubts.push(`Less than ${PLAN_PAUSE_DAYS} days says little about a usual month.`);
+  return doubts;
+}
+
+/* The tightest limit as it reads now. No report holds earlier peaks, so this says nothing about the whole period. */
+function lowestLimitNow(key, providers) {
+  if (state.report?.hubCached) return null;
+  return matchProviders(key, providers).flatMap(p => Array.isArray(p.windows) ? p.windows : [])
+    .filter(w => finiteOrNull(w.remainingPct) !== null && currentWindow(w) && (!w.readingAge || readingAge(w)?.known && !readingAge(w).flagged))
+    .sort((a, b) => a.remainingPct - b.remainingPct)[0] || null;
+}
+
+function otherPriceResult(text, bad = false) {
+  const facts = planFacts();
+  const source = facts?.sources.find(s => s.key === otherPrice.key);
+  if (!source) return "<p>Plan costs are not ready. Refresh usage, then try again.</p>";
+  const price = typedPrice(text);
+  const { cost, breakEven } = comparePrice(source, price);
+  const doubts = priceDoubts(source, facts);
+  const answer = price > 0 && !doubts.length ? fmtMultiple(source.value / cost) : "";
+  const say = price === null ? bad || text.trim() ? `Enter a monthly price from $0 to ${planDollars(OTHER_PRICE_MOST)}.` : "Enter a price to compare it."
+    : answer ? `what a ${planDollars(price)} plan would cost` : !doubts.length ? "At $0 a month there is no fee to compare with." : "";
+  return (answer ? `<div class="answer"><div><strong>${answer}</strong> <span>${esc(say)}</span></div></div><p>${esc(`Your plan now: ${fmtMultiple(source.value / source.cost)}`)}</p>`
+    : say ? `<p id="otherPriceSay">${esc(say)}</p>` : "") +
+    versusHtml([{ name: "API value so far", value: source.compared ? source.value : null, text: planValueText(source) },
+      { name: source.plans.length > 1 ? "Your plans so far" : "Your plan so far", value: source.cost, text: source.cost > 0 ? fmtMoney(source.cost) : "—", kind: "is-before" },
+      ...(price === null ? [] : [{ name: `${planDollars(price)} plan so far`, value: cost, text: cost === null ? "—" : fmtMoney(cost), kind: "is-before" }])]) +
+    (breakEven === null ? "" : `<p>At this pace, a fee up to ${source.partial ? "at least " : ""}<b>${fmtMoney(breakEven)}</b> a month costs no more than API prices.</p>`) +
+    (doubts.length ? `<div class="notice-line">${icon("info", 14)}<span><b>Not enough for a conclusion.</b> ${esc(doubts.join(" "))}</span></div>` : "");
+}
+
+function paintOtherPrice() {
+  const input = document.getElementById("otherPrice");
+  otherPrice.text = input.value;
+  input.setAttribute("aria-invalid", String(typedPrice(input.value) === null && (input.value !== "" || !!input.validity?.badInput)));
+  const result = document.getElementById("otherPriceResult");
+  putHtml(result, otherPriceResult(input.value, !!input.validity?.badInput));
+  // Spoken once the typing stops, and only the answer.
+  clearTimeout(otherPrice.say);
+  otherPrice.say = setTimeout(() => { if (result.isConnected && (input.value || input.validity?.badInput)) announce(result.querySelector(".answer, p")?.textContent || ""); }, 700);
+  const price = typedPrice(input.value);
+  document.querySelectorAll('#sheet [data-do^="try-price:"]').forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.do.slice(10)) === price)));
+}
+
+function tryPrice(price) {
+  document.getElementById("otherPrice").value = price;
+  paintOtherPrice();
+}
+document.getElementById("sheet").addEventListener("input", e => {
+  if (e.target.id === "otherPrice") paintOtherPrice();
+});
+
+/* Opened without a live callback, so a refresh never clears what is being typed. */
+function openOtherPrice(key) {
+  const plan = planView(key);
+  if (!plan) return showToast("Refresh usage to compare prices.");
+  const facts = planFacts();
+  const { plans } = facts.sources.find(s => s.key === key);
+  if (otherPrice.key !== key) Object.assign(otherPrice, { key, text: "" });
+  const limit = lowestLimitNow(key, facts.providers);
+  const averaged = plans.some(p => p.cadence !== "monthly") ? "Quarterly and yearly prices are averaged by month." : "";
+  showCard({ title: "Try another price", sub: `${plan.title} · ${plan.sub}`, logo: plan.logo,
+    body: `<label for="otherPrice">${plans.length > 1 ? "One price for these plans together" : "What if it cost"}</label>
+    <span class="money-field"><span aria-hidden="true">$</span><input type="number" id="otherPrice" inputmode="decimal" min="0" max="${OTHER_PRICE_MOST}" step="any" autocomplete="off" value="${esc(otherPrice.text)}" aria-describedby="otherPriceUnit otherPriceSay" autofocus><span id="otherPriceUnit">a month</span></span>
+    <div class="choices" role="group" aria-label="Common prices">${COMMON_PRICES.map(price => `<button type="button" class="choice" data-do="try-price:${price}" aria-pressed="false">$${price}</button>`).join("")}</div>
+    <div class="other-result" id="otherPriceResult"></div>
+    <p class="help">The other plan’s limits are not known here. It might not cover this workload. Fees are counted for the same days as the usage. Nothing is saved.</p>
+    <details class="later"><summary>What this assumes</summary><ul class="assumptions">
+    ${limit ? `<li>On your current plan, the lowest limit now has ${Math.round(limit.remainingPct)}% left (${esc(limitName(limit))}).</li>` : ""}
+    ${averaged ? `<li>${averaged}</li>` : ""}
+    <li>API value is an estimate at API prices, for usage recorded on your connected computers.</li></ul></details>
+    ${cardActions(cardAction("plan:" + key, "Back", "quiet"))}` });
+  paintOtherPrice();
+}
+
+/* ---- tools in use whose plan has no price ----
+   What Settings can save a plan for, as planSourceKey names it. Pay-as-you-go providers have no plan to price. */
+const PLAN_TOOLS = ["codex", "claude-code", "grok", "opencode", "opencode-go", "antigravity", "muse"];
+
+function unsavedPlans({ data, pending }) {
+  // A report without a plan list says nothing about what is saved.
+  if (pending || !planAccount(data) || !Array.isArray(data.subscriptions)) return [];
+  const tools = (data.tools || []).filter(t => !t.organization).map(t => ({ ...t, key: planSourceKey(t.key), brand: t.key }));
+  return PLAN_TOOLS.filter(key => !data.subscriptions.some(s => planSourceKey(s.toolKey) === key) && !(data.plans?.accruedByTool?.[key] > 0))
+    .map(key => matchProviders(key, tools)).map(rows => ({ brand: rows[0]?.brand, name: rows.map(t => t.name).join(" + "),
+      value: rows.reduce((n, t) => n + (finiteOrNull(t.valueUsd) || 0), 0), partial: rows.some(t => t.complete === false) }))
+    .filter(row => row.value > 0).sort((a, b) => b.value - a.value);
+}
+
+function paintUnsavedPlans(facts) {
+  const box = document.getElementById("unsavedPlans");
+  const rows = facts && plansAreEditable() ? unsavedPlans(facts) : [];
+  box.hidden = !rows.length;
+  putHtml(box, rows.length ? `<div class="between"><h3>No price saved</h3><button type="button" class="link-btn" data-do="settings:plans">Add prices</button></div>
+    <p class="help">API value of tools without a plan price.</p><div class="plan-list">${rows.map(row => planEntry({ logo: sizedLogo(row.brand, 18), name: row.name,
+      cost: `<span class="cost">${esc(planMoney(row.value))}${row.partial ? "+" : ""}</span>` })).join("")}</div>` : "");
+}
+
+/* ---------- What works with each tool ---------- */
+/* The list is shown in Settings and in setup. Both can be on the page at once, so each keeps its own search. */
+const directoryBook = { query: { settings: "", setup: "" }, open: new Set() };
+
+function directoryMatches(tools, query) {
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return new Set(tools.filter(t => {
+    const names = [t.name, ...(t.aliases || [])].join(" ").toLowerCase();
+    return terms.every(term => names.includes(term));
+  }).map(t => t.key));
+}
+
+const directoryCount = (query, found, total) =>
+  !query.trim() ? "" : found ? `${found} of ${total} tools` : "No matching tools. Try another name.";
+
+function directoryToolHtml(where, t, shown) {
+  const facts = [["Usage", t.usage], ["API value", t.prices], ["Limits", t.limitsText], ["Balance", t.balance],
+    ["Needs", t.needs], ["Works on", t.platforms]].filter(([, text]) => text);
+  return `
+    <details class="dir-tool" data-dir-tool="${esc(t.key)}"${shown ? "" : " hidden"}${directoryBook.open.has(`${where}:${t.key}`) ? " open" : ""}>
+      <summary id="dirTool_${where}_${esc(t.key)}">
+        ${logoHtml(t.brand, "source-logo")}
+        <span class="dir-text"><b>${esc(t.name)}</b>${t.experimental ? ' <span class="dir-tag">Experimental</span>' : ""}</span>
+        <span class="dir-chips">${(t.limits || []).map(name => `<span class="chip">${esc(name)}</span>`).join(" ")}</span>
+        ${OB_CHEVRON}
+      </summary>
+      ${t.note ? `<p class="dir-note">${esc(t.note)}</p>` : ""}
+      ${facts.length ? `<dl class="dir-facts">${facts.map(([name, text]) => `<dt>${name}</dt><dd>${esc(text)}</dd>`).join("")}</dl>` : ""}
+    </details>`;
+}
+
+/* What a tool gives decides its group, so a tool without limits is never read as one that has them. */
+const DIRECTORY_GROUPS = [
+  ["Usage and limits", t => t.supported && t.limits?.length > 0],
+  ["Usage and balance", t => t.supported && !(t.limits?.length > 0) && !!t.balance],
+  ["Usage only", t => t.supported && !(t.limits?.length > 0) && !t.balance],
+  ["Not supported", t => !t.supported]
+];
+
+function directoryGroupsHtml(where, tools, found) {
+  return DIRECTORY_GROUPS.map(([name, belongs]) => {
+    const rows = tools.filter(belongs);
+    return rows.length ? `<section class="dir-group"${rows.some(t => found.has(t.key)) ? "" : " hidden"}><h4>${name}</h4>${rows.map(t => directoryToolHtml(where, t, found.has(t.key))).join("")}</section>` : "";
+  }).join("");
+}
+
+function directoryHtml(where, data) {
+  const tools = data?.tools || [];
+  if (!tools.length) return "";
+  const query = directoryBook.query[where];
+  const found = directoryMatches(tools, query);
+  return `
+    <div class="dir">
+      <label class="source-search">
+        ${icon("search", 14)}
+        <input type="search" id="dirQuery_${where}" data-dir-query="${where}" value="${esc(query)}" placeholder="Find a tool" aria-label="Find a tool" aria-controls="dirTools_${where}" autocomplete="off" spellcheck="false" maxlength="100"/>
+      </label>
+      <p class="dir-count" id="dirCount_${where}" role="status">${directoryCount(query, found.size, tools.length)}</p>
+      <div id="dirTools_${where}">${directoryGroupsHtml(where, tools, found)}</div>
+      <p class="dir-note">${esc(data.note)}</p>
+    </div>`;
+}
+
+function directoryCardHtml() {
+  const list = directoryHtml("settings", state.settingsData.directory);
+  return list && `
+    <div class="wf-card" id="directoryCard">
+      <div class="card-header"><span class="card-title">What works with each tool</span></div>
+      ${list}
+    </div>`;
+}
+
+function findInDirectory(where, query) {
+  directoryBook.query[where] = query;
+  const data = where === "setup" ? state.onboarding.data : state.settingsData;
+  const tools = data?.directory?.tools || [];
+  const found = directoryMatches(tools, query);
+  for (const group of document.getElementById("dirTools_" + where).children) {
+    const rows = [...group.querySelectorAll("[data-dir-tool]")];
+    for (const row of rows) row.hidden = !found.has(row.dataset.dirTool);
+    group.hidden = rows.every(row => row.hidden);
+  }
+  document.getElementById("dirCount_" + where).textContent = directoryCount(query, found.size, tools.length);
+}
+
+document.addEventListener("input", e => {
+  if (e.target.dataset?.dirQuery) findInDirectory(e.target.dataset.dirQuery, e.target.value);
+});
+// Escape clears the search first. The next one closes Settings.
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape" || !e.target.dataset?.dirQuery || !e.target.value) return;
+  e.preventDefault();
+  e.target.value = "";
+  findInDirectory(e.target.dataset.dirQuery, "");
+});
+// A row that is open stays open when the list is drawn again. "toggle" does not bubble.
+document.addEventListener("toggle", e => {
+  const key = e.target.dataset?.dirTool;
+  if (!key) return;
+  const row = `${e.target.closest("#directoryCard") ? "settings" : "setup"}:${key}`;
+  if (e.target.open) directoryBook.open.add(row);
+  else directoryBook.open.delete(row);
+}, true);
+
 /* Keep every tool in its original layout slot until the pointer is released. */
 const dragState = {
   pointerId: null, item: null, row: null, active: false, pendingRender: false,
@@ -10881,7 +11837,7 @@ function discardRangePreviews() {
 
 function clearClientViewCaches() {
   delete document.getElementById("providerList")._knownOrder;
-  planBook.at = runsBook.at = 0;
+  planBook.at = runsBook.at = changesBook.at = 0;
   discardRangePreviews();
   state.h9Request++;
   state.h9Deferred = true;
@@ -10944,7 +11900,6 @@ async function loadUsage(restart = false, opts = {}) {
   if (!opts.background) btn.classList.add("spinning");
   if (usageScopeChanging && !opts.fromSwitch) showReportChange("loading");
   if (opts.fromSwitch && !restart) {
-    closePriceDisclosure(false);
     showAnalysisNotice();
     if (state.h9SummaryScope !== h9ScopeKey()) document.getElementById("h9AnalyticsSection").hidden = true;
     const cached = usageReportCache.get(cacheKey);
@@ -10996,7 +11951,6 @@ async function loadUsage(restart = false, opts = {}) {
           // A spoke may lose or regain its hub between polls. Keep the
           // previous account's totals and tool list out of the local view.
           clearClientViewCaches();
-          closePriceDisclosure(false);
           state.h9KnownTools = [];
           state.h9Summary = null;
           state.h9SummaryScope = null;
@@ -11004,7 +11958,7 @@ async function loadUsage(restart = false, opts = {}) {
           document.getElementById("h9AnalyticsSection").hidden = true;
           document.getElementById("toolFilterBtn").hidden = true;
           dropPlanReport();
-          dropRuns();
+          dropRuns(accountChanged);
           if (state.h9View === "detail") resetH9DetailData();
         }
         if (scope === "unavailable") {
@@ -11167,6 +12121,7 @@ window.openSettings = async function(tab = "sources", trigger = null) {
   if (!wasOpen) {
     state.settingsTrigger = trigger;
     document.getElementById("sourceQuery").value = "";
+    directoryBook.query.settings = "";
   }
   state.settingsOpen = true;
   syncUiBusy();
@@ -11359,6 +12314,7 @@ function renderSettingsBody() {
   if (focusId) target = document.getElementById(focusId);
   else if (focusIdx >= 0) target = body.querySelectorAll("button, input, a")[focusIdx];
   if (target && state.settingsOpen) target.focus({ preventScroll: true });
+  if (focusId === "dirQuery_settings") target?.setSelectionRange(active.selectionStart, active.selectionEnd);
 }
 
 function switchRow(id, title, desc, on, action, disabled) {
@@ -11735,6 +12691,7 @@ function paintSettingsBody() {
         <p id="sourceEmpty" hidden>No matching providers. Try a different name.</p>
       </div>
       ${apiHas("get_setup_scan") ? h11SourcesScanCardHtml() : ""}
+      ${directoryCardHtml()}
     `;
     return;
   }
@@ -15943,11 +16900,6 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if (!state.diagnosticsOpen && state.h9View !== "detail" && !document.getElementById("pricingExplanation").hidden) {
-    e.preventDefault();
-    closePriceDisclosure(true);
-    return;
-  }
   const ob = state.onboarding;
   const onboardingActive = setupShown();
   if (ob && ob.expanded) {
@@ -16234,14 +17186,14 @@ function h9SyncHeroFromFilter(redrawChart = true, animate = false) {
       document.getElementById("metricRateNote").textContent = H9_SHORT_WINDOWS.has(state.analyticsWindow) ? "per hour" : "per day";
       document.getElementById("metricPlansNote").textContent =
         state.machine !== "all" || report.scope === "local-fallback" ? "all computers" : activeTool ? "all tools" : "of plan cost";
-      updatePriceDisclosure(false, false);
+      markIncluded(false, false);
       if (redrawChart) renderChart();
       return;
     }
     const totals = summary?.totals;
     const records = Number(totals?.records || 0);
     const val = h9Finite(totals?.trackedValue) ?? h9Finite(totals?.knownValue);
-    updatePriceDisclosure(records > 0 && totals?.trackedValue == null, val != null);
+    markIncluded(records > 0 && totals?.trackedValue == null, val != null);
     document.getElementById("heroTokensContext").textContent = activeTool ? `filtered to ${reportToolName()}`
       : totals && records === 0 ? "" : providerCountText(summary.tools || []);
     document.getElementById("metricCache").textContent = totals?.cacheReusePct == null
@@ -17350,6 +18302,7 @@ async function fetchH9Summary(requestScope, reqId, showErrors, opts) {
       state.h9Deferred = !!state.diagnosticsOpen;
       if (!document.hidden) rememberClientView(h9SummaryCache, requestScope, { at: Date.now(), summary: res.summary });
       renderH9Summary(res.summary);
+      refreshCard();
       scheduleRangePreviews();
     } else {
       showAnalysisFailure(requestScope, showErrors, res?.error);
@@ -18511,11 +19464,11 @@ async function loadDiagnostics(background = false) {
   }
 }
 
-window.openDiagnostics = async function({ coverage = false } = {}) {
+window.openDiagnostics = async function({ coverage = false, from = "diagBtn" } = {}) {
   const scrollBody = document.getElementById("scrollBody");
   if (scrollBody && !state.diagnosticsOpen) {
     beforeDiagnostics = keepScroll();
-    diagnosticsReturnId = coverage ? "reviewCoverage" : "diagBtn";
+    diagnosticsReturnId = from;
   }
   closeScopePopover(false);
   closeH9RangePopover(false);

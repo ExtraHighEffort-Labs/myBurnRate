@@ -386,6 +386,28 @@ class _OpsBridgeMixin:
         with self._notification_lock:
             return self._run_h11(_run)
 
+    def get_project_targets(self) -> dict:
+        """Monthly usage targets on this computer and how this month compares."""
+        try:
+            result, scope = self._read_for_account(lambda client: client.request("/api/setup/project-targets"))
+            if isinstance(result, dict) and isinstance(result.get("targets"), list):
+                return {"ok": True, **result, **scope}
+        except (DesktopError, OSError, RuntimeError, ValueError, KeyError, TypeError):
+            pass
+        return {"ok": False, "error": "Could not read the usage targets."}
+
+    def set_project_target(self, project: str, usd: float | None, levels: list | None = None) -> dict:
+        """Set one project's monthly target in USD. ``None`` removes it."""
+        if self._demo:
+            return {"ok": False, "error": "Targets cannot be changed in demo mode."}
+        body = {"project": project, "usd": usd}
+        if levels is not None:
+            body["levels"] = levels
+        answer = self._run_h11(
+            lambda: {"ok": True, "targets": self._client.request("/api/setup/project-targets", body).get("targets") or []}
+        )
+        return answer if answer["ok"] else {**answer, "error": "Could not save this target."}
+
     def send_test_notification(self) -> dict:
         if self._demo:
             return {"ok": False, "error": "Test notifications are disabled in demo mode."}

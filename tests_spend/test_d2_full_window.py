@@ -379,7 +379,7 @@ const rows = [...document.querySelectorAll('#plansList .entry')].map(n => {
   const name = n.querySelector('b').textContent;
   if (n.tagName !== 'BUTTON') return name + ' ' + n.querySelector('.cost').textContent;
   n.click();
-  return name + ' ' + [...document.querySelectorAll('#sheet .datum')].find(d => d.firstElementChild.textContent === 'Price').lastElementChild.textContent;
+  return name + ' ' + [...document.querySelectorAll('#sheet .datum')].find(d => d.firstElementChild.textContent === 'Full price').querySelector('strong').textContent;
 });
 closeCard();
 report({ rows, say: document.getElementById('planSay').textContent, shown: getComputedStyle(document.getElementById('plansCard')).display });

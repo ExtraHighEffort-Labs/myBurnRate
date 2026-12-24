@@ -83,6 +83,7 @@ The page and the mini monitor use this API. It is not a stable public interface.
 | `GET /api/spend/usage` | A usage report for `today`, `week`, `month` or `all` |
 | `GET /api/spend/summary` | Totals for a time range |
 | `GET /api/spend/entity` | Details for one tool or model |
+| `GET /api/spend/changes` | `today`, `week` or `month` so far against the same elapsed time before it: totals, rankings, usage and price split, late uploads |
 | `GET /api/spend/freshness`, `/health`, `/coverage` | How fresh and complete the data is |
 | `GET /api/spend/limits` | Saved limit readings. `POST /api/spend/quotas/refresh` asks for new ones |
 | `GET /api/subscriptions/value` | Plan prices compared with usage |
@@ -112,6 +113,8 @@ Usage records, never prompts or keys. [Privacy](privacy.md#what-it-saves) lists 
 | `ingest_runs` | Result of each read, with secrets removed from errors |
 | `subscriptions`, `subscription_daily_costs` | Plans and their cost per day |
 | `pricing_gaps`, `coverage_gap_events` | What is missing a price or token counts |
+
+A hub also keeps one `late_uploads.v1:<computer>` record per computer in `app_meta`: for each usage day (UTC) of the last 70 days, how many new requests and tokens arrived more than 24 hours after use, and when. It is written in the same transaction as the push. A row sent again, corrected or replaced by the same usage from another tool is not counted again. Usage from before the computer joined is not counted, because that is its history. The record only explains a change. No total is read from it.
 
 Backups use SQLite's online backup. See [backup and restore](troubleshooting.md#backup-and-restore).
 

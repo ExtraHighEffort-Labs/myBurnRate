@@ -54,6 +54,10 @@ def _empty() -> dict:
         "events": 0,
         "pricedEvents": 0,
         "unpricedEvents": 0,
+        # Two separate gaps: complete counts with no price, and incomplete
+        # counts. A tool's own amount can still price an incomplete event.
+        "pendingRateEvents": 0,
+        "incompleteEvents": 0,
         "reasoning": 0,
         "reasoningEvents": 0,
         "knownValue": Decimal(0),
@@ -67,6 +71,7 @@ def _add(target: dict, parts: dict, value: Decimal | None) -> None:
     target["events"] += 1
     if not parts["telemetryComplete"]:
         target["telemetryComplete"] = False
+        target["incompleteEvents"] += 1
     if "creditEvents" in parts:
         _merge_credits(target, parts)
     if parts.get("reasoning") is not None:
@@ -74,6 +79,8 @@ def _add(target: dict, parts: dict, value: Decimal | None) -> None:
         target["reasoningEvents"] += 1
     if value is None:
         target["unpricedEvents"] += 1
+        if parts["telemetryComplete"]:
+            target["pendingRateEvents"] += 1
     else:
         target["pricedEvents"] += 1
         target["knownValue"] += value
@@ -129,6 +136,8 @@ def _merge_parts(target: dict, src: dict) -> None:
         "events",
         "pricedEvents",
         "unpricedEvents",
+        "pendingRateEvents",
+        "incompleteEvents",
         "reasoning",
         "reasoningEvents",
     ):

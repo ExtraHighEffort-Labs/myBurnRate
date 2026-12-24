@@ -102,6 +102,7 @@ window.openSettings = async function(tab = "sources", trigger = null) {
   if (!wasOpen) {
     state.settingsTrigger = trigger;
     document.getElementById("sourceQuery").value = "";
+    directoryBook.query.settings = "";
   }
   state.settingsOpen = true;
   syncUiBusy();
@@ -294,6 +295,7 @@ function renderSettingsBody() {
   if (focusId) target = document.getElementById(focusId);
   else if (focusIdx >= 0) target = body.querySelectorAll("button, input, a")[focusIdx];
   if (target && state.settingsOpen) target.focus({ preventScroll: true });
+  if (focusId === "dirQuery_settings") target?.setSelectionRange(active.selectionStart, active.selectionEnd);
 }
 
 function switchRow(id, title, desc, on, action, disabled) {
@@ -670,6 +672,7 @@ function paintSettingsBody() {
         <p id="sourceEmpty" hidden>No matching providers. Try a different name.</p>
       </div>
       ${apiHas("get_setup_scan") ? h11SourcesScanCardHtml() : ""}
+      ${directoryCardHtml()}
     `;
     return;
   }

@@ -1,7 +1,5 @@
 /* Compact window. Stretch the report area when the user widens the app. */
 
-.pricing-explanation[hidden],
-.price-actions button[hidden],
 .analysis-notice[hidden],
 .model-controls[hidden],
 .model-results[hidden],
@@ -12,7 +10,6 @@
 .coverage-filters[hidden],
 #diagCoverageList [hidden] { display: none; }
 
-.price-actions,
 .model-controls,
 .model-results,
 .model-sort,
@@ -27,7 +24,6 @@
   gap: 6px;
   flex-wrap: wrap;
 }
-.price-actions button,
 .analysis-notice button,
 #unpricedOnly,
 #modelDirection,
@@ -46,44 +42,6 @@
   border: 1px solid transparent;
   background-color: transparent;
 }
-.price-actions button:hover {
-  background: var(--surface-raised);
-  color: var(--ink);
-}
-.price-actions button {
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-}
-.pricing-explanation {
-  display: grid;
-  gap: 6px;
-  padding: 10px;
-  border: 1px solid var(--divider);
-  background: var(--surface-subtle);
-  border-radius: 8px;
-  color: var(--ink-secondary);
-  font-size: 12px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-.pricing-explanation > * { margin: 0; min-width: 0; }
-.pricing-explanation h3 { font-size: 13px; color: var(--ink); }
-.pricing-explanation ul { list-style: none; padding: 0; }
-.pricing-explanation li {
-  border-top: 1px solid var(--divider);
-  padding-block: 4px;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 8px;
-  flex-wrap: wrap;
-  color: var(--ink);
-}
-.pricing-explanation li b { font-variant-numeric: tabular-nums; font-weight: 600; }
-.price-actions { gap: 5px; flex-wrap: wrap; }
-.price-actions:not(:has(button:not([hidden]))) { display: none; }
-
 #unpricedOnly[aria-pressed="true"],
 .coverage-filters button[aria-pressed="true"] {
   background: var(--soft-focus);
@@ -272,7 +230,6 @@
   #diagCoverageList .diag-item { min-width: 0; }
 }
 @media (pointer: coarse) {
-  .price-actions button,
 :is(.model-search, .source-search) input,
 #modelSort,
 #modelDirection,

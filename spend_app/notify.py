@@ -1,6 +1,6 @@
 """Desktop notifications from the running service.
 
-Five kinds, each sent once per episode:
+Six kinds, each sent once per episode:
 
 - ``threshold``: a plan window passes its alert level (90% unless set
   otherwise in the forecast preferences),
@@ -8,10 +8,13 @@ Five kinds, each sent once per episode:
 - ``held``: a meter stuck on an old reading for over an hour,
 - ``sync``: hub sync failing for over 15 minutes,
 - ``source``: a tool is used but BURNRATE records nothing from it, or its
-  data folder disappears.
+  data folder disappears,
+- ``budget``: a project passes a warning level of its monthly usage target
+  (``spend_app.project_targets``).
 
 A window's episode lasts until it resets; a held meter's or a failing sync's
-lasts until it recovers, so the next stretch notifies again. Quiet hours (the
+lasts until it recovers, so the next stretch notifies again. A target's level
+notifies once a month. Quiet hours (the
 forecast preferences) hold back everything except a run-out due within two
 hours; a held-back notification is sent when they end if it still applies.
 
@@ -57,6 +60,7 @@ KINDS = (
     ("held", "A limit stops updating for over an hour"),
     ("sync", "Sync between computers keeps failing"),
     ("source", "A tool stops being recorded"),
+    ("budget", "A project passes its usage target"),
 )
 
 WINDOW_WORDS = {"5h": "5-hour window", "weekly": "weekly window", "monthly": "monthly window"}
@@ -280,6 +284,10 @@ def decide(conditions: list[dict], state: dict, *, now: datetime, quiet: bool) -
     for condition in conditions:
         fresh = [(kind, key) for kind, key in zip(condition["kinds"], condition["keys"])
                  if key not in fired and state["kinds"].get(kind, True)]
+        if fresh and fresh[0][0] == "budget" and condition["keys"][0] in fired:
+            for _kind, key in fresh:  # a lower level added after a higher one was announced is no news, now or after a dip
+                fired[key] = _iso(now)
+            continue
         if not fresh or (quiet and not condition.get("urgent")):
             continue
         # A run-out is the stronger news when both arrive together.
@@ -304,7 +312,7 @@ def _cards(settings, now: datetime) -> list[dict]:
     return [*local, *(card for card in hub.get("capacity") or [] if isinstance(card, dict) and card.get("providerKey") not in have)]
 
 
-def check(settings, *, now: datetime | None = None, send=None) -> list[dict]:
+def check(settings, *, now: datetime | None = None, send=None, pricing=None) -> list[dict]:
     from spend_app.capacity_forecast import in_quiet_hours, load_state as forecast_state
     from spend_app.db import connect, initialize
     from spend_app.freshness import report
@@ -319,27 +327,35 @@ def check(settings, *, now: datetime | None = None, send=None) -> list[dict]:
     conditions = plan_conditions(_cards(settings, now), preferences, now)
     conditions += health_conditions(report(settings, now, include_history=False))
     conditions += source_conditions(evaluations, now, settings.timezone)
+    if pricing is not None:
+        from spend_app.project_targets import due_conditions
+
+        try:
+            conditions += due_conditions(settings, pricing, now)
+        except Exception as error:  # noqa: BLE001 -- a target never holds back the other kinds
+            log.warning("usage targets were not checked: %s", type(error).__name__)
     quiet = in_quiet_hours(now, settings.timezone, preferences["quietStart"], preferences["quietEnd"])
     with connect(settings.database_path) as connection:
         state = load_state(connection)
         due = decide(conditions, state, now=now, quiet=quiet)
         save_state(connection, state)
     for note in due:
+        private = note["kind"] == "budget"  # its text names a project, and the log goes into diagnostics
         try:
             (send or show_toast)(note["title"], note["body"], tag=note["tag"])
-            log.info("notified: %s", note["title"])
+            log.info("notified: %s", "a usage target" if private else note["title"])
         except Exception as error:  # a toast that fails never stops the check
-            log.warning("notification failed: %s", error)
+            log.warning("notification failed: %s", type(error).__name__ if private else error)
     return due
 
 
-def notify_job(settings) -> None:
+def notify_job(settings, pricing=None) -> None:
     if enabled():
-        check(settings)
+        check(settings, pricing=pricing)
 
 
-def register(scheduler, settings) -> None:
-    scheduler.add_job(notify_job, "interval", seconds=60, kwargs={"settings": settings},
+def register(scheduler, settings, pricing=None) -> None:
+    scheduler.add_job(notify_job, "interval", seconds=60, kwargs={"settings": settings, "pricing": pricing},
                       id="desktop-notifications", coalesce=True, max_instances=1)
 
 

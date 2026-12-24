@@ -56,10 +56,61 @@ A tool without enough readings has no forecast. The app never calls it clear and
 - Point at a bar to read it. Select it to see the runs behind it.
 - **Models**, **Projects**, **Tools** and **Details** break the amount down. Projects are named after the folder a session ran in.
 - **Run history** has **Save CSV**.
+- The strip below the chart, such as **$42.00 more than the 7 days before**, opens **What changed**.
 
-A **+** after an amount, such as `$12.50+`, means some usage has no known price. The real value is higher. Select **Subtotal** to see which models. [Why a price is missing](troubleshooting.md#a-price-shows-)
+A **+** after an amount, such as `$12.50+`, means some usage has no known price. The real value is higher. Select **May be incomplete** to see which models. [Why a price is missing](troubleshooting.md#a-price-shows-)
+
+**What's included?** opens a card for the period, computers and tool you have selected. It opens on how many things there are to check, then lists each one with a button where the app can help. The button itself says **May be incomplete** when part of the usage has no price or your other computers could not be read, and **Why unpriced?** when nothing has a price.
+
+- **Prices:** events without a price, and their models.
+- **Token counts:** events whose tool did not record all of its tokens, and how many of them have no value. Refreshing pricing cannot restore them.
+- **Computers:** the ones that are offline, and when each was last seen. Usage since then may be missing.
+- **Tools on this computer:** the ones the app failed to read, or has not read for a while. This is checked once, when you open the card.
+- **Sync:** events on this computer that your sync server does not have yet. It counts as a gap only when sync is not working.
+
+Fixing one does not clear the others. The card covers recorded usage only, so it never calls a total complete: it cannot show usage that was never read. Some things are not available:
+
+- Sources and waiting events are known only for the computer you are on, not for your other computers.
+- The longer list of ranges, such as **Last 30 days**, does not count incomplete events separately.
+- An older sync server does not separate a missing price from incomplete token counts. The card then says **without a value**.
+- Figures from your sync server use its prices. **Refresh pricing** on this computer may not change them.
 
 **What if one model did it all?** prices the same tokens at another model's rates. Another model might need more or fewer tokens for the same work, so treat it as a rough comparison.
+
+### What changed
+
+This compares the period so far with the same length of time before it:
+
+| Period | Compared with |
+| --- | --- |
+| **Today** | The same hours yesterday |
+| **7 days** | The 7 days before |
+| **Month** | The same part of last month. If last month was shorter, all of it, and the card says so |
+
+The card lists the projects, tools and models that changed most. Usage without a project has its own row. The rows add up to the change in usage with a known price. **Not known** means that one of the two periods has no price at all. **Usage** is what more or less work did, and **Price changes** is what a provider's new price did. [How the two are told apart](pricing.md#usage-and-price-changes)
+
+The card also names tools with their first recorded usage in this period, computers you added in it, and usage a computer sent more than a day late. That usage counts on the day it was used and is already part of the numbers.
+
+What you do not get:
+
+- **All** and the longer list of ranges have nothing to compare with.
+- There is no percentage when your records do not reach back far enough, when the earlier period had no API value, or when some usage has no known price.
+- Late usage is only marked when a sync server received it, after the server was updated to a version that keeps track. It is not shown while one tool is selected.
+- A computer that has not synced lately is named, because its newer usage is still missing.
+- If your sync server is older or cannot be reached, only this computer is compared, and the line says so instead of an amount.
+
+### Monthly usage target
+
+Open a project from **Projects** and choose **Set a monthly target** to pick an API value for one month. The card then shows this month's usage, how much of the target it is, and an estimate for the end of the month. A target is not a spending limit. It never stops a tool.
+
+- It counts this calendar month in this computer's timezone, all tools and all connected computers, whatever period the card shows.
+- You get one notification when the project passes the early warning (80% unless you change it) and one when it passes 100%. If it passes both at once, you get one. The next month starts again, and so does a target you change.
+- The estimate continues the month's average pace. There is none in the first 3 days.
+- The target is saved on the computer where you set it, and only that computer notifies you. Your sync server never gets the amount or the warning levels, but the app may ask it for that project's usage by name.
+
+The card says **at least** and lists the reason under **What may be missing** when some usage may be missing: usage without a price or a project, your organization's API usage, a tool that could not be read, a sync that is behind, or another computer that is not connected. It says the estimate stays within the target only when it knows of nothing missing. It cannot see a tool that another computer failed to read.
+
+Projects are matched by name. Two folders with the same name count as one project. Traycer records usage by chat, not by folder, so it does not count toward the target of the folder you worked in. You can set up to 40 targets. Usage without a project cannot have one. A target whose project is not in the list for the period you chose is shown below the list.
 
 ## Plans
 
@@ -70,6 +121,14 @@ A **+** after an amount, such as `$12.50+`, means some usage has no known price.
 Two plans that use the same source share one row, because the records do not say which plan paid.
 
 **Simulate** shows what pausing plans would save and which gaps would lose their backup. It never changes or cancels a plan. A plan is suggested as unused only after at least 14 days without recorded usage.
+
+**Try another price** is in each plan's card. Enter a monthly price, or press a common one, to see how many times that price your usage is worth. Below it are the API value, your plan's cost and the other plan's cost for the same days, and the highest fee that costs no more than API prices. This is arithmetic only: it saves nothing and changes no plan.
+
+- myBurnRate does not know the other plan's limits, so it cannot say whether that plan would cover your work. It shows what is left of your current limits now, not how much of them you used earlier.
+- Plans that share a source are compared together, with one price for all of them.
+- The card gives no conclusion, and says why, when some usage has no known price, plans share a source, the price covers only part of the period, the period is shorter than 14 days, only one computer is included, the report is a saved copy, or an older sync server does not send the plan's dates. With partly priced usage, the highest fee is "at least" the amount shown.
+
+**No price saved** lists tools with API value but no plan price, when all your computers are included. Pay-as-you-go providers, and tools you cannot choose in **Settings → Plans**, are not listed.
 
 Change plans and prices in **Settings → Plans**. **History** corrects an earlier price.
 
@@ -122,8 +181,9 @@ Windows notifications come from the background service, so they work with the wi
 | **A limit stops updating for over an hour** | The app cannot read it. |
 | **Sync between computers keeps failing** | It has failed for 15 minutes. |
 | **A tool stops being recorded** | Its files can no longer be read. |
+| **A project passes its usage target** | This month's usage passed a warning level of [its target](#monthly-usage-target). Checked every 5 minutes. |
 
-Each one is a title and one short line under the name and logo of myBurnRate. It appears once per limit period or problem. Between 22:00 and 07:00 only a run-out less than 2 hours away is sent. The others wait until 07:00. `BURNRATE_DESKTOP_NOTIFICATIONS=0` turns them all off. [How to set it](configuration.md#environment-variables)
+Each one is a title and one short line under the name and logo of myBurnRate. It appears once per limit period, problem or monthly target level. Between 22:00 and 07:00 only a run-out less than 2 hours away is sent. The others wait until 07:00. A target passed during the last night of a month is not sent, because its month is over by then. `BURNRATE_DESKTOP_NOTIFICATIONS=0` turns them all off. [How to set it](configuration.md#environment-variables)
 
 ## Mini monitor
 
@@ -135,7 +195,7 @@ Point at the pill for more tools, today's spend and **Refresh now**. **Pill limi
 
 **Settings** has four tabs.
 
-- **Sources:** the tools and balances the app reads. [Connecting sources](providers.md#connecting-sources)
+- **Sources:** the tools and balances the app reads. [Connecting sources](providers.md#connecting-sources) **What works with each tool** lists usage, API value, limits and balance for every tool, and the ones that are not supported. It is grouped by what each tool gives. Select a tool for the details, or search by name or by a related name, such as "GLM". Setup has the same list under **Other tools it can read**. It is a fixed list and does not say what is on your computer.
 - **Computers:** use more than one computer. [Self-hosting](self-hosting.md)
 - **Plans:** your plans and prices.
 - **General:** theme, window, tray, mini monitor, notifications, a show/hide hotkey, updates and diagnostics.

@@ -161,25 +161,12 @@
               </div>
               <div class="caption">
                 <span><span id="heroEyebrow">At API rates</span><span id="heroDot"> · </span><span id="heroTokens">Loading usage…</span></span>
-                <button class="subtotal-pill" id="subtotalPill" type="button" style="display:none" hidden aria-expanded="false" aria-controls="pricingExplanation" title="Why is this a subtotal?">
-                  <span>Subtotal</span><svg class="i" width="11" height="11" aria-hidden="true"><use href="#i-down"/></svg>
-                </button>
                 <button class="icon-btn" id="basisBtn" type="button" title="About estimates" aria-label="About estimates"><svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-info"/></svg></button>
+                <button class="text-btn included-btn" id="includedBtn" type="button" aria-haspopup="dialog">What’s included?</button>
               </div>
               <p class="help hero-credits" id="heroCredits" hidden></p>
               <p class="help hero-note"><span id="heroMeta">Starting…</span> <span id="heroTokensContext"></span></p>
             </div>
-
-            <section class="pricing-explanation" id="pricingExplanation" aria-labelledby="pricingReason" hidden>
-              <h3 id="pricingReason">Some usage has no price</h3>
-              <p id="pricingScope"></p>
-              <ul id="pricingGaps" aria-label="Models with unpriced usage"></ul>
-              <p id="pricingHelp"></p>
-              <div class="price-actions">
-                <button type="button" id="reviewCoverage" hidden>What was counted?</button>
-                <button type="button" id="heroRefreshPricing" data-recovery-action="refresh_pricing" hidden>Refresh pricing</button>
-              </div>
-            </section>
 
             <div class="activity">
               <div class="chart-wrap" id="chartWrap" tabindex="0" role="group" aria-label="Usage timeline. Use the left and right arrow keys to inspect each interval.">
@@ -193,6 +180,7 @@
                 <span id="chartAxisEnd"></span>
               </div>
             </div>
+            <button type="button" class="changes-line" id="changesBtn" aria-haspopup="dialog" hidden><span id="changesIcon"></span><span id="changesText">What changed</span><b>See why<svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-right"/></svg></b></button>
           </div>
 
           <div class="analysis-notice" id="analysisNotice" hidden>

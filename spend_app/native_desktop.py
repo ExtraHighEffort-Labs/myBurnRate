@@ -978,10 +978,12 @@ class NativeClient:
                         (
                             "/api/spend/usage",
                             "/api/spend/summary",
+                            "/api/spend/changes",
                             "/api/spend/quotas/refresh",
                             # H11 settings
                             "/api/setup/scan",
                             "/api/setup/notifications/test",
+                            "/api/setup/project-targets",
                             "/api/setup/diagnostics",
                             "/api/sync/trigger",
                         )
@@ -1904,6 +1906,8 @@ def _demo_plans(tools: list[dict], span_hours: float) -> tuple[dict, list[dict]]
                     "events": used["events"] if used else 0,
                     "complete": True,
                     "accruedUsd": accrued,
+                    "startDate": "2025-01-01",
+                    "endDate": None,
                 },
             }
         )
@@ -1931,7 +1935,10 @@ def demo_report(period="today", machine="all") -> dict:
             "valueUsd": value,
             "complete": True,
             "events": runs * 6,
+            "pricedEvents": runs * 6,
             "unpricedEvents": 0,
+            "pendingRateEvents": 0,
+            "incompleteEvents": 0,
             "input": fresh,
             "cached": cached,
             "writes": writes,
@@ -1945,7 +1952,7 @@ def demo_report(period="today", machine="all") -> dict:
             tools[tool] = {**model, "key": tool, "name": _DEMO_TOOLS[tool][0], "organization": False, "models": [model]}
             continue
         row["models"].append(model)
-        for field in ("tokens", "events", "input", "cached", "writes", "output"):
+        for field in ("tokens", "events", "pricedEvents", "input", "cached", "writes", "output"):
             row[field] += model[field]
         row["valueUsd"] = round(row["valueUsd"] + value, 2)
     rows = list(tools.values())
@@ -1963,7 +1970,10 @@ def demo_report(period="today", machine="all") -> dict:
             "tokens": total_tokens,
             "events": sum(row["events"] for row in rows),
             "complete": True,
+            "pricedEvents": sum(row["pricedEvents"] for row in rows),
             "unpricedEvents": 0,
+            "pendingRateEvents": 0,
+            "incompleteEvents": 0,
         },
         "tools": rows,
         "timezone": None,  # the page then uses the viewer's own
@@ -2001,11 +2011,11 @@ def _demo_moment(share: float) -> float:
     return 1.0
 
 
-def demo_runs(period="today", start=None, end=None, **filters) -> dict:
+def _demo_tallies(period: str, now: datetime) -> dict:
     """The sample period's usage as single runs. They add up to the report and follow its chart."""
     from decimal import Decimal
 
-    from spend_app.spend_runs import Tally, parse_bounds, summarize
+    from spend_app.spend_runs import Tally
 
     scale = {"today": 1.0, "week": 4.2, "month": 9.6, "all": 42.0}[period]
     folders = [name for name, share in _DEMO_PROJECTS for _ in range(share)]
@@ -2023,22 +2033,32 @@ def demo_runs(period="today", start=None, end=None, **filters) -> dict:
             # Every tool's runs are spread over the whole period.
             parts.append(((step + 0.5) / runs + index * 1e-4, tool, model, folders[(step * 4 + index) % len(folders)], split))
     parts.sort(key=lambda part: part[0])
-    now = datetime.now(UTC)
     span = timedelta(hours=_DEMO_SPAN_HOURS[period])
-    first, last = parse_bounds(start, end)
     total = sum(part[4][4] for part in parts)
     rows, spent = {}, 0
     for number, (_order, tool, model, folder, split) in enumerate(parts):
         ended = now - span * (1 - _demo_moment((spent + split[4] / 2) / total))
         spent += split[4]
-        if (first and ended < first) or (last and ended >= last):
-            continue
         tally = Tally()
         tally.tokens = [*split[:4], 0]
         tally.value, tally.events = Decimal(split[4]) / 100, 1
         tally.first, tally.last = ended - timedelta(minutes=4 + number * 13 % 41), ended
         computer = "m:example-laptop:" if number % 4 == 3 else ""
         rows[(f"{computer}sample-{number + 1}", tool, folder, model)] = tally
+    return rows
+
+
+def demo_runs(period="today", start=None, end=None, **filters) -> dict:
+    """The sample runs of a period, or of an interval of its chart."""
+    from spend_app.spend_runs import parse_bounds, summarize
+
+    now = datetime.now(UTC)
+    span = timedelta(hours=_DEMO_SPAN_HOURS[period])
+    first, last = parse_bounds(start, end)
+    rows = {
+        key: tally for key, tally in _demo_tallies(period, now).items()
+        if not (first and tally.last < first) and not (last and tally.last >= last)
+    }
     report = summarize(rows, {"local": "Desktop", "example-laptop": "Laptop"}, **filters)
     names = {row[1]: row[2] for row in (*_DEMO_MODELS, *_DEMO_WEEK_MODELS)}
     for run in report["runs"]:
@@ -2055,6 +2075,75 @@ def demo_runs(period="today", start=None, end=None, **filters) -> dict:
         "machine": "all",
         "scope": "all-computers",
         **report,
+    }
+
+
+# The sample tools against the period before. Muse Code had no usage then.
+_DEMO_BEFORE = {"claude-code": 0.72, "codex": 1.18, "opencode": 0.9, "grok": 1.35, "muse": 0}
+
+
+def demo_changes(period="today", tool=None) -> dict:
+    """The sample report against an invented period before it. The current side adds up to the report."""
+    from decimal import Decimal
+
+    from spend_app.spend_changes import compare
+    from spend_app.spend_runs import Tally
+
+    now = datetime.now(UTC)
+    span = timedelta(hours=_DEMO_SPAN_HOURS[period])
+    shift = {"today": timedelta(days=1), "week": timedelta(days=7), "month": timedelta(days=30)}[period]
+    current = {key: tally for key, tally in _demo_tallies(period, now).items() if not tool or key[1] == tool}
+    baseline = {}
+    for key, tally in current.items():
+        share = Decimal(str(_DEMO_BEFORE.get(key[1], 1)))
+        if share:
+            was = baseline[key] = Tally()
+            was.tokens = [round(n * share) for n in tally.tokens]
+            was.value, was.events = round(tally.value * share, 2), tally.events
+            was.first, was.last = tally.first - shift, tally.last - shift
+    late = {"events": 6, "tokens": 412_000, "from": (now - timedelta(days=5)).isoformat(),
+            "to": (now - timedelta(days=4)).isoformat(), "receivedAt": (now - timedelta(days=2)).isoformat(), "partial": False}
+    report = compare(
+        current, baseline, start=now - span - shift, end=now - shift,
+        new_tools={key[1] for key in current} - {key[1] for key in baseline},
+        delayed=None if tool else [] if period == "today"
+        else [{"id": "example-laptop", "name": "Laptop", "current": late, "baseline": None}],
+    )
+    names = {row[1]: row[2] for row in (*_DEMO_MODELS, *_DEMO_WEEK_MODELS)}
+    for row in report["models"]["rows"]:
+        row["name"] = names[row["key"]]
+    for row in (*report["tools"]["rows"], *report["newTools"]):
+        row["name"] = _DEMO_TOOLS[row["key"]][0]
+    return {
+        "period": period,
+        "periodLabel": PERIOD_LABELS[period],
+        "from": (now - span).isoformat(),
+        "to": now.isoformat(),
+        "timezone": None,
+        "generatedAt": now.isoformat(),
+        "machine": "all",
+        "tool": tool,
+        "scope": "all-computers",
+        **report,
+    }
+
+
+def demo_project_targets() -> dict:
+    """One sample target, 20 days into a 30-day month like the sample usage."""
+    from spend_app.project_targets import standing
+
+    now = datetime.now(UTC)
+    start, end = now - timedelta(days=20), now + timedelta(days=10)
+    project = _DEMO_PROJECTS[0][0]
+    [row] = demo_runs("month", project=project)["projects"]
+    target = {"usd": 600.0, "levels": [80, 100]}
+    return {
+        "timezone": None,
+        "from": start.isoformat(),
+        "to": end.isoformat(),
+        "generatedAt": now.isoformat(),
+        "notifications": {"available": False, "on": True},
+        "targets": [{"project": project, **standing(target, row, ["unassigned"], now=now, start=start, end=end)}],
     }
 
 
@@ -2800,6 +2889,13 @@ class DemoClient:
             if "limit" in query:
                 query["limit"] = int(query["limit"])
             return demo_runs(**query)
+        if path.startswith("/api/spend/changes"):
+            from urllib.parse import parse_qs, urlsplit
+
+            query = parse_qs(urlsplit(path).query)
+            return demo_changes((query.get("period") or ["today"])[0], (query.get("tool") or [None])[0])
+        if path.startswith("/api/setup/project-targets"):
+            return demo_project_targets()
         if path.startswith("/api/spend/rates"):
             return {"models": copy.deepcopy(_DEMO_RATES)}
         if path.startswith("/api/spend/health"):

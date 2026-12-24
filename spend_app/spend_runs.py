@@ -18,7 +18,7 @@ from spend_app.native_usage import PERIODS, period_start
 from spend_app.organization import ORGANIZATION_SOURCES
 from spend_app.pricing import pricing_digest, snapshot_pricing
 from spend_app.sync import list_machines, row_machine_id, strip_machine_prefix
-from spend_app.timeutil import iso_utc, parse_utc
+from spend_app.timeutil import epoch_micros, iso_utc, parse_utc
 
 MAX_RUNS = 200
 MAX_EXPORT = 5000
@@ -29,11 +29,12 @@ _TOKENS = ("input", "cached", "writes", "output", "unclassified")
 class Tally:
     """Token split and value of any set of events."""
 
-    __slots__ = ("events", "first", "last", "missing", "tokens", "value")
+    __slots__ = ("events", "first", "last", "missing", "reported", "tokens", "value")
 
     def __init__(self):
         self.tokens = [0] * len(_TOKENS)
         self.value = Decimal(0)
+        self.reported = Decimal(0)  # the part of the value that came with the usage, not from a price
         self.events = self.missing = 0
         self.first = self.last = None
 
@@ -49,6 +50,8 @@ class Tally:
             self.missing += 1
         else:
             self.value += event["spend"]
+            if aggregate._uses_reported(event, event["computed_total"]):
+                self.reported += event["spend"]
         self._span(event["when"], event["when"])
 
     def _span(self, first, last) -> None:
@@ -58,6 +61,7 @@ class Tally:
     def merge(self, other: Tally) -> None:
         self.tokens = [a + b for a, b in zip(self.tokens, other.tokens)]
         self.value += other.value
+        self.reported += other.reported
         self.events += other.events
         self.missing += other.missing
         self._span(other.first, other.last)
@@ -75,12 +79,12 @@ class Tally:
         }
 
 
-def _tally(events, into) -> None:
+def _tally(events, into, runs: bool) -> None:
     for event in events:
         if event.get("source") in ORGANIZATION_SOURCES:
             continue
         key = (
-            event.get("session_id") or None,
+            (event.get("session_id") or None) if runs else None,
             event["tool_key"],
             event.get("project") or None,
             aggregate.reporting_model_key(event["model_key"]),
@@ -88,7 +92,7 @@ def _tally(events, into) -> None:
         into[key].add(event)
 
 
-def _slice(connection, pricing, start, end, machine):
+def _slice(connection, pricing, start, end, machine, runs):
     tables = []
     try:
         for staged in (False, True):
@@ -96,28 +100,43 @@ def _slice(connection, pricing, start, end, machine):
             for batch in aggregate._plain_batches(
                 connection, pricing, start, end, machine, staged=staged, projection="detail"
             ):
-                _tally(batch, rows)
+                _tally(batch, rows, runs)
             tables.append(dict(rows) or None)
     except aggregate._SharedIdentity:
         return None
     return tables
 
 
-def _measure(connection, pricing, start, end, machine) -> dict[tuple, Tally]:
+def _measure(connection, pricing, start, end, machine, *, runs: bool = True) -> dict[tuple, Tally]:
+    """Usage by run, tool, project and model. Without ``runs`` the first is always None, which stays small over months."""
     rows: dict[tuple, Tally] = defaultdict(Tally)
     slices = aggregate._cached_slices(
-        connection, start, end, name="runs_slice", scope=(pricing_digest(pricing), machine),
+        connection, start, end, name="runs_slice" if runs else "project_slice", scope=(pricing_digest(pricing), machine),
         weight=lambda tables: 1 if tables is None else 1 + sum(2 * len(table) for table in tables if table),
-        compute=lambda a, b, key: _slice(connection, pricing, a, b, machine),
+        compute=lambda a, b, key: _slice(connection, pricing, a, b, machine, runs),
     )
     if slices is None:
         # Cursor and organization copies are reconciled over the whole range at once.
-        _tally(aggregate.usage_projection(connection, pricing, start, end, machine=machine), rows)
+        _tally(aggregate.usage_projection(connection, pricing, start, end, machine=machine), rows, runs)
         return rows
     for _begin, table in slices:
         for key, tally in table.items():
             rows[key].merge(tally)
     return rows
+
+
+def _organization_usage(connection, start, end, machine) -> bool | None:
+    if machine not in ("all", "local"):
+        return None  # not looked at for one other computer
+    sources = sorted(ORGANIZATION_SOURCES)
+    own = " AND NOT (raw_id >= 'm:' AND raw_id < 'm;')" if machine == "local" else ""
+    return any(
+        connection.execute(
+            f"SELECT EXISTS(SELECT 1 FROM {table} WHERE occurred_epoch_us >= ? AND occurred_epoch_us < ?"
+            f" AND source IN ({','.join('?' for _ in sources)}){own})", (epoch_micros(start), epoch_micros(end), *sources),
+        ).fetchone()[0]
+        for table in ("usage_events", "unpriced_usage_events")
+    )
 
 
 def _by_value(entry):
@@ -175,11 +194,12 @@ def _run_rows(sessions: dict[str, dict[tuple, Tally]], names: dict[str, str], li
 def runs_report(
     settings, pricing, *, now: datetime, period: str = "today", start: datetime | None = None,
     end: datetime | None = None, machine: str = "all", tool: str | None = None, model: str | None = None,
-    project: str | None = None, limit: int = MAX_RUNS,
+    project: str | None = None, limit: int = MAX_RUNS, named=(),
 ) -> dict:
     """Runs and projects of a period, or of ``start``..``end`` inside it.
 
     ``project`` is a recorded project name; an empty string asks for usage without one.
+    ``named`` adds the totals of these projects, also of those too small for the list.
     """
     pricing = snapshot_pricing(pricing)
     now = now.astimezone(UTC)
@@ -190,6 +210,11 @@ def runs_report(
     with connect_readonly(settings.database_path) as connection, aggregate._report_snapshot(connection):
         rows = _measure(connection, pricing, since, until, machine) if until > since else {}
         names = {row["id"]: row["name"] for row in list_machines(connection, now=now)}
+        organization = _organization_usage(connection, since, until, machine)
+    totals = {name: Tally() for name in named}
+    for (_session, _tool, name, _model), tally in rows.items():
+        if name in totals:
+            totals[name].merge(tally)
     return {
         "period": period,
         "periodLabel": PERIODS[period],
@@ -199,6 +224,9 @@ def runs_report(
         "generatedAt": iso_utc(now),
         "machine": machine,
         "scope": "all-computers" if machine == "all" else "computer",
+        # Left out below, so that a caller can say so.
+        "organizationUsage": organization,
+        **({"named": {name: tally.public() for name, tally in totals.items()}} if named else {}),
         **summarize(rows, names, tool=tool, model=model, project=project, limit=limit),
     }
 

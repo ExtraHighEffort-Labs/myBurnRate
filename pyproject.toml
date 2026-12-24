@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "burnrate"
-version = "0.6.43"
+version = "0.6.44"
 description = "See when AI coding plans run out and what each project would cost at API rates. Local-first."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"

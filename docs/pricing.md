@@ -15,7 +15,8 @@
 | You see | Meaning |
 | --- | --- |
 | `$12.50` | What the tokens would cost at public API prices. |
-| `$12.50+`, or **Subtotal** beside the total | Some usage has no known price or is incomplete. The real value is higher. |
+| `$12.50+` | Some usage has no known price or is incomplete. The real value is higher. |
+| **May be incomplete** beside the total | The same, or your other computers could not be read. Select it to see why. |
 | `—` | Nothing in it has a price. This is not zero. |
 | `$0` | The usage really costs nothing, for example with a free model. |
 
@@ -38,6 +39,10 @@ A price is missing? [What to do](troubleshooting.md#a-price-shows-)
 Qoder sometimes records credits and no tokens. The app values them at Qoder's list price of $20 for 1,500 credits.
 
 **Today** starts at midnight in your time zone. When a missing price is added later, the usage it covers gets its value automatically.
+
+### Usage and price changes
+
+**What changed** in Spend splits a change in two. **Price changes** is what the usage of this period costs more or less than it would have at the price of the earlier period. It is only there when a provider's price began or ended between the two. **Usage** is the rest: more or less work, other or new models, longer prompts and busy hours. A correction to the price list changes both periods and is not a price change. An amount the provider reported, or a model you already used before its price was known, **cannot be split** and has its own line.
 
 ### What the value leaves out
 

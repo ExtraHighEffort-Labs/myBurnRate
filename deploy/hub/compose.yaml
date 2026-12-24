@@ -16,7 +16,7 @@ services:
   # Refuse to publish ports on empty, wildcard (0.0.0.0 / ::), public, or
   # hostname targets unless BURNRATE_HUB_ALLOW_PUBLIC=1 is explicitly set.
   publish-check:
-    image: ${BURNRATE_HUB_IMAGE:-ghcr.io/extrahigheffort-labs/myburnrate-hub:0.6.43-rc.103@sha256:03926b4e35e3e0c23b3e087ae90710892091401c7d2bc6779658c7b9570e88b9}
+    image: ${BURNRATE_HUB_IMAGE:-ghcr.io/extrahigheffort-labs/myburnrate-hub:0.6.44-rc.105@sha256:fa0ce703d66f573c12e8de675f1b9ebe489c819e1facae217972c06ec7364319}
     restart: "no"
     environment:
       BURNRATE_TAILNET_IP: ${BURNRATE_TAILNET_IP:?Set BURNRATE_TAILNET_IP to this machine's Tailscale IP (e.g. 100.x.y.z)}
@@ -25,7 +25,7 @@ services:
 
   hub:
     # Replace both tags with the reviewed candidate digest before publication.
-    image: ${BURNRATE_HUB_IMAGE:-ghcr.io/extrahigheffort-labs/myburnrate-hub:0.6.43-rc.103@sha256:03926b4e35e3e0c23b3e087ae90710892091401c7d2bc6779658c7b9570e88b9}
+    image: ${BURNRATE_HUB_IMAGE:-ghcr.io/extrahigheffort-labs/myburnrate-hub:0.6.44-rc.105@sha256:fa0ce703d66f573c12e8de675f1b9ebe489c819e1facae217972c06ec7364319}
     restart: unless-stopped
     depends_on:
       publish-check:

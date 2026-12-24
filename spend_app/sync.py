@@ -57,7 +57,7 @@ from spend_app.db import (
     upsert_usage_event,
     utc_now,
 )
-from spend_app import reading_age
+from spend_app import late_uploads, reading_age
 from spend_app.capacity_forecast import active_provider_keys, apply_balance_runway, record_balance_sample
 from spend_app.ingest import IngestRun
 from spend_app.organization import ORGANIZATION_SOURCES, admin_event_metadata, admin_row_pricing_args
@@ -220,6 +220,13 @@ def _write_state(connection: sqlite3.Connection, state: dict) -> None:
         "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
         (MACHINES_META_KEY, json.dumps(state, ensure_ascii=False)),
     )
+
+
+def machine_registered_at(record: dict) -> datetime | None:
+    """When this computer joined, or last started over because its usage was deleted."""
+    joined = _parse_iso(record.get("registered_at") or record.get("created_at"))
+    deleted = _parse_iso(record.get("data_deleted_at"))
+    return max(joined, deleted) if joined and deleted else joined or deleted
 
 
 def _preserve_audited_machine_names(connection, state: dict) -> None:
@@ -426,7 +433,9 @@ def _register_in_connection(
         "id": matched_id, "name": display_name, "reported_name": clean_name,
         "os": (os_name or prev.get("os") or "").strip()[:32],
         "token_hash": _token_hash(token), "created_at": stamp(now),
-        "registered_at": prev.get("registered_at") or prev.get("created_at") or stamp(now),
+        # A computer whose usage was deleted starts over when it comes back.
+        "registered_at": (not prev.get("data_deleted_at") and (prev.get("registered_at") or prev.get("created_at"))
+                          or stamp(now)),
         "expires_at": stamp(moment(now) + timedelta(days=MACHINE_DAYS)), "last_used_at": None,
         "rotation_required": False, "last_seen_at": stamp(now),
         "events_pushed": int(prev.get("events_pushed") or 0),
@@ -905,6 +914,7 @@ def apply_sync_push(
     usage_changed = False
     change_ack = None
     usage_window = None
+    replaced = None
     cost_ack = None
     costs_changed = False
     skipped_changes = 0
@@ -935,8 +945,10 @@ def apply_sync_push(
                         "usageLegacyConflicts": count_legacy_conflicts(connection, machine_id),
                     }
                 usage_changed = bool(usage_items or unpriced_items or deleted)
-                for identifier in deleted:
-                    _delete_usage_event(connection, prefix_machine_id(machine_id, identifier))
+                deleted = [prefix_machine_id(machine_id, identifier) for identifier in deleted]
+                replaced = late_uploads.stored(connection, deleted)
+                for raw_id in deleted:
+                    _delete_usage_event(connection, raw_id)
             if provider_cost_batch is not None:
                 cost_ack, costs_changed = apply_provider_costs(
                     connection, machine_id, provider_cost_batch, now=moment,
@@ -985,6 +997,11 @@ def apply_sync_push(
                     unclassified_tokens=int(item.get("unclassified_tokens") or 0),
                     telemetry_complete=_pushed_telemetry_complete(item),
                 )
+
+            late = late_uploads.new_late_rows(
+                connection, moment,
+                ((prefix_machine_id(machine_id, str(item["raw_id"])), item) for item in (*usage_items, *unpriced_items)),
+            )
 
             for item in usage_items:
                 common = _common_pushed_fields(item)
@@ -1189,6 +1206,9 @@ def apply_sync_push(
                 rec.pop("rotation_deadline", None)
             token_expires_at = rec.get("expires_at")
             rotation_required = bool(rec.get("rotation_required"))
+            if late:
+                late_uploads.record(connection, machine_id, late, registered=machine_registered_at(rec), moment=moment,
+                                    replaced=replaced)
             rec["last_seen_at"] = stamp
             rec["events_pushed"] = int(rec.get("events_pushed") or 0) + written
             _write_state(connection, state)

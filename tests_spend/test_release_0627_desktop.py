@@ -90,9 +90,9 @@ report({ahead,at,calm,same,zoomed,zoomFits,back,beside,third,quiet,amount,volume
     assert r["last"] == (None if width >= 1110 else 640)
 
 
-def test_subtotal_coverage_keeps_windows_separate_and_returns_focus(tmp_path):
+def test_missing_prices_keep_windows_separate_and_return_focus(tmp_path):
     data = demo_report()
-    data["total"].update(complete=False, unpricedEvents=2)
+    data["total"].update(complete=False, unpricedEvents=2, pendingRateEvents=1, incompleteEvents=1)
     data["tools"][0]["models"] = [
         {
             "name": "<missing>",
@@ -100,20 +100,20 @@ def test_subtotal_coverage_keeps_windows_separate_and_returns_focus(tmp_path):
             "events": 5,
             "pricedEvents": 3,
             "unpricedEvents": 2,
+            "pendingRateEvents": 1,
             "complete": False,
         }
     ]
     html = page(
         """
 select('spend');await settled();
-const pill=$('#subtotalPill');
-pill.focus(); pill.click();
-const panel=$('#pricingExplanation');
-const before=[calls.rate,calls.coverage,shown(panel),pill.getAttribute('aria-expanded')];
-const reason=$('#pricingReason').textContent;
-const escaped=!panel.querySelector('missing') && panel.innerText.includes('<missing>');
-const control=$('#reviewCoverage');
-control.focus(); control.click();
+const button=$('#includedBtn'), sheet=$('#sheet');
+const label=button.textContent;
+button.focus(); button.click();
+const before=[calls.rate,calls.coverage,sheet.open];
+const reasons=all('#sheet .check.is-gap b').map(e=>e.textContent);
+const escaped=!sheet.querySelector('missing') && sheet.innerText.includes('<missing>');
+$('#sheet [data-do="included:counted"]').click();
 await until(()=>$('#diagCoverageList').children.length===3);
 const first=document.activeElement===$('#diagCoverage summary');
 const local=$('#diagCoverage').innerText;
@@ -124,10 +124,8 @@ const allAgain=all('#diagCoverageList .diag-item').filter(shown).length;
 $('#diagnosticsBackBtn').click();
 finish();
 await wait(30);
-const returned=document.activeElement===control && !state.diagnosticsOpen;
-key(control,'Escape');
-report({before,reason,escaped,first,local,filtered,allAgain,calls,returned,
-    collapse:panel.hidden && document.activeElement===pill});
+const returned=document.activeElement===button && !state.diagnosticsOpen && !sheet.open;
+report({label,before,reasons,escaped,first,local,filtered,allAgain,calls,returned});
 """,
         data=data,
         api="""
@@ -147,14 +145,14 @@ api.get_usage_coverage=async()=>{
 """,
     )
     r = probe(html, 340, tmp_path)
-    assert r["before"] == [0, 0, True, "true"]
+    assert r["label"] == "May be incomplete" and r["before"] == [0, 0, True]
     # All 5,000 tokens for that model must not be claimed as the two missing events.
-    assert r["reason"] == "2 events without a price" and r["escaped"]
+    assert r["reasons"][:2] == ["1 event without a price", "1 event with incomplete token counts"] and r["escaped"]
     assert "last 7 days" in r["local"] and "unfinished lines" in r["local"]
     assert len(r["filtered"]) == 2 and r["allAgain"] == 3
     assert all("unfinished" not in item for item in r["filtered"])
     assert r["calls"] == {"rate": 0, "coverage": 1}
-    assert r["first"] and r["returned"] and r["collapse"]
+    assert r["first"] and r["returned"]
 
 
 def test_scope_switch_failure_hides_mismatched_amount_and_retry_recovers(tmp_path):
@@ -450,7 +448,7 @@ key(chart,'Home');
 const ctx=$('#chartTip').textContent;
 key(chart,'Escape');
 report({unit:chart._unit,shown:shown(unit),disabled,ctx,value:$('#heroValue').textContent,
-    button:$('#subtotalPill').innerText.trim(),credits:$('#heroCredits').innerText});
+    button:$('#includedBtn').innerText.trim(),credits:$('#heroCredits').innerText});
 """,
         data=data,
     )

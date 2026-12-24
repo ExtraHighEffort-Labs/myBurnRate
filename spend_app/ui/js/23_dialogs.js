@@ -3,6 +3,27 @@
 const card = { live: null, feed: "" };
 const cardOpen = () => document.getElementById("sheet").open;
 
+/* Everything outside an open card is inert, so its messages are spoken from inside it. */
+const cardLive = document.createElement("p");
+cardLive.className = "sr-only";
+cardLive.setAttribute("role", "status");
+
+function fillCard(sheet, markup) {
+  sheet.innerHTML = card.markup = markup;
+  sheet.append(cardLive);
+}
+
+/* What a redraw must find again: an action, a fold by its name, or the Close button. */
+const foldName = el => el.dataset.fold || el.querySelector("summary")?.textContent || "";
+function cardFocus(el) {
+  if (el?.dataset?.do) return root => Array.from(root.querySelectorAll("[data-do]")).find(b => b.dataset.do === el.dataset.do && !b.disabled);
+  if (el?.matches?.("summary")) {
+    const name = foldName(el.parentElement);
+    return root => Array.from(root.querySelectorAll("details")).find(d => foldName(d) === name)?.querySelector("summary");
+  }
+  return el?.matches?.("[data-close-dialog]") ? root => root.querySelector("[data-close-dialog]") : () => null;
+}
+
 function cardHtml({ title, sub = "", logo = "", body }) {
   // The card opens on its name unless it has a field to type in.
   const start = body.includes(" autofocus>") ? "" : " autofocus";
@@ -15,8 +36,13 @@ function showCard(view, live = null) {
   const sheet = document.getElementById("sheet");
   if (!view) return closeCard();
   document.getElementById("opsMenu").close();
-  sheet.innerHTML = card.markup = cardHtml(view);
+  fillCard(sheet, cardHtml(view));
+  cardLive.textContent = "";
   card.live = live;
+  // Bars grow once, when a card opens. Fresh readings change them without a show.
+  sheet.classList.add("is-new");
+  clearTimeout(card.shown);
+  card.shown = setTimeout(() => sheet.classList.remove("is-new"), 700);
   if (!sheet.open) {
     closeScopePopover(false);
     closeH9RangePopover(false);
@@ -35,15 +61,15 @@ function refreshCard() {
   if (!view) return closeCard();
   const markup = cardHtml(view);
   if (markup === card.markup) return;
-  const focused = sheet.contains(document.activeElement) ? document.activeElement.dataset.do : null;
-  const open = Array.from(sheet.querySelectorAll("details"), d => d.open);
+  const again = sheet.contains(document.activeElement) ? cardFocus(document.activeElement) : () => null;
+  const open = new Set(Array.from(sheet.querySelectorAll("details")).filter(d => d.open).map(foldName));
   const top = sheet.scrollTop;
-  sheet.innerHTML = card.markup = markup;
-  sheet.querySelectorAll("details").forEach((d, i) => { d.open = !!open[i]; });
+  clearTimeout(card.shown);
+  sheet.classList.remove("is-new");
+  fillCard(sheet, markup);
+  sheet.querySelectorAll("details").forEach(d => { d.open = open.has(foldName(d)); });
   sheet.scrollTop = top;
-  if (!sheet.contains(document.activeElement)) {
-    (Array.from(sheet.querySelectorAll("[data-do]")).find(b => b.dataset.do === focused) || sheet.querySelector("[autofocus]")).focus({ preventScroll: true });
-  }
+  if (!sheet.contains(document.activeElement)) (again(sheet) || sheet.querySelector("[autofocus]")).focus({ preventScroll: true });
 }
 
 function closeCard() {
@@ -130,7 +156,7 @@ function toolView(key) {
       const more = tool.gaps.filter(g => g.from > ms && g !== gap && g.from < ms + forecast.hours * HZ_HOUR);
       const families = tool.partial.filter(p => p.to > ms).slice(0, 3);
       if (families.length) parts.push(families.map(p => datum(p.name + " only", p.from <= ms ? gapBack(p) : `Out ${hzWhen(p.from)}`, "is-family")).join(""));
-      if (more.length) parts.push(`<details class="later"><summary>${more.length} more ${more.length === 1 ? "gap" : "gaps"} ahead</summary>${more.map(g => datum(hzWhen(g.from), gapBack(g))).join("")}</details>`);
+      if (more.length) parts.push(`<details class="later" data-fold="gaps"><summary>${more.length} more ${more.length === 1 ? "gap" : "gaps"} ahead</summary>${more.map(g => datum(hzWhen(g.from), gapBack(g))).join("")}</details>`);
     } else if (windows.length) {
       parts.push(windows.map(w => quotaRow(tool, w, ms)).join(""));
     }
@@ -149,7 +175,7 @@ function toolView(key) {
   const value = finiteOrNull(prov.valueUsd);
   const spent = value > 0 ? fmtMoney(value) + (prov.complete === false ? "+" : "")
     : prov.tokens > 0 ? `${fmtTokens(prov.tokens)} tokens` : prov.creditEvents ? "Credits" : "No usage";
-  parts.push(`<details class="usage-line"><summary><span>${span} at API rates</span><strong>${esc(spent)}</strong></summary>${providerDrawerHtml(prov)}</details>`);
+  parts.push(`<details class="usage-line" data-fold="usage"><summary><span>${span} at API rates</span><strong>${esc(spent)}</strong></summary>${providerDrawerHtml(prov)}</details>`);
   const { lead, cover, gap } = leadInfo();
   if (cover === tool && gap) parts.push(`<div class="backup-note">${icon("check", 14)} Can cover the next gap for ${esc(lead.label)}.</div>`);
   const actions = [
@@ -366,15 +392,22 @@ const CARD_ACTIONS = {
   settings: tab => { closeCard(); openSettings(tab); },
   page: view => { closeCard(); switchReportView(view); },
   usage: key => { closeCard(); showUsageOf(key); },
+  included: fixIncluded,
   entity: openEntityCard,
   detail: openEntityDetail,
   runs: openRuns,
   "runs-retry": () => { loadRuns(true); renderBreakdown(); },
   "runs-page": page => paintRuns(Number(page)),
   "runs-save": saveRuns,
+  "changes-by": by => rankChangesBy(by),
+  "target-edit": openTargetForm,
+  "target-remove": removeTarget,
+  "target-retry": retryTargets,
   replay: openReplay,
   "apply-replay": applyReplay,
   plan: openPlanCard,
+  "other-price": openOtherPrice,
+  "try-price": tryPrice,
   "plans-retry": () => loadPlanReport(true),
   simulate: openPauseTest,
   "apply-pause": applyPause,

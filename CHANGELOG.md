@@ -9,6 +9,22 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+## [0.6.44] - 2026-12-24
+
+### Added
+
+- **What's included?** on Spend lists what a total may be missing: models without a price, incomplete token counts, computers that are offline, tools that could not be read and usage waiting to sync. Each has its own button where the app can help. It covers recorded usage only, so it never calls a total complete.
+- **What changed** compares today, the last 7 days or this month so far with the same length of time before it. It shows which projects, tools and models moved, and keeps a provider's price change apart from more or less usage. There is no percentage when the earlier period is missing or only partly priced.
+- **Late usage is marked.** When a computer sends usage more than a day late, **What changed** says so. It still counts on the day it was used. Your sync server needs this version, and it starts with usage received after the update.
+- **Monthly usage targets.** Open a project in Spend and choose an API value for one month. You see how much is used and an estimate for the end of the month, and get one notification at the early warning and one at 100%. A target is not a spending limit. It is saved on the computer where you set it.
+- **Try another price** in a plan's card shows what a different monthly fee would mean for the same usage, and the highest fee that costs no more than API prices. It saves nothing. It does not know the other plan's limits, and it gives no conclusion when something is missing.
+- **No price saved** in Plans lists tools with API value but no plan price.
+- **What works with each tool** in **Settings → Sources** and in setup lists usage, API value, limits, balance and what each tool needs. Search it by name or by a related name, such as GLM. Cursor, the xAI API and Requesty are listed as not supported. The tables in the README and on the providers page come from the same list.
+
+### Fixed
+
+- **Tools without limits no longer promise them.** The details of a source said that every tool gives usage and limits. GitHub Copilot CLI, Qoder, MiniMax Agent and Traycer give usage only.
+
 ## [0.6.43] - 2026-12-23
 
 ### Added

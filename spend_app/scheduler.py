@@ -942,5 +942,5 @@ def create_scheduler(settings: Settings, pricing: PricingEngine, *, history_acti
     from spend_app.capacity_forecast import register_forecast
     register_forecast(scheduler, settings)
     from spend_app import notify
-    notify.register(scheduler, settings)
+    notify.register(scheduler, settings, pricing)
     return scheduler

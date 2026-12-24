@@ -165,7 +165,7 @@ function planFacts() {
     !s.compared && !s.recorded && !planLimitInUse(s.key, providers));
   const days = (Date.parse(data.generatedAt) - Date.parse(data.activeFrom)) / HZ_DAY;
   const spare = idle.flatMap(s => s.plans).map(planMonthly);
-  return { data, subs, providers, pending, sources, idle, paid: sources.flatMap(s => s.plans),
+  return { data, subs, providers, pending, sources, idle, days, paid: sources.flatMap(s => s.plans),
     // A quiet day or week says little. Only a longer stretch is worth acting on.
     spare: idle.length && days >= PLAN_PAUSE_DAYS && spare.every(n => n !== null) ? spare.reduce((a, b) => a + b, 0) : 0 };
 }
@@ -211,6 +211,7 @@ function renderPlans() {
   document.querySelectorAll("[data-plan-period]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.planPeriod === planPeriodNow())));
   if (!state.report) return;
   const facts = planFacts();
+  paintUnsavedPlans(facts);
   const list = document.getElementById("plansList");
   const empty = document.getElementById("plansEmpty");
   const save = document.getElementById("savePlan");
@@ -316,25 +317,29 @@ document.getElementById("planPeriods").addEventListener("click", event => {
 });
 
 /* ---- one plan ---- */
+const planValueText = ({ compared, value, partial }) => !compared ? "No usage" : value === null ? "Unpriced" : fmtMoney(value) + (partial ? "+" : "");
+
 function planView(key) {
   const facts = planFacts();
   const source = facts?.sources.find(s => s.key === key);
   if (!source) return null;
-  const { plans, value, partial, cost, compared } = source;
+  const { plans, value, partial, cost } = source;
   const idle = facts.idle.includes(source);
   const { lead, gap, cover } = leadInfo();
   const covers = gap && cover && plans.some(p => planTool(p, plans, facts.providers) === cover.key);
   const note = idle ? `Nothing was recorded ${planSpanWords(facts.data)}. Check ${plans.length > 1 ? "they are" : "it is"} connected before you pause.`
     : plans.length > 1 ? "These plans share one source. The logs cannot tell them apart, so they are compared together."
-    : covers ? `This plan can cover the next gap for ${lead.label}.`
+    : covers ? `If ${lead.label} runs out, you could use this plan instead.`
     : value === null || !(cost > 0) ? "There is not enough to compare in this period."
     : partial ? "Part of this usage has no known price, so its real value is higher."
     : value >= cost ? "API value is at least as high as the plan cost." : "API value is below the plan cost for this period.";
   const period = { today: "Today", week: "Last 7 days", month: "This month", all: "All time" }[facts.data.period] || "This period";
   return { title: plans.map(p => p.name).join(" + "), sub: `${period} · ${planAccount(facts.data) ? "All computers" : "This computer"}`, logo: sizedLogo(planLogoKey(plans[0]), 27),
-    body: `${datum("API value", compared ? value === null ? "Unpriced" : fmtMoney(value) + (partial ? "+" : "") : "No usage")}
-    ${datum("Plan cost for this period", cost > 0 ? fmtMoney(cost) : "—")}${plans.map(p => datum(plans.length > 1 ? p.name : "Price", planPrice(p))).join("")}
-    <p>${esc(note)}</p>${cardActions((plansAreEditable() ? cardAction("settings:plans", "Edit price", "quiet") : "") + cardAction("simulate", "Simulate a pause"))}` };
+    body: `${source.compared && value !== null && cost > 0 ? `<div class="answer"><div><strong>${fmtMultiple(value / cost)}${partial ? "+" : ""}</strong> <span>plan cost</span></div></div>` : ""}
+    ${versusHtml([{ name: "API value", value: source.compared ? value : null, text: planValueText(source) }, { name: "Cost so far", value: cost, text: cost > 0 ? fmtMoney(cost) : "—", kind: "is-before" }])}
+    <p>${esc(note)}</p>${plans.map((p, i) => plansAreEditable() && i === plans.length - 1
+      ? `<div class="datum"><span>${esc(plans.length > 1 ? p.name : "Full price")}</span><strong>${esc(planPrice(p))}</strong><button type="button" class="text-btn" data-do="settings:plans" aria-label="Edit price">${icon("edit", 13)}Edit</button></div>`
+      : datum(plans.length > 1 ? p.name : "Full price", planPrice(p))).join("")}${cardActions(cardAction("other-price:" + key, "Try another price", "quiet") + cardAction("simulate", "What if I pause it?", "quiet"))}` };
 }
 
 function openPlanCard(key) {

@@ -644,7 +644,6 @@ function renderReport(data) {
   document.getElementById("scopeLabel").textContent = scopeName;
   document.getElementById("scopeBtn").title = "Computer scope · " + scopeName;
   updateToolReset();
-  if (!document.getElementById("pricingExplanation").hidden) paintPriceDisclosure();
 
   // Skip rebuilding DOM while holding or actively dragging so pointer state stays intact
   if (dragState.active || dragState.pointerId !== null) {
