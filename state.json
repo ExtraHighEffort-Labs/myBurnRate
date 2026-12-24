@@ -1,48 +1,83 @@
 {
- "automatic": {},
- "published": "1d08b7b4f255b67e",
- "published_at": "2026-12-23T19:12:28Z",
+ "automatic": {
+  "opencode-go:subq-savant-1.4": {
+   "base": null,
+   "provider": "opencode-go",
+   "rows": [
+    {
+     "aliases": [],
+     "cache_write_per_mtok": "0",
+     "cached_input_per_mtok": "0.01",
+     "effective_from": "2026-12-23T19:12:28Z",
+     "input_per_mtok": "0.1",
+     "model_key": "opencode-go:subq-savant-1.4",
+     "observed_at": "2026-12-24T00:56:41Z",
+     "output_per_mtok": "0.5",
+     "source_url": "https://opencode.ai/docs/go/"
+    }
+   ]
+  },
+  "opencode-go:subq-savant-1.5": {
+   "base": null,
+   "provider": "opencode-go",
+   "rows": [
+    {
+     "aliases": [],
+     "cache_write_per_mtok": "0",
+     "cached_input_per_mtok": "0.01",
+     "effective_from": "2026-12-23T19:12:28Z",
+     "input_per_mtok": "0.1",
+     "model_key": "opencode-go:subq-savant-1.5",
+     "observed_at": "2026-12-24T00:56:41Z",
+     "output_per_mtok": "0.5",
+     "source_url": "https://opencode.ai/docs/go/"
+    }
+   ]
+  }
+ },
+ "published": "5698ade19fcf7601",
+ "published_at": "2026-12-24T00:56:41Z",
  "schema": 1,
  "sources": {
   "anthropic": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-23T19:12:28Z"
+   "read_at": "2026-12-24T00:56:41Z"
   },
   "deepseek": {
    "listed": 2,
    "pending": {},
-   "read_at": "2026-12-23T19:12:28Z"
+   "read_at": "2026-12-24T00:56:41Z"
   },
   "google": {
    "listed": 11,
    "pending": {},
-   "read_at": "2026-12-23T19:12:28Z"
+   "read_at": "2026-12-24T00:56:41Z"
   },
   "openai": {
    "listed": 44,
    "pending": {},
-   "read_at": "2026-12-23T19:12:28Z"
+   "read_at": "2026-12-24T00:56:41Z"
   },
   "opencode-go": {
-   "listed": 33,
+   "listed": 34,
    "pending": {},
-   "read_at": "2026-12-23T19:12:28Z"
+   "read_at": "2026-12-24T00:56:41Z"
   },
   "openrouter": {
    "listed": 312,
    "pending": {},
-   "read_at": "2026-12-23T19:12:28Z"
+   "read_at": "2026-12-24T00:56:41Z"
   },
   "xai": {
    "listed": 7,
    "pending": {},
-   "read_at": "2026-12-23T19:12:28Z"
+   "read_at": "2026-12-24T00:56:41Z"
   },
   "zai": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-23T19:12:28Z"
+   "read_at": "2026-12-24T00:56:41Z"
   }
  },
  "watched": {
