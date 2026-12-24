@@ -33,51 +33,70 @@
      "source_url": "https://opencode.ai/docs/go/"
     }
    ]
+  },
+  "openrouter:tencent/hy4.1-flash": {
+   "base": null,
+   "provider": "openrouter",
+   "rows": [
+    {
+     "aliases": [
+      "opencode:tencent/hy4.1-flash"
+     ],
+     "cache_write_per_mtok": 0,
+     "cached_input_per_mtok": "0.0015",
+     "effective_from": "2026-12-24T00:00:00Z",
+     "input_per_mtok": "0.035",
+     "model_key": "openrouter:tencent/hy4.1-flash",
+     "observed_at": "2026-12-24T07:20:11Z",
+     "output_per_mtok": "0.1405",
+     "source_url": "https://openrouter.ai/api/v1/models?q=tencent/hy4.1-flash"
+    }
+   ]
   }
  },
- "published": "5698ade19fcf7601",
- "published_at": "2026-12-24T00:56:41Z",
+ "published": "33d994d20cc8bab5",
+ "published_at": "2026-12-24T07:20:11Z",
  "schema": 1,
  "sources": {
   "anthropic": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-24T00:56:41Z"
+   "read_at": "2026-12-24T07:20:11Z"
   },
   "deepseek": {
    "listed": 2,
    "pending": {},
-   "read_at": "2026-12-24T00:56:41Z"
+   "read_at": "2026-12-24T07:20:11Z"
   },
   "google": {
    "listed": 11,
    "pending": {},
-   "read_at": "2026-12-24T00:56:41Z"
+   "read_at": "2026-12-24T07:20:11Z"
   },
   "openai": {
    "listed": 44,
    "pending": {},
-   "read_at": "2026-12-24T00:56:41Z"
+   "read_at": "2026-12-24T07:20:11Z"
   },
   "opencode-go": {
    "listed": 34,
    "pending": {},
-   "read_at": "2026-12-24T00:56:41Z"
+   "read_at": "2026-12-24T07:20:11Z"
   },
   "openrouter": {
-   "listed": 312,
+   "listed": 313,
    "pending": {},
-   "read_at": "2026-12-24T00:56:41Z"
+   "read_at": "2026-12-24T07:20:11Z"
   },
   "xai": {
    "listed": 7,
    "pending": {},
-   "read_at": "2026-12-24T00:56:41Z"
+   "read_at": "2026-12-24T07:20:11Z"
   },
   "zai": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-24T00:56:41Z"
+   "read_at": "2026-12-24T07:20:11Z"
   }
  },
  "watched": {
