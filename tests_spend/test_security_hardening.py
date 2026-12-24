@@ -446,12 +446,14 @@ def test_anonymous_cannot_reach_any_hub_data_or_setup_route(tmp_path, monkeypatc
             "/api/onboarding",
             "/api/setup/state",
             "/api/setup/notifications",
+            "/api/setup/project-targets",
         ):
             assert client.get(path).status_code == 401, path
         for path, body in (
             ("/api/machines", {"action": "register", "name": "x"}),
             ("/api/setup/consent", {"switches": {"zai": False}}),
             ("/api/setup/notifications", {"kinds": {"plan": False}}),
+            ("/api/setup/project-targets", {"project": "northwind", "usd": 5}),
             ("/api/sync/trigger", {}),
             ("/api/spend/quotas/refresh", {}),
         ):

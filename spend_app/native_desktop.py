@@ -982,6 +982,7 @@ class NativeClient:
                             # H11 settings
                             "/api/setup/scan",
                             "/api/setup/notifications/test",
+                            "/api/setup/project-targets",
                             "/api/setup/diagnostics",
                             "/api/sync/trigger",
                         )
@@ -2058,6 +2059,25 @@ def demo_runs(period="today", start=None, end=None, **filters) -> dict:
     }
 
 
+def demo_project_targets() -> dict:
+    """One sample target, 20 days into a 30-day month like the sample usage."""
+    from spend_app.project_targets import standing
+
+    now = datetime.now(UTC)
+    start, end = now - timedelta(days=20), now + timedelta(days=10)
+    project = _DEMO_PROJECTS[0][0]
+    [row] = demo_runs("month", project=project)["projects"]
+    target = {"usd": 600.0, "levels": [80, 100]}
+    return {
+        "timezone": None,
+        "from": start.isoformat(),
+        "to": end.isoformat(),
+        "generatedAt": now.isoformat(),
+        "notifications": {"available": False, "on": True},
+        "targets": [{"project": project, **standing(target, row, ["unassigned"], now=now, start=start, end=end)}],
+    }
+
+
 def _demo_series(
     now: datetime, span_hours: float, period: str, total_usd: float, total_tokens: int
 ) -> list[dict]:
@@ -2800,6 +2820,8 @@ class DemoClient:
             if "limit" in query:
                 query["limit"] = int(query["limit"])
             return demo_runs(**query)
+        if path.startswith("/api/setup/project-targets"):
+            return demo_project_targets()
         if path.startswith("/api/spend/rates"):
             return {"models": copy.deepcopy(_DEMO_RATES)}
         if path.startswith("/api/spend/health"):

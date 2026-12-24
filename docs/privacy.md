@@ -69,6 +69,7 @@ The database holds:
 - **Limits.** Percentages, amounts and reset times. Readings and prepaid balances are kept for 30 days. The last five of each are kept longer, and the balances of a provider you disconnected for 90 days.
 - **Running sessions.** Model, state, start time and a name. The name is a fixed label such as "Claude Code". A name you typed yourself with `/rename` in Grok Build, or in Traycer, is kept. Names a tool made from your prompt are not. The row goes away soon after the session ends, and within 24 hours at the latest. Set `BURNRATE_HIDE_LOCAL_TITLES=1` to save the fixed label only.
 - **Your plans.** Names, prices and dates.
+- **Usage targets.** The project's name, the amount and the warning levels you chose. They stay on this computer.
 - **File locations.** The full path of each session file it has read, so it can skip unchanged files, and the folders you chose.
 - **Accounts.** A hash of each provider account ID or key, to tell accounts apart. If you sign in to a sync server, your email address and this computer's name.
 
