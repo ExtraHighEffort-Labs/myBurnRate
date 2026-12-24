@@ -395,7 +395,7 @@ function discardRangePreviews() {
 
 function clearClientViewCaches() {
   delete document.getElementById("providerList")._knownOrder;
-  planBook.at = runsBook.at = 0;
+  planBook.at = runsBook.at = changesBook.at = 0;
   discardRangePreviews();
   state.h9Request++;
   state.h9Deferred = true;

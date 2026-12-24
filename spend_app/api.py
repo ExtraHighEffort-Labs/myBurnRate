@@ -183,6 +183,7 @@ from spend_app.price_feed import load_pricing
 from spend_app.pricing import PricingEngine
 from spend_app.limits import snapshot_limits
 from spend_app.scheduler import HistoryDemand, create_scheduler
+from spend_app.spend_changes import changes_report
 from spend_app.spend_runs import MAX_EXPORT, MAX_RUNS, parse_bounds, runs_report
 
 
@@ -822,6 +823,41 @@ def create_app(
 
         return await _run_bounded_read(read)
 
+    @app.get("/api/spend/changes")
+    async def spend_changes(
+        request: Request,
+        period: str = Query(default="today", pattern="^(today|week|month)$"),
+        end: str | None = Query(default=None, max_length=40),
+        machine: str = Query(default="all"),
+        tool: str | None = Query(default=None, max_length=200),
+    ) -> dict:
+        from spend_app.sync import fetch_from_configured_hub
+
+        try:
+            _first, last = parse_bounds(None, end)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
+        request_history(request)
+        params = {"period": period, "machine": machine}
+        for name, value in (("end", end), ("tool", tool)):
+            if value is not None:
+                params[name] = value
+        hub = await asyncio.to_thread(
+            fetch_from_configured_hub, settings, "/api/spend/changes", params,
+            ttl_seconds=10.0, max_fallback_seconds=HUD_HUB_STALE_SECONDS, read_timeout=20.0,
+        )
+        if hub is not None and isinstance(hub.get("change"), dict):
+            return hub
+
+        def read() -> dict:
+            local_machine, scope, _own = _spoke_fallback_scope(machine)
+            report = changes_report(
+                settings, pricing, now=slot_now(), period=period, end=last, machine=local_machine, tool=tool,
+            )
+            return {**report, "machine": machine, **scope}
+
+        return await _run_bounded_read(read)
+
     @app.get("/api/spend/health")
     def spend_health(request: Request) -> dict:
         request_history(request)
@@ -1135,6 +1171,7 @@ def create_app(
                 "/api/spend/nav",
                 "/api/spend/entity",
                 "/api/spend/runs",
+                "/api/spend/changes",
                 "/api/spend/health",
                 "/api/spend/limits",
             ],

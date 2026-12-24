@@ -1,1 +1,5 @@
 /* What is included, what changed, targets, another price, and what works with each tool */
+.panel .changes-line { flex-shrink: 1; align-self: flex-start; justify-content: flex-start; max-width: 100%; min-height: 24px; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.changes-line .i { flex-shrink: 0; }
+.changes-by { width: fit-content; margin-block: 4px; }
+.change-row small { display: block; color: var(--ink-secondary); font-size: 0.86rem; }

@@ -214,6 +214,7 @@
   "tests_spend/test_share_card.py": 1.41,
   "tests_spend/test_sign_in_reply_shape.py": 6.13,
   "tests_spend/test_source_evidence_unit.py": 0.03,
+  "tests_spend/test_spend_changes.py": 4.0,
   "tests_spend/test_spend_runs.py": 2.0,
   "tests_spend/test_staleness_fixes.py": 2.25,
   "tests_spend/test_stall_alerts.py": 1.0,

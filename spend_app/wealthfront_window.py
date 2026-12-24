@@ -170,6 +170,17 @@ def _runs_query(query) -> str:
     return urlencode(params)
 
 
+def _changes_query(query) -> str:
+    """The comparison the changes endpoint knows. All time has nothing before it."""
+    query = query if isinstance(query, dict) else {}
+    period = query.get("period")
+    if period not in ("today", "week", "month"):
+        raise ValueError("Unknown period.")
+    params = {"period": period, "machine": str(query.get("machine") or "all").strip() or "all"}
+    params.update((name, query[name]) for name in ("end", "tool") if isinstance(query.get(name), str) and query[name])
+    return urlencode(params)
+
+
 class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
     """In-process Python bridge exposed to the local WebView2 UI."""
 
@@ -1587,6 +1598,19 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             return {"ok": False, "error": str(exc)}
         except (OSError, RuntimeError, ValueError, KeyError, TypeError):
             return {"ok": False, "error": "Could not load run history."}
+
+    def fetch_changes(self, query: dict | None = None) -> dict:
+        """The period on screen against the same stretch before it."""
+        try:
+            path = "/api/spend/changes?" + _changes_query(query)
+            report, scope = self._read_for_account(lambda client: client.request(path))
+            if not isinstance(report, dict) or not isinstance(report.get("change"), dict):
+                return {"ok": False, "error": "Could not load what changed."}
+            return {"ok": True, "report": report, **scope}
+        except DesktopError as exc:
+            return {"ok": False, "error": str(exc)}
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+            return {"ok": False, "error": "Could not load what changed."}
 
     def get_settings_data(self) -> dict:
         try:
