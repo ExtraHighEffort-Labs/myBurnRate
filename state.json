@@ -1,102 +1,48 @@
 {
- "automatic": {
-  "opencode-go:subq-savant-1.4": {
-   "base": null,
-   "provider": "opencode-go",
-   "rows": [
-    {
-     "aliases": [],
-     "cache_write_per_mtok": "0",
-     "cached_input_per_mtok": "0.01",
-     "effective_from": "2026-12-23T19:12:28Z",
-     "input_per_mtok": "0.1",
-     "model_key": "opencode-go:subq-savant-1.4",
-     "observed_at": "2026-12-24T00:56:41Z",
-     "output_per_mtok": "0.5",
-     "source_url": "https://opencode.ai/docs/go/"
-    }
-   ]
-  },
-  "opencode-go:subq-savant-1.5": {
-   "base": null,
-   "provider": "opencode-go",
-   "rows": [
-    {
-     "aliases": [],
-     "cache_write_per_mtok": "0",
-     "cached_input_per_mtok": "0.01",
-     "effective_from": "2026-12-23T19:12:28Z",
-     "input_per_mtok": "0.1",
-     "model_key": "opencode-go:subq-savant-1.5",
-     "observed_at": "2026-12-24T00:56:41Z",
-     "output_per_mtok": "0.5",
-     "source_url": "https://opencode.ai/docs/go/"
-    }
-   ]
-  },
-  "openrouter:tencent/hy4.1-flash": {
-   "base": null,
-   "provider": "openrouter",
-   "rows": [
-    {
-     "aliases": [
-      "opencode:tencent/hy4.1-flash"
-     ],
-     "cache_write_per_mtok": 0,
-     "cached_input_per_mtok": "0.0015",
-     "effective_from": "2026-12-24T00:00:00Z",
-     "input_per_mtok": "0.035",
-     "model_key": "openrouter:tencent/hy4.1-flash",
-     "observed_at": "2026-12-24T07:20:11Z",
-     "output_per_mtok": "0.1405",
-     "source_url": "https://openrouter.ai/api/v1/models?q=tencent/hy4.1-flash"
-    }
-   ]
-  }
- },
- "published": "33d994d20cc8bab5",
- "published_at": "2026-12-24T07:20:11Z",
+ "automatic": {},
+ "published": "0481b0005e9c43f7",
+ "published_at": "2026-12-24T12:08:24Z",
  "schema": 1,
  "sources": {
   "anthropic": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-24T07:20:11Z"
+   "read_at": "2026-12-24T12:08:24Z"
   },
   "deepseek": {
    "listed": 2,
    "pending": {},
-   "read_at": "2026-12-24T07:20:11Z"
+   "read_at": "2026-12-24T12:08:24Z"
   },
   "google": {
    "listed": 11,
    "pending": {},
-   "read_at": "2026-12-24T07:20:11Z"
+   "read_at": "2026-12-24T12:08:24Z"
   },
   "openai": {
    "listed": 44,
    "pending": {},
-   "read_at": "2026-12-24T07:20:11Z"
+   "read_at": "2026-12-24T12:08:24Z"
   },
   "opencode-go": {
    "listed": 34,
    "pending": {},
-   "read_at": "2026-12-24T07:20:11Z"
+   "read_at": "2026-12-24T12:08:24Z"
   },
   "openrouter": {
    "listed": 313,
    "pending": {},
-   "read_at": "2026-12-24T07:20:11Z"
+   "read_at": "2026-12-24T12:08:24Z"
   },
   "xai": {
    "listed": 7,
    "pending": {},
-   "read_at": "2026-12-24T07:20:11Z"
+   "read_at": "2026-12-24T12:08:24Z"
   },
   "zai": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-24T07:20:11Z"
+   "read_at": "2026-12-24T12:08:24Z"
   }
  },
  "watched": {
