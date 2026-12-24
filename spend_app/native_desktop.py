@@ -2125,6 +2125,9 @@ def demo_changes(period="today", tool=None) -> dict:
         "tool": tool,
         "scope": "all-computers",
         **report,
+    }
+
+
 def demo_project_targets() -> dict:
     """One sample target, 20 days into a 30-day month like the sample usage."""
     from spend_app.project_targets import standing

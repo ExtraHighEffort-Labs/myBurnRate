@@ -41,7 +41,7 @@ Qoder sometimes records credits and no tokens. The app values them at Qoder's li
 
 ### Usage and price changes
 
-**What changed** in Spend splits a change in two. **Price changes** is what the usage of this period costs more or less than it would have at the price of the earlier period. It is only there when a provider's price began or ended between the two. **Usage** is the rest: more or less work, other models, longer prompts and busy hours. A correction to the price list changes both periods and is not a price change. An amount the provider reported, or a model that had no price in the earlier period, **cannot be split** and has its own line.
+**What changed** in Spend splits a change in two. **Price changes** is what the usage of this period costs more or less than it would have at the price of the earlier period. It is only there when a provider's price began or ended between the two. **Usage** is the rest: more or less work, other or new models, longer prompts and busy hours. A correction to the price list changes both periods and is not a price change. An amount the provider reported, or a model you already used before its price was known, **cannot be split** and has its own line.
 
 ### What the value leaves out
 

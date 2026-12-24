@@ -98,6 +98,7 @@ What you do not get:
 - Late usage is only marked when a sync server received it, after the server was updated to a version that keeps track. It is not shown while one tool is selected.
 - A computer that has not synced lately is named, because its newer usage is still missing.
 - If your sync server is older or cannot be reached, only this computer is compared, and the line says so instead of an amount.
+
 ### Monthly usage target
 
 Open a project from **Projects** and choose **Set a target** to pick an API value for one month. The card then shows this month's usage, how much of the target it is, and an estimate for the end of the month. A target is not a spending limit. It never stops a tool.

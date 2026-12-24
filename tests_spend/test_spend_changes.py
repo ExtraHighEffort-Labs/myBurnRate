@@ -252,10 +252,15 @@ def test_a_corrected_price_moves_both_periods_and_is_no_rate_change(settings):
     assert changes(settings, pricing=dearer)["change"]["split"] == {"usageUsd": 8, "rateUsd": 0, "unsplitUsd": 0}
 
 
-def test_a_model_without_an_older_price_stays_unsplit(settings):
+def test_a_new_model_is_usage_unless_it_was_used_before_it_had_a_price(settings):
     use(settings, (40, 1), (10, 1), (2, 1), (1, 2, {"model": "new"}))
     report = changes(settings)
+    assert report["change"]["split"] == {"usageUsd": 10, "rateUsd": 0, "unsplitUsd": 0}
+    assert settles(report)
+    use(settings, (9, 1, {"model": "new"}))
+    report = changes(settings)
     assert report["change"]["split"] == {"usageUsd": 0, "rateUsd": 0, "unsplitUsd": 10}
+    assert report["change"]["pctReason"] == "partial"
     assert settles(report)
 
 

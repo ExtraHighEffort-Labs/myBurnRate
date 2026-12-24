@@ -11,10 +11,13 @@
 .included-models span { min-width: 0; overflow-wrap: anywhere; }
 .included-models b { flex-shrink: 0; font-weight: 500; font-variant-numeric: tabular-nums; }
 .dialog-body .included-limit { margin-top: 9px; padding-top: 7px; border-top: 1px solid var(--line); font-size: 0.9rem; }
+
+/* What changed */
 .panel .changes-line { flex-shrink: 1; align-self: flex-start; justify-content: flex-start; max-width: 100%; min-height: 24px; white-space: normal; text-align: left; overflow-wrap: anywhere; }
 .changes-line .i { flex-shrink: 0; }
 .changes-by { width: fit-content; margin-block: 4px; }
 .change-row small { display: block; color: var(--ink-secondary); font-size: 0.86rem; }
+
 /* A project's monthly target */
 .target { margin-top: 10px; border-top: 1px solid var(--line); }
 .target .bar { height: 4px; margin: 2px 0 6px; }
@@ -23,10 +26,14 @@
 .target-gaps { margin: 0 0 6px; padding-left: 16px; color: var(--ink-secondary); font-size: 0.92rem; line-height: 1.42; }
 .sheet input[type="number"] { width: 100%; max-width: 100%; padding: 6px 8px; border: 1px solid var(--border-input); border-radius: 8px; background: var(--bg-canvas); color: var(--ink); font: inherit; }
 .sheet input[aria-invalid="true"] { border-color: var(--ember); }
+
+/* Another price */
 .assumptions { margin: 3px 0 6px; padding-left: 16px; color: var(--ink-secondary); font-size: 0.92rem; line-height: 1.42; }
 .assumptions li + li { margin-top: 3px; }
 .unsaved-plans { margin-top: 10px; }
 .unsaved-plans h3 { font: 560 0.97rem/1.25 var(--font); letter-spacing: inherit; color: var(--ink-secondary); }
+
+/* What works with each tool */
 .dir { display: grid; grid-template-columns: minmax(0, 1fr); padding: 5px 12px 8px; }
 .ob-more-tools .dir { padding-inline: 2px; }
 .dir-count, .dir-note { margin: 0; color: var(--ink-secondary); font-size: 0.92rem; line-height: 1.4; }

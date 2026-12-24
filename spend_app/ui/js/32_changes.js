@@ -139,7 +139,7 @@ function changesView() {
       `<button type="button" data-do="changes-by:${by}" aria-pressed="${by === changesBook.by}">${name}</button>`).join("")}</div>
     ${changeRanking(report, changesBook.by)}
     ${split ? `<h3>Why it changed</h3>${datum("Usage", signedUsd(split.usageUsd))}${datum("Price changes", signedUsd(split.rateUsd))}${
-      Math.abs(split.unsplitUsd) >= 0.005 ? datum("Cannot be split", signedUsd(split.unsplitUsd)) + '<p class="help">The provider reported the amount, or the model had no price in the earlier period.</p>' : ""}` : ""}
+      Math.abs(split.unsplitUsd) >= 0.005 ? datum("Cannot be split", signedUsd(split.unsplitUsd)) + '<p class="help">The provider reported the amount, or the model was used before its price was known.</p>' : ""}` : ""}
     ${notes.length ? `<h3>Included in these numbers</h3>${notes.map(note => `<p>${esc(note)}</p>`).join("")}` : ""}
     ${cardActions(cardAction("close", "Done"))}` };
 }

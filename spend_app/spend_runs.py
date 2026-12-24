@@ -79,12 +79,12 @@ class Tally:
         }
 
 
-def _tally(events, into) -> None:
+def _tally(events, into, runs: bool) -> None:
     for event in events:
         if event.get("source") in ORGANIZATION_SOURCES:
             continue
         key = (
-            event.get("session_id") or None,
+            (event.get("session_id") or None) if runs else None,
             event["tool_key"],
             event.get("project") or None,
             aggregate.reporting_model_key(event["model_key"]),
@@ -92,7 +92,7 @@ def _tally(events, into) -> None:
         into[key].add(event)
 
 
-def _slice(connection, pricing, start, end, machine):
+def _slice(connection, pricing, start, end, machine, runs):
     tables = []
     try:
         for staged in (False, True):
@@ -100,23 +100,24 @@ def _slice(connection, pricing, start, end, machine):
             for batch in aggregate._plain_batches(
                 connection, pricing, start, end, machine, staged=staged, projection="detail"
             ):
-                _tally(batch, rows)
+                _tally(batch, rows, runs)
             tables.append(dict(rows) or None)
     except aggregate._SharedIdentity:
         return None
     return tables
 
 
-def _measure(connection, pricing, start, end, machine) -> dict[tuple, Tally]:
+def _measure(connection, pricing, start, end, machine, *, runs: bool = True) -> dict[tuple, Tally]:
+    """Usage by run, tool, project and model. Without ``runs`` the first is always None, which stays small over months."""
     rows: dict[tuple, Tally] = defaultdict(Tally)
     slices = aggregate._cached_slices(
-        connection, start, end, name="runs_slice", scope=(pricing_digest(pricing), machine),
+        connection, start, end, name="runs_slice" if runs else "project_slice", scope=(pricing_digest(pricing), machine),
         weight=lambda tables: 1 if tables is None else 1 + sum(2 * len(table) for table in tables if table),
-        compute=lambda a, b, key: _slice(connection, pricing, a, b, machine),
+        compute=lambda a, b, key: _slice(connection, pricing, a, b, machine, runs),
     )
     if slices is None:
         # Cursor and organization copies are reconciled over the whole range at once.
-        _tally(aggregate.usage_projection(connection, pricing, start, end, machine=machine), rows)
+        _tally(aggregate.usage_projection(connection, pricing, start, end, machine=machine), rows, runs)
         return rows
     for _begin, table in slices:
         for key, tally in table.items():

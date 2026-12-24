@@ -10,7 +10,6 @@ from collections import defaultdict
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from itertools import chain, pairwise
 from zoneinfo import ZoneInfo
 
 from spend_app import aggregate, late_uploads
@@ -21,6 +20,7 @@ from spend_app.pricing import (
     PricingEngine,
     UnpricedModelError,
     card_key,
+    pricing_digest,
     snapshot_pricing,
 )
 from spend_app.spend_runs import Tally, _measure
@@ -48,7 +48,7 @@ def changes_report(
     before = elapsed_baseline(period, since, until, ZoneInfo(settings.timezone))
     with connect_readonly(settings.database_path) as connection, aggregate._report_snapshot(connection):
         current, baseline = (
-            {key: tally for key, tally in _measure(connection, pricing, a, b, machine).items() if not tool or key[1] == tool}
+            {key: tally for key, tally in _measure(connection, pricing, a, b, machine, runs=False).items() if not tool or key[1] == tool}
             if b > a else {}
             for a, b in ((since, until), before)
         )
@@ -71,7 +71,7 @@ def changes_report(
                 if not row["isLocal"] and (seen := parse_utc(row["lastSeenAt"])) and before[0] <= seen < until - _BEHIND
             ],
         }
-        effects = _price_effects(connection, pricing, current, since, until, before, machine)
+        effects = _price_effects(connection, pricing, current, baseline, since, until, before, machine)
     return {
         "period": period,
         "periodLabel": PERIODS[period],
@@ -125,61 +125,80 @@ def _card(pricing, key: str, when: datetime):
         return None
 
 
-def _price_effects(connection, pricing, current, since, until, before, machine) -> tuple[Decimal, Decimal]:
+def _price_effects(connection, pricing, current, baseline, since, until, before, machine) -> tuple[Decimal, Decimal]:
     """(what a changed price did, value without an older price) for the current usage."""
-    shift = since - before[0]
     index = pricing._index
-    computed: dict[tuple, Decimal] = defaultdict(Decimal)
-    for (_session, tool, _project, model), tally in current.items():
-        computed[(tool, model)] += tally.value - tally.reported
+    moved = {
+        (tool, key)
+        for tool, model in {(tool, model) for (_run, tool, _project, model), tally in current.items() if tally.value != tally.reported}
+        for key in aggregate.reporting_model_keys(model)
+        if any(before[0] < edge < until for price in index.get(card_key(index, key), ())
+               for edge in (price.effective_from, price.effective_to) if edge)
+    }
+    if not moved:
+        return _ZERO, _ZERO
+    shift = since - before[0]
+    # A shorter month before has no such day; its last price stands in.
+    last = since - timedelta(microseconds=1) if until - since > before[1] - before[0] else None
+    engines: dict = {}
+
+    def reprice(events, into) -> None:
+        for event in events:
+            pair = event["tool_key"], event["model_key"]
+            if (pair not in moved or event["spend"] is None or event["source"] in ORGANIZATION_SOURCES
+                    or aggregate._uses_reported(event, event["computed_total"])):
+                continue
+            when = event["when"]
+            card = _card(pricing, pair[1], when)
+            older = _card(pricing, pair[1], min(when - shift, last) if last else when - shift)
+            if card is None or card is older:
+                continue
+            rate, unmatched = into.get(pair, (_ZERO, _ZERO))
+            if older is None:
+                into[pair] = rate, unmatched + event["spend"]
+                continue
+            engine = engines.get(id(older))
+            if engine is None:
+                engine = engines[id(older)] = PricingEngine([replace(older, effective_from=EPOCH, effective_to=None, aliases=())])
+            # At the same hour, so busy hours are not mistaken for a new price.
+            into[pair] = rate + event["spend"] - engine.compute(
+                model_key=older.model_key, occurred_at=when, input_tokens=event["input_tokens"],
+                cached_input_tokens=event["cached_input_tokens"], cache_write_tokens=event["cache_write_tokens"],
+                cache_write_1h_tokens=event["cache_write_1h_tokens"], output_tokens=event["output_tokens"],
+            ), unmatched
+
+    def one_slice(start, end, _key):
+        tables = []
+        try:
+            for staged in (False, True):
+                effects: dict = {}
+                for batch in aggregate._plain_batches(
+                    connection, pricing, start, end, machine, staged=staged, projection="detail"
+                ):
+                    reprice(batch, effects)
+                tables.append(effects or None)
+        except aggregate._SharedIdentity:
+            return None
+        return tables
+
+    slices = aggregate._cached_slices(
+        connection, since, until, name="price_slice", compute=one_slice,
+        scope=(pricing_digest(pricing), machine, shift, last, frozenset(moved)),
+        weight=lambda tables: 1 if tables is None else 1 + sum(len(table) for table in tables if table),
+    )
+    if slices is None:
+        whole: dict = {}
+        reprice(aggregate.usage_projection(connection, pricing, since, until, machine=machine), whole)
+        slices = [(since, whole)]
+    # A model nobody used before cannot have become dearer. All of it is more usage.
+    used_before = {(tool, model) for _run, tool, _project, model in baseline}
     rate = unmatched = _ZERO
-    for (tool, model), value in computed.items():
-        if not value:
-            continue
-        keys = sorted(aggregate.reporting_model_keys(model))
-        for key in keys:
-            # Between these cuts, one price covers the usage now and one covered it a period earlier.
-            cuts = {since, until, before[1] + shift}
-            for price in index.get(card_key(index, key), ()):
-                for edge in filter(None, (price.effective_from, price.effective_to)):
-                    cuts |= {edge, edge + shift}
-            cuts = sorted(cut for cut in cuts if since <= cut <= until)
-            for start, stop in pairwise(cuts):
-                card = _card(pricing, key, start)
-                # A shorter month before has no such day; its last price stands in.
-                older = _card(pricing, key, min(start - shift, before[1] - timedelta(microseconds=1)))
-                if card is None or card is older:
-                    continue
-                if older is None and len(keys) == 1 and (start, stop) == (since, until):
-                    unmatched += value
-                    continue
-                engine = older and PricingEngine([replace(older, effective_from=EPOCH, effective_to=None, aliases=())])
-                for event in _events(connection, pricing, start, stop, machine, tool, key):
-                    if engine is None:
-                        unmatched += event["spend"]
-                    else:
-                        rate += event["spend"] - engine.compute(
-                            model_key=older.model_key, occurred_at=event["when"], input_tokens=event["input_tokens"],
-                            cached_input_tokens=event["cached_input_tokens"], cache_write_tokens=event["cache_write_tokens"],
-                            cache_write_1h_tokens=event["cache_write_1h_tokens"], output_tokens=event["output_tokens"],
-                        )
+    for _begin, table in slices:
+        for (tool, key), (changed, unknown) in table.items():
+            rate += changed
+            if (tool, aggregate.reporting_model_key(key)) in used_before:
+                unmatched += unknown
     return rate, unmatched
-
-
-def _events(connection, pricing, start, end, machine, tool, key):
-    """One model's usage in ``start..end`` that got its value from a price."""
-    if aggregate._has_shared_candidates(connection, start, end):
-        batches = [aggregate.usage_projection(connection, pricing, start, end, tool, machine)]
-    else:
-        batches = chain.from_iterable(
-            aggregate._plain_batches(
-                connection, pricing, start, end, machine, staged=staged, projection="detail", selection=(tool, key))
-            for staged in (False, True)
-        )
-    for event in chain.from_iterable(batches):
-        if (event["model_key"] == key and event["spend"] is not None and event["source"] not in ORGANIZATION_SOURCES
-                and not aggregate._uses_reported(event, event["computed_total"])):
-            yield event
 
 
 def _sum(tallies) -> Tally:
