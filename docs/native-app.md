@@ -56,6 +56,7 @@ A tool without enough readings has no forecast. The app never calls it clear and
 - Point at a bar to read it. Select it to see the runs behind it.
 - **Models**, **Projects**, **Tools** and **Details** break the amount down. Projects are named after the folder a session ran in.
 - **Run history** has **Save CSV**.
+- The line above the breakdown, such as **$42.00 more than the 7 days before**, opens **What changed**.
 
 A **+** after an amount, such as `$12.50+`, means some usage has no known price. The real value is higher. Select **Subtotal** to see which models. [Why a price is missing](troubleshooting.md#a-price-shows-)
 
@@ -75,6 +76,28 @@ Fixing one does not clear the others. The card covers recorded usage only, so it
 - Figures from your sync server use its prices. **Refresh pricing** on this computer may not change them.
 
 **What if one model did it all?** prices the same tokens at another model's rates. Another model might need more or fewer tokens for the same work, so treat it as a rough comparison.
+
+### What changed
+
+This compares the period so far with the same length of time before it:
+
+| Period | Compared with |
+| --- | --- |
+| **Today** | The same hours yesterday |
+| **7 days** | The 7 days before |
+| **Month** | The same part of last month. If last month was shorter, all of it, and the card says so |
+
+The card lists the projects, tools and models that changed most. Usage without a project has its own row. The rows add up to the whole change. **Usage** is what more or less work did, and **Price changes** is what a provider's new price did. [How the two are told apart](pricing.md#usage-and-price-changes)
+
+The card also names tools with their first recorded usage in this period, computers you added in it, and usage a computer sent more than a day late. That usage counts on the day it was used and is already part of the numbers.
+
+What you do not get:
+
+- **All** and the longer list of ranges have nothing to compare with.
+- There is no percentage when your records do not reach back far enough, when the earlier period had no API value, or when some usage has no known price.
+- Late usage is only marked when a sync server received it, after the server was updated to a version that keeps track. It is not shown while one tool is selected.
+- A computer that has not synced lately is named, because its newer usage is still missing.
+- If your sync server is older or cannot be reached, only this computer is compared, and the line says so instead of an amount.
 
 ## Plans
 

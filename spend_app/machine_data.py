@@ -9,6 +9,7 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
+from spend_app import late_uploads
 from spend_app.auth_model import Principal, audit
 from spend_app.db import (
     PRE_DELETE_COPY_PREFIX,
@@ -171,8 +172,9 @@ def delete_machine_data(
                 ).rowcount
         removed += _scrub_pricing_gaps(connection, machine_id)
         connection.execute(
-            "DELETE FROM app_meta WHERE key IN (?,?)",
-            (f"sync.received.usage_changes.v1:{machine_id}", f"sync.received.usage_head.v1:{machine_id}"),
+            "DELETE FROM app_meta WHERE key IN (?,?,?)",
+            (f"sync.received.usage_changes.v1:{machine_id}", f"sync.received.usage_head.v1:{machine_id}",
+             late_uploads.META_KEY + machine_id),
         )
         # Keep minimal revocation tombstone while scrubbing display metadata.
         machine["name"] = "Deleted computer"

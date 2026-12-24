@@ -215,6 +215,7 @@ def test_desktop_bridge_public_method_allowlist_and_removed_setup_routes(
         "connect_source", "copy_image_to_clipboard",
         "create_account", "defer_onboarding", "disconnect_source", "dismiss_candidate",
         "dismiss_email_prompt", "dismiss_recovery_notice", "export_support_bundle", "fetch_analytics_summary",
+        "fetch_changes",
         "fetch_entity_detail", "fetch_plans", "fetch_runs", "fetch_usage", "get_comparison_rates", "get_diagnostics_data", "get_usage_coverage",
         "get_diagnostics_report", "get_initial_state", "get_notification_settings",
         "get_onboarding_data", "get_plan_settings", "get_recovery_notice", "get_settings_data", "get_setup_check",

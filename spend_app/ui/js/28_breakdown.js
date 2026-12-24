@@ -105,6 +105,7 @@ function renderBreakdown() {
   // The report already lists one tool's models while its longer analysis loads.
   const used = facts ? !facts.unavailable && facts.used : usageModels().length > 0;
   box.hidden = !used;
+  paintChangesLine();
   document.querySelectorAll("#breakdownTabs button").forEach(b => {
     b.setAttribute("aria-pressed", String(b.dataset.group === group));
     b.hidden = b.dataset.group === "project" ? !apiHas("fetch_runs") : b.dataset.group === "details" && !apiHas("fetch_analytics_summary");
@@ -191,13 +192,14 @@ function dropRuns() {
   runsList.request++;
   runsList.report = null;
   if (cardOpen() && document.getElementById("runRows")) closeCard();
+  dropChanges();
 }
 
 async function loadRuns(force = false) {
   const key = runsKey();
   const query = runsQuery();
   const account = usageViewEpoch;
-  if (!query || runsBook.loading === key || (!force && runsBook.key === key && Date.now() - runsBook.at < RUNS_FRESH_MS)) return;
+  if (!query || runsBook.loading === key || (!force && runsBook.key === key && Date.now() - runsBook.at < RUNS_FRESH_MS)) return loadChanges();
   runsBook.loading = key;
   runsBook.failed = "";
   let res = null;
@@ -213,6 +215,7 @@ async function loadRuns(force = false) {
   }
   if (viewShown("spend")) renderBreakdown();
   refreshCard();
+  loadChanges();
 }
 
 /* The rows behind one figure: everything, a model, a project, a tool or one interval of the chart. */

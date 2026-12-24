@@ -11,3 +11,7 @@
 .included-models span { min-width: 0; overflow-wrap: anywhere; }
 .included-models b { flex-shrink: 0; font-weight: 500; font-variant-numeric: tabular-nums; }
 .dialog-body .included-limit { margin-top: 9px; padding-top: 7px; border-top: 1px solid var(--line); font-size: 0.9rem; }
+.panel .changes-line { flex-shrink: 1; align-self: flex-start; justify-content: flex-start; max-width: 100%; min-height: 24px; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.changes-line .i { flex-shrink: 0; }
+.changes-by { width: fit-content; margin-block: 4px; }
+.change-row small { display: block; color: var(--ink-secondary); font-size: 0.86rem; }

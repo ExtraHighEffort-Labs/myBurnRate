@@ -373,6 +373,7 @@ const CARD_ACTIONS = {
   "runs-retry": () => { loadRuns(true); renderBreakdown(); },
   "runs-page": page => paintRuns(Number(page)),
   "runs-save": saveRuns,
+  "changes-by": by => rankChangesBy(by),
   replay: openReplay,
   "apply-replay": applyReplay,
   plan: openPlanCard,

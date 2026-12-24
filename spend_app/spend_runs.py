@@ -29,11 +29,12 @@ _TOKENS = ("input", "cached", "writes", "output", "unclassified")
 class Tally:
     """Token split and value of any set of events."""
 
-    __slots__ = ("events", "first", "last", "missing", "tokens", "value")
+    __slots__ = ("events", "first", "last", "missing", "reported", "tokens", "value")
 
     def __init__(self):
         self.tokens = [0] * len(_TOKENS)
         self.value = Decimal(0)
+        self.reported = Decimal(0)  # the part of the value that came with the usage, not from a price
         self.events = self.missing = 0
         self.first = self.last = None
 
@@ -49,6 +50,8 @@ class Tally:
             self.missing += 1
         else:
             self.value += event["spend"]
+            if aggregate._uses_reported(event, event["computed_total"]):
+                self.reported += event["spend"]
         self._span(event["when"], event["when"])
 
     def _span(self, first, last) -> None:
@@ -58,6 +61,7 @@ class Tally:
     def merge(self, other: Tally) -> None:
         self.tokens = [a + b for a, b in zip(self.tokens, other.tokens)]
         self.value += other.value
+        self.reported += other.reported
         self.events += other.events
         self.missing += other.missing
         self._span(other.first, other.last)

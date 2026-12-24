@@ -157,3 +157,22 @@ def previous_calendar_period(
             label=f"prior full year {local.year - 1}",
         )
     raise ValueError(f"unsupported calendar period: {kind}")
+
+
+def elapsed_baseline(
+    period: str, start: datetime, end: datetime, zone: ZoneInfo
+) -> tuple[datetime, datetime] | None:
+    """The same elapsed stretch one day, week or month before ``start..end``.
+
+    It never reaches into the period itself, so it is shorter when the day or
+    month before was shorter. None for a period with nothing before it.
+    """
+    if period == "week":
+        before = start - timedelta(days=7)
+    elif period in ("today", "month"):
+        first = start.astimezone(zone).date()
+        last = first - timedelta(days=1)
+        before = local_day(last if period == "today" else last.replace(day=1), zone).start
+    else:
+        return None
+    return before, min(before + (end - start), start)
