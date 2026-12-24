@@ -50,7 +50,7 @@ function lowestLimitNow(key, providers) {
     .sort((a, b) => a.remainingPct - b.remainingPct)[0] || null;
 }
 
-function otherPriceResult(text) {
+function otherPriceResult(text, bad = false) {
   const facts = planFacts();
   const source = facts?.sources.find(s => s.key === otherPrice.key);
   if (!source) return "<p>Plan costs are not ready. Refresh usage, then try again.</p>";
@@ -58,13 +58,14 @@ function otherPriceResult(text) {
   const { cost, breakEven } = comparePrice(source, price);
   const doubts = priceDoubts(source, facts);
   const answer = price > 0 && !doubts.length ? fmtMultiple(source.value / cost) : "";
-  const say = price === null ? text.trim() ? `Enter a monthly price from $0 to ${planDollars(OTHER_PRICE_MOST)}.` : "Enter a price to compare it."
-    : answer ? `the fee, at ${planDollars(price)} a month` : !doubts.length ? "At $0 a month there is no fee to compare with." : "";
-  return (answer ? `<div class="answer"><div><strong>${answer}</strong> <span>${esc(say)}</span></div></div>` : say ? `<p>${esc(say)}</p>` : "") +
-    versusHtml([{ name: "API value", value: source.compared ? source.value : null, text: planValueText(source) },
-      { name: "Fee so far", value: source.cost, text: source.cost > 0 ? fmtMoney(source.cost) : "—", kind: "is-before" },
-      ...(price === null ? [] : [{ name: `At ${planDollars(price)}/mo`, value: cost, text: cost === null ? "—" : fmtMoney(cost), kind: "is-before" }])]) +
-    (breakEven === null ? "" : `<p>Breaks even at <b>${fmtMoney(breakEven)}</b> a month${source.partial ? " or more" : ""}.</p>`) +
+  const say = price === null ? bad || text.trim() ? `Enter a monthly price from $0 to ${planDollars(OTHER_PRICE_MOST)}.` : "Enter a price to compare it."
+    : answer ? `what a ${planDollars(price)} plan would cost` : !doubts.length ? "At $0 a month there is no fee to compare with." : "";
+  return (answer ? `<div class="answer"><div><strong>${answer}</strong> <span>${esc(say)}</span></div></div><p>${esc(`Your plan now: ${fmtMultiple(source.value / source.cost)}`)}</p>`
+    : say ? `<p id="otherPriceSay">${esc(say)}</p>` : "") +
+    versusHtml([{ name: "API value so far", value: source.compared ? source.value : null, text: planValueText(source) },
+      { name: source.plans.length > 1 ? "Your plans so far" : "Your plan so far", value: source.cost, text: source.cost > 0 ? fmtMoney(source.cost) : "—", kind: "is-before" },
+      ...(price === null ? [] : [{ name: `${planDollars(price)} plan so far`, value: cost, text: cost === null ? "—" : fmtMoney(cost), kind: "is-before" }])]) +
+    (breakEven === null ? "" : `<p>At this pace, a fee up to ${source.partial ? "at least " : ""}<b>${fmtMoney(breakEven)}</b> a month costs no more than API prices.</p>`) +
     (doubts.length ? `<div class="notice-line">${icon("info", 14)}<span><b>Not enough for a conclusion.</b> ${esc(doubts.join(" "))}</span></div>` : "");
 }
 
@@ -72,7 +73,11 @@ function paintOtherPrice() {
   const input = document.getElementById("otherPrice");
   otherPrice.text = input.value;
   input.setAttribute("aria-invalid", String(typedPrice(input.value) === null && (input.value !== "" || !!input.validity?.badInput)));
-  putHtml(document.getElementById("otherPriceResult"), otherPriceResult(input.value));
+  const result = document.getElementById("otherPriceResult");
+  putHtml(result, otherPriceResult(input.value, !!input.validity?.badInput));
+  // Spoken once the typing stops, and only the answer.
+  clearTimeout(otherPrice.say);
+  otherPrice.say = setTimeout(() => { if (result.isConnected && (input.value || input.validity?.badInput)) announce(result.querySelector(".answer, p")?.textContent || ""); }, 700);
   const price = typedPrice(input.value);
   document.querySelectorAll('#sheet [data-do^="try-price:"]').forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.do.slice(10)) === price)));
 }
@@ -93,16 +98,16 @@ function openOtherPrice(key) {
   const { plans } = facts.sources.find(s => s.key === key);
   if (otherPrice.key !== key) Object.assign(otherPrice, { key, text: "" });
   const limit = lowestLimitNow(key, facts.providers);
-  const averaged = plans.some(p => p.cadence !== "monthly") ? " Quarterly and yearly prices are averaged by month." : "";
-  showCard({ title: "Compare another price", sub: `${plan.title} · ${plan.sub}`, logo: plan.logo,
+  const averaged = plans.some(p => p.cadence !== "monthly") ? "Quarterly and yearly prices are averaged by month." : "";
+  showCard({ title: "Try another price", sub: `${plan.title} · ${plan.sub}`, logo: plan.logo,
     body: `<label for="otherPrice">${plans.length > 1 ? "One price for these plans together" : "What if it cost"}</label>
-    <span class="money-field"><span aria-hidden="true">$</span><input type="number" id="otherPrice" inputmode="decimal" min="0" max="${OTHER_PRICE_MOST}" step="any" autocomplete="off" value="${esc(otherPrice.text)}" aria-describedby="otherPriceUnit" autofocus><span id="otherPriceUnit">a month</span></span>
+    <span class="money-field"><span aria-hidden="true">$</span><input type="number" id="otherPrice" inputmode="decimal" min="0" max="${OTHER_PRICE_MOST}" step="any" autocomplete="off" value="${esc(otherPrice.text)}" aria-describedby="otherPriceUnit otherPriceSay" autofocus><span id="otherPriceUnit">a month</span></span>
     <div class="choices" role="group" aria-label="Common prices">${COMMON_PRICES.map(price => `<button type="button" class="choice" data-do="try-price:${price}" aria-pressed="false">$${price}</button>`).join("")}</div>
-    <div class="other-result" id="otherPriceResult" aria-live="polite"></div>
-    <p class="help">The other plan’s limits are not known here. It might not cover this workload. Nothing is saved.</p>
+    <div class="other-result" id="otherPriceResult"></div>
+    <p class="help">The other plan’s limits are not known here. It might not cover this workload. Fees are counted for the same days as the usage. Nothing is saved.</p>
     <details class="later"><summary>What this assumes</summary><ul class="assumptions">
     ${limit ? `<li>On your current plan, the lowest limit now has ${Math.round(limit.remainingPct)}% left (${esc(limitName(limit))}).</li>` : ""}
-    <li>Both fees cover the same paid days.${averaged}</li>
+    ${averaged ? `<li>${averaged}</li>` : ""}
     <li>API value is an estimate at API prices, for usage recorded on your connected computers.</li></ul></details>
     ${cardActions(cardAction("plan:" + key, "Back", "quiet"))}` });
   paintOtherPrice();

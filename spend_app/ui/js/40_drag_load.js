@@ -458,7 +458,6 @@ async function loadUsage(restart = false, opts = {}) {
   if (!opts.background) btn.classList.add("spinning");
   if (usageScopeChanging && !opts.fromSwitch) showReportChange("loading");
   if (opts.fromSwitch && !restart) {
-    closePriceDisclosure(false);
     showAnalysisNotice();
     if (state.h9SummaryScope !== h9ScopeKey()) document.getElementById("h9AnalyticsSection").hidden = true;
     const cached = usageReportCache.get(cacheKey);
@@ -510,7 +509,6 @@ async function loadUsage(restart = false, opts = {}) {
           // A spoke may lose or regain its hub between polls. Keep the
           // previous account's totals and tool list out of the local view.
           clearClientViewCaches();
-          closePriceDisclosure(false);
           state.h9KnownTools = [];
           state.h9Summary = null;
           state.h9SummaryScope = null;

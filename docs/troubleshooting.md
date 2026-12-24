@@ -72,7 +72,7 @@ Then look at the tool's switch in **Settings → Sources**. It must be on for Z.
 
 **Unpriced** or `—` means the app has no price for that model, or the tool did not record enough about the tokens. It is never shown as zero.
 
-1. Select **Subtotal** beside the amount in **Spend**. It names the models.
+1. Select **Why unpriced?** or **May be incomplete** beside the amount in **Spend**. It names the models.
 2. Choose **Refresh pricing**. The price list is updated a few times a day, and usage that waited for a price is then valued too.
 3. Still missing? [Report the model name](https://github.com/ExtraHighEffort-Labs/myBurnRate/issues). [What the value leaves out](pricing.md#what-the-value-leaves-out)
 

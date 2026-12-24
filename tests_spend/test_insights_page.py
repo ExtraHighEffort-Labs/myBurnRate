@@ -82,10 +82,10 @@ const press = todo => [...sheet.querySelectorAll('[data-do]')].find(b => b.datas
 const type = (id, value) => { const el = document.getElementById(id); el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })); };
 const scenes = {
   line: () => document.getElementById('paneSpend') || document.querySelector('[data-pane="spend"]'),
-  included: async () => { document.getElementById('includedBtn').click(); await until(() => sheet.textContent.includes('is out of date')); return sheet; },
+  included: async () => { document.getElementById('includedBtn').click(); await until(() => sheet.textContent.includes('has not been read lately')); return sheet; },
   changes: async () => { document.getElementById('changesBtn').click(); await until(() => sheet.querySelector('.change-row')); return sheet; },
-  target: async () => { openEntityCard('project::' + PROJECT); await until(() => sheet.querySelector('.target .bar')); return sheet; },
-  form: async () => { openEntityCard('project::' + PROJECT); await until(() => sheet.querySelector('.target .bar')); press('target-edit:' + PROJECT); type('targetUsd', '-1');
+  target: async () => { openEntityCard('project::' + PROJECT); await until(() => sheet.querySelector('.target .meter')); return sheet; },
+  form: async () => { openEntityCard('project::' + PROJECT); await until(() => sheet.querySelector('.target .meter')); press('target-edit:' + PROJECT); type('targetUsd', '-1');
     sheet.querySelector('#targetForm').requestSubmit(); await until(() => document.getElementById('targetUsdError').textContent); return sheet; },
   price: async () => { switchReportView('plans'); await until(() => document.querySelector('#plansList [data-do="plan:codex"]')); openPlanCard('codex');
     press('other-price:codex'); type('otherPrice', '100'); return sheet; },
@@ -146,10 +146,32 @@ KEYS = """
 const out = {};
 const button = document.getElementById('includedBtn');
 button.focus(); button.click();
-await until(() => sheet.textContent.includes('is out of date'));
+await until(() => sheet.textContent.includes('has not been read lately'));
 out.included = [document.querySelector('.verdict').textContent, ...[...sheet.querySelectorAll('.check.is-gap b')].map(b => b.textContent)];
 out.reads = calls('get_diagnostics_data').length;
-closeCard(); await wait(30);
+// A redraw keeps the open list, the focus in it and the message for a screen reader.
+const fold = () => sheet.querySelector('[data-fold]');
+const spoken = () => sheet.querySelector('[role=status]').textContent;
+await until(spoken);
+out.spoken = spoken();
+state.report.tools[0].models = ['a', 'b', 'c'].map(name => ({ name, unpricedEvents: 1, pendingRateEvents: 1 }));
+refreshCard();
+fold().open = true; fold().querySelector('summary').focus();
+const old = fold();
+state.report.total.pendingRateEvents = 4;
+refreshCard();
+out.fold = [fold() !== old, fold().open, document.activeElement === fold().querySelector('summary')];
+showToast('Saved'); await until(() => spoken() === 'Saved');
+out.toast = [spoken(), sheet.querySelectorAll('[role=status]').length];
+// A price refresh that fails gives the button its focus back.
+const refresh = () => [...sheet.querySelectorAll('[data-do]')].find(b => b.dataset.do === 'included:prices');
+window.pywebview.api.refresh_pricing = async () => { await wait(60); return { ok: false, error: 'No connection' }; };
+refresh().focus(); refresh().click();
+await until(() => spoken() === 'No connection'); await wait(30);
+out.retry = document.activeElement === refresh();
+// A message is still heard when the card closes right after it.
+announce('Done'); closeCard(); await wait(60);
+out.late = document.getElementById('liveRegion').textContent;
 out.back = document.activeElement.id;
 
 document.getElementById('changesBtn').click();
@@ -192,15 +214,18 @@ report(out);
 def test_the_new_cards_keep_focus_typing_and_settings(tmp_path):
     result = probe(page(tmp_path, KEYS), 440, tmp_path, height=760)
     assert result["included"] == [
-        "5 things may be missing", "3 events without a price", "2 events with incomplete token counts",
-        "Northwind workshop laptop is offline", "Grok Build is out of date", "12 events wait to sync"]
+        "5 things to check", "3 events without a price", "2 events with incomplete token counts",
+        "Northwind workshop laptop is offline", "Grok Build has not been read lately", "12 events are waiting to sync"]
     assert (result["reads"], result["back"]) == (1, "includedBtn")
+    assert result["spoken"] == "5 things to check"
+    assert result["retry"] is True and result["late"] == "Done"
+    assert result["fold"] == [True, True, True] and result["toast"] == ["Saved", 1]
     assert result["by"] == ["changes-by:models", "true"]
     assert result["wrong"] == ["targetUsd", "true", 0]
     assert result["kept"] == ["750", "70"]
     assert result["saved"][2:] == [750, [70, 100]]
     assert result["after"] == result["saved"][1]
-    assert result["price"][0] == "100" and "Breaks even at" in result["price"][1]
+    assert result["price"][0] == "100" and "a fee up to" in result["price"][1]
     assert result["writes"] == []
     assert result["found"] == ["zai", "zcode"]
     assert result["typing"] == ["dirQuery_settings", "glm", 3]

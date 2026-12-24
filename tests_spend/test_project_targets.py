@@ -516,11 +516,12 @@ def block(tmp_path, target, **report):
 
 def test_the_card_gives_assurance_only_without_gaps(tmp_path):
     full = block(tmp_path, TARGET)
-    assert "Used this month$12.00 of $100.0012% used" in full and "stays within the target" in full
+    assert "This month so far$12.00 of $100.0012% of target" in full and "about $40.00 by month end, within the target." in full
     # Even an answer that claims "within" is not believed next to a gap, or without its list of gaps.
     for gaps in (["sync"], ["something new"], None):
         text = block(tmp_path, {**TARGET, "gaps": gaps})
-        assert "At least $12.00 recorded." in text and "within the target" not in text, gaps
+        assert "at least $40.00 by month end." in text and "within the target" not in text, gaps
+        assert "At least $12.00 recorded." in block(tmp_path, {**TARGET, "gaps": gaps, "projectedUsd": None})
     assert "Some usage may be missing." in block(tmp_path, {**TARGET, "gaps": ["something new"]})
 
 
@@ -528,11 +529,12 @@ def test_the_card_tells_unknown_zero_and_passed_apart(tmp_path):
     unknown = block(tmp_path, {**TARGET, "usedUsd": None, "pct": None, "projectedUsd": None, "state": "unknown", "gaps": ["unpriced"]})
     assert "Unpriced" in unknown and "$0.00" not in unknown and "month end" not in unknown
     assert "$0.00" in block(tmp_path, {**TARGET, "usedUsd": 0, "pct": 0, "projectedUsd": 0})
-    assert "This project passed its target." in block(tmp_path, {**TARGET, "usedUsd": 120, "pct": 120, "state": "passed", "crossed": 100})
+    passed = {**TARGET, "usedUsd": 120, "pct": 120, "projectedUsd": 300, "state": "passed", "crossed": 100}
+    assert "This project passed its target. At this pace, about $300.00 by month end." in block(tmp_path, passed)
     over = block(tmp_path, {**TARGET, "usedUsd": 85, "pct": 85, "projectedUsd": 300, "state": "heading_over", "crossed": 80})
-    assert "the month ends over the target." in over and "85% used" in over
+    assert "about $200.00 over the target by month end." in over and "85% of target" in over and "Early warning at 80%, reached." in over
     early = block(tmp_path, {**TARGET, "projectedUsd": None, "state": "unknown", "gaps": ["early"]})
-    assert "too early in the month" in early and "Estimated month end" not in early
+    assert "too early in the month" in early and "Expected by month end" not in early
     assert "$12.00 recorded so far." in early and "At least" not in early
 
 
@@ -546,9 +548,9 @@ def test_the_form_says_whether_it_can_notify_and_what_a_target_is(tmp_path):
 
     assert "Set a monthly target" in block(tmp_path, None)
     assert "one notification at the early warning and one at 100%" in form()
-    assert "Saved on this computer. Counts usage from every connected computer. Not a spending limit." in form()
+    assert "This does not stop or limit usage. It counts every connected computer and is saved on this one." in form()
     assert "Remove" not in form() and "Remove" in form(TARGET)
-    assert "not available here" in form(available=False) and "off in Settings" in form(on=False)
+    assert "cannot show notifications" in form(available=False) and "off in Settings" in form(on=False)
 
 
 def test_a_saved_warning_level_stays_a_choice(tmp_path):
@@ -562,11 +564,13 @@ def test_a_saved_warning_level_stays_a_choice(tmp_path):
 
 
 def test_the_meter_keeps_the_target_in_view_when_the_month_goes_past_it(tmp_path):
-    out = run_page(tmp_path, """return [targetMeter({ usd: 100, used: 50, projected: 200, levels: [80, 100] }),
-      targetMeter({ usd: 100, used: null, projected: null, levels: [100] })];""")
-    assert '<s style="width:100.0%">' in out[0] and '<i style="width:25.0%">' in out[0]
-    assert '<em style="left:40.0%">' in out[0] and '<u style="left:50.0%">' in out[0]
-    assert "<s" not in out[1].replace("<span", "") and "<em" not in out[1] and '<i style="width:0.0%">' in out[1]
+    out = run_page(tmp_path, """return [targetMeter({ usd: 100, used: 50, projected: 200 }),
+      targetMeter({ usd: 100, used: null, projected: null }), targetMeter({ usd: 100, used: 20, projected: 60 })];""")
+    parts = [re.findall(r'<(\w)( class="is-over")? style="(?:left:([\d.]+)%;?)?(?:width:([\d.]+)%)?"', markup) for markup in out]
+    # Pale up to the target, marked past it, and the parts meet.
+    assert parts[0] == [("s", "", "23.6", "23.6"), ("s", ' class="is-over"', "47.2", "47.2"), ("i", "", "", "23.6"), ("u", "", "47.2", "")]
+    assert parts[1] == [("i", "", "", "0.0"), ("u", "", "94.3", "")]
+    assert [part[:2] for part in parts[2]] == [("s", ""), ("i", ""), ("u", "")]
 
 
 def test_a_project_name_is_escaped_and_an_old_app_shows_no_target(tmp_path):

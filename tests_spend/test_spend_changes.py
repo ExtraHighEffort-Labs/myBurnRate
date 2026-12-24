@@ -612,7 +612,7 @@ def test_the_card_does_not_count_an_unknown_side_as_zero(tmp_path):
     })();
     """, fixture={"answers": [_answer(report), _answer({**small, "scope": "local-fallback"})]}, api=("fetch_changes",))
     text = plain(out[0][1])
-    assert re.search(r"Not known\s*\$8.00 to Unpriced", text) and "Only usage with a known price is split." in text
+    assert re.search(r"Not known\s*Was \$8.00, now Unpriced", text) and "Only usage with a known price is split." in text
     assert out[1][0] == "Compared on this computer only"
     assert "Only this computer’s usage." in out[1][1] and "under 1%" in plain(out[1][1])
 
@@ -634,14 +634,34 @@ def test_the_card_ranks_splits_and_explains(tmp_path):
     assert "<b>north" not in out["card"]
     text = plain(out["card"])
     assert "+$42.00+525%" in text and "More API value than the 7 days before" in text
-    assert "&lt;b&gt;north" in out["card"] and re.search(r"No project−\$3.00\s*\$8.00 to \$50.00", text)
+    assert "&lt;b&gt;north" in out["card"] and re.search(r"No project−\$3.00\s*Was \$8.00, now \$50.00", text)
     assert "2 more" in text and "+$3.00" in text
     assert "Price changes" in text and "Cannot be split" not in text
     assert "First recorded in this period: Qoder." in text and "Added in this period: Desk." in text
-    assert "A removed computer sent 12 requests from Dec 2 to Dec 3 more than a day late." in text
+    assert "12 requests from Dec 2 to Dec 3 arrived from a removed computer more than a day late." in text
     assert 'data-do="changes-by:projects" aria-pressed="true"' in out["card"]
     assert "Codex" in out["tools"] and 'data-do="changes-by:tools" aria-pressed="true"' in out["tools"]
     assert "No difference" in out["nothing"]
+    # The reason comes before the list, and the bars need a middle only when some went up and some down.
+    assert text.index("Why it changed") < text.index("Projects")
+    assert "is-one-way" not in out["card"] and "is-one-way" in out["tools"]
+
+
+def test_part_of_a_day_or_month_is_not_named_as_the_whole(tmp_path):
+    cases = [("today", False), ("month", False), ("month", True)]
+    reports = [{**_page_report(), "period": period} for period, _capped in cases]
+    for report, (_period, capped) in zip(reports, cases, strict=True):
+        report["baseline"] = {**report["baseline"], "capped": capped}
+    out = run_page(tmp_path, PAGE + """
+    return fixture.reports.map(report => {
+      state.period = state.report.period = report.period;
+      Object.assign(changesBook, { key: runsKey(), report });
+      return changesView().body;
+    });
+    """, fixture={"answers": [], "reports": reports}, api=("fetch_changes",))
+    today, month, whole = map(plain, out)
+    assert "Yesterday by now$8.00" in today and "Last month by now$8.00" in month
+    assert "Last month$8.00" in whole
 
 
 def test_one_accounts_changes_never_reach_the_next(tmp_path):

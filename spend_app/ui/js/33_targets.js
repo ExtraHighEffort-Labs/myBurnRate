@@ -4,7 +4,7 @@ const TARGETS_FRESH_MS = 60000;
 const TARGET_MOST = 1000000;
 const TARGETS_MOST = 40;
 const targetBook = { request: 0, at: 0, report: null, loading: false, failed: false };
-const TARGET_NOTE = "Saved on this computer. Counts usage from every connected computer. Not a spending limit.";
+const TARGET_NOTE = "This does not stop or limit usage. It counts every connected computer and is saved on this one.";
 const TARGET_GAPS = {
   unpriced: "Some of this project’s usage has no known price.",
   hub: "Only this computer’s usage was read. The sync server did not answer.",
@@ -68,24 +68,27 @@ function retryTargets() {
 /* ---- in the project's card ---- */
 function targetAlertText() {
   const alerts = targetBook.report?.notifications;
-  if (!alerts?.available) return "Notifications are not available here, so check the project’s card.";
+  if (!alerts?.available) return "This computer cannot show notifications. Open the project to see how close it is.";
   return alerts.on ? "You get one notification at the early warning and one at 100%." : "Its notification is off in Settings → General.";
 }
 
 function targetState(t, amount, low) {
-  if (t.state === "passed") return "This project passed its target.";
-  if (t.state === "heading_over") return "At this pace, the month ends over the target.";
-  if (t.state === "within") return "At this pace, the month stays within the target.";
+  const end = h9Finite(t.projectedUsd);
+  const pace = usd => `At this pace, ${low ? "at least" : "about"} ${fmtMoney(usd)}`;
+  if (t.state === "passed") return "This project passed its target." + (end === null ? "" : ` ${pace(end)} by month end.`);
+  if (t.state === "heading_over") return `${pace(end - t.usd)} over the target by month end.`;
+  if (t.state === "within") return end === null ? "At this pace, the month stays within the target." : `${pace(end)} by month end, within the target.`;
+  if (amount !== null && end !== null) return `${pace(end)} by month end.`;
   return amount === null ? "None of the usage recorded this month has a known price." : `${low ? "At least " : ""}${fmtMoney(amount)} recorded${low ? "" : " so far"}.`;
 }
 
-/* Used, where the month is heading, and the target, on one scale. The scale grows when either passes the target. */
-function targetMeter({ usd, used, projected, levels = [] }) {
-  const end = Math.max(usd, used || 0, projected || 0);
-  const at = n => (Math.max(0, Math.min(1, n / end)) * 100).toFixed(1);
-  const early = levels.find(level => level < 100);
-  return `<span class="meter" aria-hidden="true">${projected > (used || 0) ? `<s style="width:${at(projected)}%"></s>` : ""}<i style="width:${at(used || 0)}%"></i>${
-    early ? `<em style="left:${at(usd * early / 100)}%"></em>` : ""}<u style="left:${at(usd)}%"></u></span>`;
+/* Used, where the month is heading, and the target, on one scale. A little track stays free after the longest part. */
+function targetMeter({ usd, used, projected }) {
+  const spent = used || 0, ahead = Math.max(spent, projected || 0);
+  const end = Math.max(usd, ahead) * 1.06;
+  const at = n => (n / end * 100).toFixed(1);
+  const part = (from, to, kind) => to > from ? `<s${kind} style="left:${at(from)}%;width:${at(to - from)}%"></s>` : "";
+  return `<span class="meter" aria-hidden="true">${part(spent, Math.min(ahead, usd), "")}${part(Math.max(spent, usd), ahead, ' class="is-over"')}<i style="width:${at(spent)}%"></i><u style="left:${at(usd)}%"></u></span>`;
 }
 
 function targetHtml(t) {
@@ -95,13 +98,15 @@ function targetHtml(t) {
   const low = gaps.some(gap => gap !== "early");
   const state = t.state === "within" && gaps.length ? "unknown" : t.state;
   const hot = state === "passed" || state === "heading_over";
+  const early = (t.levels || []).find(level => level < 100);
   const why = gaps.map(gap => TARGET_GAPS[gap] || "Some usage may be missing.");
-  return `<div class="answer"><div><small>${low && used !== null ? "At least" : "Used this month"}</small><strong>${used === null ? "Unpriced" : fmtMoney(used)}</strong> <span>of ${fmtMoney(t.usd)}</span></div>${
-    pct === null ? "" : `<span class="chip${hot ? " is-warn" : ""}">${Math.floor(pct)}% used</span>`}</div>
+  return `<div class="answer"><div><small>${low && used !== null ? "This month, at least" : "This month so far"}</small><strong>${used === null ? "Unpriced" : fmtMoney(used)}</strong> <span>of ${fmtMoney(t.usd)}</span></div>${
+    pct === null ? "" : `<span class="chip${hot ? " is-warn" : ""}">${Math.floor(pct)}%${low ? "+" : ""} of target</span>`}</div>
     ${targetMeter({ ...t, used, projected })}
-    ${projected === null ? "" : `<p class="meter-end"><span>Estimated month end</span><b>${low ? "at least " : "about "}${fmtMoney(projected)}</b></p>`}
+    <p class="meter-key" aria-hidden="true"><span>Used</span>${projected === null ? "" : "<span>Expected by month end</span>"}<span>Target</span></p>
     <p class="${hot ? "t-warn" : ""}">${esc(targetState({ ...t, state }, used, low))}</p>
-    ${low ? `<details class="later"><summary>What may be missing</summary><ul class="target-gaps">${why.map(text => `<li>${esc(text)}</li>`).join("")}</ul></details>`
+    ${early ? `<p class="help">Early warning at ${early}%${h9Finite(t.crossed) >= early ? ", reached" : ""}.</p>` : ""}
+    ${low ? `<details class="later" data-fold="missing"><summary>What may be missing</summary><ul class="target-gaps">${why.map(text => `<li>${esc(text)}</li>`).join("")}</ul></details>`
       : why.length ? `<p class="help">${esc(why.join(" "))}</p>` : ""}`;
 }
 
@@ -128,13 +133,13 @@ function openTargetForm(project) {
   // A level saved by another version stays available.
   const levels = [0, ...new Set([...TARGET_LEVELS, ...(early ? [early] : [])])].sort((a, b) => a - b);
   showCard({ title: target ? "Edit monthly target" : "Set a monthly target", sub: project, body: `<form id="targetForm" data-project="${esc(project)}" novalidate>
-    <label for="targetUsd">API value for one month</label>
-    <span class="money-field"><span aria-hidden="true">$</span><input id="targetUsd" name="targetUsd" type="number" autocomplete="off" value="${esc(target?.usd ?? "")}" inputmode="decimal" min="0.01" max="${TARGET_MOST}" step="0.01" required aria-describedby="targetUsdError targetHelp" autofocus><span aria-hidden="true">/month</span></span>
+    <label for="targetUsd">Target for this project, at API prices</label>
+    <span class="money-field"><span aria-hidden="true">$</span><input id="targetUsd" name="targetUsd" type="number" autocomplete="off" value="${esc(target?.usd ?? "")}" inputmode="decimal" min="0.01" max="${TARGET_MOST}" step="0.01" required aria-describedby="targetUsdError targetHelp" autofocus><span aria-hidden="true">a month</span></span>
     <p class="t-warn" id="targetUsdError" role="alert"></p>
-    <fieldset class="levels"><legend>Early warning</legend><div class="picks">${levels.map(level =>
+    <p class="help">${esc(TARGET_NOTE)}</p>
+    <fieldset class="levels"><legend>Warn me at</legend><div class="picks">${levels.map(level =>
       `<label><input type="radio" name="targetWarn" value="${level}"${level === early ? " checked" : ""}><span>${level ? level + "%" : "Off"}</span></label>`).join("")}</div></fieldset>
     <p class="help" id="targetHelp">${esc(targetAlertText())}</p>
-    <p class="help">${esc(TARGET_NOTE)}</p>
     ${cardActions((target ? cardAction("target-remove:" + project, "Remove", "quiet is-left") : "") + cardAction("entity:project::" + project, "Cancel", "quiet") + '<button type="submit" class="action primary">Save target</button>')}</form>` });
 }
 
@@ -172,7 +177,7 @@ async function saveTarget(form) {
   button.disabled = true;
   const saved = await changeTarget(project, draft.usd, draft.levels);
   button.disabled = false;
-  if (!saved) return;
+  if (!saved) return void (button.isConnected && button.focus());
   announce("Target saved");
   // A project outside the list has no card until its target is read again.
   if (!runsReport()?.projects.some(p => p.project === project)) await loadTargets();
@@ -183,8 +188,10 @@ async function removeTarget(project, button) {
   button.disabled = true;
   const removed = await changeTarget(project, null);
   button.disabled = false;
-  if (!removed) return;
+  if (!removed) return void (button.isConnected && button.focus());
   announce("Target removed");
+  // The person may have moved on while it was removed.
+  if (!button.isConnected) return;
   // A project outside the list has no card without its target.
   if (runsReport()?.projects.some(p => p.project === project)) openEntityCard("project::" + project);
   else closeCard();

@@ -1263,16 +1263,16 @@ def test_browser_recovery_hotkey_health_repair_and_export_controls(
     out.syncRetried = window.__rec.syncRetried;
 
     // 2. Inspection is read-only. Refreshing prices needs a separate explicit click.
-    const subtotal = document.getElementById('subtotalPill');
-    subtotal.click();
+    const card = document.getElementById('sheet');
+    document.getElementById('includedBtn').click();
     await wait(40);
-    const pricingPanel = document.getElementById('pricingExplanation');
-    out.inspected = !pricingPanel.hidden && subtotal.getAttribute('aria-expanded') === 'true';
+    out.inspected = card.open;
     out.callsOnInspection = window.__rec.pricing;
-    document.getElementById('heroRefreshPricing').click();
+    card.querySelector('[data-do="included:prices"]').click();
     await wait(40);
-    if (!pricingPanel.hidden) subtotal.click();
-    out.collapsed = pricingPanel.hidden && subtotal.getAttribute('aria-expanded') === 'false';
+    card.querySelector('[data-close-dialog]').click();
+    await wait(40);
+    out.collapsed = !card.open;
     out.pricingCalls = window.__rec.pricing;
     out.pricingToast = document.getElementById('toast').textContent;
 

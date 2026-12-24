@@ -273,6 +273,7 @@ function syncUiBusy() {
 function showToast(msg) {
   const el = document.getElementById("toast");
   el.textContent = msg;
+  if (cardOpen()) announce(msg);
   // A popover joins the top layer last, so a message is never hidden behind an open card.
   if (el.showPopover) {
     if (el.matches(":popover-open")) el.hidePopover();
@@ -287,10 +288,10 @@ function showToast(msg) {
 }
 
 function announce(msg) {
-  const el = document.getElementById("liveRegion");
-  if (!el) return;
-  el.textContent = "";
-  setTimeout(() => { el.textContent = msg; }, 30);
+  // Chosen when it speaks: a card may open or close right after the message.
+  const region = () => cardOpen() ? cardLive : document.getElementById("liveRegion");
+  if (region()) region().textContent = "";
+  setTimeout(() => { if (region()) region().textContent = msg; }, 30);
 }
 
 function apiAvailable() {

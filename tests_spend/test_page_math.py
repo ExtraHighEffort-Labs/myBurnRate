@@ -261,7 +261,7 @@ out.framesQueued = pendingFrames();
 runFrames(10000);                          // let any count animation finish
 out.afterAnimation = shown();
 out.countsFrom = state.displayedUsd;
-out.subtotalPillShown = document.getElementById("subtotalPill").style.display === "";
+out.gapButton = document.getElementById("includedBtn").textContent;
 paintHeroText(fixture.report, false);      // the non-animated path
 out.plainPath = shown();
 return out;
@@ -277,7 +277,7 @@ def test_unpriced_only_usage_never_shows_a_zero_dollar_headline(tmp_path):
         "framesQueued": 0,
         "afterAnimation": "Unpriced",
         "countsFrom": 0,
-        "subtotalPillShown": True,
+        "gapButton": "Why unpriced?",
         "plainPath": "Unpriced",
     }
 

@@ -71,8 +71,8 @@ function paintChangesLine() {
   if (!text) return;
   // The amount leads; the period it is measured against stays quiet.
   putHtml(document.getElementById("changesText"), esc(text).replace(/^\S+ (?:more tokens|fewer tokens|more|less)(?= than )/, "<strong>$&</strong>"));
-  const moved = h9Finite(spendUnit() === "tokens" ? report.change.tokens : report.change.valueUsd ?? report.change.tokens);
-  putHtml(document.getElementById("changesIcon"), icon(moved < 0 ? "fall" : "rise", 16));
+  // An arrow only where the words name a direction.
+  putHtml(document.getElementById("changesIcon"), icon(/ (?:more|more tokens) than /.test(text) ? "rise" : / (?:less|fewer tokens) than /.test(text) ? "fall" : "info", 16));
 }
 
 /* ---- the card ---- */
@@ -80,12 +80,12 @@ const sideText = side => side.valueUsd === null ? "Unpriced" : fmtMoney(side.val
 /* A side without any price is not a zero, so the difference to it says nothing. */
 const changeOf = row => row.changeUsd === null || [row.current, row.baseline].some(side => side?.valueUsd === null) ? null : row.changeUsd;
 
-/* More grows to the right of the middle, less to the left. */
-function changeRow(name, row, high) {
+/* With both directions in a list, more grows to the right of the middle and less to the left. */
+function changeRow(name, row, high, full) {
   const change = changeOf(row);
-  const size = change === null || !(high > 0) ? 0 : Math.max(1, Math.min(50, Math.abs(change) / high * 50));
+  const size = !change || !(high > 0) ? 0 : Math.max(1, Math.min(1, Math.abs(change) / high) * full);
   return `<li class="change-row${change < 0 ? " is-less" : ""}"><span class="change-name">${esc(name)}</span><strong>${change === null ? "Not known" : esc(signedUsd(change))}</strong>
-    <span class="change-bar" aria-hidden="true">${size ? `<i style="width:${size.toFixed(1)}%"></i>` : ""}</span>${row.current ? `<small>${esc(sideText(row.baseline))} to ${esc(sideText(row.current))}</small>` : ""}</li>`;
+    <span class="change-bar" aria-hidden="true">${size ? `<i style="width:${size.toFixed(1)}%"></i>` : ""}</span>${row.current ? `<small>Was ${esc(sideText(row.baseline))}, now ${esc(sideText(row.current))}</small>` : ""}</li>`;
 }
 
 function changeRanking(report, by) {
@@ -97,8 +97,11 @@ function changeRanking(report, by) {
   const more = hidden.length + (rest?.count || 0);
   const known = [...hidden, ...(rest ? [rest] : [])].map(row => row.changeUsd).filter(n => n !== null);
   const last = more ? { changeUsd: known.length ? known.reduce((a, b) => a + b, 0) : null } : null;
-  const high = Math.max(0, ...[...shown, ...(last ? [last] : [])].map(row => Math.abs(changeOf(row) || 0)));
-  return shown.length || more ? `<ul class="change-rows">${shown.map(row => changeRow(names[by](row), row, high)).join("")}${more ? changeRow(`${more} more`, last, high) : ""}</ul>` : "<p>No difference to show.</p>";
+  const moves = [...shown, ...(last ? [last] : [])].map(row => changeOf(row) || 0);
+  const high = Math.max(0, ...moves.map(Math.abs));
+  const oneWay = !(moves.some(n => n > 0) && moves.some(n => n < 0));
+  const full = oneWay ? 100 : 50;
+  return shown.length || more ? `<ul class="change-rows${oneWay ? " is-one-way" : ""}">${shown.map(row => changeRow(names[by](row), row, high, full)).join("")}${more ? changeRow(`${more} more`, last, high, full) : ""}</ul>` : "<p>No difference to show.</p>";
 }
 
 /* Two or three amounts on one scale. */
@@ -138,7 +141,7 @@ function changeNotes(report, day) {
   if (report.newComputers?.length) notes.push(["devices", `Added in this period: ${names(report.newComputers)}. Their older usage counts too.`]);
   for (const row of report.delayed || []) {
     for (const [side, late] of [[row.current, ""], [row.baseline, " That is in the earlier period."]]) {
-      if (side) notes.push(["clock", `${row.name || "A removed computer"} sent ${side.partial ? "up to " : ""}${h9Num(side.events)} ${side.events === 1 ? "request" : "requests"} ${span(side)} more than a day late.${late}`]);
+      if (side) notes.push(["clock", `${side.partial ? "Up to " : ""}${h9Num(side.events)} ${side.events === 1 ? "request" : "requests"} ${span(side)} arrived from ${row.name || "a removed computer"} more than a day late.${late}`]);
     }
   }
   return notes;
@@ -163,13 +166,13 @@ function changesView() {
   return { title: "What changed", sub: [document.getElementById("heroTitle").textContent, report.tool ? toolLabel(report.tool) : ""].filter(Boolean).join(" · "), body: `
     <div class="answer"><div class="headline">${esc(value === null ? "—" : signedUsd(value))}</div>${chip}</div><p>${esc(say)}</p>
     ${help.map(text => `<p class="notice-line">${icon("info", 14)}<span>${esc(text)}</span></p>`).join("")}
-    ${versusHtml([{ name: "This period", value: current.valueUsd, text: sideText(current) }, { name: "Before", value: baseline.valueUsd, text: sideText(baseline), kind: "is-before" }])}
+    ${versusHtml([{ name: document.getElementById("heroTitle").textContent || "This period", value: current.valueUsd, text: sideText(current) }, { name: baseline.capped ? { today: "Yesterday", month: "Last month" }[report.period] : { today: "Yesterday by now", week: "7 days before", month: "Last month by now" }[report.period], value: baseline.valueUsd, text: sideText(baseline), kind: "is-before" }])}
+    ${changeSplitHtml(change)}
     <div class="between change-head"><h3 id="changesWhere">Where it changed</h3>
     <div class="picks changes-by" role="group" aria-labelledby="changesWhere">${CHANGE_GROUPS.map(([by, name]) =>
       `<button type="button" data-do="changes-by:${by}" aria-pressed="${by === changesBook.by}">${name}</button>`).join("")}</div></div>
     ${changeRanking(report, changesBook.by)}
-    ${changeSplitHtml(change)}
-    ${notes.length ? `<h3>Good to know</h3>${notes.map(([mark, note]) => `<p class="notice-line">${icon(mark, 14)}<span>${esc(note)}</span></p>`).join("")}<p class="help">Already part of the numbers above. Usage counts on the day it was used.</p>` : ""}` };
+    ${notes.length ? `<h3>Good to know</h3>${notes.map(([mark, note]) => `<p class="notice-line">${icon(mark, 14)}<span>${esc(note)}</span></p>`).join("")}<p class="help">These are already in the numbers above, on the day they were used.</p>` : ""}` };
 }
 
 const openChanges = () => showCard(changesView(), changesView);

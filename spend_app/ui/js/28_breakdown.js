@@ -360,8 +360,8 @@ function entityView(arg) {
     ${row.was !== undefined ? datum("Replayed on " + view.rate.name, fmtMoney(row.value), "t-accent") : ""}
     ${kind === "project" && key ? targetBlock(key) : ""}
     ${parts.length ? `<h3>${partsTitle}</h3><ul class="parts">${parts.slice(0, ENTITY_PARTS).map(part).join("")}</ul>${
-      rest.length ? `<details class="later"><summary>${rest.length} more</summary><ul class="parts">${rest.map(part).join("")}</ul></details>` : ""}` : ""}
-    <details class="later"><summary>Token counts</summary>${countRows}
+      rest.length ? `<details class="later" data-fold="parts"><summary>${rest.length} more</summary><ul class="parts">${rest.map(part).join("")}</ul></details>` : ""}` : ""}
+    <details class="later" data-fold="tokens"><summary>Token counts</summary>${countRows}
     ${used > 0 && row.tokens > 0 && !row.mark ? datum("Average per million tokens", fmtMoney(used / row.tokens * 1e6)) : ""}</details>
     ${detail}${cardActions(actions || cardAction("close", "Done"))}` };
 }

@@ -3364,8 +3364,6 @@ html.is-diagnostics #scrollBody { display: none !important; }
 
 /* Compact window. Stretch the report area when the user widens the app. */
 
-.pricing-explanation[hidden],
-.price-actions button[hidden],
 .analysis-notice[hidden],
 .model-controls[hidden],
 .model-results[hidden],
@@ -3376,7 +3374,6 @@ html.is-diagnostics #scrollBody { display: none !important; }
 .coverage-filters[hidden],
 #diagCoverageList [hidden] { display: none; }
 
-.price-actions,
 .model-controls,
 .model-results,
 .model-sort,
@@ -3391,7 +3388,6 @@ html.is-diagnostics #scrollBody { display: none !important; }
   gap: 6px;
   flex-wrap: wrap;
 }
-.price-actions button,
 .analysis-notice button,
 #unpricedOnly,
 #modelDirection,
@@ -3410,44 +3406,6 @@ html.is-diagnostics #scrollBody { display: none !important; }
   border: 1px solid transparent;
   background-color: transparent;
 }
-.price-actions button:hover {
-  background: var(--surface-raised);
-  color: var(--ink);
-}
-.price-actions button {
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-}
-.pricing-explanation {
-  display: grid;
-  gap: 6px;
-  padding: 10px;
-  border: 1px solid var(--divider);
-  background: var(--surface-subtle);
-  border-radius: 8px;
-  color: var(--ink-secondary);
-  font-size: 12px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-.pricing-explanation > * { margin: 0; min-width: 0; }
-.pricing-explanation h3 { font-size: 13px; color: var(--ink); }
-.pricing-explanation ul { list-style: none; padding: 0; }
-.pricing-explanation li {
-  border-top: 1px solid var(--divider);
-  padding-block: 4px;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 8px;
-  flex-wrap: wrap;
-  color: var(--ink);
-}
-.pricing-explanation li b { font-variant-numeric: tabular-nums; font-weight: 600; }
-.price-actions { gap: 5px; flex-wrap: wrap; }
-.price-actions:not(:has(button:not([hidden]))) { display: none; }
-
 #unpricedOnly[aria-pressed="true"],
 .coverage-filters button[aria-pressed="true"] {
   background: var(--soft-focus);
@@ -3636,7 +3594,6 @@ html.is-diagnostics #scrollBody { display: none !important; }
   #diagCoverageList .diag-item { min-width: 0; }
 }
 @media (pointer: coarse) {
-  .price-actions button,
 :is(.model-search, .source-search) input,
 #modelSort,
 #modelDirection,
@@ -3675,7 +3632,7 @@ html.is-diagnostics #scrollBody { display: none !important; }
 :where(.topbar, .panel, .dock-wrap, .sheet) button:hover:not(:disabled) { background-color: var(--hover); }
 :where(.topbar, .panel, .dock-wrap, .sheet) button:disabled { cursor: default; opacity: 0.45; }
 :where(.panel, .sheet) :is(p, h1, h2, h3) { margin: 0; }
-:where(.panel, .sheet) :is(h1, h2, h3) { font-family: var(--display); font-weight: 780; line-height: 1.25; letter-spacing: -0.03em; }
+:where(.panel, .sheet) :is(h1, h2, h3) { font-family: var(--display); font-weight: 780; line-height: 1.25; letter-spacing: -0.03em; word-spacing: 0.08em; }
 :where(.panel, .sheet) h3 { font-size: 1.07rem; }
 :where(.panel, .sheet) :is(b, strong) { font-weight: 625; }
 .i { display: block; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -4003,8 +3960,6 @@ body:not(.dragging-active) .tool:hover b { text-decoration: underline; text-deco
 .hero-credits { overflow-wrap: anywhere; }
 /* Where the figures come from sits behind the info button once they are here. */
 .hero:not(.is-loading, .is-failed) .hero-note { display: none; }
-.subtotal-pill { gap: 3px; min-height: 22px; padding: 2px 7px; border-radius: 6px; background: var(--warn-bg); color: var(--warn); font-size: 0.87rem; font-weight: 600; }
-.subtotal-pill[aria-expanded="true"] .i { transform: rotate(180deg); }
 .activity { margin-top: 6px; }
 .chart-wrap { position: relative; height: clamp(84px, 23cqi, 110px); cursor: crosshair; border-radius: 4px; }
 .chart-wrap::before { content: ""; position: absolute; inset: 0 0 50%; border-block: 1px dashed var(--line); }
@@ -4046,7 +4001,7 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 .repo { display: inline-grid; place-items: center; flex-shrink: 0; width: 19px; color: var(--ink-secondary); }
 .entries-empty { padding: 16px 2px; color: var(--ink-secondary); font-size: 0.93rem; }
 .models .model-controls { margin-top: 4px; }
-#showMoreModels { align-self: flex-start; margin-top: 2px; padding: 2px; color: var(--accent); font-weight: 590; }
+#showMoreModels { align-self: flex-start; margin-top: 8px; padding: 2px 10px; color: var(--accent); font-weight: 590; }
 
 /* Tool filter */
 .pop-menu {
@@ -4149,7 +4104,7 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
   .sp-head { margin-top: 2px; }
   #paneSpend .headline:not([data-long="true"]), .plan-head .headline:not(.is-words) { font-size: 2.6rem; }
   .sp-head .diff { position: absolute; top: 78px; right: var(--pad); }
-  .activity { margin-top: 3px; }
+  .activity { margin-top: 7px; }
   .chart-wrap { height: 70px; }
   .whatif { margin-block: 4px 2px; padding-block: 4px; }
   .choices { margin-block: 3px; }
@@ -4248,7 +4203,7 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 }
 
 @media (pointer: coarse) {
-  .picks button, .text-btn, .quiet-btn, .link-btn, .choice, .subtotal-pill, .h9-tool-pill, .decision { min-height: 40px; }
+  .picks button, .text-btn, .quiet-btn, .link-btn, .choice, .h9-tool-pill, .decision { min-height: 40px; }
   .tool, .provider-lane, .entry { min-height: 44px; }
   .icon-btn, .scope-trigger { min-width: 36px; height: 40px; }
 }
@@ -4293,13 +4248,13 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 }
 .dialog-head h1 { font-size: 1.2rem; line-height: 1.2; overflow-wrap: anywhere; }
 .dialog-head h1:focus-visible { outline: none; }
-.dialog-head small { display: block; color: var(--ink-secondary); font-size: 0.9rem; }
+.dialog-head small { display: block; color: var(--ink-secondary); font-size: 0.9rem; overflow-wrap: anywhere; }
 .dialog-head > div { min-width: 0; }
 .dialog-head .icon-btn { width: 30px; min-height: 30px; margin-left: auto; }
 .dialog-body { padding: 10px 16px 15px; }
 .dialog-body p { margin: 2px 0 6px; color: var(--ink-secondary); line-height: 1.42; text-wrap: pretty; }
 .dialog-body h2 { font-size: 1.55rem; }
-.dialog-body h3 { margin: 13px 0 4px; }
+.dialog-body h3 { margin: 16px 0 5px; }
 .dialog-body .headline { font-size: 2.4rem; }
 .item, .datum, .pay-line { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 29px; padding: 4px 0; }
 .sheet .item { justify-content: flex-start; min-height: 31px; padding-inline: 6px; font-weight: 545; text-align: left; }
@@ -4316,7 +4271,7 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 .datum { justify-content: space-between; }
 .datum + .datum, .pay-line + .pay-line, details + details, .datum + details { border-top: 1px solid var(--line); }
 .datum span { min-width: 0; color: var(--soft); overflow-wrap: anywhere; }
-.datum strong { flex-shrink: 0; font-variant-numeric: tabular-nums; text-align: right; }
+.datum strong { flex-shrink: 0; margin-left: auto; font-variant-numeric: tabular-nums; text-align: right; }
 .datum.t-accent span, .datum.t-accent strong { color: var(--accent); }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 9px; }
 .sheet .action { min-height: 31px; padding: 5px 11px; border-radius: 8px; font-size: 0.96rem; font-weight: 605; }
@@ -4420,16 +4375,19 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 
 /* Amounts on one scale. The older or smaller side is paler. */
 .versus { display: grid; grid-template-columns: max-content minmax(40px, 1fr) max-content; align-items: center; gap: 8px 11px; margin: 12px 0 14px; color: var(--soft); font-size: 0.95rem; }
-.versus > i { height: 8px; border-radius: 3px; background: var(--press); overflow: hidden; }
+.versus > i { height: 8px; border-radius: 3px; background: var(--rail); overflow: hidden; }
+.versus > span { max-width: 9.5em; line-height: 1.25; }
 .versus > i > i { display: block; height: 100%; border-radius: inherit; background: var(--fuel); transform-origin: left; }
-.versus > i.is-before > i { background: color-mix(in srgb, var(--fuel) 42%, var(--rail)); }
+.versus > i.is-before > i { background: color-mix(in srgb, var(--fuel) 52%, var(--rail)); }
 .versus strong { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* One amount in dollars */
 .money-field { display: flex; align-items: center; gap: 5px; padding: 0 12px; border: 1px solid var(--border-input); border-radius: 10px; background: var(--bg-canvas); color: var(--ink-secondary); transition: border-color 0.14s; }
 .money-field:hover { border-color: var(--ink-tertiary); }
 .money-field:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.money-field:has([aria-invalid="true"]) { border-color: var(--ember); }
+.money-field:has([aria-invalid="true"]) { border-color: var(--ember); outline-color: var(--ember); }
+.sheet label:not(.pay-line, .sr-only):has(+ .money-field) { margin-bottom: 7px; }
+.money-field + p:not(:empty) { margin-top: 7px; }
 .money-field > span:first-child { font-size: 1.4rem; font-weight: 560; }
 .money-field > span:last-child { flex-shrink: 0; font-size: 0.95rem; }
 .sheet .money-field input { flex: 1; min-width: 0; width: 100%; height: 42px; padding: 0; border: 0; outline: 0; background: none; color: var(--ink); font: 640 1.4rem/1 var(--font); letter-spacing: -0.035em; font-variant-numeric: tabular-nums; appearance: textfield; user-select: text; }
@@ -4438,18 +4396,17 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 /* Bars grow from their start when a card opens. */
 @keyframes grow { from { transform: scaleX(0); } }
 .sheet.is-new :is(.versus > i > i, .meter > i, .meter > s, .change-bar > i, .share-bar, .parts .bar > i) { animation: grow 0.55s var(--spring) backwards; }
-.sheet.is-new .meter > s { animation-delay: 0.12s; }
 
 /* ---- What's included ---- */
-.panel .included-btn { position: relative; margin-left: auto; padding-inline: 6px; }
-.included-btn .short-name { display: none; }
-.included-btn.has-gap::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ember); }
+.panel .included-btn { margin-left: auto; padding-inline: 6px; }
+.panel .included-btn.has-gap { min-height: 23px; margin-right: 0; padding: 2px 8px; border-radius: 6px; background: var(--warn-bg); color: var(--warn); font-size: 0.87rem; font-weight: 600; }
 .share-bar { display: flex; gap: 2px; height: 8px; border-radius: 3px; overflow: hidden; transform-origin: left; }
 .share-bar > * { flex: 1 1 0; background: var(--fuel); }
 .share-bar > u { min-width: 5px; background: var(--ember); }
-.dialog-body .share-bar + p { margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
+.check .share-bar { margin-top: 8px; }
+.dialog-body .check .share-bar + p { margin: 5px 0 0 !important; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
 .checks { margin: 8px 0 0; padding: 0; list-style: none; }
-.check { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: start; gap: 2px 10px; padding: 9px 0; border-top: 1px solid var(--line); }
+.check { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: start; gap: 2px 10px; padding: 11px 0; border-top: 1px solid var(--line); }
 .check > .i { margin-top: 2px; color: var(--ink-tertiary); }
 .check b { font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .check p { margin: 1px 0 0 !important; font-size: 0.93rem; overflow-wrap: anywhere; }
@@ -4460,7 +4417,7 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 .check:not(.is-gap) b { color: var(--ink-secondary); font-weight: 480; }
 .check.is-pass + .check.is-pass { border-top: 0; padding-top: 0; }
 .check.is-busy > .i { animation: spin 0.9s linear infinite; }
-.sheet .check-fix { min-height: 28px; padding: 3px 10px; border: 1px solid var(--rail); font-size: 0.91rem; font-weight: 590; white-space: nowrap; }
+.sheet .check-fix { min-width: 92px; min-height: 28px; padding: 3px 10px; border: 1px solid var(--rail); font-size: 0.91rem; font-weight: 590; white-space: nowrap; }
 .check details { margin-top: 2px; }
 .sheet .check summary { justify-content: flex-start; min-height: 24px; color: var(--accent); font-size: 0.92rem; }
 .check-list { margin: 0; padding: 0; list-style: none; }
@@ -4476,16 +4433,18 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 #changesText { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 #changesText strong { color: var(--ink); }
 .changes-line > b { display: flex; align-items: center; flex-shrink: 0; gap: 3px; margin-left: auto; color: var(--accent); font-size: 0.91rem; font-weight: 590; white-space: nowrap; }
-.change-head { flex-wrap: wrap; margin-top: 4px; padding-top: 11px; border-top: 1px solid var(--line); }
+.change-head { flex-wrap: wrap; margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--line); }
 .dialog-body .change-head h3 { margin: 0; }
 .change-rows { display: grid; gap: 11px; margin: 10px 0 15px; padding: 0; list-style: none; }
 .change-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; }
 .change-name { min-width: 0; font-weight: 545; overflow-wrap: anywhere; }
 .change-row strong { font-variant-numeric: tabular-nums; }
 .change-row small { grid-column: 1 / -1; color: var(--ink-secondary); font-size: 0.88rem; font-variant-numeric: tabular-nums; }
-.change-bar { position: relative; grid-column: 1 / -1; display: block; height: 6px; border-radius: 3px; background: linear-gradient(var(--ink-tertiary), var(--ink-tertiary)) center / 1px 100% no-repeat, var(--press); }
+.change-bar { position: relative; grid-column: 1 / -1; display: block; height: 4px; border-radius: 2px; background: linear-gradient(var(--ink-tertiary), var(--ink-tertiary)) center / 1px 100% no-repeat, var(--rail); }
 .change-bar > i { position: absolute; inset: 0 auto 0 50%; border-radius: 0 3px 3px 0; background: var(--fuel); transform-origin: left; }
-.is-less .change-bar > i { inset: 0 50% 0 auto; border-radius: 3px 0 0 3px; background: color-mix(in srgb, var(--fuel) 42%, var(--rail)); transform-origin: right; }
+.is-less .change-bar > i { inset: 0 50% 0 auto; border-radius: 3px 0 0 3px; background: color-mix(in srgb, var(--fuel) 52%, var(--rail)); transform-origin: right; }
+.is-one-way .change-bar { background: var(--rail); }
+.is-one-way .change-bar > i { inset: 0 auto 0 0; border-radius: inherit; transform-origin: left; }
 
 /* ---- A project's monthly target ---- */
 .target { margin-top: 12px; padding: 11px 13px 10px; border-radius: 10px; background: var(--surface-subtle); box-shadow: inset 0 0 0 1px var(--line); }
@@ -4496,18 +4455,21 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 .target > .item, .dialog-body > .item { margin-block: 4px; }
 .dialog-body .target p.t-warn, .dialog-body #targetForm p.t-warn { color: var(--ember); }
 .dialog-body .target p { margin-bottom: 2px; }
-.meter { position: relative; display: block; height: 10px; margin: 11px 0 9px; border-radius: 4px; background: var(--rail); }
 .parts .bar > i { transform-origin: left; }
-.meter > :is(i, s) { position: absolute; inset: 0 auto 0 0; border-radius: inherit; transform-origin: left; }
-.meter > i { background: var(--fuel); }
-/* Where it is heading: a lighter stretch after what is used. */
-.meter > s { background: color-mix(in srgb, var(--fuel) 38%, var(--rail)); }
-.meter > em { position: absolute; inset-block: 2px; width: 1px; background: var(--bg-canvas); }
-.meter > u { position: absolute; top: -4px; width: 2px; height: 18px; border-radius: 1px; background: var(--ink); box-shadow: 0 0 0 1.5px var(--surface-subtle); transform: translateX(-100%); }
+.meter { position: relative; display: block; height: 8px; margin: 12px 0 9px; border-radius: 3px; background: var(--rail); }
+.meter > :is(i, s) { position: absolute; inset-block: 0; transform-origin: left; }
+.meter > i { left: 0; border-radius: 3px 0 0 3px; background: var(--fuel); }
+/* Where it is heading: paler, and orange once it is past the target. */
+.meter > s { background: color-mix(in srgb, var(--fuel) 45%, var(--rail)); }
+.meter > s.is-over { background: color-mix(in srgb, var(--ember) 62%, var(--rail)); border-radius: 0 3px 3px 0; }
+.meter > u { position: absolute; top: -4px; width: 2px; height: 16px; border-radius: 1px; background: var(--ink); box-shadow: 0 0 0 1.5px var(--surface-subtle); transform: translateX(-50%); }
 .is-hot .meter > i { background: var(--ember); }
-.is-hot .meter > s { background: color-mix(in srgb, var(--ember) 38%, var(--rail)); }
-.dialog-body .meter-end { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 4px; font-size: 0.93rem; }
-.meter-end b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.dialog-body .target .meter-key { display: flex; flex-wrap: wrap; gap: 2px 13px; margin: 0 0 7px; font-size: 0.87rem; }
+.meter-key span::before { content: ""; display: inline-block; width: 9px; height: 6px; margin-right: 5px; border-radius: 2px; background: var(--fuel); vertical-align: 1px; }
+.is-hot .meter-key span:first-child::before { background: var(--ember); }
+.meter-key span + span::before { background: color-mix(in srgb, var(--fuel) 45%, var(--rail)); }
+.is-hot .meter-key span + span:not(:last-child)::before { background: color-mix(in srgb, var(--ember) 62%, var(--rail)); }
+.meter-key span:last-child::before { width: 2px; height: 10px; background: var(--ink); vertical-align: -1px; }
 .target .later { border-top: 1px solid var(--line); margin-top: 7px; padding-top: 3px; }
 .target-gaps, .assumptions { margin: 0 0 4px; padding-left: 16px; color: var(--ink-secondary); font-size: 0.92rem; line-height: 1.42; }
 :is(.target-gaps, .assumptions) li + li { margin-top: 3px; }
@@ -4519,7 +4481,7 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 .levels label > span { display: grid; place-items: center; min-height: 28px; border-radius: 6px; color: var(--ink-secondary); font-size: 0.92rem; cursor: pointer; }
 .levels :checked + span { background: var(--seg-thumb); color: var(--ink); box-shadow: var(--seg-shadow); }
 .levels :focus-visible + span { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.sheet .action.is-left { margin-right: auto; border-color: transparent; background: none; color: var(--danger-ink); }
+.sheet .action.is-left { margin: 0 auto 0 -12px; border-color: transparent; background: none; color: var(--danger-ink); }
 
 /* ---- One model, project or tool: what it is made of ---- */
 .parts { display: grid; gap: 8px; margin: 6px 0 9px; padding: 0; list-style: none; }
@@ -4531,8 +4493,8 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 .later > .parts { margin-top: 4px; }
 
 /* ---- Another price ---- */
-.sheet .choices { margin: 8px 0 12px; }
-.sheet .choice[aria-pressed="true"], .sheet .choice[aria-pressed="true"]:hover { border-color: transparent; background: var(--fuel); color: var(--bg-canvas); font-weight: 660; }
+.sheet .choices { margin: 8px 0 16px; }
+.sheet .choice[aria-pressed="true"], .sheet .choice[aria-pressed="true"]:hover { border-color: var(--fuel); background: var(--tint); color: var(--accent); font-weight: 640; }
 .other-result { min-height: 128px; }
 .dialog-body .other-result p b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .unsaved-plans { margin-top: 12px; }
@@ -4559,26 +4521,27 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 .dir-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 12px; font-size: 0.93rem; line-height: 1.42; }
 .dir-facts dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 
+/* The button goes below its text, so names keep the whole line. */
+@media (max-width: 420px) {
+  .check { grid-template-columns: 16px minmax(0, 1fr); }
+  .sheet .check-fix { grid-column: 2; justify-self: start; margin-top: 6px; }
+}
 @media (max-width: 370px) {
   .answer strong { font-size: 1.75rem; }
   .verdict { font-size: 1.42rem !important; }
   .versus { gap: 8px; font-size: 0.9rem; }
   .target { padding-inline: 11px; }
 }
-@container panel (width < 412px) {
-  .included-btn .long-name { display: none; }
-  .included-btn .short-name { display: inline; }
-}
 @container panel (width < 391px) {
   .panel .changes-line { gap: 7px; padding-inline: 9px; font-size: 0.9rem; }
   .panel .included-btn { font-size: 0.86rem; }
 }
 @media (pointer: coarse) {
-  .sheet .check-fix, .levels label > span, .panel .changes-line { min-height: 40px; }
+  .sheet .check-fix, .levels label > span, .panel .changes-line, .panel .included-btn.has-gap { min-height: 40px; }
 }
 @media (forced-colors: active) {
   .versus > i, .meter, .change-bar, .share-bar { outline: 1px solid GrayText; }
-  :is(.versus > i, .meter, .change-bar) > *, .share-bar > * { forced-color-adjust: none; }
+  :is(.versus > i, .meter, .change-bar) > *, .share-bar > *, .meter-key span::before { forced-color-adjust: none; }
   .levels :checked + span { outline: 2px solid Highlight; }
 }
 
@@ -4931,26 +4894,12 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
               </div>
               <div class="caption">
                 <span><span id="heroEyebrow">At API rates</span><span id="heroDot"> · </span><span id="heroTokens">Loading usage…</span></span>
-                <button class="subtotal-pill" id="subtotalPill" type="button" style="display:none" hidden aria-expanded="false" aria-controls="pricingExplanation" title="Why is this a subtotal?">
-                  <span>Subtotal</span><svg class="i" width="11" height="11" aria-hidden="true"><use href="#i-down"/></svg>
-                </button>
                 <button class="icon-btn" id="basisBtn" type="button" title="About estimates" aria-label="About estimates"><svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-info"/></svg></button>
-                <button class="text-btn included-btn" id="includedBtn" type="button" aria-haspopup="dialog" aria-label="What’s included?"><span class="long-name">What’s included?</span><span class="short-name">Included?</span></button>
+                <button class="text-btn included-btn" id="includedBtn" type="button" aria-haspopup="dialog">What’s included?</button>
               </div>
               <p class="help hero-credits" id="heroCredits" hidden></p>
               <p class="help hero-note"><span id="heroMeta">Starting…</span> <span id="heroTokensContext"></span></p>
             </div>
-
-            <section class="pricing-explanation" id="pricingExplanation" aria-labelledby="pricingReason" hidden>
-              <h3 id="pricingReason">Some usage has no price</h3>
-              <p id="pricingScope"></p>
-              <ul id="pricingGaps" aria-label="Models with unpriced usage"></ul>
-              <p id="pricingHelp"></p>
-              <div class="price-actions">
-                <button type="button" id="reviewCoverage" hidden>What was counted?</button>
-                <button type="button" id="heroRefreshPricing" data-recovery-action="refresh_pricing" hidden>Refresh pricing</button>
-              </div>
-            </section>
 
             <div class="activity">
               <div class="chart-wrap" id="chartWrap" tabindex="0" role="group" aria-label="Usage timeline. Use the left and right arrow keys to inspect each interval.">
@@ -5736,6 +5685,7 @@ function syncUiBusy() {
 function showToast(msg) {
   const el = document.getElementById("toast");
   el.textContent = msg;
+  if (cardOpen()) announce(msg);
   // A popover joins the top layer last, so a message is never hidden behind an open card.
   if (el.showPopover) {
     if (el.matches(":popover-open")) el.hidePopover();
@@ -5750,10 +5700,10 @@ function showToast(msg) {
 }
 
 function announce(msg) {
-  const el = document.getElementById("liveRegion");
-  if (!el) return;
-  el.textContent = "";
-  setTimeout(() => { el.textContent = msg; }, 30);
+  // Chosen when it speaks: a card may open or close right after the message.
+  const region = () => cardOpen() ? cardLive : document.getElementById("liveRegion");
+  if (region()) region().textContent = "";
+  setTimeout(() => { if (region()) region().textContent = msg; }, 30);
 }
 
 function apiAvailable() {
@@ -6353,14 +6303,13 @@ function paintHeroText(data, animate = true) {
   if (state.tool === "all" && !isMoreWindowActive()) {
     paintHeroFigures(animate);
     paintHeroCredits(unavailable ? null : total);
-    updatePriceDisclosure(!unavailable && Number(total.events || 0) > 0 && total.complete === false, total.valueUsd != null);
+    markIncluded(!unavailable && Number(total.events || 0) > 0 && total.complete === false, total.valueUsd != null);
     const providers = getNormalizedProviders(data).filter(p => !p.organization);
     document.getElementById("heroTokensContext").textContent = unavailable || reportIsEmpty(data) ? ""
       : providerCountText(data.tools?.length ? data.tools : providers);
     paintWhatIf();
   }
   document.getElementById("heroMeta").textContent = unavailable ? "Usage could not be loaded" : heroMetaText(data);
-  markIncluded();
   document.getElementById("heroTitle").textContent = isMoreWindowActive()
     ? (H9_WINDOW_TITLES[state.analyticsWindow] || "Spend")
     : (({ today: "Today", week: "Last 7 days", month: "This month", all: "All time" })[state.period] || "Spend");
@@ -7023,7 +6972,6 @@ function renderReport(data) {
   document.getElementById("scopeLabel").textContent = scopeName;
   document.getElementById("scopeBtn").title = "Computer scope · " + scopeName;
   updateToolReset();
-  if (!document.getElementById("pricingExplanation").hidden) paintPriceDisclosure();
 
   // Skip rebuilding DOM while holding or actively dragging so pointer state stays intact
   if (dragState.active || dragState.pointerId !== null) {
@@ -7810,6 +7758,27 @@ document.getElementById("cashStrip").addEventListener("click", () => {
 const card = { live: null, feed: "" };
 const cardOpen = () => document.getElementById("sheet").open;
 
+/* Everything outside an open card is inert, so its messages are spoken from inside it. */
+const cardLive = document.createElement("p");
+cardLive.className = "sr-only";
+cardLive.setAttribute("role", "status");
+
+function fillCard(sheet, markup) {
+  sheet.innerHTML = card.markup = markup;
+  sheet.append(cardLive);
+}
+
+/* What a redraw must find again: an action, a fold by its name, or the Close button. */
+const foldName = el => el.dataset.fold || el.querySelector("summary")?.textContent || "";
+function cardFocus(el) {
+  if (el?.dataset?.do) return root => Array.from(root.querySelectorAll("[data-do]")).find(b => b.dataset.do === el.dataset.do && !b.disabled);
+  if (el?.matches?.("summary")) {
+    const name = foldName(el.parentElement);
+    return root => Array.from(root.querySelectorAll("details")).find(d => foldName(d) === name)?.querySelector("summary");
+  }
+  return el?.matches?.("[data-close-dialog]") ? root => root.querySelector("[data-close-dialog]") : () => null;
+}
+
 function cardHtml({ title, sub = "", logo = "", body }) {
   // The card opens on its name unless it has a field to type in.
   const start = body.includes(" autofocus>") ? "" : " autofocus";
@@ -7822,7 +7791,8 @@ function showCard(view, live = null) {
   const sheet = document.getElementById("sheet");
   if (!view) return closeCard();
   document.getElementById("opsMenu").close();
-  sheet.innerHTML = card.markup = cardHtml(view);
+  fillCard(sheet, cardHtml(view));
+  cardLive.textContent = "";
   card.live = live;
   // Bars grow once, when a card opens. Fresh readings change them without a show.
   sheet.classList.add("is-new");
@@ -7846,15 +7816,15 @@ function refreshCard() {
   if (!view) return closeCard();
   const markup = cardHtml(view);
   if (markup === card.markup) return;
-  const focused = sheet.contains(document.activeElement) ? document.activeElement.dataset.do : null;
-  const open = Array.from(sheet.querySelectorAll("details"), d => d.open);
+  const again = sheet.contains(document.activeElement) ? cardFocus(document.activeElement) : () => null;
+  const open = new Set(Array.from(sheet.querySelectorAll("details")).filter(d => d.open).map(foldName));
   const top = sheet.scrollTop;
-  sheet.innerHTML = card.markup = markup;
-  sheet.querySelectorAll("details").forEach((d, i) => { d.open = !!open[i]; });
+  clearTimeout(card.shown);
+  sheet.classList.remove("is-new");
+  fillCard(sheet, markup);
+  sheet.querySelectorAll("details").forEach(d => { d.open = open.has(foldName(d)); });
   sheet.scrollTop = top;
-  if (!sheet.contains(document.activeElement)) {
-    (Array.from(sheet.querySelectorAll("[data-do]")).find(b => b.dataset.do === focused) || sheet.querySelector("[autofocus]")).focus({ preventScroll: true });
-  }
+  if (!sheet.contains(document.activeElement)) (again(sheet) || sheet.querySelector("[autofocus]")).focus({ preventScroll: true });
 }
 
 function closeCard() {
@@ -7941,7 +7911,7 @@ function toolView(key) {
       const more = tool.gaps.filter(g => g.from > ms && g !== gap && g.from < ms + forecast.hours * HZ_HOUR);
       const families = tool.partial.filter(p => p.to > ms).slice(0, 3);
       if (families.length) parts.push(families.map(p => datum(p.name + " only", p.from <= ms ? gapBack(p) : `Out ${hzWhen(p.from)}`, "is-family")).join(""));
-      if (more.length) parts.push(`<details class="later"><summary>${more.length} more ${more.length === 1 ? "gap" : "gaps"} ahead</summary>${more.map(g => datum(hzWhen(g.from), gapBack(g))).join("")}</details>`);
+      if (more.length) parts.push(`<details class="later" data-fold="gaps"><summary>${more.length} more ${more.length === 1 ? "gap" : "gaps"} ahead</summary>${more.map(g => datum(hzWhen(g.from), gapBack(g))).join("")}</details>`);
     } else if (windows.length) {
       parts.push(windows.map(w => quotaRow(tool, w, ms)).join(""));
     }
@@ -7960,7 +7930,7 @@ function toolView(key) {
   const value = finiteOrNull(prov.valueUsd);
   const spent = value > 0 ? fmtMoney(value) + (prov.complete === false ? "+" : "")
     : prov.tokens > 0 ? `${fmtTokens(prov.tokens)} tokens` : prov.creditEvents ? "Credits" : "No usage";
-  parts.push(`<details class="usage-line"><summary><span>${span} at API rates</span><strong>${esc(spent)}</strong></summary>${providerDrawerHtml(prov)}</details>`);
+  parts.push(`<details class="usage-line" data-fold="usage"><summary><span>${span} at API rates</span><strong>${esc(spent)}</strong></summary>${providerDrawerHtml(prov)}</details>`);
   const { lead, cover, gap } = leadInfo();
   if (cover === tool && gap) parts.push(`<div class="backup-note">${icon("check", 14)} Can cover the next gap for ${esc(lead.label)}.</div>`);
   const actions = [
@@ -8550,15 +8520,17 @@ function planView(key) {
   const covers = gap && cover && plans.some(p => planTool(p, plans, facts.providers) === cover.key);
   const note = idle ? `Nothing was recorded ${planSpanWords(facts.data)}. Check ${plans.length > 1 ? "they are" : "it is"} connected before you pause.`
     : plans.length > 1 ? "These plans share one source. The logs cannot tell them apart, so they are compared together."
-    : covers ? `This plan can cover the next gap for ${lead.label}.`
+    : covers ? `If ${lead.label} runs out, you could use this plan instead.`
     : value === null || !(cost > 0) ? "There is not enough to compare in this period."
     : partial ? "Part of this usage has no known price, so its real value is higher."
     : value >= cost ? "API value is at least as high as the plan cost." : "API value is below the plan cost for this period.";
   const period = { today: "Today", week: "Last 7 days", month: "This month", all: "All time" }[facts.data.period] || "This period";
   return { title: plans.map(p => p.name).join(" + "), sub: `${period} · ${planAccount(facts.data) ? "All computers" : "This computer"}`, logo: sizedLogo(planLogoKey(plans[0]), 27),
     body: `${source.compared && value !== null && cost > 0 ? `<div class="answer"><div><strong>${fmtMultiple(value / cost)}${partial ? "+" : ""}</strong> <span>plan cost</span></div></div>` : ""}
-    ${versusHtml([{ name: "API value", value: source.compared ? value : null, text: planValueText(source) }, { name: "Plan cost", value: cost, text: cost > 0 ? fmtMoney(cost) : "—", kind: "is-before" }])}
-    <p>${esc(note)}</p>${plans.map(p => datum(plans.length > 1 ? p.name : "Price", planPrice(p))).join("")}${cardActions((plansAreEditable() ? cardAction("settings:plans", "Edit price", "quiet") : "") + cardAction("other-price:" + key, "Compare another price", "quiet") + cardAction("simulate", "Simulate a pause"))}` };
+    ${versusHtml([{ name: "API value", value: source.compared ? value : null, text: planValueText(source) }, { name: "Cost so far", value: cost, text: cost > 0 ? fmtMoney(cost) : "—", kind: "is-before" }])}
+    <p>${esc(note)}</p>${plans.map((p, i) => plansAreEditable() && i === plans.length - 1
+      ? `<div class="datum"><span>${esc(plans.length > 1 ? p.name : "Full price")}</span><strong>${esc(planPrice(p))}</strong><button type="button" class="text-btn" data-do="settings:plans" aria-label="Edit price">${icon("edit", 13)}Edit</button></div>`
+      : datum(plans.length > 1 ? p.name : "Full price", planPrice(p))).join("")}${cardActions(cardAction("other-price:" + key, "Try another price", "quiet") + cardAction("simulate", "What if I pause it?", "quiet"))}` };
 }
 
 function openPlanCard(key) {
@@ -8701,113 +8673,6 @@ document.getElementById("heroToolReset").addEventListener("click", () => {
   (picker.hidden ? document.getElementById("scopeBtn") : picker).focus({ preventScroll: true });
   announce("Showing all tools");
 });
-
-/* Keep the disclosure tied to the same report as the amount. In particular,
-   Today's total is not the rolling 24-hour analysis or the local 7-day audit. */
-function updatePriceDisclosure(partial, hasValue) {
-  const button = document.getElementById("subtotalPill");
-  const panel = document.getElementById("pricingExplanation");
-  const scope = h9ScopeKey();
-  if (!partial || panel.dataset.scope !== scope) closePriceDisclosure(false);
-  button.hidden = !partial;
-  button.style.display = partial ? "" : "none";
-  if (!partial) return;
-  const label = button.querySelector("span");
-  const text = hasValue ? "Subtotal" : "Why unpriced?";
-  if (label && label.textContent !== text) label.textContent = text;
-  button.title = hasValue ? "Why is this a subtotal?" : "Why is there no price?";
-  if (!panel.hidden) paintPriceDisclosure();
-}
-
-function closePriceDisclosure(restore) {
-  const panel = document.getElementById("pricingExplanation");
-  if (panel.hidden) return;
-  const button = document.getElementById("subtotalPill");
-  panel.hidden = true;
-  button.setAttribute("aria-expanded", "false");
-  if (restore) button.focus({ preventScroll: true });
-}
-
-function paintPriceDisclosure() {
-  const summary = filteredHeroSummary();
-  const report = state.report;
-  if (!report) return;
-  const totals = summary?.totals;
-  const selected = state.tool !== "all" || isMoreWindowActive();
-  if (selected && !totals) return;
-  const rows = [];
-  let events = null;
-  let tokens = null;
-  if (totals) {
-    tokens = h9Finite(totals.unpricedTokens);
-    const gaps = Array.isArray(totals.unpricedModels) ? totals.unpricedModels : [];
-    if (gaps.length && gaps.every(m => h9Finite(m?.records) != null)) {
-      events = gaps.reduce((n, m) => n + Number(m.records), 0);
-    }
-    for (const model of gaps) {
-      const name = model?.name || model?.modelKey || (typeof model === "string" ? model : "");
-      if (name) rows.push([name, h9Finite(model?.records)]);
-    }
-  } else {
-    events = h9Finite(report.total?.unpricedEvents);
-    // A partially priced model's complete token count would overstate the gap.
-    let measured = 0, counted = 0, allKnown = true;
-    for (const tool of report.tools || []) {
-      if (tool.organization) continue;
-      for (const m of tool.models || []) {
-        const n = h9Finite(m.unpricedEvents);
-        if (!n && m.complete !== false) continue;
-        const name = m.name || m.key || "Unknown model";
-        rows.push([[name, tool.name || tool.key].filter(Boolean).join(" · "), n]);
-        if (!n || m.pricedEvents !== 0 || n !== m.events || h9Finite(m.tokens) == null) allKnown = false;
-        measured += Number(m.tokens || 0);
-        counted += n || 0;
-      }
-    }
-    if (allKnown && counted > 0 && counted === events) tokens = measured;
-    else if (report.total?.pricedEvents === 0) tokens = h9Finite(report.total.tokens);
-  }
-  // A filtered summary may lack the flag. Never borrow it from a different window.
-  const telemetry = (totals || report.total)?.telemetryComplete;
-  const incomplete = telemetry === false;
-  const missing = [events > 0 ? h9Num(events) + (events === 1 ? " event" : " events") : "",
-    tokens > 0 ? fmtTokens(tokens) + " tokens" : ""].filter(Boolean);
-  const inWindow = document.getElementById("heroTitle").textContent;
-  const scope = [inWindow, document.getElementById("scopeLabel").textContent,
-    state.tool !== "all" ? reportToolName() : ""].filter(Boolean);
-  document.getElementById("pricingScope").textContent = scope.join(" · ");
-  document.getElementById("pricingReason").textContent = missing.length ?
-    missing.join(" · ") + (incomplete ? " without a value" : " without a price") :
-    (incomplete ? "Incomplete token counts" : "Some usage has no price");
-  const list = document.getElementById("pricingGaps");
-  list.hidden = !rows.length;
-  const markup = rows.map(([name,n]) => `<li><span>${esc(name)}</span>${n > 0 ? `<b>${h9Num(n)} ${n === 1 ? "event" : "events"}</b>` : ""}</li>`).join("");
-  if (list._markup !== markup) {
-    list.innerHTML = markup;
-    list._markup = markup;
-  }
-  const refresh = document.getElementById("heroRefreshPricing");
-  refresh.hidden = !apiHas("refresh_pricing") || !!state.demo;
-  document.getElementById("reviewCoverage").hidden = !apiHas("get_usage_coverage") || !!state.demo;
-  document.getElementById("pricingHelp").textContent =
-    incomplete ?
-    "Some token counts are incomplete. Measured tokens are included, but the subtotal leaves out usage we can’t value. Refreshing rates can’t restore missing counts." :
-    (telemetry === true ?
-      "Measured tokens are included. The subtotal only includes usage with a known price." :
-      "Measured tokens are included. A rate or part of the token breakdown may be missing.") +
-    (refresh.hidden ? "" : " Refresh pricing downloads the latest rates and applies them to all history.");
-}
-
-document.getElementById("subtotalPill").addEventListener("click", e => {
-  const panel = document.getElementById("pricingExplanation");
-  if (!panel.hidden) return closePriceDisclosure(true);
-  endScrub();
-  panel.dataset.scope = h9ScopeKey();
-  paintPriceDisclosure();
-  panel.hidden = false;
-  e.currentTarget.setAttribute("aria-expanded", "true");
-});
-document.getElementById("reviewCoverage").addEventListener("click", () => openDiagnostics({ coverage: true }));
 
 /* Match the roles in the tool and chart controls with one tab stop and native activation. */
 function bindRadioKeys(group) {
@@ -9399,8 +9264,8 @@ function entityView(arg) {
     ${row.was !== undefined ? datum("Replayed on " + view.rate.name, fmtMoney(row.value), "t-accent") : ""}
     ${kind === "project" && key ? targetBlock(key) : ""}
     ${parts.length ? `<h3>${partsTitle}</h3><ul class="parts">${parts.slice(0, ENTITY_PARTS).map(part).join("")}</ul>${
-      rest.length ? `<details class="later"><summary>${rest.length} more</summary><ul class="parts">${rest.map(part).join("")}</ul></details>` : ""}` : ""}
-    <details class="later"><summary>Token counts</summary>${countRows}
+      rest.length ? `<details class="later" data-fold="parts"><summary>${rest.length} more</summary><ul class="parts">${rest.map(part).join("")}</ul></details>` : ""}` : ""}
+    <details class="later" data-fold="tokens"><summary>Token counts</summary>${countRows}
     ${used > 0 && row.tokens > 0 && !row.mark ? datum("Average per million tokens", fmtMoney(used / row.tokens * 1e6)) : ""}</details>
     ${detail}${cardActions(actions || cardAction("close", "Done"))}` };
 }
@@ -10716,7 +10581,7 @@ function includedNumbers() {
     if (!totals) return null;
     const models = Array.isArray(totals.unpricedModels) ? totals.unpricedModels.map(m => [m.name || m.modelKey, h9Finite(m.records)]) : [null];
     const sum = models.every(m => m && m[1] !== null) ? models.reduce((n, m) => n + m[1], 0) : null;
-    return { long: true, events: h9Finite(totals.records), models: models.filter(Boolean),
+    return { long: true, partial: totals.trackedValue == null, events: h9Finite(totals.records), models: models.filter(Boolean),
       unpriced: sum === 0 && h9Finite(totals.unpricedTokens) !== 0 ? null : sum };
   }
   const oneTool = state.tool !== "all";
@@ -10724,11 +10589,15 @@ function includedNumbers() {
   const total = oneTool ? tools[0] || { events: 0 } : state.report.total || {};
   const pending = h9Finite(total.pendingRateEvents), incomplete = h9Finite(total.incompleteEvents);
   const split = pending !== null && incomplete !== null;
-  const models = tools.flatMap(t => (t.models || []).map(m =>
-    [[m.name || m.key, oneTool ? "" : t.name].filter(Boolean).join(" · "), h9Finite(split ? m.pendingRateEvents : m.unpricedEvents)]))
+  const named = count => tools.flatMap(t => (t.models || []).map(m => [[m.name || m.key, oneTool ? "" : t.name].filter(Boolean).join(" · "), count(m)]))
     .filter(m => m[1] > 0).sort((a, b) => b[1] - a[1]);
-  return { split, events: h9Finite(total.events), priced: h9Finite(total.pricedEvents), unpriced: h9Finite(total.unpricedEvents),
-    pending, incomplete, telemetry: total.telemetryComplete, models };
+  const models = named(m => h9Finite(split ? m.pendingRateEvents : m.unpricedEvents));
+  const unpriced = h9Finite(total.unpricedEvents);
+  // A refresh cannot price these: their token counts are incomplete, and the tool gave no amount of its own.
+  const lost = split ? Math.max(0, unpriced - pending) : 0;
+  const lostModels = lost ? named(m => h9Finite(m.unpricedEvents) - h9Finite(m.pendingRateEvents)) : [];
+  return { split, partial: total.complete === false, events: h9Finite(total.events), priced: h9Finite(total.pricedEvents), unpriced,
+    pending, incomplete, lost, lostModels, telemetry: total.telemetryComplete, models };
 }
 
 const includedCount = (n, word) => `${h9Num(n)} ${word}${n === 1 ? "" : "s"}`;
@@ -10742,35 +10611,44 @@ const openCheck = (title, line = "", fix = null) => ({ state: "open", title, lin
 function includedPriceChecks(n) {
   if (!n) return [openCheck("Prices are not known yet", "This period has not loaded, or could not be read.")];
   if (n.events === 0) return [openCheck("No usage is recorded for this selection")];
+  const can = apiHas("refresh_pricing") && !state.demo;
+  const fix = can ? ["prices", "Refresh pricing", state.pricingRefreshBusy && "Refreshing…"] : null;
+  // Only an answer from the sync server names this computer, and that server priced it.
+  const elsewhere = can && state.report.localMachineId && state.report.scope !== "local-fallback" ? "Your sync server prices these figures, so they can stay the same after a refresh here." : "";
+  // The amount is marked as partial, but nothing says by how much.
+  if (n.partial && !n.unpriced) return [gapCheck("Some usage has no known price", ["How much is not known.", elsewhere].filter(Boolean).join(" "), fix)];
   if (n.unpriced === null) return [openCheck("How many events have a price is not known")];
   if (n.unpriced === 0) return [passCheck("Every recorded event has a price")];
   const gap = n.split ? n.pending : n.unpriced;
   if (!gap) return [];
-  const names = n.models.map(m => m[0]);
-  const more = n.models.length > 2 ? `<details><summary>Which models</summary><ul class="check-list">${n.models.map(([name, count]) =>
-    `<li><span>${esc(name)}</span><b>${esc(includedCount(count, "event"))}</b></li>`).join("")}</ul></details>` : "";
-  const can = apiHas("refresh_pricing") && !state.demo;
-  const lines = [names.length > 2 ? "" : names.map(name => name + ".").join(" "),
+  const lines = [includedNames(n.models),
     n.split ? "The API value leaves them out." : "A price or part of the token counts is missing.",
-    // Only an answer from the sync server names this computer, and that server priced it.
-    can && state.report.localMachineId && state.report.scope !== "local-fallback" ? "Your sync server prices these figures, so they can stay the same after a refresh here." : ""];
+    elsewhere];
   return [gapCheck(`${includedCount(gap, "event")} without a ${n.split ? "price" : "value"}`, lines.filter(Boolean).join(" "),
-    can ? ["prices", "Refresh", state.pricingRefreshBusy && "Refreshing…"] : null, more)];
+    fix, includedBarHtml(n) + includedModelsHtml(n.models, "models"))];
 }
+
+/* One or two models are named in the line, more go in a list. */
+const includedNames = models => models.length > 2 ? "" : models.map(m => m[0] + ".").join(" ");
+const includedModelsHtml = (models, fold) => models.length < 3 ? "" : `<details data-fold="${fold}"><summary>Which models</summary><ul class="check-list">${models.map(([name, count]) =>
+  `<li><span>${esc(name)}</span><b>${esc(includedCount(count, "event"))}</b></li>`).join("")}</ul></details>`;
 
 function includedTokenChecks(n) {
   if (!n || n.events === 0) return [];
   if (n.long) return [openCheck("Incomplete token counts are not listed for this range", "Choose Today, 7 days, Month or All to see them.")];
   if (n.split ? n.incomplete === 0 : n.telemetry === true) return [passCheck("No incomplete token counts found")];
   if (!n.split && n.telemetry !== false) return [openCheck("Whether token counts are incomplete is not known")];
-  const see = includedHere() && apiHas("get_usage_coverage") && !state.demo ? ["counted", "Details"] : null;
+  const see = includedHere() && apiHas("get_usage_coverage") && !state.demo ? ["counted", "See details"] : null;
+  const out = !n.lost ? "" : n.incomplete === 1 ? "It has no value, so the API value leaves it out."
+    : `${n.lost >= n.incomplete ? "They have" : `${h9Num(n.lost)} of them ${n.lost === 1 ? "has" : "have"}`} no value, so the API value leaves ${n.lost === 1 ? "it" : "them"} out.`;
   return [gapCheck(n.split ? `${includedCount(n.incomplete, "event")} with incomplete token counts` : "Some token counts are incomplete",
-    "Real usage may be higher. A pricing refresh cannot fix this.", see)];
+    [n.lost ? includedNames(n.lostModels) : "", out, "Real usage may be higher. A pricing refresh cannot fix this."].filter(Boolean).join(" "), see,
+    n.lost ? (n.pending ? "" : includedBarHtml(n)) + includedModelsHtml(n.lostModels, "incomplete") : "")];
 }
 
 function includedComputerChecks() {
   const data = state.report;
-  const fix = ["computers", "Computers"];
+  const fix = ["computers", "Open computers"];
   if (data.scope === "local-fallback") return [gapCheck("Only this computer is counted", data.warning || "Your other computers could not be read.", fix)];
   const computers = machinesInReport(data);
   if (!computers.length) return [openCheck("Which computers are online is not known")];
@@ -10792,17 +10670,18 @@ function includedSourceChecks() {
   if (!included.freshness) return [openCheck("The tools on this computer could not be checked", "", ["check", "Try again"])];
   const issues = included.freshness.issues.filter(i => i.kind === "source" || i.kind === "ingest");
   const bad = issues.filter(i => i.severity !== "info");
-  const words = { failed: "could not be read", stale: "is out of date", stalled: "stopped" };
+  const words = { failed: "could not be read", stale: "has not been read lately", stalled: "stopped" };
   const checks = bad.map(issue => {
     const api = diagApiSourceKey(issue.key);
     const fix = issue.kind === "ingest" ? apiHas("restart_service") ? ["restart", "Restart", state.restartingService && "Restarting…"] : null
-      : api && /rejected|did not accept|401|403|auth/i.test(String(issue.detail || "")) ? ["key:" + api, "Update key"] : ["sources", "Sources"];
+      : api && /rejected|did not accept|401|403|auth/i.test(String(issue.detail || "")) ? ["key:" + api, "Update key"] : ["sources", "Open sources"];
     return gapCheck(`${diagDisplayName(issue.short || issue.name || issue.key)} ${words[issue.state] || "needs a look"}`,
-      [issue.detail, h9Finite(issue.ageSeconds) === null ? "" : `Last read ${diagAgoText(issue.ageSeconds)} ago.`].filter(Boolean).join(" "), fix);
+      [issue.state === "stale" && h9Finite(issue.ageSeconds) !== null ? "Newer usage may be missing." : issue.detail,
+        h9Finite(issue.ageSeconds) === null ? "" : `Last read ${diagAgoText(issue.ageSeconds)} ago.`].filter(Boolean).reverse().join(" "), fix);
   });
   // The first read after a start hides sources that look old, so nothing can be said about them yet.
   if (issues.length > bad.length) checks.push(openCheck("Still reading your tools after the service started", "", ["check", "Check again"]));
-  return checks.length ? checks : [passCheck("No tool on this computer failed or is out of date")];
+  return checks.length ? checks : [passCheck("No tool on this computer failed or is overdue")];
 }
 
 function includedSyncChecks() {
@@ -10815,15 +10694,15 @@ function includedSyncChecks() {
   if (!sync) return [openCheck("What waits to sync could not be checked")];
   const waiting = h9Finite(sync.pendingEvents);
   const rejected = sync.lastError === "hub_rejected";
-  const count = waiting === null ? "" : h9Num(waiting) + (sync.pendingEventsCapped ? "+" : "") + (waiting === 1 ? " event waits" : " events wait") + " to sync";
-  const where = !(waiting > 0) ? "" : state.report.scope === "local-fallback" ? "They are in this total, but your other computers do not see them yet." : "From any period. They join the totals after the next sync.";
+  const count = waiting === null ? "" : h9Num(waiting) + (sync.pendingEventsCapped ? "+" : "") + (waiting === 1 ? " event is" : " events are") + " waiting to sync";
+  const where = !(waiting > 0) ? "" : state.report.scope === "local-fallback" ? "These events are in this total, but your other computers do not see them yet." : "These events can be from any date and join the totals after the next sync.";
   const checks = [];
   if (stuck) {
     checks.push(gapCheck(waiting > 0 ? count : "Sync is not working", [hub?.detail || (rejected ? "This computer was signed out of sync. Sign in again to continue."
       : "This computer could not reach your sync server. Your usage is saved here and will sync later."), where].filter(Boolean).join(" "),
       rejected ? ["signin", "Sign in"] : apiHas("trigger_sync") ? ["sync", "Sync now", state.syncTrigger.busy && "Syncing…"] : null));
   } else if (waiting === null) checks.push(openCheck("What waits to sync is not known"));
-  else checks.push(waiting ? openCheck(count, where) : passCheck("Nothing found that waits to sync"));
+  else checks.push(waiting ? openCheck(count, where) : passCheck("Nothing found waiting to sync"));
   for (const issue of issues) if (issue.key === "hub-upgrade" || issue.key === "hub-recovery") checks.push(gapCheck("Sync needs attention", issue.detail));
   return checks;
 }
@@ -10833,21 +10712,23 @@ const CHECK_ICONS = { gap: "alert", pass: "check", open: "info", busy: "refresh"
 
 function checkHtml({ state: kind, title, line = "", fix = null, more = "" }) {
   const [what, label, busy] = fix || [];
-  return `<li class="check is-${kind}"${kind === "busy" ? ' role="status"' : ""}>${icon(CHECK_ICONS[kind], 15)}<div><b>${esc(title)}</b>${line ? `<p>${esc(line)}</p>` : ""}${more}</div>${
+  return `<li class="check is-${kind}">${icon(CHECK_ICONS[kind], 15)}<div><b>${esc(title)}</b>${line ? `<p>${esc(line)}</p>` : ""}${more}</div>${
     fix ? `<button type="button" class="check-fix" data-do="${esc("included:" + what)}"${busy ? " disabled" : ""}>${esc(busy || label)}</button>` : ""}</li>`;
 }
 
-/* Every recorded event, and how many of them the amount leaves out. */
+/* How many recorded events have a price. Only shown with that gap, so it is never read as the whole answer. */
 function includedBarHtml(n) {
-  if (!n || !(n.events > 0) || n.unpriced === null) return "";
+  if (!(n.events > 0) || !(n.unpriced > 0)) return "";
   const priced = n.priced ?? n.events - n.unpriced;
-  return `<div class="share-bar" aria-hidden="true"><i style="flex-grow:${priced}"></i>${n.unpriced > 0 ? `<u style="flex-grow:${n.unpriced}"></u>` : ""}</div>
-    <p>${h9Num(priced)} of ${esc(includedCount(n.events, "recorded event"))} ${priced === 1 ? "has" : "have"} a price</p>`;
+  const rest = n.pending && n.lost ? ` ${h9Num(n.lost)} more ${n.lost === 1 ? "has" : "have"} no value because ${n.lost === 1 ? "its" : "their"} token counts are incomplete.` : "";
+  return `<div class="share-bar" aria-hidden="true"><i style="flex-grow:${priced}"></i><u style="flex-grow:${n.unpriced}"></u></div>
+    <p>${h9Num(priced)} of ${esc(includedCount(n.events, "recorded event"))} ${priced === 1 ? "has" : "have"} a price.${rest}</p>`;
 }
 
+/* Not every gap makes the total low, so this gives no direction. */
 function includedVerdict(checks) {
   const gaps = checks.filter(c => c.state === "gap").length;
-  return gaps ? `${gaps} ${gaps === 1 ? "thing" : "things"} may be missing` : checks.some(c => c.state === "busy") ? "Checking…"
+  return gaps ? `${gaps} ${gaps === 1 ? "thing" : "things"} to check` : checks.some(c => c.state === "busy") ? "Checking…"
     : checks.some(c => c.state === "open") ? "Nothing found, but not all is known" : "Nothing known is missing";
 }
 
@@ -10865,16 +10746,18 @@ function includedView() {
   const age = h9Finite(data?.hubCacheAgeSeconds);
   const notes = [data?.hubCached ? `These figures are a saved copy from your sync server${age === null ? "" : `, read ${diagAgoText(age)} ago`}.` : "",
     state.tool !== "all" && included.freshness ? "Tools on this computer are all listed, not only the selected one." : ""].filter(Boolean);
-  return { title: "What’s included?", sub, body: `<h2 class="verdict">${includedVerdict(checks)}</h2>${includedBarHtml(numbers)}
+  return { title: "What’s included?", sub, body: `<h2 class="verdict">${includedVerdict(checks)}</h2>
     <ul class="checks">${checks.map(checkHtml).join("")}</ul>${notes.map(note => `<p class="help">${esc(note)}</p>`).join("")}
     <p class="included-limit">This covers recorded usage only. It cannot show usage that was never read.</p>` };
 }
 
-/* A dot on the button when the report itself already shows a gap. Nothing is read for it. */
-function markIncluded() {
-  const data = state.report;
-  const known = data && data.scope !== "unavailable" ? [...includedPriceChecks(includedNumbers()), ...includedComputerChecks()] : [];
-  document.getElementById("includedBtn").classList.toggle("has-gap", known.some(c => c.state === "gap"));
+/* The button beside the amount says so when the report itself shows a gap. An offline computer is not one:
+   a closed laptop is normal, and the card lists it. */
+function markIncluded(partial, hasValue) {
+  const button = document.getElementById("includedBtn");
+  const gap = partial || state.report?.scope === "local-fallback";
+  button.classList.toggle("has-gap", gap);
+  button.textContent = partial && !hasValue ? "Why unpriced?" : gap ? "May be incomplete" : "What’s included?";
 }
 
 /* One read each time the card opens. The page's own polling never repeats it. */
@@ -10890,6 +10773,7 @@ async function readIncludedSources() {
   included.status = "";
   included.freshness = res?.ok && Array.isArray(res.freshness?.issues) ? res.freshness : null;
   refreshCard();
+  if (card.live === includedView) announce(document.querySelector("#sheet .verdict").textContent);
 }
 
 function openIncluded() {
@@ -10911,8 +10795,14 @@ async function fixIncluded(what, button) {
   }
   await here(button);
   if (card.live !== includedView) return;
+  // The button was disabled while it worked, which drops the focus.
+  const dropped = () => document.activeElement === document.body || document.activeElement?.id === "cardTitle";
+  const refocus = () => dropped() && (Array.from(document.querySelectorAll("#sheet [data-do]")).find(b => b.dataset.do === "included:" + what && !b.disabled) ||
+    document.getElementById("cardTitle"))?.focus({ preventScroll: true });
+  refocus();
   if (name !== "prices") readIncludedSources();
   refreshCard();
+  refocus();
 }
 document.getElementById("includedBtn").addEventListener("click", openIncluded);
 
@@ -10989,8 +10879,8 @@ function paintChangesLine() {
   if (!text) return;
   // The amount leads; the period it is measured against stays quiet.
   putHtml(document.getElementById("changesText"), esc(text).replace(/^\S+ (?:more tokens|fewer tokens|more|less)(?= than )/, "<strong>$&</strong>"));
-  const moved = h9Finite(spendUnit() === "tokens" ? report.change.tokens : report.change.valueUsd ?? report.change.tokens);
-  putHtml(document.getElementById("changesIcon"), icon(moved < 0 ? "fall" : "rise", 16));
+  // An arrow only where the words name a direction.
+  putHtml(document.getElementById("changesIcon"), icon(/ (?:more|more tokens) than /.test(text) ? "rise" : / (?:less|fewer tokens) than /.test(text) ? "fall" : "info", 16));
 }
 
 /* ---- the card ---- */
@@ -10998,12 +10888,12 @@ const sideText = side => side.valueUsd === null ? "Unpriced" : fmtMoney(side.val
 /* A side without any price is not a zero, so the difference to it says nothing. */
 const changeOf = row => row.changeUsd === null || [row.current, row.baseline].some(side => side?.valueUsd === null) ? null : row.changeUsd;
 
-/* More grows to the right of the middle, less to the left. */
-function changeRow(name, row, high) {
+/* With both directions in a list, more grows to the right of the middle and less to the left. */
+function changeRow(name, row, high, full) {
   const change = changeOf(row);
-  const size = change === null || !(high > 0) ? 0 : Math.max(1, Math.min(50, Math.abs(change) / high * 50));
+  const size = !change || !(high > 0) ? 0 : Math.max(1, Math.min(1, Math.abs(change) / high) * full);
   return `<li class="change-row${change < 0 ? " is-less" : ""}"><span class="change-name">${esc(name)}</span><strong>${change === null ? "Not known" : esc(signedUsd(change))}</strong>
-    <span class="change-bar" aria-hidden="true">${size ? `<i style="width:${size.toFixed(1)}%"></i>` : ""}</span>${row.current ? `<small>${esc(sideText(row.baseline))} to ${esc(sideText(row.current))}</small>` : ""}</li>`;
+    <span class="change-bar" aria-hidden="true">${size ? `<i style="width:${size.toFixed(1)}%"></i>` : ""}</span>${row.current ? `<small>Was ${esc(sideText(row.baseline))}, now ${esc(sideText(row.current))}</small>` : ""}</li>`;
 }
 
 function changeRanking(report, by) {
@@ -11015,8 +10905,11 @@ function changeRanking(report, by) {
   const more = hidden.length + (rest?.count || 0);
   const known = [...hidden, ...(rest ? [rest] : [])].map(row => row.changeUsd).filter(n => n !== null);
   const last = more ? { changeUsd: known.length ? known.reduce((a, b) => a + b, 0) : null } : null;
-  const high = Math.max(0, ...[...shown, ...(last ? [last] : [])].map(row => Math.abs(changeOf(row) || 0)));
-  return shown.length || more ? `<ul class="change-rows">${shown.map(row => changeRow(names[by](row), row, high)).join("")}${more ? changeRow(`${more} more`, last, high) : ""}</ul>` : "<p>No difference to show.</p>";
+  const moves = [...shown, ...(last ? [last] : [])].map(row => changeOf(row) || 0);
+  const high = Math.max(0, ...moves.map(Math.abs));
+  const oneWay = !(moves.some(n => n > 0) && moves.some(n => n < 0));
+  const full = oneWay ? 100 : 50;
+  return shown.length || more ? `<ul class="change-rows${oneWay ? " is-one-way" : ""}">${shown.map(row => changeRow(names[by](row), row, high, full)).join("")}${more ? changeRow(`${more} more`, last, high, full) : ""}</ul>` : "<p>No difference to show.</p>";
 }
 
 /* Two or three amounts on one scale. */
@@ -11056,7 +10949,7 @@ function changeNotes(report, day) {
   if (report.newComputers?.length) notes.push(["devices", `Added in this period: ${names(report.newComputers)}. Their older usage counts too.`]);
   for (const row of report.delayed || []) {
     for (const [side, late] of [[row.current, ""], [row.baseline, " That is in the earlier period."]]) {
-      if (side) notes.push(["clock", `${row.name || "A removed computer"} sent ${side.partial ? "up to " : ""}${h9Num(side.events)} ${side.events === 1 ? "request" : "requests"} ${span(side)} more than a day late.${late}`]);
+      if (side) notes.push(["clock", `${side.partial ? "Up to " : ""}${h9Num(side.events)} ${side.events === 1 ? "request" : "requests"} ${span(side)} arrived from ${row.name || "a removed computer"} more than a day late.${late}`]);
     }
   }
   return notes;
@@ -11081,13 +10974,13 @@ function changesView() {
   return { title: "What changed", sub: [document.getElementById("heroTitle").textContent, report.tool ? toolLabel(report.tool) : ""].filter(Boolean).join(" · "), body: `
     <div class="answer"><div class="headline">${esc(value === null ? "—" : signedUsd(value))}</div>${chip}</div><p>${esc(say)}</p>
     ${help.map(text => `<p class="notice-line">${icon("info", 14)}<span>${esc(text)}</span></p>`).join("")}
-    ${versusHtml([{ name: "This period", value: current.valueUsd, text: sideText(current) }, { name: "Before", value: baseline.valueUsd, text: sideText(baseline), kind: "is-before" }])}
+    ${versusHtml([{ name: document.getElementById("heroTitle").textContent || "This period", value: current.valueUsd, text: sideText(current) }, { name: baseline.capped ? { today: "Yesterday", month: "Last month" }[report.period] : { today: "Yesterday by now", week: "7 days before", month: "Last month by now" }[report.period], value: baseline.valueUsd, text: sideText(baseline), kind: "is-before" }])}
+    ${changeSplitHtml(change)}
     <div class="between change-head"><h3 id="changesWhere">Where it changed</h3>
     <div class="picks changes-by" role="group" aria-labelledby="changesWhere">${CHANGE_GROUPS.map(([by, name]) =>
       `<button type="button" data-do="changes-by:${by}" aria-pressed="${by === changesBook.by}">${name}</button>`).join("")}</div></div>
     ${changeRanking(report, changesBook.by)}
-    ${changeSplitHtml(change)}
-    ${notes.length ? `<h3>Good to know</h3>${notes.map(([mark, note]) => `<p class="notice-line">${icon(mark, 14)}<span>${esc(note)}</span></p>`).join("")}<p class="help">Already part of the numbers above. Usage counts on the day it was used.</p>` : ""}` };
+    ${notes.length ? `<h3>Good to know</h3>${notes.map(([mark, note]) => `<p class="notice-line">${icon(mark, 14)}<span>${esc(note)}</span></p>`).join("")}<p class="help">These are already in the numbers above, on the day they were used.</p>` : ""}` };
 }
 
 const openChanges = () => showCard(changesView(), changesView);
@@ -11104,7 +10997,7 @@ const TARGETS_FRESH_MS = 60000;
 const TARGET_MOST = 1000000;
 const TARGETS_MOST = 40;
 const targetBook = { request: 0, at: 0, report: null, loading: false, failed: false };
-const TARGET_NOTE = "Saved on this computer. Counts usage from every connected computer. Not a spending limit.";
+const TARGET_NOTE = "This does not stop or limit usage. It counts every connected computer and is saved on this one.";
 const TARGET_GAPS = {
   unpriced: "Some of this project’s usage has no known price.",
   hub: "Only this computer’s usage was read. The sync server did not answer.",
@@ -11168,24 +11061,27 @@ function retryTargets() {
 /* ---- in the project's card ---- */
 function targetAlertText() {
   const alerts = targetBook.report?.notifications;
-  if (!alerts?.available) return "Notifications are not available here, so check the project’s card.";
+  if (!alerts?.available) return "This computer cannot show notifications. Open the project to see how close it is.";
   return alerts.on ? "You get one notification at the early warning and one at 100%." : "Its notification is off in Settings → General.";
 }
 
 function targetState(t, amount, low) {
-  if (t.state === "passed") return "This project passed its target.";
-  if (t.state === "heading_over") return "At this pace, the month ends over the target.";
-  if (t.state === "within") return "At this pace, the month stays within the target.";
+  const end = h9Finite(t.projectedUsd);
+  const pace = usd => `At this pace, ${low ? "at least" : "about"} ${fmtMoney(usd)}`;
+  if (t.state === "passed") return "This project passed its target." + (end === null ? "" : ` ${pace(end)} by month end.`);
+  if (t.state === "heading_over") return `${pace(end - t.usd)} over the target by month end.`;
+  if (t.state === "within") return end === null ? "At this pace, the month stays within the target." : `${pace(end)} by month end, within the target.`;
+  if (amount !== null && end !== null) return `${pace(end)} by month end.`;
   return amount === null ? "None of the usage recorded this month has a known price." : `${low ? "At least " : ""}${fmtMoney(amount)} recorded${low ? "" : " so far"}.`;
 }
 
-/* Used, where the month is heading, and the target, on one scale. The scale grows when either passes the target. */
-function targetMeter({ usd, used, projected, levels = [] }) {
-  const end = Math.max(usd, used || 0, projected || 0);
-  const at = n => (Math.max(0, Math.min(1, n / end)) * 100).toFixed(1);
-  const early = levels.find(level => level < 100);
-  return `<span class="meter" aria-hidden="true">${projected > (used || 0) ? `<s style="width:${at(projected)}%"></s>` : ""}<i style="width:${at(used || 0)}%"></i>${
-    early ? `<em style="left:${at(usd * early / 100)}%"></em>` : ""}<u style="left:${at(usd)}%"></u></span>`;
+/* Used, where the month is heading, and the target, on one scale. A little track stays free after the longest part. */
+function targetMeter({ usd, used, projected }) {
+  const spent = used || 0, ahead = Math.max(spent, projected || 0);
+  const end = Math.max(usd, ahead) * 1.06;
+  const at = n => (n / end * 100).toFixed(1);
+  const part = (from, to, kind) => to > from ? `<s${kind} style="left:${at(from)}%;width:${at(to - from)}%"></s>` : "";
+  return `<span class="meter" aria-hidden="true">${part(spent, Math.min(ahead, usd), "")}${part(Math.max(spent, usd), ahead, ' class="is-over"')}<i style="width:${at(spent)}%"></i><u style="left:${at(usd)}%"></u></span>`;
 }
 
 function targetHtml(t) {
@@ -11195,13 +11091,15 @@ function targetHtml(t) {
   const low = gaps.some(gap => gap !== "early");
   const state = t.state === "within" && gaps.length ? "unknown" : t.state;
   const hot = state === "passed" || state === "heading_over";
+  const early = (t.levels || []).find(level => level < 100);
   const why = gaps.map(gap => TARGET_GAPS[gap] || "Some usage may be missing.");
-  return `<div class="answer"><div><small>${low && used !== null ? "At least" : "Used this month"}</small><strong>${used === null ? "Unpriced" : fmtMoney(used)}</strong> <span>of ${fmtMoney(t.usd)}</span></div>${
-    pct === null ? "" : `<span class="chip${hot ? " is-warn" : ""}">${Math.floor(pct)}% used</span>`}</div>
+  return `<div class="answer"><div><small>${low && used !== null ? "This month, at least" : "This month so far"}</small><strong>${used === null ? "Unpriced" : fmtMoney(used)}</strong> <span>of ${fmtMoney(t.usd)}</span></div>${
+    pct === null ? "" : `<span class="chip${hot ? " is-warn" : ""}">${Math.floor(pct)}%${low ? "+" : ""} of target</span>`}</div>
     ${targetMeter({ ...t, used, projected })}
-    ${projected === null ? "" : `<p class="meter-end"><span>Estimated month end</span><b>${low ? "at least " : "about "}${fmtMoney(projected)}</b></p>`}
+    <p class="meter-key" aria-hidden="true"><span>Used</span>${projected === null ? "" : "<span>Expected by month end</span>"}<span>Target</span></p>
     <p class="${hot ? "t-warn" : ""}">${esc(targetState({ ...t, state }, used, low))}</p>
-    ${low ? `<details class="later"><summary>What may be missing</summary><ul class="target-gaps">${why.map(text => `<li>${esc(text)}</li>`).join("")}</ul></details>`
+    ${early ? `<p class="help">Early warning at ${early}%${h9Finite(t.crossed) >= early ? ", reached" : ""}.</p>` : ""}
+    ${low ? `<details class="later" data-fold="missing"><summary>What may be missing</summary><ul class="target-gaps">${why.map(text => `<li>${esc(text)}</li>`).join("")}</ul></details>`
       : why.length ? `<p class="help">${esc(why.join(" "))}</p>` : ""}`;
 }
 
@@ -11228,13 +11126,13 @@ function openTargetForm(project) {
   // A level saved by another version stays available.
   const levels = [0, ...new Set([...TARGET_LEVELS, ...(early ? [early] : [])])].sort((a, b) => a - b);
   showCard({ title: target ? "Edit monthly target" : "Set a monthly target", sub: project, body: `<form id="targetForm" data-project="${esc(project)}" novalidate>
-    <label for="targetUsd">API value for one month</label>
-    <span class="money-field"><span aria-hidden="true">$</span><input id="targetUsd" name="targetUsd" type="number" autocomplete="off" value="${esc(target?.usd ?? "")}" inputmode="decimal" min="0.01" max="${TARGET_MOST}" step="0.01" required aria-describedby="targetUsdError targetHelp" autofocus><span aria-hidden="true">/month</span></span>
+    <label for="targetUsd">Target for this project, at API prices</label>
+    <span class="money-field"><span aria-hidden="true">$</span><input id="targetUsd" name="targetUsd" type="number" autocomplete="off" value="${esc(target?.usd ?? "")}" inputmode="decimal" min="0.01" max="${TARGET_MOST}" step="0.01" required aria-describedby="targetUsdError targetHelp" autofocus><span aria-hidden="true">a month</span></span>
     <p class="t-warn" id="targetUsdError" role="alert"></p>
-    <fieldset class="levels"><legend>Early warning</legend><div class="picks">${levels.map(level =>
+    <p class="help">${esc(TARGET_NOTE)}</p>
+    <fieldset class="levels"><legend>Warn me at</legend><div class="picks">${levels.map(level =>
       `<label><input type="radio" name="targetWarn" value="${level}"${level === early ? " checked" : ""}><span>${level ? level + "%" : "Off"}</span></label>`).join("")}</div></fieldset>
     <p class="help" id="targetHelp">${esc(targetAlertText())}</p>
-    <p class="help">${esc(TARGET_NOTE)}</p>
     ${cardActions((target ? cardAction("target-remove:" + project, "Remove", "quiet is-left") : "") + cardAction("entity:project::" + project, "Cancel", "quiet") + '<button type="submit" class="action primary">Save target</button>')}</form>` });
 }
 
@@ -11272,7 +11170,7 @@ async function saveTarget(form) {
   button.disabled = true;
   const saved = await changeTarget(project, draft.usd, draft.levels);
   button.disabled = false;
-  if (!saved) return;
+  if (!saved) return void (button.isConnected && button.focus());
   announce("Target saved");
   // A project outside the list has no card until its target is read again.
   if (!runsReport()?.projects.some(p => p.project === project)) await loadTargets();
@@ -11283,8 +11181,10 @@ async function removeTarget(project, button) {
   button.disabled = true;
   const removed = await changeTarget(project, null);
   button.disabled = false;
-  if (!removed) return;
+  if (!removed) return void (button.isConnected && button.focus());
   announce("Target removed");
+  // The person may have moved on while it was removed.
+  if (!button.isConnected) return;
   // A project outside the list has no card without its target.
   if (runsReport()?.projects.some(p => p.project === project)) openEntityCard("project::" + project);
   else closeCard();
@@ -11350,7 +11250,7 @@ function lowestLimitNow(key, providers) {
     .sort((a, b) => a.remainingPct - b.remainingPct)[0] || null;
 }
 
-function otherPriceResult(text) {
+function otherPriceResult(text, bad = false) {
   const facts = planFacts();
   const source = facts?.sources.find(s => s.key === otherPrice.key);
   if (!source) return "<p>Plan costs are not ready. Refresh usage, then try again.</p>";
@@ -11358,13 +11258,14 @@ function otherPriceResult(text) {
   const { cost, breakEven } = comparePrice(source, price);
   const doubts = priceDoubts(source, facts);
   const answer = price > 0 && !doubts.length ? fmtMultiple(source.value / cost) : "";
-  const say = price === null ? text.trim() ? `Enter a monthly price from $0 to ${planDollars(OTHER_PRICE_MOST)}.` : "Enter a price to compare it."
-    : answer ? `the fee, at ${planDollars(price)} a month` : !doubts.length ? "At $0 a month there is no fee to compare with." : "";
-  return (answer ? `<div class="answer"><div><strong>${answer}</strong> <span>${esc(say)}</span></div></div>` : say ? `<p>${esc(say)}</p>` : "") +
-    versusHtml([{ name: "API value", value: source.compared ? source.value : null, text: planValueText(source) },
-      { name: "Fee so far", value: source.cost, text: source.cost > 0 ? fmtMoney(source.cost) : "—", kind: "is-before" },
-      ...(price === null ? [] : [{ name: `At ${planDollars(price)}/mo`, value: cost, text: cost === null ? "—" : fmtMoney(cost), kind: "is-before" }])]) +
-    (breakEven === null ? "" : `<p>Breaks even at <b>${fmtMoney(breakEven)}</b> a month${source.partial ? " or more" : ""}.</p>`) +
+  const say = price === null ? bad || text.trim() ? `Enter a monthly price from $0 to ${planDollars(OTHER_PRICE_MOST)}.` : "Enter a price to compare it."
+    : answer ? `what a ${planDollars(price)} plan would cost` : !doubts.length ? "At $0 a month there is no fee to compare with." : "";
+  return (answer ? `<div class="answer"><div><strong>${answer}</strong> <span>${esc(say)}</span></div></div><p>${esc(`Your plan now: ${fmtMultiple(source.value / source.cost)}`)}</p>`
+    : say ? `<p id="otherPriceSay">${esc(say)}</p>` : "") +
+    versusHtml([{ name: "API value so far", value: source.compared ? source.value : null, text: planValueText(source) },
+      { name: source.plans.length > 1 ? "Your plans so far" : "Your plan so far", value: source.cost, text: source.cost > 0 ? fmtMoney(source.cost) : "—", kind: "is-before" },
+      ...(price === null ? [] : [{ name: `${planDollars(price)} plan so far`, value: cost, text: cost === null ? "—" : fmtMoney(cost), kind: "is-before" }])]) +
+    (breakEven === null ? "" : `<p>At this pace, a fee up to ${source.partial ? "at least " : ""}<b>${fmtMoney(breakEven)}</b> a month costs no more than API prices.</p>`) +
     (doubts.length ? `<div class="notice-line">${icon("info", 14)}<span><b>Not enough for a conclusion.</b> ${esc(doubts.join(" "))}</span></div>` : "");
 }
 
@@ -11372,7 +11273,11 @@ function paintOtherPrice() {
   const input = document.getElementById("otherPrice");
   otherPrice.text = input.value;
   input.setAttribute("aria-invalid", String(typedPrice(input.value) === null && (input.value !== "" || !!input.validity?.badInput)));
-  putHtml(document.getElementById("otherPriceResult"), otherPriceResult(input.value));
+  const result = document.getElementById("otherPriceResult");
+  putHtml(result, otherPriceResult(input.value, !!input.validity?.badInput));
+  // Spoken once the typing stops, and only the answer.
+  clearTimeout(otherPrice.say);
+  otherPrice.say = setTimeout(() => { if (result.isConnected && (input.value || input.validity?.badInput)) announce(result.querySelector(".answer, p")?.textContent || ""); }, 700);
   const price = typedPrice(input.value);
   document.querySelectorAll('#sheet [data-do^="try-price:"]').forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.do.slice(10)) === price)));
 }
@@ -11393,16 +11298,16 @@ function openOtherPrice(key) {
   const { plans } = facts.sources.find(s => s.key === key);
   if (otherPrice.key !== key) Object.assign(otherPrice, { key, text: "" });
   const limit = lowestLimitNow(key, facts.providers);
-  const averaged = plans.some(p => p.cadence !== "monthly") ? " Quarterly and yearly prices are averaged by month." : "";
-  showCard({ title: "Compare another price", sub: `${plan.title} · ${plan.sub}`, logo: plan.logo,
+  const averaged = plans.some(p => p.cadence !== "monthly") ? "Quarterly and yearly prices are averaged by month." : "";
+  showCard({ title: "Try another price", sub: `${plan.title} · ${plan.sub}`, logo: plan.logo,
     body: `<label for="otherPrice">${plans.length > 1 ? "One price for these plans together" : "What if it cost"}</label>
-    <span class="money-field"><span aria-hidden="true">$</span><input type="number" id="otherPrice" inputmode="decimal" min="0" max="${OTHER_PRICE_MOST}" step="any" autocomplete="off" value="${esc(otherPrice.text)}" aria-describedby="otherPriceUnit" autofocus><span id="otherPriceUnit">a month</span></span>
+    <span class="money-field"><span aria-hidden="true">$</span><input type="number" id="otherPrice" inputmode="decimal" min="0" max="${OTHER_PRICE_MOST}" step="any" autocomplete="off" value="${esc(otherPrice.text)}" aria-describedby="otherPriceUnit otherPriceSay" autofocus><span id="otherPriceUnit">a month</span></span>
     <div class="choices" role="group" aria-label="Common prices">${COMMON_PRICES.map(price => `<button type="button" class="choice" data-do="try-price:${price}" aria-pressed="false">$${price}</button>`).join("")}</div>
-    <div class="other-result" id="otherPriceResult" aria-live="polite"></div>
-    <p class="help">The other plan’s limits are not known here. It might not cover this workload. Nothing is saved.</p>
+    <div class="other-result" id="otherPriceResult"></div>
+    <p class="help">The other plan’s limits are not known here. It might not cover this workload. Fees are counted for the same days as the usage. Nothing is saved.</p>
     <details class="later"><summary>What this assumes</summary><ul class="assumptions">
     ${limit ? `<li>On your current plan, the lowest limit now has ${Math.round(limit.remainingPct)}% left (${esc(limitName(limit))}).</li>` : ""}
-    <li>Both fees cover the same paid days.${averaged}</li>
+    ${averaged ? `<li>${averaged}</li>` : ""}
     <li>API value is an estimate at API prices, for usage recorded on your connected computers.</li></ul></details>
     ${cardActions(cardAction("plan:" + key, "Back", "quiet"))}` });
   paintOtherPrice();
@@ -11995,7 +11900,6 @@ async function loadUsage(restart = false, opts = {}) {
   if (!opts.background) btn.classList.add("spinning");
   if (usageScopeChanging && !opts.fromSwitch) showReportChange("loading");
   if (opts.fromSwitch && !restart) {
-    closePriceDisclosure(false);
     showAnalysisNotice();
     if (state.h9SummaryScope !== h9ScopeKey()) document.getElementById("h9AnalyticsSection").hidden = true;
     const cached = usageReportCache.get(cacheKey);
@@ -12047,7 +11951,6 @@ async function loadUsage(restart = false, opts = {}) {
           // A spoke may lose or regain its hub between polls. Keep the
           // previous account's totals and tool list out of the local view.
           clearClientViewCaches();
-          closePriceDisclosure(false);
           state.h9KnownTools = [];
           state.h9Summary = null;
           state.h9SummaryScope = null;
@@ -16997,11 +16900,6 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if (!state.diagnosticsOpen && state.h9View !== "detail" && !document.getElementById("pricingExplanation").hidden) {
-    e.preventDefault();
-    closePriceDisclosure(true);
-    return;
-  }
   const ob = state.onboarding;
   const onboardingActive = setupShown();
   if (ob && ob.expanded) {
@@ -17288,14 +17186,14 @@ function h9SyncHeroFromFilter(redrawChart = true, animate = false) {
       document.getElementById("metricRateNote").textContent = H9_SHORT_WINDOWS.has(state.analyticsWindow) ? "per hour" : "per day";
       document.getElementById("metricPlansNote").textContent =
         state.machine !== "all" || report.scope === "local-fallback" ? "all computers" : activeTool ? "all tools" : "of plan cost";
-      updatePriceDisclosure(false, false);
+      markIncluded(false, false);
       if (redrawChart) renderChart();
       return;
     }
     const totals = summary?.totals;
     const records = Number(totals?.records || 0);
     const val = h9Finite(totals?.trackedValue) ?? h9Finite(totals?.knownValue);
-    updatePriceDisclosure(records > 0 && totals?.trackedValue == null, val != null);
+    markIncluded(records > 0 && totals?.trackedValue == null, val != null);
     document.getElementById("heroTokensContext").textContent = activeTool ? `filtered to ${reportToolName()}`
       : totals && records === 0 ? "" : providerCountText(summary.tools || []);
     document.getElementById("metricCache").textContent = totals?.cacheReusePct == null
@@ -19566,7 +19464,7 @@ async function loadDiagnostics(background = false) {
   }
 }
 
-window.openDiagnostics = async function({ coverage = false, from = coverage ? "reviewCoverage" : "diagBtn" } = {}) {
+window.openDiagnostics = async function({ coverage = false, from = "diagBtn" } = {}) {
   const scrollBody = document.getElementById("scrollBody");
   if (scrollBody && !state.diagnosticsOpen) {
     beforeDiagnostics = keepScroll();

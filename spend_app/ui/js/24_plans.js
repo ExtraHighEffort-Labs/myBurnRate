@@ -329,15 +329,17 @@ function planView(key) {
   const covers = gap && cover && plans.some(p => planTool(p, plans, facts.providers) === cover.key);
   const note = idle ? `Nothing was recorded ${planSpanWords(facts.data)}. Check ${plans.length > 1 ? "they are" : "it is"} connected before you pause.`
     : plans.length > 1 ? "These plans share one source. The logs cannot tell them apart, so they are compared together."
-    : covers ? `This plan can cover the next gap for ${lead.label}.`
+    : covers ? `If ${lead.label} runs out, you could use this plan instead.`
     : value === null || !(cost > 0) ? "There is not enough to compare in this period."
     : partial ? "Part of this usage has no known price, so its real value is higher."
     : value >= cost ? "API value is at least as high as the plan cost." : "API value is below the plan cost for this period.";
   const period = { today: "Today", week: "Last 7 days", month: "This month", all: "All time" }[facts.data.period] || "This period";
   return { title: plans.map(p => p.name).join(" + "), sub: `${period} · ${planAccount(facts.data) ? "All computers" : "This computer"}`, logo: sizedLogo(planLogoKey(plans[0]), 27),
     body: `${source.compared && value !== null && cost > 0 ? `<div class="answer"><div><strong>${fmtMultiple(value / cost)}${partial ? "+" : ""}</strong> <span>plan cost</span></div></div>` : ""}
-    ${versusHtml([{ name: "API value", value: source.compared ? value : null, text: planValueText(source) }, { name: "Plan cost", value: cost, text: cost > 0 ? fmtMoney(cost) : "—", kind: "is-before" }])}
-    <p>${esc(note)}</p>${plans.map(p => datum(plans.length > 1 ? p.name : "Price", planPrice(p))).join("")}${cardActions((plansAreEditable() ? cardAction("settings:plans", "Edit price", "quiet") : "") + cardAction("other-price:" + key, "Compare another price", "quiet") + cardAction("simulate", "Simulate a pause"))}` };
+    ${versusHtml([{ name: "API value", value: source.compared ? value : null, text: planValueText(source) }, { name: "Cost so far", value: cost, text: cost > 0 ? fmtMoney(cost) : "—", kind: "is-before" }])}
+    <p>${esc(note)}</p>${plans.map((p, i) => plansAreEditable() && i === plans.length - 1
+      ? `<div class="datum"><span>${esc(plans.length > 1 ? p.name : "Full price")}</span><strong>${esc(planPrice(p))}</strong><button type="button" class="text-btn" data-do="settings:plans" aria-label="Edit price">${icon("edit", 13)}Edit</button></div>`
+      : datum(plans.length > 1 ? p.name : "Full price", planPrice(p))).join("")}${cardActions(cardAction("other-price:" + key, "Try another price", "quiet") + cardAction("simulate", "What if I pause it?", "quiet"))}` };
 }
 
 function openPlanCard(key) {
