@@ -395,3 +395,18 @@ prices:
     output_per_mtok: 1.20
     effective_from: 2026-12-22T00:00:00Z
     source_url: https://opencode.ai/docs/go/
+  # Read from the provider's official page by scripts/build_price_feed.py, 2026-12-24.
+  - model_key: opencode-go:subq-savant-1.4
+    input_per_mtok: 0.10
+    cached_input_per_mtok: 0.01
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.50
+    effective_from: 2026-12-24T00:00:00Z
+    source_url: https://opencode.ai/docs/go/
+  - model_key: opencode-go:subq-savant-1.5
+    input_per_mtok: 0.10
+    cached_input_per_mtok: 0.01
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.50
+    effective_from: 2026-12-24T00:00:00Z
+    source_url: https://opencode.ai/docs/go/

@@ -9,6 +9,8 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+## [0.6.44] - Unreleased
+
 ### Added
 
 - **What's included?** on Spend lists what a total may be missing: models without a price, incomplete token counts, computers that are offline, tools that could not be read and usage waiting to sync. Each has its own button where the app can help. It covers recorded usage only, so it never calls a total complete.

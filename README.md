@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/myBurnRate_0.6.43_x64-setup.exe"><img alt="Download for Windows x64" src="https://img.shields.io/badge/Download_for_Windows_x64-151412?style=for-the-badge"></a>
+  <a href="https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.44/myBurnRate_0.6.44_x64-setup.exe"><img alt="Download for Windows x64" src="https://img.shields.io/badge/Download_for_Windows_x64-151412?style=for-the-badge"></a>
   <a href="docs/install.md#linux"><img alt="Basic window for Linux" src="https://img.shields.io/badge/Linux_(basic)-6B5FB5?style=for-the-badge"></a>
 </p>
 
@@ -52,7 +52,7 @@ The **mini monitor** sits in a corner of your screen and shows the time left. Po
 
 ## Install
 
-**Windows 10 or 11, x64.** [Download the installer](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/myBurnRate_0.6.43_x64-setup.exe) ([v0.6.43](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/tag/v0.6.43), [release notes](docs/releases/RELEASE-0.6.43.md)). It needs no administrator rights.
+**Windows 10 or 11, x64.** [Download the installer](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.44/myBurnRate_0.6.44_x64-setup.exe) ([v0.6.44](https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/tag/v0.6.44), [release notes](docs/releases/RELEASE-0.6.44.md)). It needs no administrator rights.
 
 > [!NOTE]
 > The installer is not signed yet, so Windows may say **Windows protected your PC**. [Check the download](docs/install.md#verify-a-download) first, then choose **More info → Run anyway**. If Smart App Control is on, Windows blocks unsigned apps and has no exception for a single app. [More about Windows warnings](docs/install.md#windows-warnings)
@@ -141,14 +141,14 @@ On Windows, the [PowerShell installer](https://github.com/ExtraHighEffort-Labs/m
 In a Python 3.12 virtual environment, install the wheel and open the sample data. No Python 3.12? [Use uv](docs/install.md#linux).
 
 ```bash
-python -m pip install "https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.43/burnrate-0.6.43-py3-none-any.whl"
+python -m pip install "https://github.com/ExtraHighEffort-Labs/myBurnRate/releases/download/v0.6.44/burnrate-0.6.44-py3-none-any.whl"
 burnrate desktop --demo
 ```
 
 To check a wheel, run these where the wheel and its `SHA256SUMS` are. The first uses GitHub CLI, the second GNU coreutils.
 
 ```bash
-gh attestation verify burnrate-0.6.43-py3-none-any.whl --repo ExtraHighEffort-Labs/myBurnRate --source-ref refs/tags/v0.6.43
+gh attestation verify burnrate-0.6.44-py3-none-any.whl --repo ExtraHighEffort-Labs/myBurnRate --source-ref refs/tags/v0.6.44
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
