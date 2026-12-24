@@ -9087,12 +9087,12 @@ const runsAreLocal = report => report.scope === "local-fallback" && state.report
 /* An answer for another account never replaces this one's. */
 const runsBelongHere = res => !!res?.ok && Array.isArray(res.report?.runs) && (res.viewEpoch ?? null) === usageViewEpoch;
 
-/* The account changed: its runs leave the lists, an open card and any answer still on its way. */
-function dropRuns() {
+/* The account changed, or the server came or went: its runs leave the lists, an open card and any answer still on its way. */
+function dropRuns(accountChanged = true) {
   Object.assign(runsBook, { key: "", at: 0, report: null, failed: "" });
   runsList.request++;
   runsList.report = null;
-  dropTargets();
+  dropTargets(accountChanged);
   if (cardOpen() && document.getElementById("runRows")) closeCard();
   dropChanges();
 }
@@ -9255,8 +9255,9 @@ function entityView(arg) {
     <div class="headline"${moneyText(money).length > 9 ? ' data-long="true"' : ""}>${esc(moneyText(money))}</div><p>${used === null ? "No known price for this usage" : row.mark ? "Estimated API value. Some usage has no price" : "Estimated API value"}</p>
     ${row.was !== undefined ? datum("Replayed on " + view.rate.name, fmtMoney(row.value), "t-accent") : ""}${countRows}
     ${used > 0 && row.tokens > 0 && !row.mark ? datum("Average per million tokens", fmtMoney(used / row.tokens * 1e6)) : ""}
+    ${kind === "project" && key ? targetBlock(key) : ""}
     ${parts.length ? `<h3>${partsTitle}</h3>${parts.slice(0, 12).map(p => datum(p.name, p.value === null ? "Unpriced" : h9Usd(p.value) + p.mark)).join("")}${parts.length > 12 ? `<p class="help">${parts.length - 12} more</p>` : ""}` : ""}
-    ${kind === "project" && key ? targetBlock(key) : ""}${detail}${cardActions(actions || cardAction("close", "Done"))}` };
+    ${detail}${cardActions(actions || cardAction("close", "Done"))}` };
 }
 
 function openEntityCard(arg) {
@@ -10824,16 +10825,17 @@ const signedUsd = n => Math.abs(n) < 0.005 ? "$0.00" : signedText(n, h9Usd);
 function changesLine(report) {
   const change = report?.change;
   if (!change || !report.baseline) return "";
-  if (runsAreLocal(report)) return "Compared on this computer only";
+  if (report.scope === "local-fallback") return "Compared on this computer only";
   if (change.pctReason === "no-history") return "Not enough history for a full comparison";
   const tokens = spendUnit() === "tokens" || h9Finite(change.valueUsd) === null;
   const moved = h9Finite(tokens ? change.tokens : change.valueUsd);
   if (moved === null) return "";
   const base = changeBase(report);
-  if (Math.abs(moved) < (tokens ? 1 : 0.005)) return "No change from " + base;
+  const partial = !tokens && !change.complete ? ", where prices are known" : "";
+  if (Math.abs(moved) < (tokens ? 1 : 0.005)) return "No change from " + base + partial;
   const amount = tokens ? fmtTokens(Math.abs(moved)) + (moved > 0 ? " more tokens" : " fewer tokens") : h9Usd(Math.abs(moved)) + (moved > 0 ? " more" : " less");
   const behind = moved < 0 && report.behind?.length;
-  return `${amount} than ${base}` + (!tokens && !change.complete ? ", where prices are known" : "") +
+  return `${amount} than ${base}${partial}` +
     (behind ? ` · ${behind} ${behind === 1 ? "computer" : "computers"} not synced` : "");
 }
 
@@ -10847,7 +10849,8 @@ function paintChangesLine() {
 /* ---- the card ---- */
 function changeRow(name, row) {
   const [now, was] = [row.current, row.baseline].map(side => side && (side.valueUsd === null ? "Unpriced" : fmtMoney(side.valueUsd) + (side.complete ? "" : "+")));
-  const text = row.changeUsd === null ? "Unpriced" : signedUsd(row.changeUsd);
+  // A side without any price is not a zero, so the difference to it says nothing.
+  const text = row.changeUsd === null || [row.current, row.baseline].some(side => side?.valueUsd === null) ? "Not known" : signedUsd(row.changeUsd);
   return `<div class="datum change-row"><span>${esc(name)}${now ? `<small>${esc(was)} to ${esc(now)}</small>` : ""}</span><strong>${esc(text)}</strong></div>`;
 }
 
@@ -10867,7 +10870,7 @@ function changeRanking(report, by) {
 function changeGap(report, day) {
   const base = changeBase(report);
   return {
-    "no-history": report.historyFrom ? `Your records start ${day(report.historyFrom)}, partway through ${base}. There is no percentage.` : "",
+    "no-history": report.historyFrom ? `Your records start ${day(report.historyFrom)}, partway through ${{ today: "yesterday", week: "the 7 days before", month: "last month" }[report.period]}. There is no percentage.` : "",
     "zero-baseline": `There was no API value ${report.period === "today" ? "" : "in "}${base}, so there is no percentage.`,
     partial: "Some usage has no known price. This is the change in the known part, without a percentage.",
     unpriced: "One of the two periods has no known price, so the change in API value is not known."
@@ -10903,10 +10906,10 @@ function changesView() {
     baseline.capped ? `${report.period === "month" ? "Last month" : "Yesterday"} was shorter, so this compares with ${base}.` : "",
     ...(report.behind || []).map(row => `${row.name} last synced ${day(row.lastSeenAt)}, ${hzClock(Date.parse(row.lastSeenAt))}. Newer usage from it is not in these numbers yet.`)].filter(Boolean);
   const say = value === null ? `Compared with ${base}` : Math.abs(value) < 0.005 ? `No change in API value from ${base}` :
-    `${value > 0 ? "More" : "Less"} API value than ${base}${pct === null ? "" : `, ${signedText(pct, n => n < 1 ? "under 1" : h9Num(Math.round(n)))}%`}`;
+    `${value > 0 ? "More" : "Less"} API value than ${base}${pct === null ? "" : `, ${Math.abs(pct) < 1 ? "under 1" : signedText(pct, n => h9Num(Math.round(n)))}%`}`;
   return { title: "What changed", sub: [document.getElementById("heroTitle").textContent, report.tool ? toolLabel(report.tool) : ""].filter(Boolean).join(" · "), body: `
     <div class="headline">${esc(value === null ? "—" : signedUsd(value))}</div><p>${esc(say)}</p>
-    ${runsAreLocal(report) ? '<p class="help">Only this computer’s usage. Other computers are missing here, so a lower number does not mean less use. Update your sync server or check its connection to see every computer.</p>' : ""}
+    ${report.scope === "local-fallback" ? '<p class="help">Only this computer’s usage. Other computers are missing here, so a lower number does not mean less use. Update your sync server or check its connection to see every computer.</p>' : ""}
     ${help.map(text => `<p class="help">${esc(text)}</p>`).join("")}
     ${datum("This period", amount(current))}${datum("Period before", amount(baseline))}
     <h3 id="changesWhere">Where it changed</h3>
@@ -10914,7 +10917,8 @@ function changesView() {
       `<button type="button" data-do="changes-by:${by}" aria-pressed="${by === changesBook.by}">${name}</button>`).join("")}</div>
     ${changeRanking(report, changesBook.by)}
     ${split ? `<h3>Why it changed</h3>${datum("Usage", signedUsd(split.usageUsd))}${datum("Price changes", signedUsd(split.rateUsd))}${
-      Math.abs(split.unsplitUsd) >= 0.005 ? datum("Cannot be split", signedUsd(split.unsplitUsd)) + '<p class="help">The provider reported the amount, or the model was used before its price was known.</p>' : ""}` : ""}
+      Math.abs(split.unsplitUsd) >= 0.005 ? datum("Cannot be split", signedUsd(split.unsplitUsd)) + '<p class="help">The provider reported the amount, or the model was used before its price was known.</p>' : ""}${
+      change.complete ? "" : '<p class="help">Only usage with a known price is split. The rest can hide more or less work.</p>'}` : ""}
     ${notes.length ? `<h3>Included in these numbers</h3>${notes.map(note => `<p>${esc(note)}</p>`).join("")}` : ""}
     ${cardActions(cardAction("close", "Done"))}` };
 }
@@ -10931,6 +10935,7 @@ document.getElementById("changesBtn").addEventListener("click", openChanges);
    A target is always this month, every tool and every computer, whatever period the card behind it shows. */
 const TARGETS_FRESH_MS = 60000;
 const TARGET_MOST = 1000000;
+const TARGETS_MOST = 40;
 const targetBook = { request: 0, at: 0, report: null, loading: false, failed: false };
 const TARGET_NOTE = "Saved on this computer. Counts usage from every connected computer. Not a spending limit.";
 const TARGET_GAPS = {
@@ -10951,10 +10956,11 @@ const targetOf = project => (targetBook.report?.targets || []).find(t => t.proje
 /* Also refuses an answer that is still on its way. */
 const forgetTargets = () => Object.assign(targetBook, { request: targetBook.request + 1, at: 0, report: null, loading: false, failed: false });
 
-/* Targets are saved by project name, so another account's projects could match. Its amounts never stay. */
-function dropTargets() {
+/* Targets are saved by project name, so another account's projects could match. Its amounts never stay.
+   A server that only came or went leaves the form and what is typed in it. */
+function dropTargets(accountChanged = true) {
   forgetTargets();
-  if (cardOpen() && document.getElementById("targetForm")) closeCard();
+  if (accountChanged && cardOpen() && document.getElementById("targetForm")) closeCard();
 }
 
 async function loadTargets() {
@@ -10982,13 +10988,13 @@ function targetAlertText() {
   return alerts.on ? "You get one notification when a warning level is passed." : "Its notification is off in Settings → General.";
 }
 
-function targetState(t, amount) {
+function targetState(t, amount, low) {
   const early = h9Finite(t.crossed);
   const level = early !== null && early < 100 ? ` It passed the ${early}% warning level.` : "";
   if (t.state === "passed") return "This project passed its target.";
   if (t.state === "heading_over") return "At this month’s average pace, it would end over the target." + level;
   if (t.state === "within") return "The estimate for the month stays within the target." + level;
-  return amount === null ? "None of the usage recorded this month has a known price." : `At least ${fmtMoney(amount)} recorded.${level}`;
+  return amount === null ? "None of the usage recorded this month has a known price." : `${low ? "At least " : ""}${fmtMoney(amount)} recorded${low ? "" : " so far"}.${level}`;
 }
 
 function targetHtml(t) {
@@ -11001,7 +11007,7 @@ function targetHtml(t) {
     ${datum("Target", fmtMoney(t.usd) + (pct === null ? "" : ` · ${Math.floor(pct)}% used`))}
     <span class="bar"><i style="width:${Math.min(100, Math.max(0, pct || 0)).toFixed(1)}%"></i></span>
     ${projected === null ? "" : datum("Estimated month end", (low ? "At least " : "") + fmtMoney(projected))}
-    <p class="${state === "passed" || state === "heading_over" ? "t-warn" : ""}">${esc(targetState({ ...t, state }, used))}</p>
+    <p class="${state === "passed" || state === "heading_over" ? "t-warn" : ""}">${esc(targetState({ ...t, state }, used, low))}</p>
     ${gaps.length ? `<ul class="target-gaps">${gaps.map(gap => `<li>${esc(TARGET_GAPS[gap] || "Some usage may be missing.")}</li>`).join("")}</ul>` : ""}
     ${projected === null ? "" : '<p class="help">The estimate continues this month’s average pace.</p>'}`;
 }
@@ -11072,6 +11078,7 @@ async function saveTarget(form) {
   const draft = readTarget(document.getElementById("targetUsd"), document.getElementById("targetWarn"));
   for (const id of ["targetUsd", "targetWarn"]) markTargetField(id, draft.field === id ? draft.error : "");
   if (draft.error) return document.getElementById(draft.field).focus();
+  if (!targetOf(project) && targetBook.report?.targets.length >= TARGETS_MOST) return showToast(`You can set up to ${TARGETS_MOST} targets. Remove one from its project first.`);
   const button = form.querySelector("button[type=submit]");
   button.disabled = true;
   const saved = await changeTarget(project, draft.usd, draft.levels);
@@ -11824,7 +11831,7 @@ async function loadUsage(restart = false, opts = {}) {
           document.getElementById("h9AnalyticsSection").hidden = true;
           document.getElementById("toolFilterBtn").hidden = true;
           dropPlanReport();
-          dropRuns();
+          dropRuns(accountChanged);
           if (state.h9View === "detail") resetH9DetailData();
         }
         if (scope === "unavailable") {

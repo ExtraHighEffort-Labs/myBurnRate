@@ -186,12 +186,12 @@ const runsAreLocal = report => report.scope === "local-fallback" && state.report
 /* An answer for another account never replaces this one's. */
 const runsBelongHere = res => !!res?.ok && Array.isArray(res.report?.runs) && (res.viewEpoch ?? null) === usageViewEpoch;
 
-/* The account changed: its runs leave the lists, an open card and any answer still on its way. */
-function dropRuns() {
+/* The account changed, or the server came or went: its runs leave the lists, an open card and any answer still on its way. */
+function dropRuns(accountChanged = true) {
   Object.assign(runsBook, { key: "", at: 0, report: null, failed: "" });
   runsList.request++;
   runsList.report = null;
-  dropTargets();
+  dropTargets(accountChanged);
   if (cardOpen() && document.getElementById("runRows")) closeCard();
   dropChanges();
 }
@@ -354,8 +354,9 @@ function entityView(arg) {
     <div class="headline"${moneyText(money).length > 9 ? ' data-long="true"' : ""}>${esc(moneyText(money))}</div><p>${used === null ? "No known price for this usage" : row.mark ? "Estimated API value. Some usage has no price" : "Estimated API value"}</p>
     ${row.was !== undefined ? datum("Replayed on " + view.rate.name, fmtMoney(row.value), "t-accent") : ""}${countRows}
     ${used > 0 && row.tokens > 0 && !row.mark ? datum("Average per million tokens", fmtMoney(used / row.tokens * 1e6)) : ""}
+    ${kind === "project" && key ? targetBlock(key) : ""}
     ${parts.length ? `<h3>${partsTitle}</h3>${parts.slice(0, 12).map(p => datum(p.name, p.value === null ? "Unpriced" : h9Usd(p.value) + p.mark)).join("")}${parts.length > 12 ? `<p class="help">${parts.length - 12} more</p>` : ""}` : ""}
-    ${kind === "project" && key ? targetBlock(key) : ""}${detail}${cardActions(actions || cardAction("close", "Done"))}` };
+    ${detail}${cardActions(actions || cardAction("close", "Done"))}` };
 }
 
 function openEntityCard(arg) {

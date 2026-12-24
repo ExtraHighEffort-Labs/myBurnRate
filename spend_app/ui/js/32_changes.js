@@ -49,16 +49,17 @@ const signedUsd = n => Math.abs(n) < 0.005 ? "$0.00" : signedText(n, h9Usd);
 function changesLine(report) {
   const change = report?.change;
   if (!change || !report.baseline) return "";
-  if (runsAreLocal(report)) return "Compared on this computer only";
+  if (report.scope === "local-fallback") return "Compared on this computer only";
   if (change.pctReason === "no-history") return "Not enough history for a full comparison";
   const tokens = spendUnit() === "tokens" || h9Finite(change.valueUsd) === null;
   const moved = h9Finite(tokens ? change.tokens : change.valueUsd);
   if (moved === null) return "";
   const base = changeBase(report);
-  if (Math.abs(moved) < (tokens ? 1 : 0.005)) return "No change from " + base;
+  const partial = !tokens && !change.complete ? ", where prices are known" : "";
+  if (Math.abs(moved) < (tokens ? 1 : 0.005)) return "No change from " + base + partial;
   const amount = tokens ? fmtTokens(Math.abs(moved)) + (moved > 0 ? " more tokens" : " fewer tokens") : h9Usd(Math.abs(moved)) + (moved > 0 ? " more" : " less");
   const behind = moved < 0 && report.behind?.length;
-  return `${amount} than ${base}` + (!tokens && !change.complete ? ", where prices are known" : "") +
+  return `${amount} than ${base}${partial}` +
     (behind ? ` · ${behind} ${behind === 1 ? "computer" : "computers"} not synced` : "");
 }
 
@@ -72,7 +73,8 @@ function paintChangesLine() {
 /* ---- the card ---- */
 function changeRow(name, row) {
   const [now, was] = [row.current, row.baseline].map(side => side && (side.valueUsd === null ? "Unpriced" : fmtMoney(side.valueUsd) + (side.complete ? "" : "+")));
-  const text = row.changeUsd === null ? "Unpriced" : signedUsd(row.changeUsd);
+  // A side without any price is not a zero, so the difference to it says nothing.
+  const text = row.changeUsd === null || [row.current, row.baseline].some(side => side?.valueUsd === null) ? "Not known" : signedUsd(row.changeUsd);
   return `<div class="datum change-row"><span>${esc(name)}${now ? `<small>${esc(was)} to ${esc(now)}</small>` : ""}</span><strong>${esc(text)}</strong></div>`;
 }
 
@@ -92,7 +94,7 @@ function changeRanking(report, by) {
 function changeGap(report, day) {
   const base = changeBase(report);
   return {
-    "no-history": report.historyFrom ? `Your records start ${day(report.historyFrom)}, partway through ${base}. There is no percentage.` : "",
+    "no-history": report.historyFrom ? `Your records start ${day(report.historyFrom)}, partway through ${{ today: "yesterday", week: "the 7 days before", month: "last month" }[report.period]}. There is no percentage.` : "",
     "zero-baseline": `There was no API value ${report.period === "today" ? "" : "in "}${base}, so there is no percentage.`,
     partial: "Some usage has no known price. This is the change in the known part, without a percentage.",
     unpriced: "One of the two periods has no known price, so the change in API value is not known."
@@ -128,10 +130,10 @@ function changesView() {
     baseline.capped ? `${report.period === "month" ? "Last month" : "Yesterday"} was shorter, so this compares with ${base}.` : "",
     ...(report.behind || []).map(row => `${row.name} last synced ${day(row.lastSeenAt)}, ${hzClock(Date.parse(row.lastSeenAt))}. Newer usage from it is not in these numbers yet.`)].filter(Boolean);
   const say = value === null ? `Compared with ${base}` : Math.abs(value) < 0.005 ? `No change in API value from ${base}` :
-    `${value > 0 ? "More" : "Less"} API value than ${base}${pct === null ? "" : `, ${signedText(pct, n => n < 1 ? "under 1" : h9Num(Math.round(n)))}%`}`;
+    `${value > 0 ? "More" : "Less"} API value than ${base}${pct === null ? "" : `, ${Math.abs(pct) < 1 ? "under 1" : signedText(pct, n => h9Num(Math.round(n)))}%`}`;
   return { title: "What changed", sub: [document.getElementById("heroTitle").textContent, report.tool ? toolLabel(report.tool) : ""].filter(Boolean).join(" · "), body: `
     <div class="headline">${esc(value === null ? "—" : signedUsd(value))}</div><p>${esc(say)}</p>
-    ${runsAreLocal(report) ? '<p class="help">Only this computer’s usage. Other computers are missing here, so a lower number does not mean less use. Update your sync server or check its connection to see every computer.</p>' : ""}
+    ${report.scope === "local-fallback" ? '<p class="help">Only this computer’s usage. Other computers are missing here, so a lower number does not mean less use. Update your sync server or check its connection to see every computer.</p>' : ""}
     ${help.map(text => `<p class="help">${esc(text)}</p>`).join("")}
     ${datum("This period", amount(current))}${datum("Period before", amount(baseline))}
     <h3 id="changesWhere">Where it changed</h3>
@@ -139,7 +141,8 @@ function changesView() {
       `<button type="button" data-do="changes-by:${by}" aria-pressed="${by === changesBook.by}">${name}</button>`).join("")}</div>
     ${changeRanking(report, changesBook.by)}
     ${split ? `<h3>Why it changed</h3>${datum("Usage", signedUsd(split.usageUsd))}${datum("Price changes", signedUsd(split.rateUsd))}${
-      Math.abs(split.unsplitUsd) >= 0.005 ? datum("Cannot be split", signedUsd(split.unsplitUsd)) + '<p class="help">The provider reported the amount, or the model was used before its price was known.</p>' : ""}` : ""}
+      Math.abs(split.unsplitUsd) >= 0.005 ? datum("Cannot be split", signedUsd(split.unsplitUsd)) + '<p class="help">The provider reported the amount, or the model was used before its price was known.</p>' : ""}${
+      change.complete ? "" : '<p class="help">Only usage with a known price is split. The rest can hide more or less work.</p>'}` : ""}
     ${notes.length ? `<h3>Included in these numbers</h3>${notes.map(note => `<p>${esc(note)}</p>`).join("")}` : ""}
     ${cardActions(cardAction("close", "Done"))}` };
 }

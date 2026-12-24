@@ -7,6 +7,7 @@ changed total: the usage itself is stored and counted at the time it was used.
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Iterable
 from datetime import datetime, timedelta
 
@@ -36,27 +37,43 @@ def new_late_rows(connection, moment: datetime, rows: Iterable[tuple[str, dict]]
     return late
 
 
-def record(connection, machine_id: str, raw_ids: set[str], *, registered: datetime | None, moment: datetime) -> None:
+def _row(connection, raw_id: str) -> tuple | None:
+    """When a stored row was used, and its token counts."""
+    fields = "occurred_epoch_us, input_tokens, cached_input_tokens, cache_write_tokens, output_tokens"
+    row = connection.execute(
+        f"SELECT {fields}, 0 FROM usage_events WHERE raw_id=?1"
+        f" UNION ALL SELECT {fields}, unclassified_tokens FROM unpriced_usage_events WHERE raw_id=?1", (raw_id,),
+    ).fetchone()
+    return tuple(row) if row else None
+
+
+def stored(connection, raw_ids: Iterable[str]) -> Counter:
+    """The rows a push is about to delete. The same usage can come back in it under another tool's ID."""
+    return Counter(filter(None, (_row(connection, raw_id) for raw_id in raw_ids)))
+
+
+def record(connection, machine_id: str, raw_ids: set[str], *, registered: datetime | None, moment: datetime,
+           replaced: Counter | None = None) -> None:
     """Count the late rows that were kept, in the push's own transaction.
 
-    Usage from before the computer joined is its history, not a delay.
+    Usage from before the computer joined is its history, not a delay. A row in ``replaced`` was here before.
     """
+    replaced = Counter(replaced)
     days = read(connection, machine_id).get(machine_id, {})
     oldest = (moment - KEEP).date().isoformat()
     days = {day: entry for day, entry in days.items() if day >= oldest}
     for raw_id in raw_ids:
-        row = connection.execute(
-            "SELECT occurred_epoch_us, MAX(input_tokens, cached_input_tokens) + cache_write_tokens + output_tokens"
-            " FROM usage_events WHERE raw_id=?1 UNION ALL "
-            "SELECT occurred_epoch_us, MAX(input_tokens, cached_input_tokens) + cache_write_tokens + output_tokens"
-            " + unclassified_tokens FROM unpriced_usage_events WHERE raw_id=?1", (raw_id,),
-        ).fetchone()
+        row = _row(connection, raw_id)
         if row is None or (registered and row[0] < epoch_micros(registered)):
             continue
+        if replaced[row]:
+            replaced[row] -= 1
+            continue
+        _when, prompt, cached, *others = row
         used = iso_utc(from_epoch_micros(row[0]))
         entry = days.setdefault(used[:10], {"events": 0, "tokens": 0, "from": used, "to": used})
         entry["events"] += 1
-        entry["tokens"] += row[1]
+        entry["tokens"] += max(prompt, cached) + sum(others)
         entry["from"] = min(entry["from"], used, key=parse_utc)
         entry["to"] = max(entry["to"], used, key=parse_utc)
         entry["receivedAt"] = iso_utc(moment)

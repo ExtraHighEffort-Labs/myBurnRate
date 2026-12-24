@@ -2,6 +2,7 @@
    A target is always this month, every tool and every computer, whatever period the card behind it shows. */
 const TARGETS_FRESH_MS = 60000;
 const TARGET_MOST = 1000000;
+const TARGETS_MOST = 40;
 const targetBook = { request: 0, at: 0, report: null, loading: false, failed: false };
 const TARGET_NOTE = "Saved on this computer. Counts usage from every connected computer. Not a spending limit.";
 const TARGET_GAPS = {
@@ -22,10 +23,11 @@ const targetOf = project => (targetBook.report?.targets || []).find(t => t.proje
 /* Also refuses an answer that is still on its way. */
 const forgetTargets = () => Object.assign(targetBook, { request: targetBook.request + 1, at: 0, report: null, loading: false, failed: false });
 
-/* Targets are saved by project name, so another account's projects could match. Its amounts never stay. */
-function dropTargets() {
+/* Targets are saved by project name, so another account's projects could match. Its amounts never stay.
+   A server that only came or went leaves the form and what is typed in it. */
+function dropTargets(accountChanged = true) {
   forgetTargets();
-  if (cardOpen() && document.getElementById("targetForm")) closeCard();
+  if (accountChanged && cardOpen() && document.getElementById("targetForm")) closeCard();
 }
 
 async function loadTargets() {
@@ -53,13 +55,13 @@ function targetAlertText() {
   return alerts.on ? "You get one notification when a warning level is passed." : "Its notification is off in Settings → General.";
 }
 
-function targetState(t, amount) {
+function targetState(t, amount, low) {
   const early = h9Finite(t.crossed);
   const level = early !== null && early < 100 ? ` It passed the ${early}% warning level.` : "";
   if (t.state === "passed") return "This project passed its target.";
   if (t.state === "heading_over") return "At this month’s average pace, it would end over the target." + level;
   if (t.state === "within") return "The estimate for the month stays within the target." + level;
-  return amount === null ? "None of the usage recorded this month has a known price." : `At least ${fmtMoney(amount)} recorded.${level}`;
+  return amount === null ? "None of the usage recorded this month has a known price." : `${low ? "At least " : ""}${fmtMoney(amount)} recorded${low ? "" : " so far"}.${level}`;
 }
 
 function targetHtml(t) {
@@ -72,7 +74,7 @@ function targetHtml(t) {
     ${datum("Target", fmtMoney(t.usd) + (pct === null ? "" : ` · ${Math.floor(pct)}% used`))}
     <span class="bar"><i style="width:${Math.min(100, Math.max(0, pct || 0)).toFixed(1)}%"></i></span>
     ${projected === null ? "" : datum("Estimated month end", (low ? "At least " : "") + fmtMoney(projected))}
-    <p class="${state === "passed" || state === "heading_over" ? "t-warn" : ""}">${esc(targetState({ ...t, state }, used))}</p>
+    <p class="${state === "passed" || state === "heading_over" ? "t-warn" : ""}">${esc(targetState({ ...t, state }, used, low))}</p>
     ${gaps.length ? `<ul class="target-gaps">${gaps.map(gap => `<li>${esc(TARGET_GAPS[gap] || "Some usage may be missing.")}</li>`).join("")}</ul>` : ""}
     ${projected === null ? "" : '<p class="help">The estimate continues this month’s average pace.</p>'}`;
 }
@@ -143,6 +145,7 @@ async function saveTarget(form) {
   const draft = readTarget(document.getElementById("targetUsd"), document.getElementById("targetWarn"));
   for (const id of ["targetUsd", "targetWarn"]) markTargetField(id, draft.field === id ? draft.error : "");
   if (draft.error) return document.getElementById(draft.field).focus();
+  if (!targetOf(project) && targetBook.report?.targets.length >= TARGETS_MOST) return showToast(`You can set up to ${TARGETS_MOST} targets. Remove one from its project first.`);
   const button = form.querySelector("button[type=submit]");
   button.disabled = true;
   const saved = await changeTarget(project, draft.usd, draft.levels);

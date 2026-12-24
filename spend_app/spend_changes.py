@@ -130,7 +130,7 @@ def _price_effects(connection, pricing, current, baseline, since, until, before,
     index = pricing._index
     moved = {
         (tool, key)
-        for tool, model in {(tool, model) for (_run, tool, _project, model), tally in current.items() if tally.value != tally.reported}
+        for tool, model in {(tool, model) for _run, tool, _project, model in current}
         for key in aggregate.reporting_model_keys(model)
         if any(before[0] < edge < until for price in index.get(card_key(index, key), ())
                for edge in (price.effective_from, price.effective_to) if edge)
@@ -141,6 +141,17 @@ def _price_effects(connection, pricing, current, baseline, since, until, before,
     # A shorter month before has no such day; its last price stands in.
     last = since - timedelta(microseconds=1) if until - since > before[1] - before[0] else None
     engines: dict = {}
+
+    def at_price(event, card) -> Decimal:
+        # At the same hour, so busy hours are not mistaken for a new price.
+        engine = engines.get(id(card))
+        if engine is None:
+            engine = engines[id(card)] = PricingEngine([replace(card, effective_from=EPOCH, effective_to=None, aliases=())])
+        return engine.compute(
+            model_key=card.model_key, occurred_at=event["when"], input_tokens=event["input_tokens"],
+            cached_input_tokens=event["cached_input_tokens"], cache_write_tokens=event["cache_write_tokens"],
+            cache_write_1h_tokens=event["cache_write_1h_tokens"], output_tokens=event["output_tokens"],
+        )
 
     def reprice(events, into) -> None:
         for event in events:
@@ -153,19 +164,13 @@ def _price_effects(connection, pricing, current, baseline, since, until, before,
             older = _card(pricing, pair[1], min(when - shift, last) if last else when - shift)
             if card is None or card is older:
                 continue
-            rate, unmatched = into.get(pair, (_ZERO, _ZERO))
+            rate, new, newer = into.get(pair, (_ZERO, _ZERO, _ZERO))
             if older is None:
-                into[pair] = rate, unmatched + event["spend"]
-                continue
-            engine = engines.get(id(older))
-            if engine is None:
-                engine = engines[id(older)] = PricingEngine([replace(older, effective_from=EPOCH, effective_to=None, aliases=())])
-            # At the same hour, so busy hours are not mistaken for a new price.
-            into[pair] = rate + event["spend"] - engine.compute(
-                model_key=older.model_key, occurred_at=when, input_tokens=event["input_tokens"],
-                cached_input_tokens=event["cached_input_tokens"], cache_write_tokens=event["cache_write_tokens"],
-                cache_write_1h_tokens=event["cache_write_1h_tokens"], output_tokens=event["output_tokens"],
-            ), unmatched
+                # The model came out in between. Its first price is the only one it can have changed from.
+                first = min(index[card_key(index, pair[1])], key=lambda price: price.effective_from)
+                into[pair] = rate, new + event["spend"], newer + event["spend"] - at_price(event, first)
+            else:
+                into[pair] = rate + event["spend"] - at_price(event, older), new, newer
 
     def one_slice(start, end, _key):
         tables = []
@@ -190,14 +195,16 @@ def _price_effects(connection, pricing, current, baseline, since, until, before,
         whole: dict = {}
         reprice(aggregate.usage_projection(connection, pricing, since, until, machine=machine), whole)
         slices = [(since, whole)]
-    # A model nobody used before cannot have become dearer. All of it is more usage.
-    used_before = {(tool, model) for _run, tool, _project, model in baseline}
+    # Nothing can be compared with usage that had no price, or an amount of its own, the period before.
+    unknown = {(tool, model) for (_run, tool, _project, model), tally in baseline.items() if tally.missing or tally.reported}
     rate = unmatched = _ZERO
     for _begin, table in slices:
-        for (tool, key), (changed, unknown) in table.items():
+        for (tool, key), (changed, new, newer) in table.items():
             rate += changed
-            if (tool, aggregate.reporting_model_key(key)) in used_before:
-                unmatched += unknown
+            if (tool, aggregate.reporting_model_key(key)) in unknown:
+                unmatched += new
+            else:
+                rate += newer
     return rate, unmatched
 
 

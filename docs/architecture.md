@@ -114,7 +114,7 @@ Usage records, never prompts or keys. [Privacy](privacy.md#what-it-saves) lists 
 | `subscriptions`, `subscription_daily_costs` | Plans and their cost per day |
 | `pricing_gaps`, `coverage_gap_events` | What is missing a price or token counts |
 
-A hub also keeps one `late_uploads.v1:<computer>` record per computer in `app_meta`: for each usage day (UTC) of the last 70 days, how many new requests and tokens arrived more than 24 hours after use, and when. It is written in the same transaction as the push. A row sent again or corrected is not counted again. Usage from before the computer joined is not counted, because that is its history. The record only explains a change. No total is read from it.
+A hub also keeps one `late_uploads.v1:<computer>` record per computer in `app_meta`: for each usage day (UTC) of the last 70 days, how many new requests and tokens arrived more than 24 hours after use, and when. It is written in the same transaction as the push. A row sent again, corrected or replaced by the same usage from another tool is not counted again. Usage from before the computer joined is not counted, because that is its history. The record only explains a change. No total is read from it.
 
 Backups use SQLite's online backup. See [backup and restore](troubleshooting.md#backup-and-restore).
 

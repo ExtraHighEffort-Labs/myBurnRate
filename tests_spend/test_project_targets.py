@@ -523,6 +523,7 @@ def test_the_card_tells_unknown_zero_and_passed_apart(tmp_path):
     assert "would end over the target. It passed the 80% warning level." in over
     early = block(tmp_path, {**TARGET, "projectedUsd": None, "state": "unknown", "gaps": ["early"]})
     assert "too early in the month" in early and "Estimated month end" not in early
+    assert "$12.00 recorded so far." in early and "At least" not in early
 
 
 def test_the_card_says_whether_it_can_notify(tmp_path):
@@ -551,6 +552,37 @@ def test_what_was_typed_is_checked_before_it_is_saved(tmp_path):
         read("5", "100").field, read("5", "7.5").field, read("5", "", true).field];""")
     assert out == [{"usd": 120.5, "levels": [75, 100]}, {"usd": 9, "levels": [100]}, "targetUsd", "targetUsd", "targetUsd",
                    "targetWarn", "targetWarn", "targetWarn"]
+
+
+def test_the_form_stays_when_only_the_server_comes_or_goes(tmp_path):
+    out = run_page(tmp_path, """
+      let closed = 0;
+      document.getElementById("sheet").open = true; closeCard = () => { closed++; };
+      dropTargets(false);
+      const kept = closed;
+      dropTargets();
+      return [kept, closed];""", api=BRIDGE)
+    assert out == [0, 1]
+
+
+def test_the_last_free_target_is_said_before_saving(tmp_path):
+    full = {"ok": True, "targets": [{**TARGET, "project": f"p{n}"} for n in range(project_targets.MAX_TARGETS)]}
+    out = run_page(tmp_path, """
+      return (async () => {
+        const said = [];
+        let saved = 0;
+        showToast = text => said.push(text);
+        window.pywebview.api.set_project_target = async () => { saved++; return { ok: false }; };
+        targetBook.report = fixture;
+        document.getElementById("targetUsd").value = "5";
+        document.getElementById("targetWarn").value = "80";
+        const button = { disabled: false };
+        await saveTarget({ dataset: { project: "northwind" }, querySelector: () => button });
+        await saveTarget({ dataset: { project: "p1" }, querySelector: () => button });
+        return [said, saved];
+      })();""", fixture=full, api=BRIDGE)
+    assert out[0][0] == f"You can set up to {project_targets.MAX_TARGETS} targets. Remove one from its project first."
+    assert out[1] == 1
 
 
 def test_another_accounts_answer_is_never_shown(tmp_path):

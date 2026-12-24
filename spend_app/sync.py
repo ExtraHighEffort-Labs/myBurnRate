@@ -434,7 +434,7 @@ def _register_in_connection(
         "os": (os_name or prev.get("os") or "").strip()[:32],
         "token_hash": _token_hash(token), "created_at": stamp(now),
         # A computer whose usage was deleted starts over when it comes back.
-        "registered_at": (prev.get("data_deleted_at") or prev.get("registered_at") or prev.get("created_at")
+        "registered_at": (not prev.get("data_deleted_at") and (prev.get("registered_at") or prev.get("created_at"))
                           or stamp(now)),
         "expires_at": stamp(moment(now) + timedelta(days=MACHINE_DAYS)), "last_used_at": None,
         "rotation_required": False, "last_seen_at": stamp(now),
@@ -914,6 +914,7 @@ def apply_sync_push(
     usage_changed = False
     change_ack = None
     usage_window = None
+    replaced = None
     cost_ack = None
     costs_changed = False
     skipped_changes = 0
@@ -944,8 +945,10 @@ def apply_sync_push(
                         "usageLegacyConflicts": count_legacy_conflicts(connection, machine_id),
                     }
                 usage_changed = bool(usage_items or unpriced_items or deleted)
-                for identifier in deleted:
-                    _delete_usage_event(connection, prefix_machine_id(machine_id, identifier))
+                deleted = [prefix_machine_id(machine_id, identifier) for identifier in deleted]
+                replaced = late_uploads.stored(connection, deleted)
+                for raw_id in deleted:
+                    _delete_usage_event(connection, raw_id)
             if provider_cost_batch is not None:
                 cost_ack, costs_changed = apply_provider_costs(
                     connection, machine_id, provider_cost_batch, now=moment,
@@ -1204,7 +1207,8 @@ def apply_sync_push(
             token_expires_at = rec.get("expires_at")
             rotation_required = bool(rec.get("rotation_required"))
             if late:
-                late_uploads.record(connection, machine_id, late, registered=machine_registered_at(rec), moment=moment)
+                late_uploads.record(connection, machine_id, late, registered=machine_registered_at(rec), moment=moment,
+                                    replaced=replaced)
             rec["last_seen_at"] = stamp
             rec["events_pushed"] = int(rec.get("events_pushed") or 0) + written
             _write_state(connection, state)

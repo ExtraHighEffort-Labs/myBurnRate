@@ -518,7 +518,7 @@ async function loadUsage(restart = false, opts = {}) {
           document.getElementById("h9AnalyticsSection").hidden = true;
           document.getElementById("toolFilterBtn").hidden = true;
           dropPlanReport();
-          dropRuns();
+          dropRuns(accountChanged);
           if (state.h9View === "detail") resetH9DetailData();
         }
         if (scope === "unavailable") {

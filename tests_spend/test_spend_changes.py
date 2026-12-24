@@ -264,6 +264,27 @@ def test_a_new_model_is_usage_unless_it_was_used_before_it_had_a_price(settings)
     assert settles(report)
 
 
+def test_a_model_that_came_out_during_the_period_before_did_not_change_its_price(settings):
+    # Priced from December 1, 00:00 UTC. The day before this period's first use, it did not exist.
+    started = _engine(("flat", 1, OLD, None, {}), ("fresh", 5, "2026-11-26T00:00:00Z", None, {}))
+    use(settings, (40, 1), (8, 2, {"model": "fresh"}), (6.5, 2, {"model": "fresh"}))
+    report = changes(settings, pricing=started)
+    assert (report["change"]["valueUsd"], report["change"]["complete"]) == (0, True)
+    assert report["change"]["split"] == {"usageUsd": 0, "rateUsd": 0, "unsplitUsd": 0}
+    # A new price after that is still a price change.
+    raised = _engine(("flat", 1, OLD, None, {}), ("fresh", 5, "2026-11-26T00:00:00Z", "2026-12-01T00:00:00Z", {}),
+                     ("fresh", 6, "2026-12-01T00:00:00Z", None, {}))
+    report = changes(settings, pricing=raised)
+    assert report["change"]["split"] == {"usageUsd": 0, "rateUsd": 2, "unsplitUsd": 0}
+
+
+def test_a_price_that_dropped_to_nothing_is_a_price_change(settings):
+    free = _engine(("flat", 2, OLD, "2026-12-01T00:00:00Z", {}), ("flat", 0, "2026-12-01T00:00:00Z", None, {}))
+    use(settings, (40, 1), (10, 5), (2, 5))
+    report = changes(settings, pricing=free)
+    assert report["change"]["split"] == {"usageUsd": 0, "rateUsd": -10, "unsplitUsd": 0}
+
+
 def test_busy_hours_are_usage_not_a_price_change(settings):
     # Monday 18:30 UTC is busy and Sunday is not. The price itself never changed.
     busy = {"peak_hours_utc": [[18, 20]], "peak_weekdays": ["mon"], "peak_multiplier": 2}
@@ -332,6 +353,23 @@ def test_sending_or_correcting_a_late_row_again_does_not_count_it_twice(settings
     assert _ledger(settings, laptop)[used.date().isoformat()]["events"] == 2
 
 
+def test_the_same_usage_under_another_id_is_not_late(settings, laptop):
+    used = NOW - timedelta(days=3)
+    copy, twin = _event("copy", used, tool_key="opencode"), _event("native", used, tool_key="opencode-go")
+    _push(settings, laptop, used + timedelta(minutes=5), copy)
+    with connect(settings.database_path) as connection:
+        gone = late_uploads.stored(connection, [f"m:{laptop}:copy", f"m:{laptop}:unknown"])
+        assert sum(gone.values()) == 1
+        connection.execute("DELETE FROM usage_events")
+        connection.commit()
+    _push(settings, laptop, used + timedelta(hours=1), twin, _event("more", used + timedelta(minutes=1)))
+    with connect(settings.database_path) as connection:
+        rows = {f"m:{laptop}:native", f"m:{laptop}:more"}
+        late_uploads.record(connection, laptop, rows, registered=None, moment=NOW, replaced=gone)
+        connection.commit()
+    assert [day["events"] for day in _ledger(settings, laptop).values()] == [1]
+
+
 def test_a_new_computers_history_is_not_a_delay(settings):
     joined = NOW - timedelta(days=2)
     machine = register_machine(settings.database_path, name="Desk", now=joined)["machine"]["id"]
@@ -349,8 +387,9 @@ def test_a_new_computers_history_is_not_a_delay(settings):
 def test_a_computer_that_comes_back_after_its_data_was_deleted_starts_over(settings, laptop, monkeypatch):
     from spend_app import machine_data
 
-    monkeypatch.setattr(machine_data, "utc_now", lambda: iso_utc(NOW - timedelta(days=1)))
+    monkeypatch.setattr(machine_data, "utc_now", lambda: iso_utc(NOW - timedelta(days=2)))
     settings_path, device = settings.database_path, "laptop-device-0001"
+    back = NOW - timedelta(hours=1)
     with connect(settings_path) as connection:
         connection.execute("UPDATE app_meta SET value=json_set(value, ?, ?) WHERE key='machines.v1'",
                            (f'$.machines."{laptop}".device_id', device))
@@ -358,15 +397,16 @@ def test_a_computer_that_comes_back_after_its_data_was_deleted_starts_over(setti
     revoke_machine(settings_path, machine_id=laptop, now=NOW - timedelta(days=2))
     delete_machine_data(settings_path, laptop, actor=Principal("system", "local-cli"))
     with connect(settings_path) as connection:
-        create_session(connection, Principal("owner", "synthetic-owner", "owner"), "Test", password_authenticated=True, now=NOW)
+        create_session(connection, Principal("owner", "synthetic-owner", "owner"), "Test", password_authenticated=True, now=back)
         session = connection.execute("SELECT id FROM owner_sessions").fetchone()[0]
         connection.commit()
     actor = Principal("owner", "synthetic-owner", "owner", session)
-    again = register_machine(settings_path, name="Laptop", device_id=device, now=NOW, actor=actor)["machine"]["id"]
+    again = register_machine(settings_path, name="Laptop", device_id=device, now=back, actor=actor)["machine"]["id"]
     assert again == laptop
-    _push(settings, laptop, NOW, _event("old", NOW - timedelta(days=5)))
+    # Also what it used between the deletion and its return.
+    _push(settings, laptop, NOW, _event("old", NOW - timedelta(days=5)), _event("away", NOW - timedelta(hours=30)))
     assert _ledger(settings, laptop) is None
-    assert changes(settings)["newComputers"][0]["addedAt"] == iso_utc(NOW - timedelta(days=1))
+    assert changes(settings)["newComputers"][0]["addedAt"] == iso_utc(back)
 
 
 def test_the_late_record_is_short_and_leaves_with_the_computers_data(settings, laptop):
@@ -523,6 +563,7 @@ def test_the_line_says_more_or_less_and_never_what_is_not_known(tmp_path):
         "more": base,
         "less": _page_report(valueUsd=-3.5),
         "same": _page_report(valueUsd=0.0),
+        "same known": _page_report(valueUsd=0.0, complete=False, pct=None, pctReason="partial"),
         "partial": _page_report(complete=False, pct=None, pctReason="partial"),
         "tokens": _page_report(valueUsd=None, pct=None, pctReason="unpriced", split=None),
         "short": _page_report(complete=False, pct=None, pctReason="no-history"),
@@ -539,6 +580,7 @@ def test_the_line_says_more_or_less_and_never_what_is_not_known(tmp_path):
         "more": "$42.00 more than the 7 days before",
         "less": "$3.50 less than the 7 days before",
         "same": "No change from the 7 days before",
+        "same known": "No change from the 7 days before, where prices are known",
         "partial": "$42.00 more than the 7 days before, where prices are known",
         "tokens": "1.2K more tokens than the 7 days before",
         "short": "Not enough history for a full comparison",
@@ -549,6 +591,29 @@ def test_the_line_says_more_or_less_and_never_what_is_not_known(tmp_path):
         "unknown": "",
         "older": "",
     }
+
+
+def test_the_card_does_not_count_an_unknown_side_as_zero(tmp_path):
+    lost = {"tokens": 5, "events": 2, "valueUsd": None, "complete": False}
+    report = _page_report(valueUsd=-8.0, complete=False, pct=None, pctReason="partial")
+    report["projects"]["rows"][0].update(current=lost, changeUsd=-8.0, complete=False)
+    small = _page_report(valueUsd=0.02, pct=0.3)
+    out = run_page(tmp_path, PAGE + """
+    return (async () => {
+      const cards = [];
+      for (const scope of ["all-computers", "local-fallback"]) {
+        state.report.scope = scope;                        // the report behind the card can be local too
+        changesBook.at = 0;
+        await loadChanges();
+        cards.push([line(), changesView().body]);
+      }
+      return cards;
+    })();
+    """, fixture={"answers": [_answer(report), _answer({**small, "scope": "local-fallback"})]}, api=("fetch_changes",))
+    text = plain(out[0][1])
+    assert "$8.00 to UnpricedNot known" in text and "Only usage with a known price is split." in text
+    assert out[1][0] == "Compared on this computer only"
+    assert "Only this computer’s usage." in out[1][1] and ", under 1%" in plain(out[1][1])
 
 
 def test_the_card_ranks_splits_and_explains(tmp_path):

@@ -87,7 +87,7 @@ This compares the period so far with the same length of time before it:
 | **7 days** | The 7 days before |
 | **Month** | The same part of last month. If last month was shorter, all of it, and the card says so |
 
-The card lists the projects, tools and models that changed most. Usage without a project has its own row. The rows add up to the whole change. **Usage** is what more or less work did, and **Price changes** is what a provider's new price did. [How the two are told apart](pricing.md#usage-and-price-changes)
+The card lists the projects, tools and models that changed most. Usage without a project has its own row. The rows add up to the change in usage with a known price. **Not known** means that one of the two periods has no price at all. **Usage** is what more or less work did, and **Price changes** is what a provider's new price did. [How the two are told apart](pricing.md#usage-and-price-changes)
 
 The card also names tools with their first recorded usage in this period, computers you added in it, and usage a computer sent more than a day late. That usage counts on the day it was used and is already part of the numbers.
 
@@ -106,11 +106,11 @@ Open a project from **Projects** and choose **Set a target** to pick an API valu
 - It counts this calendar month in this computer's timezone, all tools and all connected computers, whatever period the card shows.
 - You get one notification when the project passes the early warning (80% unless you change it) and one when it passes 100%. If it passes both at once, you get one. The next month starts again, and so does a target you change.
 - The estimate continues the month's average pace. There is none in the first 3 days.
-- The target is saved on the computer where you set it, and only that computer notifies you. It is not sent to your sync server.
+- The target is saved on the computer where you set it, and only that computer notifies you. Your sync server never gets the amount or the warning levels, but the app may ask it for that project's usage by name.
 
 The card says **At least** and lists the reason when some usage may be missing: usage without a price or a project, a tool that could not be read, a sync that is behind, or another computer that is not connected. It says the estimate stays within the target only when it knows of nothing missing. It cannot see a tool that another computer failed to read.
 
-Projects are matched by name. Two folders with the same name count as one project. Usage recorded by Traycer has no folder name, so it never counts toward a target. You can set up to 40 targets. Usage without a project cannot have one.
+Projects are matched by name. Two folders with the same name count as one project. Traycer records usage by chat, not by folder, so it does not count toward the target of the folder you worked in. You can set up to 40 targets. Usage without a project cannot have one.
 
 ## Plans
 
