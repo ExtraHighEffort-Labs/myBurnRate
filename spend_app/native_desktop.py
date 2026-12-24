@@ -1904,6 +1904,8 @@ def _demo_plans(tools: list[dict], span_hours: float) -> tuple[dict, list[dict]]
                     "events": used["events"] if used else 0,
                     "complete": True,
                     "accruedUsd": accrued,
+                    "startDate": "2025-01-01",
+                    "endDate": None,
                 },
             }
         )

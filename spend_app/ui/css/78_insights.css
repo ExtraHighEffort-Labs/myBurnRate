@@ -1,1 +1,5 @@
 /* What is included, what changed, targets, another price, and what works with each tool */
+.assumptions { margin: 3px 0 6px; padding-left: 16px; color: var(--ink-secondary); font-size: 0.92rem; line-height: 1.42; }
+.assumptions li + li { margin-top: 3px; }
+.unsaved-plans { margin-top: 10px; }
+.unsaved-plans h3 { font: 560 0.97rem/1.25 var(--font); letter-spacing: inherit; color: var(--ink-secondary); }

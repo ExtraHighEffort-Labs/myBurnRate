@@ -71,6 +71,14 @@ Two plans that use the same source share one row, because the records do not say
 
 **Simulate** shows what pausing plans would save and which gaps would lose their backup. It never changes or cancels a plan. A plan is suggested as unused only after at least 14 days without recorded usage.
 
+**Compare another price** is in each plan's card. Enter a monthly price to see the plan cost now, the cost at the other price, the API value and the break-even price. The break-even price is the monthly fee that equals the API value. This is arithmetic only: it saves nothing and changes no plan.
+
+- myBurnRate does not know the other plan's limits, so it cannot say whether that plan would cover your work. It shows what is left of your current limits now, not how much of them you used earlier.
+- Plans that share a source are compared together, with one price for all of them.
+- The card gives no conclusion, and says why, when some usage has no known price, plans share a source, the price covers only part of the period, the period is shorter than 14 days, only one computer is included, the report is a saved copy, or an older sync server does not send the plan's dates. With partly priced usage, the break-even price is "at least" the amount shown.
+
+**No price saved** lists tools with API value but no plan price, when all your computers are included. Pay-as-you-go providers, and tools you cannot choose in **Settings → Plans**, are not listed.
+
 Change plans and prices in **Settings → Plans**. **History** corrects an earlier price.
 
 ## Pace forecasts & desktop notifications

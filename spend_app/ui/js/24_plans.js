@@ -165,7 +165,7 @@ function planFacts() {
     !s.compared && !s.recorded && !planLimitInUse(s.key, providers));
   const days = (Date.parse(data.generatedAt) - Date.parse(data.activeFrom)) / HZ_DAY;
   const spare = idle.flatMap(s => s.plans).map(planMonthly);
-  return { data, subs, providers, pending, sources, idle, paid: sources.flatMap(s => s.plans),
+  return { data, subs, providers, pending, sources, idle, days, paid: sources.flatMap(s => s.plans),
     // A quiet day or week says little. Only a longer stretch is worth acting on.
     spare: idle.length && days >= PLAN_PAUSE_DAYS && spare.every(n => n !== null) ? spare.reduce((a, b) => a + b, 0) : 0 };
 }
@@ -211,6 +211,7 @@ function renderPlans() {
   document.querySelectorAll("[data-plan-period]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.planPeriod === planPeriodNow())));
   if (!state.report) return;
   const facts = planFacts();
+  paintUnsavedPlans(facts);
   const list = document.getElementById("plansList");
   const empty = document.getElementById("plansEmpty");
   const save = document.getElementById("savePlan");
@@ -316,11 +317,13 @@ document.getElementById("planPeriods").addEventListener("click", event => {
 });
 
 /* ---- one plan ---- */
+const planValueText = ({ compared, value, partial }) => !compared ? "No usage" : value === null ? "Unpriced" : fmtMoney(value) + (partial ? "+" : "");
+
 function planView(key) {
   const facts = planFacts();
   const source = facts?.sources.find(s => s.key === key);
   if (!source) return null;
-  const { plans, value, partial, cost, compared } = source;
+  const { plans, value, partial, cost } = source;
   const idle = facts.idle.includes(source);
   const { lead, gap, cover } = leadInfo();
   const covers = gap && cover && plans.some(p => planTool(p, plans, facts.providers) === cover.key);
@@ -332,9 +335,9 @@ function planView(key) {
     : value >= cost ? "API value is at least as high as the plan cost." : "API value is below the plan cost for this period.";
   const period = { today: "Today", week: "Last 7 days", month: "This month", all: "All time" }[facts.data.period] || "This period";
   return { title: plans.map(p => p.name).join(" + "), sub: `${period} · ${planAccount(facts.data) ? "All computers" : "This computer"}`, logo: sizedLogo(planLogoKey(plans[0]), 27),
-    body: `${datum("API value", compared ? value === null ? "Unpriced" : fmtMoney(value) + (partial ? "+" : "") : "No usage")}
+    body: `${datum("API value", planValueText(source))}
     ${datum("Plan cost for this period", cost > 0 ? fmtMoney(cost) : "—")}${plans.map(p => datum(plans.length > 1 ? p.name : "Price", planPrice(p))).join("")}
-    <p>${esc(note)}</p>${cardActions((plansAreEditable() ? cardAction("settings:plans", "Edit price", "quiet") : "") + cardAction("simulate", "Simulate a pause"))}` };
+    <p>${esc(note)}</p>${cardActions((plansAreEditable() ? cardAction("settings:plans", "Edit price", "quiet") : "") + cardAction("other-price:" + key, "Compare another price", "quiet") + cardAction("simulate", "Simulate a pause"))}` };
 }
 
 function openPlanCard(key) {

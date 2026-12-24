@@ -474,6 +474,7 @@ def test_paid_dates_use_token_value_across_profiles_and_separate_replacements(
     assert active["name"] == "New"
     assert active["comparison"]["accruedUsd"] == pytest.approx(new_price / 30 * 13 / 24)
     assert active["comparison"]["events"] == int(bool(new_price))
+    assert (active["comparison"]["startDate"], active["comparison"]["endDate"]) == ("2026-11-09", None)
 
 
 def test_incomplete_charge_does_not_price_a_plan_and_mixed_export_marks_only_affected_tool(
