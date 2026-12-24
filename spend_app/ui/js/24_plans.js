@@ -335,9 +335,9 @@ function planView(key) {
     : value >= cost ? "API value is at least as high as the plan cost." : "API value is below the plan cost for this period.";
   const period = { today: "Today", week: "Last 7 days", month: "This month", all: "All time" }[facts.data.period] || "This period";
   return { title: plans.map(p => p.name).join(" + "), sub: `${period} · ${planAccount(facts.data) ? "All computers" : "This computer"}`, logo: sizedLogo(planLogoKey(plans[0]), 27),
-    body: `${datum("API value", planValueText(source))}
-    ${datum("Plan cost for this period", cost > 0 ? fmtMoney(cost) : "—")}${plans.map(p => datum(plans.length > 1 ? p.name : "Price", planPrice(p))).join("")}
-    <p>${esc(note)}</p>${cardActions((plansAreEditable() ? cardAction("settings:plans", "Edit price", "quiet") : "") + cardAction("other-price:" + key, "Compare another price", "quiet") + cardAction("simulate", "Simulate a pause"))}` };
+    body: `${source.compared && value !== null && cost > 0 ? `<div class="answer"><div><strong>${fmtMultiple(value / cost)}${partial ? "+" : ""}</strong> <span>plan cost</span></div></div>` : ""}
+    ${versusHtml([{ name: "API value", value: source.compared ? value : null, text: planValueText(source) }, { name: "Plan cost", value: cost, text: cost > 0 ? fmtMoney(cost) : "—", kind: "is-before" }])}
+    <p>${esc(note)}</p>${plans.map(p => datum(plans.length > 1 ? p.name : "Price", planPrice(p))).join("")}${cardActions((plansAreEditable() ? cardAction("settings:plans", "Edit price", "quiet") : "") + cardAction("other-price:" + key, "Compare another price", "quiet") + cardAction("simulate", "Simulate a pause"))}` };
 }
 
 function openPlanCard(key) {

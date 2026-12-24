@@ -590,6 +590,7 @@ function paintHeroText(data, animate = true) {
     paintWhatIf();
   }
   document.getElementById("heroMeta").textContent = unavailable ? "Usage could not be loaded" : heroMetaText(data);
+  markIncluded();
   document.getElementById("heroTitle").textContent = isMoreWindowActive()
     ? (H9_WINDOW_TITLES[state.analyticsWindow] || "Spend")
     : (({ today: "Today", week: "Last 7 days", month: "This month", all: "All time" })[state.period] || "Spend");

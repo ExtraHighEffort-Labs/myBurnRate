@@ -17,6 +17,10 @@ function showCard(view, live = null) {
   document.getElementById("opsMenu").close();
   sheet.innerHTML = card.markup = cardHtml(view);
   card.live = live;
+  // Bars grow once, when a card opens. Fresh readings change them without a show.
+  sheet.classList.add("is-new");
+  clearTimeout(card.shown);
+  card.shown = setTimeout(() => sheet.classList.remove("is-new"), 700);
   if (!sheet.open) {
     closeScopePopover(false);
     closeH9RangePopover(false);
@@ -381,6 +385,7 @@ const CARD_ACTIONS = {
   "apply-replay": applyReplay,
   plan: openPlanCard,
   "other-price": openOtherPrice,
+  "try-price": tryPrice,
   "plans-retry": () => loadPlanReport(true),
   simulate: openPauseTest,
   "apply-pause": applyPause,

@@ -82,15 +82,17 @@ const press = todo => [...sheet.querySelectorAll('[data-do]')].find(b => b.datas
 const type = (id, value) => { const el = document.getElementById(id); el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })); };
 const scenes = {
   line: () => document.getElementById('paneSpend') || document.querySelector('[data-pane="spend"]'),
-  included: async () => { document.getElementById('includedBtn').click(); await until(() => sheet.textContent.includes('Out of date')); return sheet; },
+  included: async () => { document.getElementById('includedBtn').click(); await until(() => sheet.textContent.includes('is out of date')); return sheet; },
   changes: async () => { document.getElementById('changesBtn').click(); await until(() => sheet.querySelector('.change-row')); return sheet; },
   target: async () => { openEntityCard('project::' + PROJECT); await until(() => sheet.querySelector('.target .bar')); return sheet; },
   form: async () => { openEntityCard('project::' + PROJECT); await until(() => sheet.querySelector('.target .bar')); press('target-edit:' + PROJECT); type('targetUsd', '-1');
     sheet.querySelector('#targetForm').requestSubmit(); await until(() => document.getElementById('targetUsdError').textContent); return sheet; },
   price: async () => { switchReportView('plans'); await until(() => document.querySelector('#plansList [data-do="plan:codex"]')); openPlanCard('codex');
     press('other-price:codex'); type('otherPrice', '100'); return sheet; },
-  plan: async () => { openPlanCard('codex'); return sheet; },
-  directory: async () => { await openSettings('sources'); await until(() => document.getElementById('directoryCard'));
+  plan: async () => { switchReportView('plans'); await until(() => document.querySelector('#plansList [data-do="plan:codex"]')); openPlanCard('codex'); return sheet; },
+  model: async () => { switchReportView('spend'); document.querySelector('#h9ModelBody .entry').click(); return sheet; },
+  empty: async () => { targetBook.report.targets = []; openEntityCard('project::' + PROJECT); return sheet; },
+  directory: async () => { await openSettings('sources'); await until(() => document.getElementById('directoryCard')); directoryBook.open.clear();
     document.querySelectorAll('#directoryCard details').forEach(d => { d.open = true; }); await wait(30); return document.getElementById('sheetBody'); },
 };
 const visibleText = root => [...root.querySelectorAll('*')].filter(el => !el.closest('svg, .sr-only, [hidden]') && el.checkVisibility() &&
@@ -135,7 +137,7 @@ report(out);
 @pytest.mark.parametrize("pref", ["light", "dark"])
 def test_every_new_card_fits_and_is_readable(tmp_path, pref):
     result = probe(page(tmp_path, FIT, pref), 440, tmp_path, height=760)
-    assert set(result) == {"line", "included", "changes", "target", "form", "price", "plan", "directory"}
+    assert set(result) == {"line", "included", "changes", "target", "form", "price", "plan", "model", "empty", "directory"}
     for name, seen in result.items():
         assert seen == {"over": [], "small": [], "faint": [], "overlap": [], "words": None}, (name, seen)
 
@@ -144,8 +146,8 @@ KEYS = """
 const out = {};
 const button = document.getElementById('includedBtn');
 button.focus(); button.click();
-await until(() => sheet.textContent.includes('Out of date'));
-out.included = [...sheet.querySelectorAll('.included-part h3')].map(h => h.textContent);
+await until(() => sheet.textContent.includes('is out of date'));
+out.included = [document.querySelector('.verdict').textContent, ...[...sheet.querySelectorAll('.check.is-gap b')].map(b => b.textContent)];
 out.reads = calls('get_diagnostics_data').length;
 closeCard(); await wait(30);
 out.back = document.activeElement.id;
@@ -158,9 +160,9 @@ closeCard();
 
 await scenes.form();
 out.wrong = [document.activeElement.id, document.activeElement.getAttribute('aria-invalid'), calls('set_project_target').length];
-type('targetUsd', '750'); type('targetWarn', '60');
+type('targetUsd', '750'); sheet.querySelector('[name=targetWarn][value="70"]').click();
 await loadUsage(true); await wait(50);
-out.kept = [document.getElementById('targetUsd').value, document.getElementById('targetWarn').value];
+out.kept = [document.getElementById('targetUsd').value, sheet.querySelector('[name=targetWarn]:checked').value];
 sheet.querySelector('#targetForm').requestSubmit();
 await until(() => !document.getElementById('targetForm'));
 out.saved = calls('set_project_target')[0];
@@ -176,7 +178,7 @@ closeCard();
 await scenes.directory();
 const query = document.getElementById('dirQuery_settings');
 query.focus(); query.value = 'glm'; query.dispatchEvent(new Event('input', { bubbles: true }));
-out.found = [...document.querySelectorAll('#dirTools_settings > details:not([hidden])')].map(d => d.dataset.dirTool);
+out.found = [...document.querySelectorAll('#dirTools_settings details:not([hidden])')].map(d => d.dataset.dirTool);
 renderSettingsBody(); await wait(30);
 out.typing = [document.activeElement.id, document.activeElement.value, document.activeElement.selectionStart];
 document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
@@ -190,14 +192,15 @@ report(out);
 def test_the_new_cards_keep_focus_typing_and_settings(tmp_path):
     result = probe(page(tmp_path, KEYS), 440, tmp_path, height=760)
     assert result["included"] == [
-        "Recorded events", "Incomplete token counts", "Offline computers", "Sources on this computer", "Waiting to sync"]
+        "5 things may be missing", "3 events without a price", "2 events with incomplete token counts",
+        "Northwind workshop laptop is offline", "Grok Build is out of date", "12 events wait to sync"]
     assert (result["reads"], result["back"]) == (1, "includedBtn")
     assert result["by"] == ["changes-by:models", "true"]
     assert result["wrong"] == ["targetUsd", "true", 0]
-    assert result["kept"] == ["750", "60"]
-    assert result["saved"][2:] == [750, [60, 100]]
+    assert result["kept"] == ["750", "70"]
+    assert result["saved"][2:] == [750, [70, 100]]
     assert result["after"] == result["saved"][1]
-    assert result["price"][0] == "100" and "Break-even price" in result["price"][1]
+    assert result["price"][0] == "100" and "Breaks even at" in result["price"][1]
     assert result["writes"] == []
     assert result["found"] == ["zai", "zcode"]
     assert result["typing"] == ["dirQuery_settings", "glm", 3]

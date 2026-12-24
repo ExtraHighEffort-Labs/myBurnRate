@@ -165,7 +165,7 @@
                   <span>Subtotal</span><svg class="i" width="11" height="11" aria-hidden="true"><use href="#i-down"/></svg>
                 </button>
                 <button class="icon-btn" id="basisBtn" type="button" title="About estimates" aria-label="About estimates"><svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-info"/></svg></button>
-                <button class="link-btn included-btn" id="includedBtn" type="button" aria-haspopup="dialog">What’s included?</button>
+                <button class="text-btn included-btn" id="includedBtn" type="button" aria-haspopup="dialog" aria-label="What’s included?"><span class="long-name">What’s included?</span><span class="short-name">Included?</span></button>
               </div>
               <p class="help hero-credits" id="heroCredits" hidden></p>
               <p class="help hero-note"><span id="heroMeta">Starting…</span> <span id="heroTokensContext"></span></p>
@@ -194,6 +194,7 @@
                 <span id="chartAxisEnd"></span>
               </div>
             </div>
+            <button type="button" class="changes-line" id="changesBtn" aria-haspopup="dialog" hidden><span id="changesIcon"></span><span id="changesText">What changed</span><b>See why<svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-right"/></svg></b></button>
           </div>
 
           <div class="analysis-notice" id="analysisNotice" hidden>

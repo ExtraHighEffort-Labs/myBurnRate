@@ -1,10 +1,6 @@
 /* ---------- What's included: what a total counts, and what it may be missing ----------
    Each gap has its own section and fix, because closing one says nothing about the others. */
 const included = { seq: 0, status: "", freshness: null };
-const includedPart = (title, body) => `<section class="included-part"><h3>${title}</h3>${body}</section>`;
-const includedCount = (n, word) => `${h9Num(n)} ${word}${n === 1 ? "" : "s"}`;
-const includedFix = (what, label, busy = "") => cardActions(cardAction("included:" + what, busy || label, "quiet", busy ? "disabled" : ""));
-
 /* A field the server did not send stays null: unknown, never zero. */
 function includedNumbers() {
   if (isMoreWindowActive()) {
@@ -27,66 +23,54 @@ function includedNumbers() {
     pending, incomplete, telemetry: total.telemetryComplete, models };
 }
 
-function includedEventsHtml(n) {
-  if (!n) return includedPart("Recorded events", "<p>The breakdown for this period has not loaded yet, or could not be read.</p>");
-  if (n.events === 0) return includedPart("Recorded events", "<p>No usage is recorded for this selection.</p>");
-  const parts = [datum("Recorded", h9Num(n.events))];
-  if (n.priced != null) parts.push(datum("With a price", h9Num(n.priced)));
+const includedCount = (n, word) => `${h9Num(n)} ${word}${n === 1 ? "" : "s"}`;
+
+/* ---- the checks: a gap, a pass, or something that cannot be said ----
+   `fix` is [what, label, busy label]. `more` is extra markup under the line. */
+const gapCheck = (title, line = "", fix = null, more = "") => ({ state: "gap", title, line, fix, more });
+const passCheck = title => ({ state: "pass", title });
+const openCheck = (title, line = "", fix = null) => ({ state: "open", title, line, fix });
+
+function includedPriceChecks(n) {
+  if (!n) return [openCheck("Prices are not known yet", "This period has not loaded, or could not be read.")];
+  if (n.events === 0) return [openCheck("No usage is recorded for this selection")];
+  if (n.unpriced === null) return [openCheck("How many events have a price is not known")];
+  if (n.unpriced === 0) return [passCheck("Every recorded event has a price")];
   const gap = n.split ? n.pending : n.unpriced;
-  if (n.unpriced === 0) {
-    parts.push("<p>Every recorded event has a price.</p>");
-  } else if (n.unpriced === null) {
-    parts.push("<p>How many of them have a price is not known.</p>");
-  } else if (gap > 0) {
-    parts.push(datum(n.split ? "No price for the model" : "Without a value", h9Num(gap), "t-warn"));
-    if (n.models.length) parts.push(`<ul class="included-models">${n.models.map(([name, count]) => `<li><span>${esc(name)}</span><b>${esc(includedCount(count, "event"))}</b></li>`).join("")}</ul>`);
-    parts.push(`<p>Their tokens are counted. The API value leaves them out.${n.split ? "" : " A price or part of the token counts is missing."}</p>`);
-    if (apiHas("refresh_pricing") && !state.demo) {
-      // Only an answer from the sync server names this computer, and that server priced it.
-      if (state.report.localMachineId && state.report.scope !== "local-fallback") parts.push("<p>Your sync server prices these figures, so they can stay the same after a refresh here.</p>");
-      parts.push(includedFix("prices", "Refresh pricing", state.pricingRefreshBusy && "Refreshing…"));
-    }
-  } else {
-    parts.push("<p>The others have incomplete token counts.</p>");
-  }
-  const age = h9Finite(state.report.hubCacheAgeSeconds);
-  if (state.report.hubCached) parts.push(`<p>These figures are a saved copy from your sync server${age === null ? "" : `, read ${diagAgoText(age)} ago`}.</p>`);
-  return includedPart("Recorded events", parts.join(""));
+  if (!gap) return [];
+  const names = n.models.map(m => m[0]);
+  const more = n.models.length > 2 ? `<details><summary>Which models</summary><ul class="check-list">${n.models.map(([name, count]) =>
+    `<li><span>${esc(name)}</span><b>${esc(includedCount(count, "event"))}</b></li>`).join("")}</ul></details>` : "";
+  const can = apiHas("refresh_pricing") && !state.demo;
+  const lines = [names.length > 2 ? "" : names.map(name => name + ".").join(" "),
+    n.split ? "The API value leaves them out." : "A price or part of the token counts is missing.",
+    // Only an answer from the sync server names this computer, and that server priced it.
+    can && state.report.localMachineId && state.report.scope !== "local-fallback" ? "Your sync server prices these figures, so they can stay the same after a refresh here." : ""];
+  return [gapCheck(`${includedCount(gap, "event")} without a ${n.split ? "price" : "value"}`, lines.filter(Boolean).join(" "),
+    can ? ["prices", "Refresh", state.pricingRefreshBusy && "Refreshing…"] : null, more)];
 }
 
-function includedTokensHtml(n) {
-  if (!n || n.events === 0) return "";
-  let body;
-  if (n.long) {
-    body = "<p>This range does not count them separately. Choose Today, 7 days, Month or All to see them.</p>";
-  } else if (n.split ? n.incomplete === 0 : n.telemetry === true) {
-    body = "<p>None found among the recorded events.</p>";
-  } else if (!n.split && n.telemetry !== false) {
-    body = "<p>Not known for this selection.</p>";
-  } else {
-    const unvalued = n.split && n.unpriced !== null ? n.unpriced - n.pending : 0;
-    body = (n.split ? datum("Events", h9Num(n.incomplete), "t-warn") : "") +
-      `<p>${n.split ? "" : "Some events have them. How many is not known. "}Part of their token counts is missing, so the real usage may be higher.${unvalued > 0 ? ` ${includedCount(unvalued, "event")} could not be given a price because of this.` : ""} Refreshing pricing cannot restore the counts.</p>`;
-    if (includedHere() && apiHas("get_usage_coverage") && !state.demo) body += includedFix("counted", "See the last 7 days");
-  }
-  return includedPart("Incomplete token counts", body);
+function includedTokenChecks(n) {
+  if (!n || n.events === 0) return [];
+  if (n.long) return [openCheck("Incomplete token counts are not listed for this range", "Choose Today, 7 days, Month or All to see them.")];
+  if (n.split ? n.incomplete === 0 : n.telemetry === true) return [passCheck("No incomplete token counts found")];
+  if (!n.split && n.telemetry !== false) return [openCheck("Whether token counts are incomplete is not known")];
+  const see = includedHere() && apiHas("get_usage_coverage") && !state.demo ? ["counted", "Details"] : null;
+  return [gapCheck(n.split ? `${includedCount(n.incomplete, "event")} with incomplete token counts` : "Some token counts are incomplete",
+    "Real usage may be higher. A pricing refresh cannot fix this.", see)];
 }
 
-function includedComputersHtml() {
+function includedComputerChecks() {
   const data = state.report;
-  const settings = cardActions(cardAction("settings:computers", "Open Computers", "quiet"));
-  if (data.scope === "local-fallback") {
-    return includedPart("Computers", `<p class="t-warn">${esc(data.warning || "Only this computer is counted. Your other computers could not be read.")}</p>${settings}`);
-  }
+  const fix = ["computers", "Computers"];
+  if (data.scope === "local-fallback") return [gapCheck("Only this computer is counted", data.warning || "Your other computers could not be read.", fix)];
   const computers = machinesInReport(data);
+  if (!computers.length) return [openCheck("Which computers are online is not known")];
   const away = computers.filter(m => m.online !== true);
-  if (!computers.length) return includedPart("Computers", "<p>Could not check which computers are online.</p>");
-  if (!away.length) return includedPart("Computers", "<p>No computer in this view is offline.</p>");
-  const offline = away.some(m => m.online === false);
-  return includedPart(offline ? "Offline computers" : "Computers", away.map(m => m.online === false
-    ? datum(m.name || m.id, m.lastSeenAt ? "Last seen " + fmtDiagTimestamp(m.lastSeenAt) : "Never seen", "t-warn")
-    : datum(m.name || m.id, "Not known")).join("") +
-    (offline ? `<p>Usage since then may be missing. It is added when the computer syncs again.</p>${settings}` : ""));
+  if (!away.length) return [passCheck("No computer in this view is offline")];
+  return away.map((m, i) => m.online === false
+    ? gapCheck(`${m.name || m.id} is offline`, `${m.lastSeenAt ? `Last seen ${fmtDiagTimestamp(m.lastSeenAt)}` : "Never seen"}. Newer usage may be missing.`, i ? null : fix)
+    : openCheck(`Whether ${m.name || m.id} is online is not known`));
 }
 
 /* Sources and waiting events are read on this computer only. */
@@ -94,82 +78,95 @@ function includedHere() {
   return state.machine === "all" || state.report?.scope === "local-fallback" || state.machine === (state.report?.localMachineId || "local");
 }
 
-function includedSourcesHtml() {
-  const again = label => includedFix("check", label);
-  let body;
-  if (!includedHere()) {
-    body = "<p>Not shown for another computer. Open myBurnRate there to check its sources and what waits to sync.</p>";
-  } else if (included.status === "checking") {
-    body = '<p role="status">Checking…</p>';
-  } else if (!included.freshness) {
-    body = "<p>Could not check.</p>" + again("Try again");
-  } else {
-    const issues = included.freshness.issues.filter(i => i.kind === "source" || i.kind === "ingest");
-    const bad = issues.filter(i => i.severity !== "info");
-    const fixes = new Map();
-    for (const issue of bad) {
-      const api = diagApiSourceKey(issue.key);
-      if (issue.kind === "ingest") {
-        if (apiHas("restart_service")) fixes.set("restart", ["Restart service", state.restartingService && "Restarting…"]);
-      } else if (api && /rejected|did not accept|401|403|auth/i.test(String(issue.detail || ""))) {
-        fixes.set("key:" + api, [`Update ${diagDisplayName(api)} key`]);
-      } else {
-        fixes.set("sources", ["Open Sources"]);
-      }
-    }
-    const words = { failed: "Failed", stale: "Out of date", stalled: "Stopped" };
-    body = bad.map(i => datum(diagDisplayName(i.short || i.name || i.key), words[i.state] || i.state || "Needs a look", "t-warn") +
-      `<p>${esc(i.detail)}${h9Finite(i.ageSeconds) === null ? "" : ` Last read ${diagAgoText(i.ageSeconds)} ago.`}</p>`).join("") +
-      [...fixes].map(([what, [label, busy]]) => includedFix(what, label, busy)).join("");
-    // The first read after a start hides sources that look old, so nothing can be said about them yet.
-    if (issues.length > bad.length) body += "<p>Still reading your tools after the service started.</p>" + again("Check again");
-    else if (!bad.length) body = "<p>No source failed or is out of date.</p>";
-    if (state.tool !== "all") body += "<p>This lists every tool, not only the selected one.</p>";
-  }
-  return includedPart(includedHere() ? "Sources on this computer" : "Sources and sync", body);
+function includedSourceChecks() {
+  if (!includedHere()) return [openCheck("Sources and sync are not shown for another computer", "Open myBurnRate there to check them.")];
+  if (included.status === "checking") return [{ state: "busy", title: "Checking the tools on this computer…" }];
+  if (!included.freshness) return [openCheck("The tools on this computer could not be checked", "", ["check", "Try again"])];
+  const issues = included.freshness.issues.filter(i => i.kind === "source" || i.kind === "ingest");
+  const bad = issues.filter(i => i.severity !== "info");
+  const words = { failed: "could not be read", stale: "is out of date", stalled: "stopped" };
+  const checks = bad.map(issue => {
+    const api = diagApiSourceKey(issue.key);
+    const fix = issue.kind === "ingest" ? apiHas("restart_service") ? ["restart", "Restart", state.restartingService && "Restarting…"] : null
+      : api && /rejected|did not accept|401|403|auth/i.test(String(issue.detail || "")) ? ["key:" + api, "Update key"] : ["sources", "Sources"];
+    return gapCheck(`${diagDisplayName(issue.short || issue.name || issue.key)} ${words[issue.state] || "needs a look"}`,
+      [issue.detail, h9Finite(issue.ageSeconds) === null ? "" : `Last read ${diagAgoText(issue.ageSeconds)} ago.`].filter(Boolean).join(" "), fix);
+  });
+  // The first read after a start hides sources that look old, so nothing can be said about them yet.
+  if (issues.length > bad.length) checks.push(openCheck("Still reading your tools after the service started", "", ["check", "Check again"]));
+  return checks.length ? checks : [passCheck("No tool on this computer failed or is out of date")];
 }
 
-function includedSyncHtml() {
+function includedSyncChecks() {
   const sync = state.report.sync;
-  if (state.demo || (sync && sync.role !== "spoke")) return "";
+  if (state.demo || (sync && sync.role !== "spoke")) return [];
   const issues = (included.freshness?.issues || []).filter(i => i.kind === "sync");
   const hub = issues.find(i => i.key === "hub");
   const stuck = !!(hub || sync?.failing || sync?.circuitOpen || sync?.lastError);
-  if (!includedHere() && !stuck) return "";
-  if (!sync) return includedPart("Waiting to sync", "<p>Could not check.</p>");
+  if (!includedHere() && !stuck) return [];
+  if (!sync) return [openCheck("What waits to sync could not be checked")];
   const waiting = h9Finite(sync.pendingEvents);
   const rejected = sync.lastError === "hub_rejected";
-  const parts = [datum("Events on this computer", waiting === null ? "Not known" : waiting === 0 ? "None found" : h9Num(waiting) + (sync.pendingEventsCapped ? "+" : ""), stuck ? "t-warn" : "")];
-  if (waiting > 0) {
-    parts.push(state.report.scope === "local-fallback" ? "<p>They are in this total. Your other computers do not see them yet.</p>"
-      : "<p>From any period. They join the totals after the next sync.</p>");
-  }
+  const count = waiting === null ? "" : h9Num(waiting) + (sync.pendingEventsCapped ? "+" : "") + (waiting === 1 ? " event waits" : " events wait") + " to sync";
+  const where = !(waiting > 0) ? "" : state.report.scope === "local-fallback" ? "They are in this total, but your other computers do not see them yet." : "From any period. They join the totals after the next sync.";
+  const checks = [];
   if (stuck) {
-    parts.push(`<p>${esc(hub?.detail || (rejected ? "This computer was signed out of sync. Sign in again to continue."
-      : "This computer could not reach your sync server. Your usage is saved here and will sync later."))}</p>`);
-    if (rejected) parts.push(includedFix("signin", "Sign in again"));
-    else if (apiHas("trigger_sync")) parts.push(includedFix("sync", "Sync now", state.syncTrigger.busy && "Syncing…"));
-  }
-  for (const issue of issues) {
-    if (issue.key === "hub-upgrade" || issue.key === "hub-recovery") parts.push(`<p class="t-warn">${esc(issue.detail)}</p>`);
-  }
-  return includedPart("Waiting to sync", parts.join(""));
+    checks.push(gapCheck(waiting > 0 ? count : "Sync is not working", [hub?.detail || (rejected ? "This computer was signed out of sync. Sign in again to continue."
+      : "This computer could not reach your sync server. Your usage is saved here and will sync later."), where].filter(Boolean).join(" "),
+      rejected ? ["signin", "Sign in"] : apiHas("trigger_sync") ? ["sync", "Sync now", state.syncTrigger.busy && "Syncing…"] : null));
+  } else if (waiting === null) checks.push(openCheck("What waits to sync is not known"));
+  else checks.push(waiting ? openCheck(count, where) : passCheck("Nothing found that waits to sync"));
+  for (const issue of issues) if (issue.key === "hub-upgrade" || issue.key === "hub-recovery") checks.push(gapCheck("Sync needs attention", issue.detail));
+  return checks;
+}
+
+/* ---- the card ---- */
+const CHECK_ICONS = { gap: "alert", pass: "check", open: "info", busy: "refresh" };
+
+function checkHtml({ state: kind, title, line = "", fix = null, more = "" }) {
+  const [what, label, busy] = fix || [];
+  return `<li class="check is-${kind}"${kind === "busy" ? ' role="status"' : ""}>${icon(CHECK_ICONS[kind], 15)}<div><b>${esc(title)}</b>${line ? `<p>${esc(line)}</p>` : ""}${more}</div>${
+    fix ? `<button type="button" class="check-fix" data-do="${esc("included:" + what)}"${busy ? " disabled" : ""}>${esc(busy || label)}</button>` : ""}</li>`;
+}
+
+/* Every recorded event, and how many of them the amount leaves out. */
+function includedBarHtml(n) {
+  if (!n || !(n.events > 0) || n.unpriced === null) return "";
+  const priced = n.priced ?? n.events - n.unpriced;
+  return `<div class="share-bar" aria-hidden="true"><i style="flex-grow:${priced}"></i>${n.unpriced > 0 ? `<u style="flex-grow:${n.unpriced}"></u>` : ""}</div>
+    <p>${h9Num(priced)} of ${esc(includedCount(n.events, "recorded event"))} ${priced === 1 ? "has" : "have"} a price</p>`;
+}
+
+function includedVerdict(checks) {
+  const gaps = checks.filter(c => c.state === "gap").length;
+  return gaps ? `${gaps} ${gaps === 1 ? "thing" : "things"} may be missing` : checks.some(c => c.state === "busy") ? "Checking…"
+    : checks.some(c => c.state === "open") ? "Nothing found, but not all is known" : "Nothing known is missing";
 }
 
 function includedView() {
   const data = state.report;
   const put = id => document.getElementById(id).textContent;
   const sub = [put("heroTitle"), data?.scope === "local-fallback" ? "This computer only" : put("scopeLabel"), state.tool === "all" ? "" : reportToolName()].filter(Boolean).join(" · ");
-  let body;
-  if (!data) {
-    body = "<p>Your usage has not loaded yet.</p>";
-  } else if (data.scope === "unavailable") {
-    body = `<p class="t-warn">${esc(data.warning || "This computer’s usage could not be read.")}</p>` + includedSyncHtml();
-  } else {
-    const numbers = includedNumbers();
-    body = includedEventsHtml(numbers) + includedTokensHtml(numbers) + includedComputersHtml() + includedSourcesHtml() + includedSyncHtml();
-  }
-  return { title: "What’s included?", sub, body: `${body}<p class="included-limit">This covers recorded usage only. It cannot show usage that was never read.</p>${cardActions(cardAction("close", "Done"))}` };
+  const lost = data?.scope === "unavailable";
+  const numbers = data && !lost ? includedNumbers() : null;
+  const checks = !data ? [openCheck("Your usage has not loaded yet")]
+    : lost ? [gapCheck("This computer’s usage could not be read", data.warning || ""), ...includedSyncChecks()]
+    : [...includedPriceChecks(numbers), ...includedTokenChecks(numbers), ...includedComputerChecks(), ...includedSourceChecks(), ...includedSyncChecks()];
+  const order = { gap: 0, busy: 1, open: 2, pass: 3 };
+  checks.sort((a, b) => order[a.state] - order[b.state]);
+  const age = h9Finite(data?.hubCacheAgeSeconds);
+  const notes = [data?.hubCached ? `These figures are a saved copy from your sync server${age === null ? "" : `, read ${diagAgoText(age)} ago`}.` : "",
+    state.tool !== "all" && included.freshness ? "Tools on this computer are all listed, not only the selected one." : ""].filter(Boolean);
+  return { title: "What’s included?", sub, body: `<h2 class="verdict">${includedVerdict(checks)}</h2>${includedBarHtml(numbers)}
+    <ul class="checks">${checks.map(checkHtml).join("")}</ul>${notes.map(note => `<p class="help">${esc(note)}</p>`).join("")}
+    <p class="included-limit">This covers recorded usage only. It cannot show usage that was never read.</p>` };
+}
+
+/* A dot on the button when the report itself already shows a gap. Nothing is read for it. */
+function markIncluded() {
+  const data = state.report;
+  const known = data && data.scope !== "unavailable" ? [...includedPriceChecks(includedNumbers()), ...includedComputerChecks()] : [];
+  document.getElementById("includedBtn").classList.toggle("has-gap", known.some(c => c.state === "gap"));
 }
 
 /* One read each time the card opens. The page's own polling never repeats it. */
@@ -200,7 +197,7 @@ async function fixIncluded(what, button) {
     closeCard();
     if (name === "signin") window.openRecoverySignIn();
     else if (name === "key") window.openUpdateApiKey(key);
-    else if (name === "sources") openSettings("sources");
+    else if (name === "sources" || name === "computers") openSettings(name);
     else if (name === "counted") window.openDiagnostics({ coverage: true, from: "includedBtn" });
     return;
   }

@@ -20,12 +20,28 @@ function directoryToolHtml(where, t, shown) {
     <details class="dir-tool" data-dir-tool="${esc(t.key)}"${shown ? "" : " hidden"}${directoryBook.open.has(`${where}:${t.key}`) ? " open" : ""}>
       <summary id="dirTool_${where}_${esc(t.key)}">
         ${logoHtml(t.brand, "source-logo")}
-        <span class="dir-text"><span><b>${esc(t.name)}</b>${t.experimental ? ' <span class="dir-tag">Experimental</span>' : ""}</span> <span class="dir-line">${esc(t.summary)}</span></span>
+        <span class="dir-text"><b>${esc(t.name)}</b>${t.experimental ? ' <span class="dir-tag">Experimental</span>' : ""}</span>
+        <span class="dir-chips">${(t.limits || []).map(name => `<span class="chip">${esc(name)}</span>`).join(" ")}</span>
         ${OB_CHEVRON}
       </summary>
       ${t.note ? `<p class="dir-note">${esc(t.note)}</p>` : ""}
       ${facts.length ? `<dl class="dir-facts">${facts.map(([name, text]) => `<dt>${name}</dt><dd>${esc(text)}</dd>`).join("")}</dl>` : ""}
     </details>`;
+}
+
+/* What a tool gives decides its group, so a tool without limits is never read as one that has them. */
+const DIRECTORY_GROUPS = [
+  ["Usage and limits", t => t.supported && t.limits?.length > 0],
+  ["Usage and balance", t => t.supported && !(t.limits?.length > 0) && !!t.balance],
+  ["Usage only", t => t.supported && !(t.limits?.length > 0) && !t.balance],
+  ["Not supported", t => !t.supported]
+];
+
+function directoryGroupsHtml(where, tools, found) {
+  return DIRECTORY_GROUPS.map(([name, belongs]) => {
+    const rows = tools.filter(belongs);
+    return rows.length ? `<section class="dir-group"${rows.some(t => found.has(t.key)) ? "" : " hidden"}><h4>${name}</h4>${rows.map(t => directoryToolHtml(where, t, found.has(t.key))).join("")}</section>` : "";
+  }).join("");
 }
 
 function directoryHtml(where, data) {
@@ -40,7 +56,7 @@ function directoryHtml(where, data) {
         <input type="search" id="dirQuery_${where}" data-dir-query="${where}" value="${esc(query)}" placeholder="Find a tool" aria-label="Find a tool" aria-controls="dirTools_${where}" autocomplete="off" spellcheck="false" maxlength="100"/>
       </label>
       <p class="dir-count" id="dirCount_${where}" role="status">${directoryCount(query, found.size, tools.length)}</p>
-      <div id="dirTools_${where}">${tools.map(t => directoryToolHtml(where, t, found.has(t.key))).join("")}</div>
+      <div id="dirTools_${where}">${directoryGroupsHtml(where, tools, found)}</div>
       <p class="dir-note">${esc(data.note)}</p>
     </div>`;
 }
@@ -59,7 +75,11 @@ function findInDirectory(where, query) {
   const data = where === "setup" ? state.onboarding.data : state.settingsData;
   const tools = data?.directory?.tools || [];
   const found = directoryMatches(tools, query);
-  for (const row of document.getElementById("dirTools_" + where).children) row.hidden = !found.has(row.dataset.dirTool);
+  for (const group of document.getElementById("dirTools_" + where).children) {
+    const rows = [...group.querySelectorAll("[data-dir-tool]")];
+    for (const row of rows) row.hidden = !found.has(row.dataset.dirTool);
+    group.hidden = rows.every(row => row.hidden);
+  }
   document.getElementById("dirCount_" + where).textContent = directoryCount(query, found.size, tools.length);
 }
 

@@ -68,11 +68,10 @@ def test_the_other_fee_is_charged_for_the_same_paid_days(tmp_path):
 
     # $100 of a $200 plan is half a month, so $600 of value would pay for a $1,200 fee.
     assert out["results"]["100"][0] == (
-        "Plan cost now$100.00At the other price$50.00API value$600.00Break-even price$1,200.00/mo"
-        "At $100 a month, this usage is worth 12× the fee."
+        "12× the fee, at $100 a month" "API value$600.00" "Fee so far$100.00" "At $100/mo$50.00" "Breaks even at $1,200.00 a month."
     )
     assert "At $0 a month there is no fee to compare with." in out["results"]["0"][0]
-    assert "this usage is worth 1.0× the fee" in out["results"]["1200.50"][0]
+    assert "1.0× the fee, at $1,200.50 a month" in out["results"]["1200.50"][0]
     assert "The other plan’s limits are not known here. It might not cover this workload." in plain(out["card"])
     assert "switch" not in plain(out["card"]).lower()
 
@@ -81,8 +80,9 @@ def test_a_price_that_is_not_one_leaves_the_other_cost_unknown(tmp_path):
     out = compare(tmp_path, report(subscription()), "", "-1", "1000001")
 
     for text, (shown, invalid) in out["results"].items():
-        assert "At the other price—" in shown and "Break-even price$1,200.00/mo" in shown
-        assert "Enter a monthly price from $0 to $1,000,000." in shown and "worth" not in shown
+        # Only what is known: no row and no answer for the other price.
+        assert "Breaks even at $1,200.00 a month." in shown and "/mo" not in shown and "×" not in shown
+        assert ("Enter a monthly price from $0 to $1,000,000." if text else "Enter a price to compare it.") in shown
         assert invalid == ("true" if text else "false")
 
 
@@ -100,15 +100,15 @@ def test_two_plans_on_one_source_count_their_usage_once(tmp_path):
 
     # $150 of $300 a month is half a month. The $600 is not added up per plan.
     shown = out["results"]["150"][0]
-    assert shown.startswith("Plan cost now$150.00At the other price$75.00API value$600.00Break-even price$1,200.00/mo")
-    assert "the records do not say which plan paid" in shown and "worth" not in shown
+    assert shown.startswith("API value$600.00Fee so far$150.00At $150/mo$75.00Breaks even at $1,200.00 a month.")
+    assert "the records do not say which plan paid" in shown and "×" not in shown
     assert "One price for these plans together" in plain(out["card"])
 
 
 def test_a_yearly_price_is_averaged_by_month(tmp_path):
     out = compare(tmp_path, report(subscription(amount=2400.0, cadence="annual", monthly=200.0)), "100")
 
-    assert "Break-even price$1,200.00/mo" in out["results"]["100"][0]
+    assert "Breaks even at $1,200.00 a month." in out["results"]["100"][0]
     assert "Quarterly and yearly prices are averaged by month." in plain(out["card"])
 
 
@@ -119,20 +119,20 @@ def without(plan: dict, *fields: str) -> dict:
 @pytest.mark.parametrize(
     ("payload", "reason", "break_even"),
     [
-        (report(subscription(complete=False)), "Part of this usage has no known price", "at least $1,200.00/mo"),
-        (report(subscription(valueUsd=None, complete=False)), "This usage has no known price", "—"),
-        (report(subscription(events=0, valueUsd=None)), "No usage was recorded in this period", "—"),
-        (report(subscription(startDate="2026-12-01")), "covers only part of the period", "$1,200.00/mo"),
-        (report(subscription(endDate="2026-12-06")), "covers only part of the period", "$1,200.00/mo"),
-        (report(without(subscription(), "startDate", "endDate")), "does not say which days", "$1,200.00/mo"),
-        (report(without(subscription(), "endDate")), "does not say which days", "$1,200.00/mo"),
-        (report(without(subscription(), "accruedUsd")), "price or cost of this plan is not known", "—"),
-        (report(subscription(cadence="biweekly") | {"monthlyEquivalent": None}), "price or cost of this plan is not known", "—"),
-        (report({**subscription(), "comparison": None}), "price or cost of this plan is not known", "—"),
-        (report(subscription(), activeFrom="2026-12-01T00:00:00Z"), "Less than 14 days", "$1,200.00/mo"),
-        (report(subscription(), activeFrom=None), "Less than 14 days", "$1,200.00/mo"),
-        (report(subscription(), hubCached=True), "saved copy", "$1,200.00/mo"),
-        (report(subscription(), scope="local-fallback"), "other computers is not included", "$1,200.00/mo"),
+        (report(subscription(complete=False)), "Part of this usage has no known price", "$1,200.00 a month or more"),
+        (report(subscription(valueUsd=None, complete=False)), "This usage has no known price", None),
+        (report(subscription(events=0, valueUsd=None)), "No usage was recorded in this period", None),
+        (report(subscription(startDate="2026-12-01")), "covers only part of the period", "$1,200.00 a month"),
+        (report(subscription(endDate="2026-12-06")), "covers only part of the period", "$1,200.00 a month"),
+        (report(without(subscription(), "startDate", "endDate")), "does not say which days", "$1,200.00 a month"),
+        (report(without(subscription(), "endDate")), "does not say which days", "$1,200.00 a month"),
+        (report(without(subscription(), "accruedUsd")), "price or cost of this plan is not known", None),
+        (report(subscription(cadence="biweekly") | {"monthlyEquivalent": None}), "price or cost of this plan is not known", None),
+        (report({**subscription(), "comparison": None}), "price or cost of this plan is not known", None),
+        (report(subscription(), activeFrom="2026-12-01T00:00:00Z"), "Less than 14 days", "$1,200.00 a month"),
+        (report(subscription(), activeFrom=None), "Less than 14 days", "$1,200.00 a month"),
+        (report(subscription(), hubCached=True), "saved copy", "$1,200.00 a month"),
+        (report(subscription(), scope="local-fallback"), "other computers is not included", "$1,200.00 a month"),
     ],
     ids=["partial", "unpriced", "no usage", "started late", "ended early", "older hub", "no end date", "no cost",
          "no monthly price", "no comparison", "short", "no start", "cached", "one computer"],
@@ -141,8 +141,8 @@ def test_uncertain_figures_give_the_reason_and_no_conclusion(tmp_path, payload, 
     shown = compare(tmp_path, payload, "100")["results"]["100"][0]
 
     assert reason in shown and "Not enough for a conclusion." in shown
-    assert "worth" not in shown and "∞" not in shown and "NaN" not in shown
-    assert f"Break-even price{break_even}" in shown
+    assert "×" not in shown and "∞" not in shown and "NaN" not in shown
+    assert (f"Breaks even at {break_even}." in shown) if break_even else "Breaks even" not in shown
 
 
 def test_the_plan_day_is_read_in_the_report_timezone(tmp_path):
@@ -151,7 +151,7 @@ def test_the_plan_day_is_read_in_the_report_timezone(tmp_path):
     on_time = report(subscription(startDate="2026-11-01"), activeFrom="2026-11-01T05:00:00Z", timezone="America/New_York")
 
     assert "covers only part" in compare(tmp_path, late, "100")["results"]["100"][0]
-    assert "worth 12× the fee" in compare(tmp_path, on_time, "100")["results"]["100"][0]
+    assert "12× the fee" in compare(tmp_path, on_time, "100")["results"]["100"][0]
 
 
 def test_an_edited_plan_waits_for_a_fresh_report(tmp_path):
@@ -248,6 +248,15 @@ def test_the_sample_plans_can_be_compared(tmp_path):
 
     out = compare(tmp_path, sample, "100", key="codex")
 
-    assert "worth" in out["results"]["100"][0]
+    assert "× the fee, at $100 a month" in out["results"]["100"][0]
     shared = compare(tmp_path, sample, "100", key="claude-code")
     assert "do not say which plan paid" in shared["results"]["100"][0]
+
+
+def test_a_common_price_is_one_press_away(tmp_path):
+    out = run_page(tmp_path, """
+    state.report = fixture; state.period = "month"; state.machine = "all"; otherPrice.key = "codex";
+    tryPrice(COMMON_PRICES[1]);
+    return [document.getElementById("otherPrice").value, document.getElementById("otherPriceResult").innerHTML];
+    """, fixture=report(subscription()))
+    assert float(out[0]) == 100 and "12× the fee" in plain(out[1])

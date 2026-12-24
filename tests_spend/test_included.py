@@ -52,11 +52,22 @@ state.report = fixture.report;
 API = ("get_diagnostics_data", "refresh_pricing", "trigger_sync", "restart_service", "get_usage_coverage")
 
 
-def sections(markup: str) -> dict[str, str]:
+def checks(markup: str) -> dict[str, tuple[str, str, list[str]]]:
+    """Each line of the list: its title, and (what kind it is, the text below it, what its button does)."""
+    listed = markup.split('<ul class="checks">')[1]
     return {
-        plain(title): plain(re.sub(r"(</(?:p|div|li|span|strong|button)>)", r"\1 ", body))
-        for title, body in re.findall(r'<section class="included-part"><h3>(.*?)</h3>(.*?)</section>', markup, re.DOTALL)
+        plain(title): (kind, plain(rest.split("<button")[0].replace("<", " <")).strip(), re.findall(r'data-do="included:(.*?)"', rest))
+        for kind, title, rest in re.findall(
+            r'<li class="check is-(\w+)".*?<b>(.*?)</b>(.*?)(?=<li class="check is-|<p class="(?:help|included-limit)")', listed, re.DOTALL)
     }
+
+
+def gaps(found) -> list[str]:
+    return [title for title, (kind, _line, _fix) in found.items() if kind == "gap"]
+
+
+def verdict(markup: str) -> str:
+    return plain(re.search(r'<h2 class="verdict">(.*?)</h2>', markup)[1])
 
 
 def open_card(tmp_path, report, *, api=API, **fixture):
@@ -71,8 +82,8 @@ def open_card(tmp_path, report, *, api=API, **fixture):
     return out
 
 
-def shown(tmp_path, report, **fixture) -> dict[str, str]:
-    return sections(open_card(tmp_path, report, **fixture)["html"])
+def shown(tmp_path, report, **fixture):
+    return checks(open_card(tmp_path, report, **fixture)["html"])
 
 
 def _pricing(folder, *models):
@@ -116,24 +127,20 @@ def test_a_missing_price_and_an_offline_computer_clear_separately(tmp_path):
         assert report["total"]["incompleteEvents"] == 0
         return report["total"]["pendingRateEvents"], shown(tmp_path, report)
 
-    def missing_price(parts):
-        return "No price for the model 1" in parts["Recorded events"] and "1 event" in parts["Recorded events"]
+    price, offline = "1 event without a price", "Northwind <laptop> is offline"
+    pending, found = card(before)
+    assert pending == 1 and gaps(found) == [price, offline]
+    assert found[price][2] == ["prices"] and found[offline][2] == ["computers"]
+    assert "Last seen 10m ago" in found[offline][1]
 
-    def offline(parts):
-        return "Northwind <laptop> Last seen 10m ago" in parts.get("Offline computers", "")
-
-    pending, parts = card(before)
-    assert pending == 1 and missing_price(parts) and offline(parts)
-    assert "Refresh pricing" in parts["Recorded events"] and "Open Computers" in parts["Offline computers"]
-
-    pending, parts = card(after)
-    assert pending == 0 and offline(parts)
-    assert parts["Recorded events"] == "Recorded 2 With a price 2 Every recorded event has a price."
+    pending, found = card(after)
+    assert pending == 0 and gaps(found) == [offline]
+    assert found["Every recorded event has a price"][0] == "pass"
 
     _push(settings, before, NOW)
-    pending, parts = card(before)
-    assert pending == 1 and missing_price(parts)
-    assert parts["Computers"] == "No computer in this view is offline."
+    pending, found = card(before)
+    assert pending == 1 and gaps(found) == [price]
+    assert found["No computer in this view is offline"][0] == "pass"
 
 
 def test_incomplete_counts_are_their_own_gap_even_when_priced(tmp_path):
@@ -148,11 +155,11 @@ def test_incomplete_counts_are_their_own_gap_even_when_priced(tmp_path):
     report = usage_report(settings, pricing, now=NOW, period="today")
     for row in (report["total"], report["tools"][0], report["tools"][0]["models"][0]):
         assert (row["pricedEvents"], row["unpricedEvents"], row["pendingRateEvents"], row["incompleteEvents"]) == (1, 1, 0, 1)
-    parts = shown(tmp_path, report)
-    assert "Refresh pricing" not in parts["Recorded events"]
-    assert "The others have incomplete token counts." in parts["Recorded events"]
-    assert "Events 1" in parts["Incomplete token counts"]
-    assert "1 event could not be given a price because of this." in parts["Incomplete token counts"]
+    html = open_card(tmp_path, report)["html"]
+    found = checks(html)
+    assert gaps(found) == ["1 event with incomplete token counts"]
+    assert "Real usage may be higher. A pricing refresh cannot fix this." in found["1 event with incomplete token counts"][1]
+    assert "Every recorded event has a price" not in found and "1 of 2 recorded events has a price" in plain(html)
 
     # A tool's own amount can price an event whose counts are incomplete.
     priced, both = _empty(), _empty()
@@ -163,9 +170,8 @@ def test_incomplete_counts_are_their_own_gap_even_when_priced(tmp_path):
     total = _public(both)
     assert (total["pricedEvents"], total["pendingRateEvents"], total["incompleteEvents"]) == (2, 0, 2)
     report = {**report, "total": total, "tools": []}
-    parts = shown(tmp_path, report)
-    assert "Every recorded event has a price." in parts["Recorded events"]
-    assert "Events 2" in parts["Incomplete token counts"] and "could not be given" not in parts["Incomplete token counts"]
+    found = shown(tmp_path, report)
+    assert found["Every recorded event has a price"][0] == "pass" and gaps(found) == ["2 events with incomplete token counts"]
 
 
 def _report(total=None, **extra):
@@ -182,22 +188,37 @@ def _without(report, *keys):
 def test_an_older_server_leaves_the_split_unknown(tmp_path):
     old = _report({"pricedEvents": 1, "unpricedEvents": 2, "telemetryComplete": False}, tools=[
         {"key": "northwind", "name": "Northwind", "models": [{"key": "n", "name": "<b>New", "unpricedEvents": 2}]}])
-    parts = shown(tmp_path, _without(old, "pendingRateEvents", "incompleteEvents"))
-    assert "Without a value 2 <b>New · Northwind 2 events" in parts["Recorded events"]
-    assert "How many is not known." in parts["Incomplete token counts"]
+    found = shown(tmp_path, _without(old, "pendingRateEvents", "incompleteEvents"))
+    assert gaps(found) == ["2 events without a value", "Some token counts are incomplete"]
+    assert "<b>New · Northwind. A price or part of the token counts is missing." in found["2 events without a value"][1]
 
     bare = _without(_report(), "pendingRateEvents", "incompleteEvents", "unpricedEvents", "pricedEvents", "telemetryComplete")
-    parts = shown(tmp_path, bare)
-    assert parts["Recorded events"] == "Recorded 3 How many of them have a price is not known."
-    assert parts["Incomplete token counts"] == "Not known for this selection."
+    html = open_card(tmp_path, bare)["html"]
+    found = checks(html)
+    assert found["How many events have a price is not known"][0] == "open"
+    assert found["Whether token counts are incomplete is not known"][0] == "open"
+    # Without the numbers there is no bar, and nothing is called fine.
+    assert "share-bar" not in html and verdict(html) == "Nothing found, but not all is known"
 
 
 def test_a_missing_or_partial_computer_list_is_unknown(tmp_path):
     report = _report()
     del report["machines"]
-    assert shown(tmp_path, report)["Computers"] == "Could not check which computers are online."
-    parts = shown(tmp_path, _report(machines=[{"id": "x", "name": "Shed"}]))
-    assert parts["Computers"] == "Shed Not known"
+    assert shown(tmp_path, report)["Which computers are online is not known"][0] == "open"
+    found = shown(tmp_path, _report(machines=[{"id": "x", "name": "Shed"}]))
+    assert found["Whether Shed is online is not known"][0] == "open"
+
+
+def test_the_verdict_counts_gaps_and_promises_nothing(tmp_path):
+    hub = {"localMachineId": "me", "machines": [{"id": "me", "name": "Desk", "online": True}], "sync": SPOKE}
+    assert verdict(open_card(tmp_path, _report(**hub))["html"]) == "Nothing known is missing"
+    away = {**hub, "machines": [{"id": "a", "name": "A", "online": False}, {"id": "b", "name": "B", "online": False}]}
+    out = open_card(tmp_path, _report(**away))
+    assert verdict(out["html"]) == "2 things may be missing"
+    # Problems come first, and one button is enough for both computers.
+    assert list(checks(out["html"]))[:2] == ["A is offline", "B is offline"]
+    assert [fix for _kind, _line, fix in checks(out["html"]).values() if fix] == [["computers"]]
+    assert verdict(open_card(tmp_path, _report(**hub))["first"]) == "Checking…"
 
 
 def test_the_selected_tool_uses_its_own_row(tmp_path):
@@ -205,13 +226,13 @@ def test_the_selected_tool_uses_its_own_row(tmp_path):
     report = _report(tools=[{"key": "northwind", "name": "Northwind", **row, "models": [{"key": "n", "name": "New", **row}]}])
     out = open_card(tmp_path, report, state={"tool": "northwind"})
     assert "Today · All computers · Northwind" in plain(out["html"])
-    parts = sections(out["html"])
-    assert parts["Recorded events"].startswith("Recorded 4 With a price 3 No price for the model 1 New 1 event")
-    assert "every tool, not only the selected one" in parts["Sources on this computer"]
+    assert checks(out["html"])["1 event without a price"][1].startswith("New.")
+    assert "3 of 4 recorded events have a price" in plain(out["html"])
+    assert "not only the selected one" in plain(out["html"])
 
-    parts = shown(tmp_path, report, state={"tool": "contoso"})
-    assert parts["Recorded events"] == "No usage is recorded for this selection."
-    assert "Incomplete token counts" not in parts
+    found = shown(tmp_path, report, state={"tool": "contoso"})
+    assert found["No usage is recorded for this selection"][0] == "open"
+    assert not any("token counts" in title for title in found)
 
 
 def test_a_more_range_reads_the_summary_and_says_what_it_cannot_split(tmp_path):
@@ -231,13 +252,13 @@ def test_a_more_range_reads_the_summary_and_says_what_it_cannot_split(tmp_path):
         {"records": 9, "unpricedTokens": 50, "unpricedModels": []},
         {"records": 9},
     ]})
-    loading, gap, priced, unnamed, bare = map(sections, views)
-    assert "has not loaded yet" in loading["Recorded events"]
-    assert "Recorded 9 Without a value 2 New 2 events" in gap["Recorded events"]
-    assert "does not count them separately" in gap["Incomplete token counts"]
-    assert "Every recorded event has a price." in priced["Recorded events"]
-    for parts in (unnamed, bare):
-        assert "is not known" in parts["Recorded events"]
+    loading, gap, priced, unnamed, bare = map(checks, views)
+    assert loading["Prices are not known yet"][0] == "open"
+    assert gaps(gap) == ["2 events without a value"] and gap["2 events without a value"][1].startswith("New.")
+    assert gap["Incomplete token counts are not listed for this range"][0] == "open"
+    assert priced["Every recorded event has a price"][0] == "pass"
+    for found in (unnamed, bare):
+        assert found["How many events have a price is not known"][0] == "open"
 
 
 def test_sources_are_read_once_and_failures_are_not_called_fine(tmp_path):
@@ -250,17 +271,19 @@ def test_sources_are_read_once_and_failures_are_not_called_fine(tmp_path):
     ]
     out = open_card(tmp_path, _report(), diagnostics={"ok": True, "freshness": {"issues": issues}})
     assert out["reads"] == 1
-    assert sections(out["first"])["Sources on this computer"] == "Checking…"
-    text = sections(out["html"])["Sources on this computer"]
-    assert "OpenRouter Failed The key was rejected. Last read 2h ago." in text
-    assert "Codex Out of date <i>Old</i>" in text and "A limit" not in text
-    assert 'data-do="included:key:openrouter"' in out["html"] and 'data-do="included:sources"' in out["html"]
+    assert checks(out["first"])["Checking the tools on this computer…"][0] == "busy"
+    found = checks(out["html"])
+    assert gaps(found) == ["OpenRouter could not be read", "Codex is out of date"]
+    assert found["OpenRouter could not be read"][1:] == ("The key was rejected. Last read 2h ago.", ["key:openrouter"])
+    assert found["Codex is out of date"][1:] == ("<i>Old</i>", ["sources"])
 
     for diagnostics in ({"ok": False, "error": "no"}, {"ok": True, "freshness": None}):
-        assert shown(tmp_path, _report(), diagnostics=diagnostics)["Sources on this computer"] == "Could not check. Try again"
+        found = shown(tmp_path, _report(), diagnostics=diagnostics)
+        assert found["The tools on this computer could not be checked"] == ("open", "", ["check"])
     warming = {"kind": "ingest", "key": "local-ingest", "state": "warming", "severity": "info", "detail": ""}
-    text = shown(tmp_path, _report(), diagnostics={"ok": True, "freshness": {"issues": [warming]}})["Sources on this computer"]
-    assert "Still reading your tools" in text and "No source failed" not in text
+    found = shown(tmp_path, _report(), diagnostics={"ok": True, "freshness": {"issues": [warming]}})
+    assert found["Still reading your tools after the service started"][0] == "open"
+    assert "No tool on this computer failed or is out of date" not in found
 
 
 def test_an_older_answer_never_replaces_a_newer_one(tmp_path):
@@ -275,34 +298,36 @@ def test_an_older_answer_never_replaces_a_newer_one(tmp_path):
     }).then(() => { answers[0]({ ok: false }); return read(); }).then(() => [answers.length, sheet.innerHTML]);
     """, fixture={"report": _report()}, api=API)
     assert out[0] == 2
-    assert sections(out[1])["Sources on this computer"] == "No source failed or is out of date."
+    assert checks(out[1])["No tool on this computer failed or is out of date"][0] == "pass"
 
 
 def test_waiting_events_are_separate_from_a_stuck_sync(tmp_path):
     hub = {"localMachineId": "me", "machines": [{"id": "me", "name": "Desk", "online": True}, {"id": "other", "name": "Shed", "online": True}]}
-    parts = shown(tmp_path, _report(**hub, sync=SPOKE))
-    assert parts["Waiting to sync"] == "Events on this computer None found"
-    text = shown(tmp_path, _report(**hub, sync={**SPOKE, "pendingEvents": 1000, "pendingEventsCapped": True}))["Waiting to sync"]
-    assert "1,000+" in text and "after the next sync" in text and "Sync now" not in text
-    assert "Sync now" in shown(tmp_path, _report(**hub, sync={**SPOKE, "failing": True}))["Waiting to sync"]
-    text = shown(tmp_path, _report(**hub, sync={**SPOKE, "failing": True, "lastError": "hub_rejected"}))["Waiting to sync"]
-    assert "Sign in again" in text and "Sync now" not in text
-    assert "Waiting to sync" not in shown(tmp_path, _report(sync={"role": "local", "pendingEvents": 0}))
-    assert shown(tmp_path, _report())["Waiting to sync"] == "Could not check."
+    assert shown(tmp_path, _report(**hub, sync=SPOKE))["Nothing found that waits to sync"][0] == "pass"
+    found = shown(tmp_path, _report(**hub, sync={**SPOKE, "pendingEvents": 1000, "pendingEventsCapped": True}))
+    # Waiting for the next sync is normal, so it is no gap.
+    assert found["1,000+ events wait to sync"] == ("open", "From any period. They join the totals after the next sync.", [])
+    found = shown(tmp_path, _report(**hub, sync={**SPOKE, "failing": True}))
+    assert found["Sync is not working"][0] == "gap" and found["Sync is not working"][2] == ["sync"]
+    found = shown(tmp_path, _report(**hub, sync={**SPOKE, "failing": True, "pendingEvents": 1, "lastError": "hub_rejected"}))
+    assert found["1 event waits to sync"][2] == ["signin"]
+    assert not any("sync" in title for title in shown(tmp_path, _report(sync={"role": "local", "pendingEvents": 0})))
+    assert shown(tmp_path, _report())["What waits to sync could not be checked"][0] == "open"
 
     out = open_card(tmp_path, _report(**hub, sync=SPOKE), state={"machine": "other"})
     assert out["reads"] == 0
-    parts = sections(out["html"])
-    assert parts["Sources and sync"].startswith("Not shown for another computer.") and "Waiting to sync" not in parts
+    found = checks(out["html"])
+    assert found["Sources and sync are not shown for another computer"][0] == "open"
+    assert "Nothing found that waits to sync" not in found
 
 
 def test_a_price_from_the_sync_server_is_not_promised_to_change(tmp_path):
     gap = {"pricedEvents": 1, "unpricedEvents": 2, "pendingRateEvents": 2}
     note = "Your sync server prices these figures"
-    assert note in shown(tmp_path, _report(gap, localMachineId="me"))["Recorded events"]
-    assert note not in shown(tmp_path, _report(gap))["Recorded events"]
-    assert "saved copy from your sync server, read 5m ago" in shown(
-        tmp_path, _report(localMachineId="me", hubCached=True, hubCacheAgeSeconds=300))["Recorded events"]
+    assert note in shown(tmp_path, _report(gap, localMachineId="me"))["2 events without a price"][1]
+    assert note not in shown(tmp_path, _report(gap))["2 events without a price"][1]
+    assert "saved copy from your sync server, read 5m ago" in plain(open_card(
+        tmp_path, _report(localMachineId="me", hubCached=True, hubCacheAgeSeconds=300))["html"])
 
 
 @pytest.mark.parametrize("scope", ["local-fallback", "unavailable"])
@@ -310,18 +335,19 @@ def test_a_missing_server_is_named(tmp_path, scope):
     report = _report({"events": 0}, scope=scope, warning="Check your sync server.", sync={**SPOKE, "failing": True})
     out = open_card(tmp_path, report, state={"machine": "other" if scope == "unavailable" else "all"})
     assert "Check your sync server." in plain(out["html"])
-    assert "Sync now" in sections(out["html"])["Waiting to sync"]
+    found = checks(out["html"])
+    assert found["Sync is not working"][2] == ["sync"]
     if scope == "unavailable":
-        assert set(sections(out["html"])) == {"Waiting to sync"}
+        assert gaps(found) == list(found) == ["This computer’s usage could not be read", "Sync is not working"]
     else:
+        assert "Only this computer is counted" in gaps(found)
         assert "Today · This computer only" in plain(out["html"])
 
 
 def test_the_sample_and_an_empty_window_open_safely(tmp_path):
-    parts = shown(tmp_path, demo_report(), state={"demo": True})
-    assert "Every recorded event has a price." in parts["Recorded events"]
-    assert "Waiting to sync" not in parts
-    assert "Your usage has not loaded yet." in plain(open_card(tmp_path, None)["html"])
+    found = shown(tmp_path, demo_report(), state={"demo": True})
+    assert "Every recorded event has a price" in found and not any("wait" in title for title in found)
+    assert list(checks(open_card(tmp_path, None)["html"])) == ["Your usage has not loaded yet"]
 
 
 def test_page_actions_close_the_card_first_and_a_refresh_repaints_it(tmp_path):
@@ -331,8 +357,9 @@ def test_page_actions_close_the_card_first_and_a_refresh_repaints_it(tmp_path):
     window.openRecoverySignIn = note("signin");
     window.openUpdateApiKey = note("key");
     window.openDiagnostics = note("counted");
+    openSettings = note("settings");
     return (async () => {
-      for (const what of ["signin", "key:openrouter", "counted"]) { openIncluded(); await fixIncluded(what); }
+      for (const what of ["signin", "key:openrouter", "counted", "computers"]) { openIncluded(); await fixIncluded(what); }
       openIncluded();
       window.triggerRefreshPricing = async () => { state.report = fixture.fixed; };
       const before = sheet.innerHTML;
@@ -341,7 +368,19 @@ def test_page_actions_close_the_card_first_and_a_refresh_repaints_it(tmp_path):
       return { seen, before, after: sheet.innerHTML, reads };
     })();
     """, fixture={"report": _report({"pricedEvents": 1, "unpricedEvents": 2, "pendingRateEvents": 2}), "fixed": _report()}, api=API)
-    assert out["seen"] == [["signin", False], ["key", False, "openrouter"], ["counted", False, {"coverage": True, "from": "includedBtn"}]]
-    assert "No price for the model 2" in sections(out["before"])["Recorded events"]
-    assert "Every recorded event has a price." in sections(out["after"])["Recorded events"]
-    assert out["reads"] == 4  # one per opening, none for the price refresh
+    assert out["seen"] == [["signin", False], ["key", False, "openrouter"], ["counted", False, {"coverage": True, "from": "includedBtn"}], ["settings", False, "computers"]]
+    assert "2 events without a price" in checks(out["before"])
+    assert "Every recorded event has a price" in checks(out["after"])
+    assert out["reads"] == 5  # one per opening, none for the price refresh
+
+
+def test_the_button_marks_a_gap_the_report_already_shows(tmp_path):
+    out = run_page(tmp_path, OPEN + """
+    const marks = [];
+    document.getElementById("includedBtn").classList.toggle = (name, on) => marks.push(on);
+    for (const report of fixture.reports) { state.report = report; markIncluded(); }
+    return marks;
+    """, fixture={"report": None, "reports": [
+        _report(), _report({"unpricedEvents": 1, "pendingRateEvents": 1}),
+        _report(machines=[{"id": "x", "name": "Shed", "online": False}]), None]}, api=API)
+    assert out == [False, True, True, False]

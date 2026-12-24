@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -533,7 +534,7 @@ shownViews = () => VIEWS;
 state.period = "week"; state.analyticsWindow = "1w"; state.machine = "all"; state.tool = "all";
 state.report = { period: "week", scope: "all-computers", to: "2026-12-07T12:00:00Z", total: { events: 4, tokens: 9, valueUsd: 50, complete: true }, tools: [] };
 usageViewEpoch = 1;
-const line = () => { const b = document.getElementById("changesBtn"); return b.hidden ? null : document.getElementById("changesText").textContent; };
+const line = () => { const b = document.getElementById("changesBtn"); return b.hidden ? null : document.getElementById("changesText").innerHTML.replace(/<[^>]+>/g, ""); };
 const settle = async () => { for (let i = 0; i < 20; i++) await null; };
 """
 
@@ -611,9 +612,9 @@ def test_the_card_does_not_count_an_unknown_side_as_zero(tmp_path):
     })();
     """, fixture={"answers": [_answer(report), _answer({**small, "scope": "local-fallback"})]}, api=("fetch_changes",))
     text = plain(out[0][1])
-    assert "$8.00 to UnpricedNot known" in text and "Only usage with a known price is split." in text
+    assert re.search(r"Not known\s*\$8.00 to Unpriced", text) and "Only usage with a known price is split." in text
     assert out[1][0] == "Compared on this computer only"
-    assert "Only this computer’s usage." in out[1][1] and ", under 1%" in plain(out[1][1])
+    assert "Only this computer’s usage." in out[1][1] and "under 1%" in plain(out[1][1])
 
 
 def test_the_card_ranks_splits_and_explains(tmp_path):
@@ -632,8 +633,8 @@ def test_the_card_ranks_splits_and_explains(tmp_path):
     assert (out["line"], out["title"]) == ("$42.00 more than the 7 days before", "What changed")
     assert "<b>north" not in out["card"]
     text = plain(out["card"])
-    assert "+$42.00" in text and "More API value than the 7 days before, +525%" in text
-    assert "&lt;b&gt;north" in out["card"] and "No project$8.00 to $50.00−$3.00" in text
+    assert "+$42.00+525%" in text and "More API value than the 7 days before" in text
+    assert "&lt;b&gt;north" in out["card"] and re.search(r"No project−\$3.00\s*\$8.00 to \$50.00", text)
     assert "2 more" in text and "+$3.00" in text
     assert "Price changes" in text and "Cannot be split" not in text
     assert "First recorded in this period: Qoder." in text and "Added in this period: Desk." in text
