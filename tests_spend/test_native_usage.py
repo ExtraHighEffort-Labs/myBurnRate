@@ -326,6 +326,7 @@ def test_unpriced_incomplete_and_zero_usage_are_distinguishable(tmp_path):
     assert total["events"] == 3
     assert total["pricedEvents"] == 1
     assert total["unpricedEvents"] == 2
+    assert total["pendingRateEvents"] == total["incompleteEvents"] == 1
     assert total["valueUsd"] == 0
     assert total["complete"] is False
     assert total["tokens"] == 82

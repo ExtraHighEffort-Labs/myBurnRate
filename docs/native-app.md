@@ -59,6 +59,21 @@ A tool without enough readings has no forecast. The app never calls it clear and
 
 A **+** after an amount, such as `$12.50+`, means some usage has no known price. The real value is higher. Select **Subtotal** to see which models. [Why a price is missing](troubleshooting.md#a-price-shows-)
 
+**What's included?** opens a card for the period, computers and tool you have selected. It lists each possible gap on its own, with a button where the app can help:
+
+- **Recorded events**: how many have a price, and which models have none.
+- **Incomplete token counts**: events whose tool did not record all of its tokens. Refreshing pricing cannot restore them.
+- **Offline computers**: their names and when each was last seen. Usage since then may be missing.
+- **Sources on this computer**: tools the app failed to read, or has not read for a while. This is checked once, when you open the card.
+- **Waiting to sync**: events on this computer that your sync server does not have yet.
+
+Fixing one does not clear the others. The card covers recorded usage only, so it never calls a total complete: it cannot show usage that was never read. Some things are not available:
+
+- Sources and waiting events are known only for the computer you are on, not for your other computers.
+- The longer list of ranges, such as **Last 30 days**, does not count incomplete events separately.
+- An older sync server does not separate a missing price from incomplete token counts. The card then says **Without a value**.
+- Figures from your sync server use its prices. **Refresh pricing** on this computer may not change them.
+
 **What if one model did it all?** prices the same tokens at another model's rates. Another model might need more or fewer tokens for the same work, so treat it as a rough comparison.
 
 ## Plans

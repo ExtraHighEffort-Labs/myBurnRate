@@ -366,6 +366,7 @@ const CARD_ACTIONS = {
   settings: tab => { closeCard(); openSettings(tab); },
   page: view => { closeCard(); switchReportView(view); },
   usage: key => { closeCard(); showUsageOf(key); },
+  included: fixIncluded,
   entity: openEntityCard,
   detail: openEntityDetail,
   runs: openRuns,

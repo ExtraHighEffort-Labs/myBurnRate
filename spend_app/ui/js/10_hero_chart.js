@@ -536,11 +536,16 @@ function providerCountText(tools) {
   return count ? "across " + count + (count === 1 ? " provider" : " providers") : "";
 }
 
-function heroMetaText(data) {
+/* The computers behind the shown figures. */
+function machinesInReport(data) {
   const machines = data.machines || [];
-  const selected = data.scope === "local-fallback"
+  return data.scope === "local-fallback"
     ? machines.filter(m => m.isLocal)
     : state.machine === "all" ? machines : machines.filter(m => m.id === state.machine);
+}
+
+function heroMetaText(data) {
+  const selected = machinesInReport(data);
   const count = Math.max(1, selected.length);
   const offline = selected.filter(m => m.online === false).length;
   const scope = data.scope === "local-fallback" ? "This computer only" :
