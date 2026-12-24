@@ -67,7 +67,7 @@ function paintChangesLine() {
   const text = changesLine(changesReport());
   const button = document.getElementById("changesBtn");
   button.hidden = !text;
-  document.getElementById("changesText").textContent = text;
+  if (text) document.getElementById("changesText").textContent = text;
 }
 
 /* ---- the card ---- */

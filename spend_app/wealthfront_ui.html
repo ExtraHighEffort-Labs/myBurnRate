@@ -4848,7 +4848,7 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
             <p class="help" id="whatIfNote"></p>
           </section>
           <section class="breakdown" id="breakdown" aria-label="Breakdown" hidden>
-            <button type="button" class="text-btn changes-line" id="changesBtn" aria-haspopup="dialog" hidden><span id="changesText"></span><svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-right"/></svg></button>
+            <button type="button" class="text-btn changes-line" id="changesBtn" aria-haspopup="dialog" hidden><span id="changesText">What changed</span><svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-right"/></svg></button>
             <div class="between">
               <div class="picks under" id="breakdownTabs" role="group" aria-label="Breakdown">
                 <button type="button" data-group="model" aria-pressed="true">Models</button>
@@ -10844,7 +10844,7 @@ function paintChangesLine() {
   const text = changesLine(changesReport());
   const button = document.getElementById("changesBtn");
   button.hidden = !text;
-  document.getElementById("changesText").textContent = text;
+  if (text) document.getElementById("changesText").textContent = text;
 }
 
 /* ---- the card ---- */
