@@ -67,6 +67,8 @@ def total(prices: PricingEngine, model: str, at: str, fresh: int = 100_000) -> D
     # These bill input only, and list no cache discount.
     ("opencode:scaledown/summarize", "2026-12-22T00:00:00", "0.008"),
     ("openrouter:scaledown/extract", "2026-12-22T00:00:00", "0.008"),
+    ("openrouter:scaledown/toolcall-fast", "2026-12-26T18:08:02", "0.008"),
+    ("opencode:scaledown/toolcall-fast", "2026-12-26T18:08:02", "0.008"),
 ])
 def test_the_card_of_the_day_gives_the_hand_worked_total(prices, model, at, expected) -> None:
     assert total(prices, model, at) == Decimal(expected)
@@ -81,6 +83,8 @@ def test_auto_review_doubles_above_the_length_luna_doubles_at(prices) -> None:
     ("gpt-5.2-codex", "2026-01-13T23:59:59"),
     ("gemini-3.6-flash", "2026-07-20T23:59:59"),
     ("openrouter:scaledown/extract", "2026-10-13T00:00:00"),
+    ("openrouter:scaledown/toolcall-fast", "2026-12-26T18:08:01"),
+    ("toolcall-fast", "2026-12-26T18:08:02"),
 ])
 def test_a_day_without_a_published_price_stays_unpriced(prices, model, at) -> None:
     with pytest.raises(UnpricedModelError):

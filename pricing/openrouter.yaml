@@ -3439,6 +3439,16 @@ prices:
     output_per_mtok: 0.00
     effective_from: 2026-10-13T12:09:20Z
     source_url: https://openrouter.ai/api/v1/models?q=scaledown/summarize
+  - model_key: openrouter:scaledown/toolcall-fast
+    # The first verified reading of the discounted OpenRouter price, not the
+    # model's launch date. Output is free and no cache discount is listed.
+    aliases: [opencode:scaledown/toolcall-fast]
+    input_per_mtok: 0.04
+    cached_input_per_mtok: 0.04
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.00
+    effective_from: 2026-12-26T18:08:02Z
+    source_url: https://openrouter.ai/api/v1/models?q=scaledown/toolcall-fast
   # Read from the provider's official page by scripts/build_price_feed.py, 2026-12-24.
   - model_key: openrouter:tencent/hy4.1-flash
     aliases: [opencode:tencent/hy4.1-flash]
