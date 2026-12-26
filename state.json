@@ -20,45 +20,45 @@
    ]
   }
  },
- "published": "8e7ef5b9ab8356b2",
- "published_at": "2026-12-26T00:15:13Z",
+ "published": "4b4a8c697c582bac",
+ "published_at": "2026-12-26T06:14:40Z",
  "schema": 1,
  "sources": {
   "anthropic": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-26T00:15:13Z"
+   "read_at": "2026-12-26T06:14:40Z"
   },
   "deepseek": {
    "listed": 2,
    "pending": {},
-   "read_at": "2026-12-26T00:15:13Z"
+   "read_at": "2026-12-26T06:14:40Z"
   },
   "google": {
    "listed": 11,
    "pending": {},
-   "read_at": "2026-12-26T00:15:13Z"
+   "read_at": "2026-12-26T06:14:40Z"
   },
   "openai": {
    "listed": 44,
    "pending": {},
-   "read_at": "2026-12-26T00:15:13Z"
+   "read_at": "2026-12-26T06:14:40Z"
   },
   "opencode-go": {
    "listed": 34,
    "pending": {},
-   "read_at": "2026-12-26T00:15:13Z"
+   "read_at": "2026-12-26T06:14:40Z"
   },
   "openrouter": {
    "listed": 313,
    "pending": {
     "openrouter:google/gemma-4-31b-it": {
      "changes": {
-      "cached_input_per_mtok": "0.044",
-      "input_per_mtok": "0.089",
-      "output_per_mtok": "0.148"
+      "cached_input_per_mtok": "0.034",
+      "input_per_mtok": "0.069",
+      "output_per_mtok": "0.116"
      },
-     "since": "2026-12-26T00:15:13Z"
+     "since": "2026-12-26T06:14:40Z"
     },
     "openrouter:qwen/qwen3.5-397b-a17b": {
      "changes": {
@@ -69,17 +69,17 @@
      "since": "2026-12-26T00:15:13Z"
     }
    },
-   "read_at": "2026-12-26T00:15:13Z"
+   "read_at": "2026-12-26T06:14:40Z"
   },
   "xai": {
    "listed": 7,
    "pending": {},
-   "read_at": "2026-12-26T00:15:13Z"
+   "read_at": "2026-12-26T06:14:40Z"
   },
   "zai": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-26T00:15:13Z"
+   "read_at": "2026-12-26T06:14:40Z"
   }
  },
  "watched": {
