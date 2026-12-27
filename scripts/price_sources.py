@@ -584,8 +584,7 @@ def openrouter(text: str, now: datetime) -> Page:
     def rates(pricing):
         return {name: _number(pricing[key]) * MILLION for name, key in names.items() if pricing.get(key) is not None}
 
-    def read(row):
-        pricing = row["pricing"]
+    def with_overrides(pricing):
         found = rates(pricing)
         overrides = pricing.get("overrides") or []
         if any(set(item) & _CLOCK for item in overrides):
@@ -607,6 +606,13 @@ def openrouter(text: str, now: datetime) -> Page:
             found |= context_tiers(found, [(limit + 1, item) for limit, item in longer])
         if longer and "context_tiers" not in found:
             found["long_context_includes_cache_writes"] = True
+        return found
+
+    def read(row):
+        found = with_overrides(row["pricing"])
+        # A host with no separate read price offers no discount. Resolve this after
+        # overrides so a partial tier keeps the base price and an explicit zero survives.
+        found.setdefault("cached_input_per_mtok", found["input_per_mtok"])
         return found
 
     listed = []
