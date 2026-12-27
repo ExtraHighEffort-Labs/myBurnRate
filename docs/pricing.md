@@ -85,8 +85,10 @@ The workflow reads the official price pages of Anthropic, OpenAI, Google, xAI, Z
 | A new model | It has a price from the moment the workflow first reads it. Earlier usage of it stays without one. |
 | A changed price | It is used once two readings agree, from the time of the first. |
 | A price more than 3 times higher or lower, or a page that looks wrong | A person checks it first. |
-| An OpenRouter price | It is used when it moved at least 2%, stayed the same for 24 hours and last changed at least 7 days ago. |
+| A changed OpenRouter price | The last price must be at least 7 days old. A change of at least 2% must hold for 24 hours before the feed applies it or asks a person to review it. |
 | A price the maintainers set by hand | It is never changed automatically. |
+
+When [OpenRouter](https://openrouter.ai/docs/guides/overview/models) lists no separate cache read price, the app values cached input at the input price. If the listing explicitly says zero, cache reads are free.
 
 The app ignores a list that is older than its own release, misses many models or does not come from official pages. It then keeps the last good one. The same happens when you are offline. **Diagnostics** shows when prices were last checked.
 

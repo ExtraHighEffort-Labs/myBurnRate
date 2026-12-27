@@ -365,6 +365,71 @@ def test_an_openrouter_host_that_comes_and_goes_never_becomes_the_price() -> Non
         assert changed(built) == []
 
 
+def test_openrouter_only_asks_for_review_after_a_full_day_at_the_same_price() -> None:
+    documents = openrouter_cards()
+    original = {"prompt": "0.000001", "completion": "0.000002", "input_cache_read": "0.0000001"}
+
+    def read(state, when, completion):
+        page = openrouter_page({"id": "a/one", "pricing": {**original, "completion": completion}})
+        return run(documents, state, page, now=when, provider="openrouter")
+
+    _, state, review = read({}, NOW, "0.0000005")
+    assert not review
+    _, state, review = read(state, LATER, "0.0000006")
+    assert not review
+    before, pending, review = read(state, NOW + timedelta(days=1), "0.0000006")
+    assert not review and not changed(before)
+    built, state, review = read(pending, LATER + timedelta(days=1), "0.0000006")
+    assert "`openrouter:a/one` was not changed: output moved from $2 to $0.6" in review
+    assert not changed(built)
+    # The review changed between heartbeats, even though the pending price did not.
+    assert feed.meaningful(before, pending, "") != feed.meaningful(built, state, review)
+    built, state, review = read(state, LATER + timedelta(days=1, minutes=15), original["completion"])
+    assert not review and not changed(built) and not state["sources"]["openrouter"]["pending"]
+
+
+@pytest.mark.parametrize(("prompt", "cache", "expected"), [
+    ("0.000001", None, "1"),      # the discount alone disappeared
+    ("0.0000005", None, "0.5"),  # the new host also lowered its input rate
+    ("0.000001", "0", "0"),      # explicitly free reads stay free
+])
+def test_openrouter_updates_an_old_cache_discount(prompt, cache, expected) -> None:
+    documents = openrouter_cards()
+    documents[-1]["prices"][0]["cached_input_per_mtok"] = "0.4"
+    pricing = {"prompt": prompt, "completion": "0.000002"}
+    if cache is not None:
+        pricing["input_cache_read"] = cache
+    page = openrouter_page({"id": "a/one", "pricing": pricing})
+    early, state, review = run(documents, {}, page, provider="openrouter")
+    assert not review and not changed(early)
+    built, state, review = run(documents, state, page, now=NOW + timedelta(days=1), provider="openrouter")
+    assert not review and changed(built) == [feed.stamp(NOW)]
+    prices = engine(built)
+    assert prices.resolve("openrouter:a/one", NOW - timedelta(seconds=1)).cached_input_per_mtok == Decimal("0.4")
+    assert prices.resolve("openrouter:a/one", NOW).cached_input_per_mtok == Decimal(expected)
+
+
+def test_a_large_cache_discount_removal_still_needs_a_person() -> None:
+    documents = openrouter_cards()
+    page = openrouter_page({"id": "a/one", "pricing": {"prompt": "0.000001", "completion": "0.000002"}})
+    _, state, review = run(documents, {}, page, provider="openrouter")
+    assert not review
+    built, _, review = run(documents, state, page, now=NOW + timedelta(days=1), provider="openrouter")
+    assert "cached input moved from $0.1 to $1" in review
+    assert not changed(built)
+
+
+def test_an_openrouter_cache_discount_that_returns_before_confirmation_keeps_the_card() -> None:
+    documents = openrouter_cards()
+    pricing = {"prompt": "0.000001", "completion": "0.000002"}
+    full = openrouter_page({"id": "a/one", "pricing": pricing})
+    discounted = openrouter_page({"id": "a/one", "pricing": {**pricing, "input_cache_read": "0.0000001"}})
+    _, state, _ = run(documents, {}, full, provider="openrouter")
+    assert "openrouter:a/one" in state["sources"]["openrouter"]["pending"]
+    built, state, review = run(documents, state, discounted, now=LATER, provider="openrouter")
+    assert not changed(built) and not review and not state["sources"]["openrouter"]["pending"]
+
+
 def test_an_openrouter_row_takes_no_short_name_from_a_maker_without_a_reader() -> None:
     """Kimi K3 was listed at $0.192 through one host while Moonshot and OpenCode charged $3."""
     page = openrouter_page({"id": "moonshotai/kimi-next", "pricing": {"prompt": "0.0000001", "completion": "0.000001"}})
@@ -433,11 +498,11 @@ def test_a_watched_model_list_is_compared_by_its_prices() -> None:
 
 
 def test_read_times_alone_are_not_worth_publishing() -> None:
-    first, state, _ = run(cards(), {}, anthropic_page())
-    second, later, _ = run(cards(), state, anthropic_page(), now=LATER)
-    assert feed.meaningful(first, state) == feed.meaningful(second, later)
-    changed, waiting, _ = run(cards(), state, anthropic_page("$5"), now=LATER)
-    assert feed.meaningful(changed, waiting) != feed.meaningful(first, state)  # the first sighting must be kept
+    first = run(cards(), {}, anthropic_page())
+    second = run(cards(), first[1], anthropic_page(), now=LATER)
+    assert feed.meaningful(*first) == feed.meaningful(*second)
+    changed = run(cards(), first[1], anthropic_page("$5"), now=LATER)
+    assert feed.meaningful(*changed) != feed.meaningful(*first)  # the first sighting must be kept
 
 
 def test_folding_writes_loadable_cards_that_need_no_automatic_rows(tmp_path: Path) -> None:

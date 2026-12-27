@@ -7,7 +7,7 @@ rules keep a wrong read from becoming a wrong price:
 - A model without a card is added from the first read that lists it.
 - A changed price needs the same new value on two reads; it applies from the first.
   OpenRouter lists its cheapest host, which comes and goes, so there the new value
-  must stand for a day.
+  must stand for a day before it is applied or sent for review.
 - A price that moves more than 3x, a page whose layout changed, a listing that
   suddenly shrinks and many simultaneous changes are held back for a person.
 - History is never rewritten: a new price closes the old card and starts a new one.
@@ -260,10 +260,11 @@ def suspicious(rates: dict, before: dict | None, listed: Listed) -> str | None:
         multiplier, old = (Decimal(str((card or {}).get(name) or 0)) for card in (rates, before))
         if multiplier and not Decimal("0.1") <= multiplier <= 10 or old and not 1 / MAX_MOVE <= multiplier / old <= MAX_MOVE:
             return f"{name} is {plain(multiplier)}" + (f", up from {plain(old)}" if old and multiplier > old else "")
-    for name in ("input_per_mtok", "output_per_mtok"):
+    for name in ("input_per_mtok", "output_per_mtok", "cached_input_per_mtok"):
         old = Decimal(str(before[name])) if before else Decimal(0)
-        if old and not 1 / MAX_MOVE <= value[name] / old <= MAX_MOVE:
-            return f"{name.removesuffix('_per_mtok')} moved from ${plain(old)} to ${plain(value[name])}"
+        if old and value[name] and not 1 / MAX_MOVE <= value[name] / old <= MAX_MOVE:
+            label = name.removesuffix("_per_mtok").replace("_", " ")
+            return f"{label} moved from ${plain(old)} to ${plain(value[name])}"
     return _suspicious_tiers(_tiers(rates.get("context_tiers")), _tiers((before or {}).get("context_tiers")), value)
 
 
@@ -352,10 +353,13 @@ def compare(source: Source, page: Page, catalog: Catalog, state: dict, now: date
             continue
         since = moment(pending[key]["since"]) if pending.get(key, {}).get("changes") == changes else now
         waiting[key] = {"changes": changes, "since": stamp(since)}
+        # A short-lived OpenRouter host can also trigger the manual review threshold.
+        if source.provider == "openrouter" and now - since < hold:
+            continue
         why = suspicious(card | changes, card, entry)
         if why:
             review.append(f"`{key}` was not changed: {why}")
-        elif since < now and (source.provider != "openrouter" or now - since >= hold):
+        elif since < now:
             ready[key] = changed_row(source, card, changes, entry, since, now)
     changing = [key for key in ready if key in waiting]
     if len(changing) > max(5, MAX_CHANGES * len(listed)):
@@ -536,11 +540,11 @@ def report(review: list[str], ends: list[str], failing: list[str], moved: list[s
     return "Written by the price feed; it updates itself and closes when nothing is left.\n\n" + "\n\n".join(parts) + "\n"
 
 
-def meaningful(feed: dict, state: dict) -> str:
+def meaningful(feed: dict, state: dict, review: str) -> str:
     """What must be published now; read times alone can wait for the next heartbeat."""
     pending = {name: [seen.get("pending"), seen.get("listed"), "failing_since" in seen]
                for name, seen in state.get("sources", {}).items()}
-    return _digest([feed["documents"], feed["catalogVersion"], state.get("automatic"), pending, state.get("watched")])
+    return _digest([feed["documents"], feed["catalogVersion"], state.get("automatic"), pending, state.get("watched"), review])
 
 
 # -- folding automatic rows into the packaged cards --------------------------------------
@@ -669,7 +673,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.out is None:
         json.dump({"automatic": feed["automatic"], "review": review}, sys.stdout, indent=1)
         return 0
-    digest, last = meaningful(feed, new_state), moment(state.get("published_at"))
+    digest, last = meaningful(feed, new_state, review), moment(state.get("published_at"))
     if digest == state.get("published") and last and now - last < HEARTBEAT:
         print("unchanged")
         return 0
