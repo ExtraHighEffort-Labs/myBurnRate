@@ -9,6 +9,17 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+## [0.6.45] - Unreleased
+
+### Added
+
+- **Plan a workload** on Overview estimates how much allowance a task might use based on recent activity. Choose a model, reasoning effort, agent count and duration. Track a run and confirm the outcome to improve future estimates on this computer.
+- Compare agent usage, find peak hours, review a week and check upcoming plan renewals and allowance resets.
+
+### Changed
+
+- OpenRouter price updates now wait for stable readings and drop outdated cache discounts.
+
 ## [0.6.44] - 2026-12-24
 
 ### Added
