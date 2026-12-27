@@ -36,34 +36,34 @@
    ]
   }
  },
- "published": "30d2d5a77a47f550",
- "published_at": "2026-12-27T04:01:02Z",
+ "published": "1b86a30866a75a5d",
+ "published_at": "2026-12-27T14:53:43Z",
  "schema": 1,
  "sources": {
   "anthropic": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-27T04:01:02Z"
+   "read_at": "2026-12-27T14:53:43Z"
   },
   "deepseek": {
    "listed": 2,
    "pending": {},
-   "read_at": "2026-12-27T04:01:02Z"
+   "read_at": "2026-12-27T14:53:43Z"
   },
   "google": {
    "listed": 11,
    "pending": {},
-   "read_at": "2026-12-27T04:01:02Z"
+   "read_at": "2026-12-27T14:53:43Z"
   },
   "openai": {
    "listed": 44,
    "pending": {},
-   "read_at": "2026-12-27T04:01:02Z"
+   "read_at": "2026-12-27T14:53:43Z"
   },
   "opencode-go": {
    "listed": 34,
    "pending": {},
-   "read_at": "2026-12-27T04:01:02Z"
+   "read_at": "2026-12-27T14:53:43Z"
   },
   "openrouter": {
    "listed": 313,
@@ -75,6 +75,14 @@
      },
      "since": "2026-12-27T01:41:56Z"
     },
+    "openrouter:google/gemma-4-31b-it": {
+     "changes": {
+      "cached_input_per_mtok": "0.034",
+      "input_per_mtok": "0.069",
+      "output_per_mtok": "0.116"
+     },
+     "since": "2026-12-27T14:53:43Z"
+    },
     "openrouter:mistralai/mistral-large-2512": {
      "changes": {
       "cached_input_per_mtok": "0.5"
@@ -82,17 +90,17 @@
      "since": "2026-12-27T04:01:02Z"
     }
    },
-   "read_at": "2026-12-27T04:01:02Z"
+   "read_at": "2026-12-27T14:53:43Z"
   },
   "xai": {
    "listed": 7,
    "pending": {},
-   "read_at": "2026-12-27T04:01:02Z"
+   "read_at": "2026-12-27T14:53:43Z"
   },
   "zai": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-27T04:01:02Z"
+   "read_at": "2026-12-27T14:53:43Z"
   }
  },
  "watched": {
