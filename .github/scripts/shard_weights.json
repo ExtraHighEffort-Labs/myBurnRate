@@ -258,5 +258,8 @@
   "tests_spend/test_wealthfront_profiles_ui.py": 0.0,
   "tests_spend/test_wealthfront_ui.py": 0.14,
   "tests_spend/test_wheel_update_worker.py": 58.32,
+  "tests_spend/test_workload_adaptive.py": 0.87,
+  "tests_spend/test_workload_ui.py": 1.1,
+  "tests_spend/test_workloads.py": 5.65,
   "tests_spend/test_zcode_local.py": 3.43
 }

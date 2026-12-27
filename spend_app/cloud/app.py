@@ -699,6 +699,20 @@ def create_cloud_app(
 
         return await _read_with_settings(request, _read, bounded=True)
 
+    @app.get("/api/spend/workloads")
+    async def workloads(request: Request) -> dict:
+        from spend_app.workload_reports import from_query, query_options
+
+        try:
+            options = query_options(request.query_params)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail="Unknown workload selection.") from error
+
+        def _read(us: Settings):
+            return from_query(us, pricing, current_now(), options)
+
+        return await _read_with_settings(request, _read, bounded=True)
+
     @app.get("/api/spend/changes")
     async def spend_changes(
         request: Request,

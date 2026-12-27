@@ -292,6 +292,7 @@ function basisView() {
 /* ---- search ---- */
 function searchItems() {
   const items = VIEWS.map(view => ({ name: VIEW_NAMES[view], todo: "page:" + view, lead: icon(VIEW_ICONS[view]), kind: "View" }));
+  for (const [key, name] of Object.entries(workNames)) items.push({ name, todo: "workload:" + key, lead: icon("target"), kind: "Workload" });
   for (const t of forecast.tools) items.push({ name: t.label, todo: "tool:" + t.key, lead: sizedLogo(t.key, 18), kind: "Tool" });
   for (const row of reportModels()) items.push({ name: row.name, todo: `entity:model:${row.toolKey}:${row.key}`, lead: sizedLogo(row.toolKey, 18), kind: "Model" });
   for (const p of runsReport()?.projects || []) if (p.project) items.push({ name: p.project, todo: "entity:project::" + p.project, lead: `<span class="repo">${icon("projects", 17)}</span>`, kind: "Project" });
@@ -391,6 +392,7 @@ const CARD_ACTIONS = {
   "add-source": () => openSettings("sources"),
   settings: tab => { closeCard(); openSettings(tab); },
   page: view => { closeCard(); switchReportView(view); },
+  workload: key => openWorkload(key),
   usage: key => { closeCard(); showUsageOf(key); },
   included: fixIncluded,
   entity: openEntityCard,

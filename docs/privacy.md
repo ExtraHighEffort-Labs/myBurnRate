@@ -12,7 +12,7 @@ The app only reads these files. It never changes another tool's records. `~` is 
 
 | Tool | Where it looks | What it takes |
 | --- | --- | --- |
-| Codex | `~/.codex`: `sessions`, `archived_sessions`, `state_5.sqlite`, `thread_history_1.sqlite`, `config.toml` | Tokens, model, times, limits, speed |
+| Codex | `~/.codex`: `sessions`, `archived_sessions`, `state_5.sqlite`, `thread_history_1.sqlite`, `config.toml` | Tokens, model, times, limits, speed, explicit child links and reported reasoning effort |
 | Codex | `~/.codex/auth.json` | The account ID only, to tell accounts apart |
 | Claude Code | `~/.claude/projects`, `~/.claude/transcripts`, `~/.claude/session-env` | Tokens, model, times, speed, whether a request stayed in the US, running sessions |
 | Claude Code | `~/.claude.json` | Account ID, plan and the last limits Claude Code saved |
@@ -56,7 +56,7 @@ Everything is in one folder:
 | `.env` | Settings, and any keys you typed into it yourself |
 | `.burnrate-auth\` | The key the window uses to talk to the local service |
 | `price-feed.json` | The last downloaded price list |
-| `native-window.json` | Window position and display choices |
+| `native-window.json` | Window position, display choices, session label corrections, workload presets, the current run and up to 60 locally checked forecasts per connection |
 | `updates\`, `snapshots\`, `run\`, `native-python\` | Update files, safety copies, process details and the app's own Python if you installed that way |
 
 The app also creates two folders elsewhere. `%TEMP%\burnrate-wv2-sessions` holds the window's browser profile. `%APPDATA%\antigravity-cli` is the working folder the app gives Antigravity's `agy` command. It appears only if you have `agy`.
@@ -70,6 +70,7 @@ The database holds:
 - **Running sessions.** Model, state, start time and a name. The name is a fixed label such as "Claude Code". A name you typed yourself with `/rename` in Grok Build, or in Traycer, is kept. Names a tool made from your prompt are not. The row goes away soon after the session ends, and within 24 hours at the latest. Set `BURNRATE_HIDE_LOCAL_TITLES=1` to save the fixed label only.
 - **Late uploads, on a sync server only.** For each computer and usage day of the last 70 days: how many requests and tokens arrived more than a day after they were used, the first and last time they were used, and when they arrived. It holds the computer's ID and no names. Deleting a computer's data deletes it too.
 - **Your plans.** Names, prices and dates.
+- **Workload evidence.** A newly read Codex session can retain an effort label and a hashed link to an explicitly reported parent. These local annotations stay off the sync wire. Workload type comes from your selection. The planner does not read conversations to classify work.
 - **Usage targets.** The project's name, the amount and the warning levels you chose. The amount and the levels stay on this computer. If you use a sync server, the app may send it the project's name to read that project's usage.
 - **File locations.** The full path of each session file it has read, so it can skip unchanged files, and the folders you chose.
 - **Accounts.** A hash of each provider account ID or key, to tell accounts apart. If you sign in to a sync server, your email address and this computer's name.
@@ -177,6 +178,12 @@ If you find a case where this is not true, [report it as a security problem](../
 - **Someone using your account** can open the app and the data folder. So can any program you run.
 - **Someone looking at your screen** can see project names, spending and limits in the window, the mini monitor and notifications.
 - **Other computers** cannot reach the service. It listens on `127.0.0.1` only, and requests need the key in `.burnrate-auth`. Without the key, a program on your computer can learn only that myBurnRate is running and which version of its sync protocol it uses.
+
+A session label you choose stays in local preferences as a short session hash and a category. Clear these labels under **Efficiency → Agent**. A recognized role on a newly read Codex record can also supply a category. The app uses the role field, never prompt text, to make that match. Similar-session hints are calculated in memory and need your confirmation.
+
+A [tracked run](workloads.md#follow-a-run) uses a start-time filter on the existing owner report. On a paired computer that time goes to the configured hub. Your workload type, layout, selected context and preset name stay on this desktop. The pending run can include numeric token, event and cache histories from comparable starts and meter coefficients, without session identifiers. Finishing or discarding removes those temporary histories. Confirmed outcomes store aggregate measurements and forecasts. Live snapshots remain in memory until confirmation. Clear calibration history to remove saved outcomes. No new telemetry or third-party inference service is involved.
+
+The [weekly report](workloads.md) shows projects and agent sessions privately. **Share** opens a preview with only aggregate numbers. Names and identifiers stay out of the picture. Dollar values require a separate choice. **Copy image** writes the preview to the system clipboard. The app never posts it.
 
 **Copy diagnostics** puts a report on your clipboard and sends nothing. Read it before you paste it anywhere. Paths outside your user folder are not removed.
 

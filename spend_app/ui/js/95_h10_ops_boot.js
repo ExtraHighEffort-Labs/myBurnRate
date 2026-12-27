@@ -1449,7 +1449,10 @@ document.getElementById("viewNavBar")?.addEventListener("click", (e) => {
 });
 document.getElementById("diagnosticsBackBtn")?.addEventListener("click", () => closeDiagnostics(true));
 document.getElementById("diagRefreshBtn")?.addEventListener("click", () => loadDiagnostics(false));
-for (const id of ["shareWeekBtn", "shareBtn"]) document.getElementById(id).addEventListener("click", () => shareWeek());
+for (const id of ["shareWeekBtn", "shareBtn"]) document.getElementById(id).addEventListener("click", () => {
+  if (apiHas("fetch_workloads")) openWorkload("week", true);
+  else shareWeek();
+});
 document.getElementById("scopePopover")?.addEventListener("click", (e) => {
   const opt = e.target.closest("[data-scope-id]");
   if (opt && typeof window.selectScope === "function") window.selectScope(opt.dataset.scopeId);

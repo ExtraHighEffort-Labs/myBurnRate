@@ -516,6 +516,7 @@ async function loadUsage(restart = false, opts = {}) {
           document.getElementById("h9AnalyticsSection").hidden = true;
           document.getElementById("toolFilterBtn").hidden = true;
           dropPlanReport();
+          resetWorkloads();
           dropRuns(accountChanged);
           if (state.h9View === "detail") resetH9DetailData();
         }
@@ -533,6 +534,8 @@ async function loadUsage(restart = false, opts = {}) {
         if (!document.hidden) rememberClientView(usageReportCache, cacheKey, { at: Date.now(), report: res.report });
         clearUpgradeState();
         renderReport(res.report);
+        queueWeeklyReport(res.report);
+        if (!wlWatch.restored && !document.hidden) wlRefreshRun();
         scheduleRangePreviews();
         checkSuggestedPlan();
         if (state.diagnosticsOpen) {
