@@ -18,40 +18,63 @@
      "source_url": "https://openrouter.ai/api/v1/models?q=moonshotai/kimi-k3.2-flash"
     }
    ]
+  },
+  "openrouter:qwen/qwen3.5-397b-a17b": {
+   "base": "2ac187146486c0ee",
+   "provider": "openrouter",
+   "rows": [
+    {
+     "cache_write_per_mtok": "0",
+     "cached_input_per_mtok": "0.3",
+     "effective_from": "2026-12-26T00:15:13Z",
+     "input_per_mtok": "0.5",
+     "model_key": "openrouter:qwen/qwen3.5-397b-a17b",
+     "observed_at": "2026-12-27T01:41:56Z",
+     "output_per_mtok": "3.6",
+     "source_url": "https://openrouter.ai/api/v1/models?q=qwen/qwen3.5-397b-a17b"
+    }
+   ]
   }
  },
- "published": "7d11b0e19de5e35f",
- "published_at": "2026-12-26T18:26:31Z",
+ "published": "d30ed27d71aff2b5",
+ "published_at": "2026-12-27T01:41:56Z",
  "schema": 1,
  "sources": {
   "anthropic": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-26T18:26:31Z"
+   "read_at": "2026-12-27T01:41:56Z"
   },
   "deepseek": {
    "listed": 2,
    "pending": {},
-   "read_at": "2026-12-26T18:26:31Z"
+   "read_at": "2026-12-27T01:41:56Z"
   },
   "google": {
    "listed": 11,
    "pending": {},
-   "read_at": "2026-12-26T18:26:31Z"
+   "read_at": "2026-12-27T01:41:56Z"
   },
   "openai": {
    "listed": 44,
    "pending": {},
-   "read_at": "2026-12-26T18:26:31Z"
+   "read_at": "2026-12-27T01:41:56Z"
   },
   "opencode-go": {
    "listed": 34,
    "pending": {},
-   "read_at": "2026-12-26T18:26:31Z"
+   "read_at": "2026-12-27T01:41:56Z"
   },
   "openrouter": {
    "listed": 313,
    "pending": {
+    "openrouter:google/gemma-3-27b-it": {
+     "changes": {
+      "cached_input_per_mtok": "0.04",
+      "output_per_mtok": "0.45"
+     },
+     "since": "2026-12-27T01:41:56Z"
+    },
     "openrouter:google/gemma-4-31b-it": {
      "changes": {
       "cached_input_per_mtok": "0.034",
@@ -59,27 +82,19 @@
       "output_per_mtok": "0.116"
      },
      "since": "2026-12-26T06:14:40Z"
-    },
-    "openrouter:qwen/qwen3.5-397b-a17b": {
-     "changes": {
-      "cached_input_per_mtok": "0.3",
-      "input_per_mtok": "0.5",
-      "output_per_mtok": "3.6"
-     },
-     "since": "2026-12-26T00:15:13Z"
     }
    },
-   "read_at": "2026-12-26T18:26:31Z"
+   "read_at": "2026-12-27T01:41:56Z"
   },
   "xai": {
    "listed": 7,
    "pending": {},
-   "read_at": "2026-12-26T18:26:31Z"
+   "read_at": "2026-12-27T01:41:56Z"
   },
   "zai": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-26T18:26:31Z"
+   "read_at": "2026-12-27T01:41:56Z"
   }
  },
  "watched": {
