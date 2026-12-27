@@ -25,9 +25,9 @@ from spend_app.workload_history import (
 )
 from spend_app.workload_limits import (
     calendar_report,
-    intervals,
     month_offset,
     observations,
+    quota_changes,
     utilization,
     windows,
 )
@@ -44,11 +44,15 @@ def query_options(query):
     grain = query.get("grain", "day")
     days, offset = int(query.get("days", 7)), int(query.get("offset", 0))
     machine = query.get("machine", "all")
+    metric = query.get("metric", "all")
+    pages = {k: int(query.get(k, 0)) for k in ("agentPage", "projectPage", "listPage")}
     if (
         section not in SECTIONS
         or grain not in GRIDS
         or days not in (7, 14, 28)
         or not -12 <= offset <= 12
+        or metric not in ("all", "tokens", "quota", "usd")
+        or any(not 0 <= v <= 10000 for v in pages.values())
     ):
         raise ValueError("Unknown workload selection.")
     if not isinstance(machine, str) or not re.fullmatch(
@@ -63,6 +67,8 @@ def query_options(query):
         "grain": grain,
         "days": days,
         "offset": offset,
+        "metric": metric,
+        **pages,
     }
     for key in FILTERS:
         value = query.get(key)
@@ -79,7 +85,7 @@ def from_query(settings, pricing, now, options):
     return workload_report(settings, pricing, now=now, filters=filters, **options)
 
 
-def _ranking(groups, previous, labels, limit=LIMIT):
+def _ranking(groups, previous, labels, limit=LIMIT, page=0):
     rows = []
     for key, group in sorted(
         groups.items(),
@@ -89,7 +95,7 @@ def _ranking(groups, previous, labels, limit=LIMIT):
             -r[1].counts.tokens,
             r[0],
         ),
-    )[:limit]:
+    )[page * limit : (page + 1) * limit]:
         old = previous.get(key)
         rows.append(
             {
@@ -136,7 +142,7 @@ def _ledger(connection, start, end, zone, machine):
     }
 
 
-def _summary(connection, rows, zone, start, middle, end, weekly, machine):
+def _summary(connection, rows, zone, start, middle, end, weekly, machine, page=0):
     groups = [
         {
             key: defaultdict(Group)
@@ -172,6 +178,8 @@ def _summary(connection, rows, zone, start, middle, end, weekly, machine):
             name = f"{aggregate.tool_name(tool)} · {sid[:8]}"
             if project:
                 name += f" · {project}"
+            if sid in labels["agent"] and labels["agent"][sid] != name:
+                name = f"{aggregate.tool_name(tool)} · {sid[:8]} · Multiple projects"
             labels["agent"][sid] = name
             part["agent"][sid].add(key, counts)
             parent, _ = tags.get(sid, ("", ""))
@@ -187,10 +195,17 @@ def _summary(connection, rows, zone, start, middle, end, weekly, machine):
         "current": totals[1].public(),
         "previous": totals[0].public(),
         "groups": {
-            k: _ranking(v, groups[0][k], labels[k], 5 if weekly else LIMIT)
+            k: _ranking(
+                v,
+                groups[0][k],
+                labels[k],
+                5 if weekly else LIMIT,
+                0 if weekly or k not in ("agent", "children") else page,
+            )
             for k, v in groups[1].items()
         },
         "truncated": [k for k, v in groups[1].items() if len(v) > LIMIT],
+        "groupSizes": {k: len(v) for k, v in groups[1].items()},
         "days": [],
     }
     day = start.astimezone(zone).date()
@@ -218,7 +233,7 @@ def _summary(connection, rows, zone, start, middle, end, weekly, machine):
     ]
     if len(baseline) >= 4 and median(baseline) > 0:
         for d in result["days"][7:]:
-            if d["tokens"] and d["tokens"] >= 2 * median(baseline):
+            if d["tokens"] and not d["partial"] and d["tokens"] >= 2 * median(baseline):
                 tools = daily_tools[d["date"]]
                 leader = max(tools, key=lambda t: tools[t].tokens)
                 unusual.append(
@@ -229,6 +244,23 @@ def _summary(connection, rows, zone, start, middle, end, weekly, machine):
                         "share": 100 * tools[leader].tokens / d["tokens"],
                     }
                 )
+    drivers = []
+    for dim in ("provider", "project"):
+        changes = []
+        for k in groups[1][dim].keys() & groups[0][dim].keys():
+            older, newer = (side[dim][k].counts for side in groups)
+            if not k or older.partial or newer.partial:
+                continue
+            diff = newer.tokens - older.tokens
+            if diff:
+                changes.append((abs(diff), labels[dim][k], diff))
+        if changes:
+            _, name, diff = max(changes)
+            drivers.append({"group": dim, "name": name, "delta": diff})
+    if current["valueOnly"]:
+        tips.append(
+            "Credit-only records lack a token breakdown. Open the source’s credit history to check them."
+        )
     if current["partial"] or current["unpriced"]:
         tips.append(
             "Review incomplete events and missing prices before comparing costs."
@@ -267,7 +299,9 @@ def _summary(connection, rows, zone, start, middle, end, weekly, machine):
             if result["groups"]["agent"]
             else "Review the busiest tool and its recorded models in Efficiency."
         )
-    result.update(unusual=unusual, tips=tips)
+    result.update(
+        unusual=unusual, tips=tips, drivers=drivers, baselineDays=len(baseline)
+    )
     return result
 
 
@@ -301,16 +335,27 @@ def _bucket(when, zone, grain):
     return str(local.date())[: 7 if grain == "month" else 10]
 
 
-def _map(connection, pricing, now, zone, machine, grain, filters):
+def _map(connection, pricing, now, zone, machine, grain, filters, metric, pages):
     start, keys = _grid(zone, now.astimezone(zone).date(), grain)
     names = {item["id"]: item["name"] for item in list_machines(connection, now=now)}
     cells = defaultdict(Counts)
     options = {k: {} for k in FILTERS}
     matches = {}
     # Send only opaque selections in a URL, never a project, session id or computer name.
-    for (stamp, tool, model, project, sid, computer), counts in history(
-        connection, pricing, start, now, machine, seconds=900
-    ):
+    records = (
+        ()
+        if metric == "quota"
+        else history(
+            connection,
+            pricing,
+            start,
+            now,
+            machine,
+            seconds=900,
+            tokens_only=metric == "tokens",
+        )
+    )
+    for (stamp, tool, model, project, sid, computer), counts in records:
         identity = (tool, model, project, sid, computer)
         if identity not in matches:
             labels = (
@@ -321,13 +366,23 @@ def _map(connection, pricing, now, zone, machine, grain, filters):
                 names.get(computer)
                 or ("This computer" if computer == "local" else "Other computer"),
             )
-            ok = True
+            dims = {}
             for dim, value, label in zip(FILTERS, identity, labels):
                 token = opaque(dim, value)
-                options[dim][token] = label
-                if filters.get(dim) and filters[dim] != token:
-                    ok = False
-            matches[identity] = ok
+                dims[dim] = token, label
+            mismatched = {
+                d
+                for d, (value, _) in dims.items()
+                if filters.get(d) and filters[d] != value
+            }
+            for dim, (token, label) in dims.items():
+                if (
+                    not mismatched - {dim}
+                    or dim == "provider"
+                    or filters.get(dim) == token
+                ):
+                    options[dim][token] = label
+            matches[identity] = not mismatched
         if matches[identity]:
             cells[_bucket(datetime.fromtimestamp(stamp, UTC), zone, grain)].merge(
                 counts
@@ -335,7 +390,8 @@ def _map(connection, pricing, now, zone, machine, grain, filters):
     changes = defaultdict(float)
     lane_id = filters.get("lane")
     selected = filters.get("provider")
-    if machine == "all":
+    best = (-1, -1)
+    if machine == "all" and metric in ("all", "quota"):
         for (tool, limit), points in sorted(observations(connection, now).items()):
             token = opaque("provider", tool)
             options["provider"][token] = tool_label(tool)
@@ -343,27 +399,40 @@ def _map(connection, pricing, now, zone, machine, grain, filters):
                 continue
             lane = opaque("lane", tool, limit)
             options["lane"][lane] = f"{aggregate.tool_name(tool)} · {limit}"
-            if not lane_id:
-                lane_id = lane
-            if lane_id == lane and not any(
+            if (not filters.get("lane") or filters["lane"] == lane) and not any(
                 filters.get(d) for d in ("agent", "model", "computer", "project")
             ):
-                for a, b, delta in intervals(points):
+                candidate = defaultdict(float)
+                for a, b, delta in quota_changes(points):
                     if a >= start:
-                        changes[_bucket(b, zone, grain)] += delta
+                        candidate[_bucket(b, zone, grain)] += delta
+                quality = (sum(v > 0 for v in candidate.values()), len(candidate))
+                if quality > best:
+                    best, lane_id, changes = quality, lane, candidate
+
+    def options_for(k, values):
+        first = pages.get(k, 0) * 500
+        selected = dict(
+            sorted(values.items(), key=lambda p: p[1].casefold())[first : first + 500]
+        )
+        if filters.get(k) in values:
+            selected[filters[k]] = values[filters[k]]
+        return selected
+
     return {
         "grain": grain,
         "lane": lane_id,
-        "options": {
-            k: dict(
-                sorted(v.items(), key=lambda p: p[1].casefold())[:500]
-                + ([(filters[k], v[filters[k]])] if filters.get(k) in v else [])
-            )
-            for k, v in options.items()
-        },
+        "options": {k: options_for(k, v) for k, v in options.items()},
+        "optionSizes": {k: len(v) for k, v in options.items()},
         "limited": [k for k, v in options.items() if len(v) > 500],
         "cells": [
-            {"key": k, "quota": changes.get(k), **cells[k].public()} for k in keys
+            {
+                "key": k,
+                "quota": changes.get(k),
+                **cells[k].public(),
+                **({"usd": None, "unpriced": None} if metric == "tokens" else {}),
+            }
+            for k in keys
         ],
     }
 
@@ -379,6 +448,10 @@ def workload_report(
     offset=0,
     days=7,
     filters=None,
+    metric="all",
+    agentPage=0,
+    projectPage=0,
+    listPage=0,
 ):
     if (
         section not in SECTIONS
@@ -411,7 +484,17 @@ def workload_report(
                 else {"entries": [], "plans": []}
             )
         elif section == "map":
-            data = _map(connection, pricing, now, zone, machine, grain, filters or {})
+            data = _map(
+                connection,
+                pricing,
+                now,
+                zone,
+                machine,
+                grain,
+                filters or {},
+                metric,
+                {"agent": agentPage, "project": projectPage},
+            )
         elif section == "planner":
             rows = history(connection, pricing, now - timedelta(days=28), now, machine)
             data = profile(
@@ -433,5 +516,7 @@ def workload_report(
                 for n in (2 * days, days, 0)
             )
             rows = list(history(connection, pricing, start, end, machine))
-            data = _summary(connection, rows, zone, start, middle, end, weekly, machine)
+            data = _summary(
+                connection, rows, zone, start, middle, end, weekly, machine, listPage
+            )
     return {**report, **data}

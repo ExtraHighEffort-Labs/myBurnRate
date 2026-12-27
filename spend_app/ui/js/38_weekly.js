@@ -12,16 +12,27 @@ function wlWeek(r) {
     `<details><summary>${label}</summary>${r.groups[key].map(x => datum(x.name,wlMoney(x) + " · " + wlMarked(x) + " tokens")).join("") || wlNote("No attributed usage.")}</details>`).join("");
   const unusual = r.unusual.map(u => wlNote(wlDate(u.date) + " reached " + u.factor.toFixed(1) + "× last week’s median active day. " +
     u.tool + " accounted for " + wlPct(u.share) + " of recorded tokens.",true)).join("");
-  const utilization = r.utilization.map(w => datum(w.provider + " · " + w.limit,wlPct(w.peak))).join("");
+  const utilization = r.utilization.map(w => datum((w.label || w.provider) + " · " + w.limit,wlPct(w.peak))).join("");
+  const drivers = (r.drivers || []).map(d => datum((d.group === "project" ? "Project · " : "Provider · ") + d.name,
+    (d.delta>0 ? "+" : "−") + fmtTokens(Math.abs(d.delta)) + " tokens")).join("");
+  const coverage = [
+    c.unpriced && c.unpriced.toLocaleString() + " events without API rates",
+    c.unassigned && "Some sessions could not be identified",
+    c.lateEvents && c.lateEvents.toLocaleString() + " events recorded or revised more than a day later"
+  ].filter(Boolean);
   const options = work.share;
   return title +
     (c.events ? `<div class="wl-box"><h2 class="verdict">${esc(wlMarked(c))} tokens</h2>
       ${wlNote(wlMoney(c) + " API equivalent · " + (c.sessions || "No attributed") + " sessions")}</div>` : wlNote("No usage recorded during this week.")) +
     wlNote("Changes compare the previous Monday–Sunday. ≥ marks a subtotal. Missing data stays blank.") +
     wlCompare(c,r.previous,extra) +
+    (coverage.length ? wlNote(coverage.join(" · ") + ". Events count on the day of use.",true) : "") +
     wlNote("Published rates estimate API value. Reported charges include only complete provider billing periods. Fees accrue from saved plans.") +
     (c.events ? wlTrend(r) + `<h3>Highest API value</h3>${top}` : "") +
-    `<h3>What stood out</h3>${unusual || wlNote("No recorded day reached twice the previous median, or fewer than four baseline days were available.")}
+    (drivers ? `<h3>Largest changes</h3>${drivers}${wlNote("Compared across both weeks using complete token counts. These groups overlap.")}` : "") +
+    `<h3>What stood out</h3>${unusual || wlNote(r.baselineDays < 4
+      ? "Only " + r.baselineDays + " prior days had complete token counts. A comparison needs 4."
+      : "No comparable day reached twice the prior median.")}
     <details><summary>Peak measured utilization</summary>${utilization || wlNote("No comparable account readings.")}
     ${wlNote("Highest recorded percentage per window. A low peak alone cannot establish waste.")}</details>
     ${r.tips.length ? `<h3>Next steps</h3>${r.tips.map(t => wlNote(t)).join("")}` : ""}

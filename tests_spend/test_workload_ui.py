@@ -101,7 +101,7 @@ def test_render_real_reports_in_node(tmp_path):
     """,
         fixture=fixture(tmp_path),
     )
-    assert "Likely within allowance" in plain(actual["plan"])
+    assert "Range fits measured limits" in plain(actual["plan"])
     assert "Likely to run short" in plain(actual["large"])
     assert "Try 2 agents" in plain(actual["large"])
     assert "→" in plain(actual["efficiency"]["children"])
@@ -302,7 +302,7 @@ report(checks);
         budget_ms=16000,
     )
     assert results == {
-        "initial": "Likely within allowance",
+        "initial": "Range fits measured limits",
         "edited": True,
         "large": "Likely to run short",
         "fewer": "2",
@@ -316,3 +316,59 @@ report(checks);
         "copied": True,
         "stale": True,
     }
+
+
+def test_history_gaps_large_lists_and_weekly_privacy_in_node(tmp_path):
+    output = run_page(
+        tmp_path,
+        r"""
+    const {week,efficiency,maps,calendar}=fixture;
+    Object.assign(work,{report:efficiency,days:7,by:"agent",count:10,listPage:1,offset:0,filters:{},filterPages:{agentPage:1},metric:"tokens",grain:"day",share:{metric:"tokens"}});
+    efficiency.groupSizes.agent=593;
+    efficiency.current.reasoningConflicts=2;
+    efficiency.current.reasoningMissing=35;
+    const detail=wlEfficiency(efficiency);
+    week.drivers=[{group:"project",name:"<Northwind>",delta:5000}];
+    week.current.lateEvents=20;
+    const summary=wlWeek(week);
+    maps.day.optionSizes.agent=1690;
+    const heat=wlMap(maps.day);
+    const cal=wlCalendar(calendar);
+    return {detail,summary,heat,cal};
+    """,
+        fixture=fixture(tmp_path),
+    )
+    assert "151–300 of 593" in plain(output["detail"])
+    assert "Reasoning exceeded output on 2 events" in plain(output["detail"])
+    assert "35 events have no reasoning count" in plain(output["detail"])
+    assert "501–1000 of 1,690" in plain(output["heat"])
+    assert "20 events recorded or revised" in plain(output["summary"])
+    assert (
+        "&lt;Northwind&gt;" in output["summary"]
+        and "<Northwind>" not in output["summary"]
+    )
+    assert "Month agenda" in plain(output["cal"])
+
+
+def test_week_digest_refreshes_on_local_monday_and_clears_on_account_change(tmp_path):
+    output = run_page(
+        tmp_path,
+        r"""
+    return (async()=>{
+      usageViewEpoch=7;
+      const scheduled=[];
+      const calls=[];
+      window.setTimeout=fn=>{scheduled.push(fn);return scheduled.length;};
+      window.pywebview.api.fetch_workloads=async q=>{calls.push(q);return {ok:true,viewEpoch:7,report:fixture.week};};
+      const schedule=generatedAt=>queueWeeklyReport({generatedAt,scope:"all-computers",timezone:"America/New_York"});
+      schedule("2026-12-21T04:59:59Z"); await scheduled.at(-1)();
+      schedule("2026-12-21T05:00:00Z"); await scheduled.at(-1)();
+      schedule("2026-12-21T05:01:00Z");
+      const ready=!!work.week;
+      resetWorkloads();
+      return {ready,cleared:work.week===null,requests:calls.length,timers:scheduled.length};
+    })();
+    """,
+        fixture=fixture(tmp_path),
+    )
+    assert output == {"ready": True, "cleared": True, "requests": 2, "timers": 2}

@@ -726,3 +726,181 @@ def test_rolling_calibration_against_variable_runs_and_unseen_misses(store):
     print(
         f"27 held-out synthetic runs, {hits} in range, mean absolute error in points: pooled {sum(pooled) / 27:.2f}, calibrated {sum(calibrated) / 27:.2f}"
     )
+
+
+def test_recorded_reasoning_can_disagree_without_changing_usage(store):
+    with connect(store.database_path) as db:
+        upsert_usage_event(db, event(NOW - timedelta(days=2), reasoning_tokens=240))
+        upsert_usage_event(
+            db, event(NOW - timedelta(days=2), "other", reasoning_tokens=None)
+        )
+        db.commit()
+    current = report(store, "efficiency")["current"]
+    assert current["reasoning"] == 240 and current["reasoningConflicts"] == 1
+    assert current["output"] == 200 and current["tokens"] == 2400
+    assert current["reasoningMissing"] == 1 and current["reasoningPartial"]
+
+
+def test_credit_only_entries_never_turn_into_free_work(store):
+    with connect(store.database_path) as db:
+        upsert_usage_event(
+            db,
+            event(
+                NOW - timedelta(days=2),
+                input_tokens=0,
+                cached_input_tokens=0,
+                cache_write_tokens=0,
+                output_tokens=0,
+                reasoning_tokens=None,
+                cost_usd=2,
+            ),
+        )
+        db.commit()
+    c = report(store, "efficiency")["current"]
+    assert c["valueOnly"] == 1 and c["partial"]
+    assert c["tokens"] is c["usd"] is c["savedUsd"] is c["perHour"] is None
+
+
+def test_drifting_deadlines_do_not_flood_the_calendar(store):
+    with connect(store.database_path) as db:
+        for minute in range(1200):
+            at = NOW - timedelta(days=4, minutes=1200 - minute)
+            quota(db, at, 0, "5h", resets_at=iso_utc(at + timedelta(hours=5)))
+        db.commit()
+    assert not report(store, "calendar")["entries"]
+
+
+def test_map_prefers_a_measured_lane_and_counts_only_new_highs(store):
+    with connect(store.database_path) as db:
+        for i, n in enumerate([5, 15, 8, 14, 15, 18]):
+            at = NOW - timedelta(minutes=30 - i)
+            quota(db, at, n)
+            quota(db, at, 0, "5h", resets_at=iso_utc(at + timedelta(hours=5)))
+        db.commit()
+    r = report(store, "map", metric="quota")
+    assert r["lane"] == opaque("lane", "grok", "weekly")
+    assert sum(c["quota"] or 0 for c in r["cells"]) == 13
+    assert not any(c["events"] for c in r["cells"])
+    empty = report(
+        store, "map", metric="quota", filters={"lane": opaque("lane", "grok", "5h")}
+    )
+    assert all(c["quota"] is None for c in empty["cells"])
+
+
+def test_unavailable_earlier_samples_do_not_train_a_backtest(store):
+    seed(store)
+    with connect(store.database_path) as db:
+        db.execute("update usage_events set ingested_at=?", (iso_utc(NOW),))
+        db.commit()
+    f = estimate(report(store), CONFIG)
+    assert f["samples"] == 8 and f["backtest"]["tested"] == 0
+    assert f["windows"][0]["backtest"]["tested"] == 0
+    assert report(store, "efficiency")["current"]["lateEvents"] == 24
+
+
+def test_comparable_exposure_uses_nearby_intervals():
+    from spend_app.workload_forecast import historical_band
+
+    samples = [
+        [n, n + 1, 16 if n < 9 else 4, "", 3 if n < 9 else 36] for n in range(18)
+    ]
+    assert historical_band(samples, 2, quota=True) == ([16, 16, 16], 8)
+    assert historical_band(samples, 24, quota=True) == ([4, 4, 4], 8)
+    assert historical_band(samples, 24)[1] == 18
+
+
+def test_large_filters_and_session_rankings_have_second_pages(store):
+    with connect(store.database_path) as db:
+        for i in range(528):
+            upsert_usage_event(
+                db,
+                event(
+                    NOW - timedelta(days=2), str(i), session_id=f"s{i}", project=f"p{i}"
+                ),
+            )
+        db.commit()
+    first = report(store, "map", metric="tokens")
+    second = report(store, "map", agentPage=1, projectPage=1, metric="tokens")
+    assert first["cells"] == second["cells"]
+    for dim in ("agent", "project"):
+        assert second["optionSizes"][dim] == 528
+        assert len(second["options"][dim]) == 28
+        assert not set(first["options"][dim]).intersection(second["options"][dim])
+        selected = next(iter(second["options"][dim]))
+        filtered = report(store, "map", metric="tokens", filters={dim: selected})
+        assert selected in filtered["options"][dim]
+        assert sum(c["tokens"] or 0 for c in filtered["cells"]) == 1200
+        assert all(c["usd"] is None for c in filtered["cells"])
+    ranked = report(store, "efficiency", listPage=3)
+    assert ranked["groupSizes"]["agent"] == 528 and len(ranked["groups"]["agent"]) == 78
+    assert ranked["current"]["sessions"] == 528
+
+
+def test_weekly_driver_requires_two_complete_periods(store):
+    with connect(store.database_path) as db:
+        upsert_usage_event(db, event(NOW - timedelta(days=12), "old"))
+        upsert_usage_event(
+            db,
+            event(
+                NOW - timedelta(days=3),
+                "new",
+                input_tokens=1200,
+                ingested_at=iso_utc(NOW),
+            ),
+        )
+        upsert_usage_event(
+            db,
+            event(
+                NOW - timedelta(days=2),
+                "other",
+                input_tokens=10000,
+                project="new-project",
+            ),
+        )
+        db.commit()
+    w = report(store, "week")
+    assert w["current"]["lateEvents"] == 1
+    assert {d["group"]: d["delta"] for d in w["drivers"]} == {
+        "provider": 10400,
+        "project": 200,
+    }
+    assert w["ledger"]["billed"] is None
+
+
+def test_incomplete_history_never_charges_for_a_bounce(store):
+    with connect(store.database_path) as db:
+        quota(db, NOW - timedelta(minutes=10), 17)
+        quota(db, NOW - timedelta(minutes=5), 17)
+        db.commit()
+    r = report(store, "map", metric="quota")
+    assert [c["quota"] for c in r["cells"] if c["quota"] is not None] == [0]
+
+
+def test_weak_coverage_cannot_give_a_favorable_verdict(store):
+    seed(store)
+    r = report(store)
+    history = r["choices"][0]["rates"]["weekly"]
+    # Five outcomes but only three within range. Keep a numeric range for planning.
+    for sample, rate in zip(history, [5, 5, 5, 7, 5, 8, 5, 5], strict=True):
+        sample[2] = rate
+    result = estimate(r, CONFIG)
+    w = result["windows"][0]
+    assert result["risk"] == "unknown" and w["fitLimited"] and w["range"] == [5, 5, 8]
+    assert w["backtest"]["tested"] == 5 and w["backtest"]["inside"] == 3
+    r["windows"][0]["left"] = 3
+    assert estimate(r, CONFIG)["risk"] == "high"
+    r["windows"][0]["left"] = 99
+    del history[5:]
+    assert estimate(r, CONFIG)["windows"][0]["fitLimited"]
+
+
+def test_true_zero_and_scarce_quota_do_not_get_confused(store):
+    seed(store)
+    with connect(store.database_path) as db:
+        quota(db, NOW, 100)
+        db.commit()
+    assert estimate(report(store), CONFIG)["risk"] == "exhausted"
+    assert (
+        estimate(report(store, now=NOW + timedelta(days=2)), CONFIG)["risk"]
+        == "unknown"
+    )

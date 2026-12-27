@@ -18,7 +18,7 @@ The [workload guide](workloads.md) describes the available controls and limits. 
 
 ### Remaining review gates
 
-- Synthetic histories cover constant and changing throughput, separate subscriptions and repeated imports. Forecast accuracy on actual completed work is still unproven. Keep the comparison counts and error visible.
+- Local replay now checks historical session rates and measured quota changes with a chronological split. Keep confirmed workload outcomes separate from historical proxies. Validate additional accounts, missing-usage cases and actual exhaustion before making general reliability claims.
 - Verify the five dialogs in light and dark at 304–480 px and on multi-panel desktops. The first local Chrome launch rejected the temporary profile. The Node interaction checks do not establish rendered fit or contrast.
 - Check a paired desktop and hub with authorized test accounts before shipping. Existing syncing is unchanged. Older hubs lack this report, and local annotations and presets stay on their originating computer.
 - **Subscription optimizer is deferred.** Revisit it only after these five features are implemented and reliable. The existing plan-price comparison remains available.

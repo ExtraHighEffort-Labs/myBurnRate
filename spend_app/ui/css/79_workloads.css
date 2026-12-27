@@ -56,10 +56,16 @@
 .wl-range, .wl-stack { display: flex; height: 9px; margin: 10px 0; background: var(--rail); border-radius: 4px; overflow: hidden; }
 .wl-range i { background: var(--fuel); }
 .wl-range s { background: repeating-linear-gradient(120deg, var(--fuel) 0 2px, var(--rail) 2px 4px); }
-.wl-table > div { display: grid; grid-template-columns: minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr); gap: 5px; padding: 7px 0; font-size: 0.96rem; text-align: end; }
-.wl-table > div + div { border-top: 1px solid var(--line); }
-.wl-table > div > :first-child { text-align: start; }
-.wl-table span { color: var(--soft); }
+.wl-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 0.96rem; }
+.wl-table :is(td,th) { padding-block: 7px; text-align: end; overflow-wrap: anywhere; }
+.wl-table tr > :first-child { width: 40%; text-align: start; }
+.wl-table tr > * + * { padding-inline-start: 5px; }
+.wl-table tbody :is(td,th) { border-top: 1px solid var(--line); color: var(--soft); font-weight: 460; }
+.wl-table td strong { color: var(--ink); }
+.wl-pages { font-size: 0.93rem; color: var(--soft); }
+#wlRoot .wl-pages button { min-inline-size: 32px; font-size: 1.2rem; }
+#wlRoot .wl-pages span { flex: 1; text-align: center; }
+#wlRoot details > details { padding-inline-start: 8px; }
 .wl-trend { display: flex; align-items: end; gap: 2px; height: 62px; border-bottom: 1px solid var(--line); }
 .wl-trend i { flex: 1 1 0; background: var(--fuel); border-radius: 3px 3px 0 0; }
 .wl-trend .before { background: color-mix(in srgb, var(--fuel) 48%, var(--rail)); }
@@ -106,6 +112,6 @@
   .wl-grid { gap: 3px; }
   .wl-map[data-grain="hour"] .wl-grid { gap: 2px; }
   #wlRoot .wl-map[data-grain="hour"] button.wl-cell { aspect-ratio: auto; height: 18px; border-radius: 2px; }
-  .wl-table > div { font-size: 0.91rem; }
+  .wl-table { font-size: 0.91rem; }
   .wl-fields { gap: 7px; }
 }

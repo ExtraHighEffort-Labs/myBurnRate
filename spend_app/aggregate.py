@@ -1081,7 +1081,7 @@ def _iter_usage_table(
             if projection == "detail":
                 fields += ",project"
             elif projection == "workload":
-                fields += ",project,reasoning_tokens"
+                fields += ",project,reasoning_tokens,ingested_at"
                 if machine == "all":
                     fields += ",raw_id"
             elif projection == "summary":

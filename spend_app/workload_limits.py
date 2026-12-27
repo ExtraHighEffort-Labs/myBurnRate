@@ -106,8 +106,11 @@ def observations(connection, now):
     ):
         row = dict(record)
         key = row["provider_key"], row["limit_key"]
+        polled = parse_utc(row["polled_at"])
+        if not polled or polled > now:
+            continue
         reading = _reading(row, now)
-        at = reading[0] if reading else parse_utc(row["polled_at"])
+        at = reading[0] if reading else polled
         if not at or not cutoff <= at <= now:
             continue
         source = row["source"]
@@ -148,6 +151,46 @@ def intervals(points, *, minimum=0):
             first = point
 
 
+def quota_changes(points):
+    """Count only new highs in a window. A bounce after a correction is not extra usage."""
+    peaks = {}
+    previous = None
+    for point in points:
+        at, reset, used, origin, source = point
+        if used is None or reset is None:
+            previous = None
+            continue
+        peak = peaks.get(reset, used)
+        if (
+            previous
+            and previous[1] == reset
+            and previous[3:] == (origin, source)
+            and 0 < (at - previous[0]).total_seconds() <= 7200
+            and (used > peak or used == peak == previous[2])
+        ):
+            yield previous[0], at, used - peak
+        peaks[reset] = max(peak, used)
+        previous = point
+
+
+def confirmed_resets(points):
+    """A new window with lower usage after the old deadline corroborates a reset."""
+    previous = None
+    for point in points:
+        at, reset, used, origin, source = point
+        if used is None or reset is None:
+            previous = None
+            continue
+        if (
+            previous
+            and previous[3:] == (origin, source)
+            and previous[1] <= at < reset
+            and used < previous[2]
+        ):
+            yield previous[1]
+        previous = point
+
+
 def utilization(series, start, end):
     rows = []
     for (provider, limit), points in sorted(series.items()):
@@ -158,6 +201,7 @@ def utilization(series, start, end):
             rows.append(
                 {
                     "provider": provider,
+                    "label": tool_label(provider),
                     "limit": limit,
                     "peak": max(seen),
                     "readings": len(seen),
@@ -219,18 +263,17 @@ def calendar_report(connection, now, zone, offset):
     seen = set()
     for (provider, limit), points in observations(connection, now).items():
         name = f"{tool_label(provider)} · {limit}"
+        for reset in confirmed_resets(points):
+            add(reset, "pastReset", name)
         for at, reset, pct, *_ in points:
-            if reset and reset <= now and (name, reset) not in seen:
-                add(reset, "pastReset", name)
-                seen.add((name, reset))
-            if pct == 100 and (name, reset, "out") not in seen:
+            if pct == 100 and (provider, limit, reset) not in seen:
                 add(
                     at,
                     "out",
                     name,
                     until=reset.astimezone(zone).strftime("%b %d, %H:%M"),
                 )
-                seen.add((name, reset, "out"))
+                seen.add((provider, limit, reset))
     for item in windows(connection, now).values():
         name = f"{tool_label(item['provider'])} · {item['limit']}"
         if item["reset"] and parse_utc(item["reset"]) > now:

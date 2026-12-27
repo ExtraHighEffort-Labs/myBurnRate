@@ -6,12 +6,14 @@ import hashlib
 from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
+from functools import lru_cache
 
 from spend_app import aggregate
 from spend_app.organization import ORGANIZATION_SOURCES
 from spend_app.pricing import pricing_digest
 from spend_app.provider_directory import TOOLS
 from spend_app.sync import row_machine_id
+from spend_app.timeutil import parse_utc
 from spend_app.usage_rollup import CacheReadings
 
 ACTIVE_SECONDS = 300
@@ -77,12 +79,16 @@ class Counts:
     unknown: int = 0
     reasoning: int = 0
     reasoning_known: int = 0
+    conflicts: int = 0
+    value_only: int = 0
+    delayed: int = 0
+    available: float = 0
     missing: int = 0
     partial: int = 0
     value: Decimal = Decimal(0)
     savings: Decimal | None = Decimal(0)
 
-    def add(self, row):
+    def add(self, row, *, tokens_only=False):
         fresh = aggregate._fresh(row)
         self.events += 1
         self.fresh += fresh
@@ -91,15 +97,28 @@ class Counts:
         self.output += row["output_tokens"]
         self.unknown += row.get("unclassified_tokens") or 0
         reason = row.get("reasoning_tokens")
-        if reason is not None and 0 <= reason <= row["output_tokens"]:
+        if reason is not None and reason >= 0:
             self.reasoning_known += 1
             self.reasoning += reason
-        self.partial += not row["telemetry_complete"]
+            self.conflicts += reason > row["output_tokens"]
+        # A recorded credit charge can have placeholder zeroes for every token class.
+        value_only = bool(row.get("cost_usd")) and not aggregate._measured(row)
+        self.value_only += value_only
+        self.partial += value_only or not row.get("telemetry_complete", True)
+        if tokens_only:
+            self.savings = None
+            return
+        arrival = parse_utc(row.get("ingested_at"))
+        if arrival is not None:
+            self.available = max(self.available, arrival.timestamp())
+            self.delayed += (arrival - row["when"]).total_seconds() > 86400
         # Only dated rate-card math belongs in the API-equivalent column.
-        if row["computed_total"] is None:
+        if row["computed_total"] is None or value_only:
             self.missing += 1
         else:
             self.value += row["computed_total"]
+        if value_only:
+            self.savings = None
         if self.savings is not None:
             reading = CacheReadings()
             reading.add(row, fresh)
@@ -117,6 +136,9 @@ class Counts:
             "unknown",
             "reasoning",
             "reasoning_known",
+            "conflicts",
+            "value_only",
+            "delayed",
             "missing",
             "partial",
             "value",
@@ -145,6 +167,10 @@ class Counts:
             "unclassified": self.unknown,
             "reasoning": self.reasoning if self.reasoning_known else None,
             "reasoningPartial": self.reasoning_known < self.events,
+            "reasoningConflicts": self.conflicts,
+            "reasoningMissing": self.events - self.reasoning_known,
+            "valueOnly": self.value_only,
+            "lateEvents": self.delayed,
             "partial": bool(self.partial),
             "unpriced": self.missing,
             "usd": float(self.value) if self.events > self.missing else None,
@@ -157,8 +183,20 @@ class Counts:
         }
 
 
-def history(connection, pricing, start, end, machine, *, seconds=ACTIVE_SECONDS):
+def history(
+    connection,
+    pricing,
+    start,
+    end,
+    machine,
+    *,
+    seconds=ACTIVE_SECONDS,
+    tokens_only=False,
+):
     """Keep one counter per occupied interval and identity, never cache individual requests."""
+
+    # Busy sessions repeat thousands of times. Do not retain their raw keys beyond this read.
+    session_code = lru_cache(maxsize=1024)(opaque)
 
     def fold(events, rows):
         for event in events:
@@ -167,8 +205,8 @@ def history(connection, pricing, start, end, machine, *, seconds=ACTIVE_SECONDS)
             tool = event["tool_key"]
             computer = row_machine_id(event["raw_id"])
             session = event.get("session_id")
-            identity = opaque(tool, computer, session) if session else ""
-            stamp = int(event["when"].timestamp()) // seconds * seconds
+            identity = session_code(tool, computer, session) if session else ""
+            stamp = event["occurred_epoch_us"] // (seconds * 1_000_000) * seconds
             key = (
                 stamp,
                 tool,
@@ -177,13 +215,31 @@ def history(connection, pricing, start, end, machine, *, seconds=ACTIVE_SECONDS)
                 identity,
                 computer,
             )
-            rows[key].add(event)
+            rows[key].add(event, tokens_only=tokens_only)
+
+    def unvalued(a, b, staged):
+        for event in aggregate._iter_usage_table(
+            connection,
+            a,
+            b,
+            "all",
+            machine,
+            staged=staged,
+            projection="workload",
+        ):
+            if aggregate._shared_candidate(event):
+                raise aggregate._SharedIdentity
+            yield event
 
     def collect(a, b, _key):
         tables = []
         try:
             for staged in (False, True):
                 rows = defaultdict(Counts)
+                if tokens_only:
+                    fold(unvalued(a, b, staged), rows)
+                    tables.append(dict(rows) or None)
+                    continue
                 for batch in aggregate._plain_batches(
                     connection,
                     pricing,
@@ -204,7 +260,12 @@ def history(connection, pricing, start, end, machine, *, seconds=ACTIVE_SECONDS)
         start,
         end,
         name="workload_slice",
-        scope=(pricing_digest(pricing), machine, seconds),
+        scope=(
+            None if tokens_only else pricing_digest(pricing),
+            machine,
+            seconds,
+            tokens_only,
+        ),
         compute=collect,
         weight=lambda tables: (
             1 if tables is None else 1 + sum(len(t) for t in tables if t)

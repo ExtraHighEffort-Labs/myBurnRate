@@ -17,8 +17,10 @@ const wlPairs = (r, old) => [
 ];
 
 function wlCompare(r, old, extra = []) {
-  return `<div class="wl-table"><div><b>Metric</b><b>Period</b><b>Change</b></div>${[...wlPairs(r,old),...extra].map(([k,v,d]) =>
-    `<div><span>${esc(k)}</span><strong>${esc(v)}</strong><span>${esc(d)}</span></div>`).join("")}</div>`;
+  return `<table class="wl-table" aria-label="Period comparison">
+    <thead><tr><th scope="col">Metric</th><th scope="col">Period</th><th scope="col">Change</th></tr></thead>
+    <tbody>${[...wlPairs(r,old),...extra].map(([k,v,d]) =>
+    `<tr><th scope="row">${esc(k)}</th><td><strong>${esc(v)}</strong></td><td>${esc(d)}</td></tr>`).join("")}</tbody></table>`;
 }
 
 function wlTokens(r) {
@@ -26,7 +28,10 @@ function wlTokens(r) {
   const split = [["Fresh input",r.input],["Cache reads",r.cached],["Cache writes",r.writes],["Output",r.output],["Unclassified",r.unclassified]];
   return `<div class="wl-stack" aria-hidden="true">${split.map(([,n]) => `<i style="width:${100*n/(r.tokens || 1)}%"></i>`).join("")}</div>
     <div class="wl-split">${split.map(([k,n]) => `<span><i></i>${k} <b>${esc(recorded(n))}</b></span>`).join("")}</div>` +
-    datum("Reasoning within output",(r.reasoning != null && r.reasoningPartial ? "≥" : "") + fmtTokens(r.reasoning)) +
+    datum("Reported reasoning",(r.reasoning != null && r.reasoningPartial ? "≥" : "") + fmtTokens(r.reasoning)) +
+    (r.reasoningMissing ? wlNote(r.reasoningMissing.toLocaleString() + " events have no reasoning count.") : "") +
+    (r.reasoningConflicts ? wlNote("Reasoning exceeded output on " + r.reasoningConflicts.toLocaleString() + " events. Shown separately and never added to total tokens.",true) : "") +
+    (r.valueOnly ? wlNote(r.valueOnly.toLocaleString() + " records have a value but no token count.") : "") +
     datum("Sessions / est. active hours", (r.sessions || "—") + " / " + (r.activeHours?.toFixed(2) || "—")) +
     (r.partial || r.unpriced || r.unassigned ? wlNote([r.partial && "Incomplete token split", r.unpriced && r.unpriced + " unpriced", r.unassigned && "Missing session IDs"].filter(Boolean).join(" · "), true) : "");
 }
@@ -43,6 +48,13 @@ function wlTrend(r) {
     <div class="wl-between wl-note"><span>${wlDate(r.days[0].date)}</span><span>${wlDate(r.from)}</span><span>${wlDate(r.through)}</span></div>`;
 }
 
+function wlPager(key, label, index, size, total) {
+  if (!total || total <= size) return "";
+  return `<div class="wl-between wl-pages">${wlButton(key,"‹",false,'data-val="-1" aria-label="Previous ' + label + '" ' + (index ? "" : "disabled"))}
+    <span>${label} · ${index*size+1}–${Math.min(total,(index+1)*size)} of ${total.toLocaleString()}</span>
+    ${wlButton(key,"›",false,'data-val="1" aria-label="Next ' + label + '" ' + ((index+1)*size >= total ? "disabled" : ""))}</div>`;
+}
+
 function wlEfficiency(r) {
   const list = r.groups[work.by];
   const head = wlPills("days",[[7,"7 days"],[14,"14 days"],[28,"28 days"]],work.days,"Compare periods") +
@@ -50,14 +62,15 @@ function wlEfficiency(r) {
   if (!r.current.events) return head + wlNote("No usage recorded in the selected period.");
   return head + wlCompare(r.current,r.previous) + wlTrend(r) +
     `<details><summary>Token split & active time</summary>${wlTokens(r.current)}
-      ${wlNote("Each session counts once per active 5-minute interval. Parallel sessions count separately. Cache reuse includes writes as misses. Reasoning is already in output.")}
+      ${wlNote("Each session counts once per active 5-minute interval. Parallel sessions count separately. Cache reuse includes writes as misses. Reasoning is shown separately to avoid counting it twice.")}
       ${wlNote("≥ marks a subtotal. A dash means the comparison or measurement is unavailable.")}</details>
     <h3>Compare by</h3>${wlPills("by",[["provider","Provider"],["model","Model"],["agent","Agent"],["children","Subagent"]],work.by,"Group results")}
     ${wlNote(({agent:"One session per agent. Short IDs stay consistent across these reports.", children:"Explicit local spawn links only. Each row points to the parent session. Included in agent totals.", model:"Model and recorded tool. A shared model may appear more than once."})[work.by] || "Recorded provider or tool, including separate profiles.")}
+    ${["agent","children"].includes(work.by) ? wlPager("listPage","Sessions",work.listPage || 0,150,r.groupSizes?.[work.by]) : ""}
     ${list.length ? list.slice(0,work.count).map(x => `<details class="wl-detail"><summary><span>${esc(x.name)}</span><b>${esc(wlMoney(x))}</b></summary>
       ${wlCompare(x,x.previous)}${wlTokens(x)}</details>`).join("") : wlNote("No attributed sessions in this group.")}
     ${list.length > work.count ? wlButton("more","Show more") : ""}
-    ${r.truncated.includes(work.by) ? wlNote("Highest 150 rows by API value.") : ""}`;
+    ${r.truncated.includes(work.by) && !["agent","children"].includes(work.by) ? wlNote("Highest 150 rows by API value.") : ""}`;
 }
 
 const wlMapValue = cell => cell[work.metric];
@@ -104,16 +117,16 @@ function wlMap(r) {
     [dates[0],dates[42],dates[84]].map(d => wlDate(d)) : [];
   const buttons = wlPills("grain",[["hour","Hour"],["day","Day"],["week","Week"],["month","Month"]],work.grain,"Time per cell") +
     wlPills("metric",[["tokens","Tokens"],["usd","API value"],["quota","Quota"]],work.metric,"Measure");
-  const help = isQuota ? "Measured increases in one window, in percentage points. No allocation to models, computers or sessions. Gaps and resets are excluded." :
+  const help = isQuota ? "New highs in one allowance window, in percentage points. Corrections, gaps and resets are excluded. The default window has the most active cells." :
     "Blank cells have no recorded value. ≥ means partial. Use arrow keys or choose a cell for details.";
   const msg = isQuota && r.scope !== "all-computers" ? "Choose All computers to see account-wide readings." : "No readings for these filters.";
   const rows = work.grain === "day" ? ["M","T","W","T","F","S","S"] :
     dates.filter((_,i) => i%wlColumns() === 0).map(d => work.grain === "hour" ? wlDate(d,{weekday:"short"}) :
       wlDate(d.length === 7 ? d + "-01" : d,{month:"short",year:"2-digit"}));
-  return buttons + `<details id="wlFilters"${Object.keys(work.filters).length || isQuota ? " open" : ""}>
+  return buttons + `<details id="wlFilters"${Object.keys(work.filters).length || Object.keys(work.filterPages || {}).length || isQuota ? " open" : ""}>
     <summary>Filters · ${Object.values(work.filters).filter(Boolean).length || "All"}</summary>
     <div class="wl-fields">${selection}</div><div class="actions">${wlButton("reset","Clear filters")}</div>
-    ${r.limited.length ? wlNote("First 500 options shown for " + r.limited.join(", ") + ".") : ""}</details>
+    ${["project","agent"].map(k => wlPager(k+"Page",k==="agent" ? "Agents" : "Projects",work.filterPages?.[k+"Page"] || 0,500,r.optionSizes?.[k])).join("")}</details>
     <div class="wl-between"><h3>${peak ? "Peak · " + esc(peak.key) : "Usage"}</h3><strong>${peak ? esc(wlMapLabel(peak)) : "—"}</strong></div>
     <div class="wl-map" data-grain="${work.grain}">
       <div class="wl-axis">${labels.map(label => `<span>${esc(label)}</span>`).join("")}</div>
@@ -126,14 +139,15 @@ function wlMap(r) {
 }
 
 function wlMapFilter(name, value) {
-  if (name === "provider") delete work.filters.lane;
+  work.filterPages = {};
+  if (name === "provider") work.filters = work.filters.computer ? {computer:work.filters.computer} : {};
   if (value) work.filters[name] = value;
   else delete work.filters[name];
   work.selected = null;
   loadWorkload();
 }
 
-const wlEventNames = { starts:"Plan starts", renewal:"Est. renewal", pastReset:"Reported reset", reset:"Next reset", out:"Observed exhausted", estimate:"May run out" };
+const wlEventNames = { starts:"Plan starts", renewal:"Est. renewal", pastReset:"Observed rollover", reset:"Next reported reset", out:"Observed exhausted", estimate:"May run out" };
 function wlCalendar(r) {
   if (!r.month) return wlNote("Reconnect to view account-wide renewals and resets.");
   const month = r.month.slice(0,7);
@@ -159,6 +173,11 @@ function wlCalendar(r) {
     <small>${wlEventNames[e.kind]}${e.stale ? " · old reading" : ""}${e.until ? " · reset due " + esc(e.until) : ""}</small></span>
     <strong>${esc(e.time || wlUsd(e.amount))}</strong></div>`;
   const picked = r.entries.filter(e => Number(e.date.slice(-2)) === selected);
+  const agenda = new Map();
+  for (const item of r.entries) {
+    if (!agenda.has(item.date)) agenda.set(item.date,[]);
+    agenda.get(item.date).push(item);
+  }
   return `<div class="wl-between">${wlButton("prev","‹",false,'aria-label="Previous month" ' + (work.offset <= -12 ? "disabled" : ""))}
     <strong>${wlDate(r.month,{year:"numeric",month:"long"})}</strong>
     ${wlButton("next","›",false,'aria-label="Next month" ' + (work.offset >= 12 ? "disabled" : ""))}</div>
@@ -166,10 +185,11 @@ function wlCalendar(r) {
     <div class="wl-calendar">${["M","T","W","T","F","S","S"].map(d => `<b>${d}</b>`).join("")}${dates}</div>
     <div class="wl-legend"><i class="charge"></i>Plan <i class="reset"></i>Reset <i class="out"></i>Limit</div>
     <h3>${wlDate(month+"-"+String(selected).padStart(2,"0"))}</h3>
-    ${active.length ? wlNote((active.length > 1 ? active.length + " overlapping plans · " : "Active · ") + active.map(p => p.name).join(", ")) : ""}
+    ${active.length > 3 ? `<details><summary>${active.length} overlapping plans</summary>${active.map(p=>wlNote(p.name)).join("")}</details>` :
+      active.length ? wlNote((active.length > 1 ? active.length + " overlapping plans · " : "Active · ") + active.map(p => p.name).join(", ")) : ""}
     ${picked.map(line).join("") || wlNote("No events recorded for this day.")}
-    <details><summary>Month agenda · ${r.entries.length}</summary>${r.entries.map(e => `<h3>${wlDate(e.date)}</h3>` + line(e)).join("")}</details>
-    ${wlNote("Renewals assume each saved term starts a billing cycle. Charges are estimates. Reset dates come from reported windows. Exhaustion history shows times observed at 100%.")}`;
+    <details><summary>Month agenda · ${r.entries.length}</summary>${[...agenda].map(([date,items]) => `<details><summary>${wlDate(date)} · ${items.length} ${items.length===1?"event":"events"}</summary>${items.map(line).join("")}</details>`).join("")}</details>
+    ${wlNote("Renewals use saved term dates. Charges are estimates. A past reset requires a lower reading in the next window. Exhaustion requires a 100% reading.")}`;
 }
 
 function wlChartAction(action,val,button) {
@@ -185,7 +205,16 @@ function wlChartAction(action,val,button) {
   if (action === "date") work.selected = Number(val);
   if (action === "more") work.count += 20;
   if (action === "trend") work.trend = val;
-  if (action === "by") { work.by = val; work.count = 10; }
+  if (action === "by") {
+    work.by = val; work.count = 10;
+    if (work.listPage) { work.listPage = 0; return loadWorkload(); }
+  }
+  if (action === "listPage") { work.listPage = Math.max(0,work.listPage+Number(val)); work.count=10; return loadWorkload(); }
+  if (["agentPage","projectPage"].includes(action)) {
+    work.filterPages[action] = Math.max(0,(work.filterPages[action] || 0) + Number(val));
+    return loadWorkload();
+  }
+  if (["metric","grain","reset"].includes(action)) work.filterPages = {};
   if (action === "metric") {
     if (val === "quota" || work.metric === "quota") work.filters = work.filters.provider ? {provider: work.filters.provider} : {};
     work.metric = val; work.selected = null;
@@ -193,7 +222,7 @@ function wlChartAction(action,val,button) {
   }
   if (action === "grain") { work.grain = val; work.selected = null; return loadWorkload(); }
   if (action === "reset") { work.filters = {}; work.selected = null; return loadWorkload(); }
-  if (action === "days") { work.days = Number(val); return loadWorkload(); }
+  if (action === "days") { work.days = Number(val); work.listPage=0; work.count=10; return loadWorkload(); }
   if (action === "prev" || action === "next") {
     work.selected = null; work.offset += action === "next" ? 1 : -1; return loadWorkload();
   }
