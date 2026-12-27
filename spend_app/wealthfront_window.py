@@ -291,6 +291,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         # than starting a refresh of its own.
         self._refresh_state = threading.Lock()
         self._bounded_read_lock = threading.Lock()
+        self._workload_lock = threading.Lock()
         self._refreshes_running = 0
         self._usage_request = 0
         self._preview_lock = threading.Lock()
@@ -1599,6 +1600,15 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             return {"ok": False, "error": str(exc)}
         except (OSError, RuntimeError, ValueError, KeyError, TypeError):
             return {"ok": False, "error": "Could not load run history."}
+
+    def fetch_workloads(self, query: dict | None = None) -> dict:
+        from spend_app.workload_desktop import desktop_report
+
+        try:
+            with self._workload_lock:
+                return desktop_report(self, query or {})
+        except (DesktopError, OSError, RuntimeError, ValueError, KeyError, TypeError, sqlite3.Error):
+            return {"ok": False, "error": "Could not load workload history. Refresh and try again."}
 
     def fetch_changes(self, query: dict | None = None) -> dict:
         """The period on screen against the same stretch before it."""

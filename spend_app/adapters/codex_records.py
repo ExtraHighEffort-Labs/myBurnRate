@@ -213,6 +213,11 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
                 cwd = payload.get("cwd")
                 if isinstance(cwd, str):
                     session["project"] = project_name(cwd)
+                source = payload.get("source")
+                child = source.get("subagent") if isinstance(source, dict) else None
+                spawn = child.get("thread_spawn") if isinstance(child, dict) else None
+                if isinstance(spawn, dict) and isinstance(spawn.get("parent_thread_id"), str):
+                    session["agent_parent"] = spawn["parent_thread_id"]
                 replaying = bool(session["forked_from_id"])
                 history = payload.get("history_base")
                 if (payload.get("history_mode") == "paginated" and payload.get("forked_from_id")
@@ -263,6 +268,12 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
                     replaying = False
                     current_model = None
             current_model = model_from(payload) or current_model
+            if not replaying:
+                effort = payload.get("effort", payload.get("reasoning_effort"))
+                if effort not in ("minimal", "low", "medium", "high", "xhigh", "max"):
+                    effort = "unknown"
+                if session.setdefault("agent_effort", effort) != effort:
+                    session["agent_effort"] = "mixed"
             continue
         if kind == "token_usage_record":
             # Written once per reply with the reply's own ID, before the token_count that repeats it.

@@ -979,6 +979,7 @@ class NativeClient:
                             "/api/spend/usage",
                             "/api/spend/summary",
                             "/api/spend/changes",
+                            "/api/spend/workloads",
                             "/api/spend/quotas/refresh",
                             # H11 settings
                             "/api/setup/scan",
@@ -2889,6 +2890,11 @@ class DemoClient:
             if "limit" in query:
                 query["limit"] = int(query["limit"])
             return demo_runs(**query)
+        if path.startswith("/api/spend/workloads"):
+            from urllib.parse import parse_qsl, urlsplit
+            from spend_app.workload_desktop import demo_workloads
+
+            return demo_workloads(self, dict(parse_qsl(urlsplit(path).query)))
         if path.startswith("/api/spend/changes"):
             from urllib.parse import parse_qs, urlsplit
 

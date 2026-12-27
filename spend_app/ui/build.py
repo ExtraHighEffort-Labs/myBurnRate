@@ -32,6 +32,7 @@ CSS_PARTS: tuple[str, ...] = (
     "76_compact.css",
     "77_dialogs.css",
     "78_insights.css",
+    "79_workloads.css",
     "80_glass_motion.css",
 )
 
@@ -63,6 +64,9 @@ JS_PARTS: tuple[str, ...] = (
     "33_targets.js",
     "34_plan_price.js",
     "35_directory.js",
+    "36_workloads.js",
+    "37_workload_charts.js",
+    "38_weekly.js",
     "40_drag_load.js",
     "50_settings_connections.js",
     "60_h5_cloud.js",

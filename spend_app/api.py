@@ -823,6 +823,30 @@ def create_app(
 
         return await _run_bounded_read(read)
 
+    @app.get("/api/spend/workloads")
+    async def workloads(request: Request) -> dict:
+        from spend_app.sync import fetch_from_configured_hub
+        from spend_app.workload_reports import from_query, query_options
+
+        try:
+            options = query_options(request.query_params)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail="Unknown workload selection.") from error
+        request_history(request)
+        hub = await asyncio.to_thread(
+            fetch_from_configured_hub, settings, "/api/spend/workloads", options,
+            ttl_seconds=5.0, max_fallback_seconds=0.0, read_timeout=30.0,
+        )
+        if hub and hub.get("section") == options["section"] and hub.get("machine") == options["machine"] and not hub.get("hubCached"):
+            return hub
+
+        def read() -> dict:
+            machine, scope, _own = _spoke_fallback_scope(options["machine"])
+            report = from_query(settings, pricing, current_now(), {**options, "machine": machine})
+            return {**report, "machine": options["machine"], **scope}
+
+        return await _run_bounded_read(read)
+
     @app.get("/api/spend/changes")
     async def spend_changes(
         request: Request,
@@ -1172,6 +1196,7 @@ def create_app(
                 "/api/spend/entity",
                 "/api/spend/runs",
                 "/api/spend/changes",
+                "/api/spend/workloads",
                 "/api/spend/health",
                 "/api/spend/limits",
             ],

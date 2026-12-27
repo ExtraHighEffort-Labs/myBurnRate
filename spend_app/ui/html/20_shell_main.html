@@ -29,7 +29,7 @@
       <button class="icon-btn wide-item" id="themeBtn" type="button" title="Switch theme" aria-label="Switch theme"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-sun"/></svg></button>
       <button class="icon-btn" id="tabBtn" type="button" title="Shrink to the mini monitor" aria-label="Open mini monitor"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-mini"/></svg></button>
       <button class="icon-btn wide-item" id="focusBtn" type="button" title="Focus one view" aria-label="Focus one view" aria-pressed="false"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-panel"/></svg></button>
-      <button class="share-btn wide-item" id="shareBtn" type="button" title="Copy a picture of your week"><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-share"/></svg>Share</button>
+      <button class="share-btn wide-item" id="shareBtn" type="button" title="Preview a picture of your week"><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-share"/></svg>Share</button>
       <button class="icon-btn more-btn" id="moreBtn" type="button" title="More" aria-label="More" aria-haspopup="dialog" aria-expanded="false" aria-controls="opsMenu"><svg class="i" width="19" height="19" aria-hidden="true"><use href="#i-more"/></svg></button>
       <button class="icon-btn close-btn" id="closeBtn" type="button" title="Close" aria-label="Close window"><svg class="i" width="15" height="15" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
@@ -70,6 +70,11 @@
               </div>
             </div>
             <button type="button" class="decision" id="ovDecision"></button>
+            <button type="button" class="wl-launch" data-work="planner" aria-haspopup="dialog">
+              <svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-target"/></svg>
+              <span>Plan a workload</span>
+              <svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg>
+            </button>
             <div class="ov-alerts" id="ovAlerts" hidden></div>
             <div class="tool-section">
               <div class="scale-head" id="providersHead">
@@ -183,6 +188,11 @@
             <button type="button" class="changes-line" id="changesBtn" aria-haspopup="dialog" hidden><span id="changesIcon"></span><span id="changesText">What changed</span><b>See why<svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-right"/></svg></b></button>
           </div>
 
+          <div class="wl-links" role="group" aria-label="Explore usage">
+            <button type="button" data-work="efficiency" aria-haspopup="dialog">Efficiency</button>
+            <button type="button" data-work="map" aria-haspopup="dialog">Heatmap</button>
+            <button type="button" data-work="week" id="wlWeekly" aria-haspopup="dialog">Weekly report</button>
+          </div>
           <div class="analysis-notice" id="analysisNotice" hidden>
             <span id="analysisMessage" role="status"></span>
             <button type="button" id="retryAnalysis" hidden>Try again</button>

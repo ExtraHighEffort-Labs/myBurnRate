@@ -76,7 +76,7 @@ _MEMO_ENTRY_LIMITS = {
     "enriched_hour": 50, "usage_slice": 2048, "detail_slice": 2048,
     "native_slice": 2048, "native_edge": 12, "inventory_slice": 2048,
     "hud_slice": 96, "hud_lane_slice": 512, "pace_slice": 256, "runs_slice": 1024, "project_slice": 2048,
-    "price_slice": 2048,
+    "price_slice": 2048, "workload_slice": 2048,
 }
 # Cap both entries and retained contents. Dense hours and high-cardinality
 # histories must not be able to turn the small-window cache into an event log.
@@ -95,6 +95,7 @@ _MEMO_BUDGETS = {
     "runs_slice": 60000,
     "project_slice": 60000,
     "price_slice": 30000,
+    "workload_slice": 60000,
 }
 _MEMO_WEIGHTS: dict[str, dict[tuple, int]] = {}
 _MEMO_TOTAL: dict[str, int] = {}
@@ -1079,6 +1080,10 @@ def _iter_usage_table(
                 fields += ",session_id"
             if projection == "detail":
                 fields += ",project"
+            elif projection == "workload":
+                fields += ",project,reasoning_tokens"
+                if machine == "all":
+                    fields += ",raw_id"
             elif projection == "summary":
                 fields += ",id"
             if not staged:

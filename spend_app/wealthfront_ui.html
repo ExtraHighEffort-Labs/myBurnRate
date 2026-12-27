@@ -4545,6 +4545,118 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
   .levels :checked + span { outline: 2px solid Highlight; }
 }
 
+/* Stay within the native sheet and the three existing panel widths. */
+.panel .wl-launch, .wl-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  margin: 6px 0 10px;
+  padding: 4px 10px;
+  color: var(--accent);
+  background: var(--tint);
+  border-radius: 9px;
+  font-size: 0.98rem;
+  font-weight: 605;
+}
+.panel .wl-launch:hover { background: var(--hover); }
+.wl-launch span { flex: 1; text-align: start; }
+.wl-links { flex-wrap: wrap; justify-content: space-between; gap: 2px; padding: 2px; }
+.wl-links button { flex: 1 1 auto; padding-inline: 4px; min-height: 30px; font-size: 0.94rem; }
+.sheet:has(#wlRoot) { width: min(548px, calc(100% - 16px)); scrollbar-gutter: stable; }
+.sheet:has(#wlRoot) .dialog-body { padding: 12px clamp(10px, 3vw, 18px) 16px; }
+#wlRoot { container-type: inline-size; font-size: 1rem; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+#wlRoot .wl-note, #wlStatus, #wlCopyResult { color: var(--ink-secondary); font-size: 0.93rem; line-height: 1.45; margin: 6px 0; }
+#wlRoot .wl-warn { color: var(--warn); }
+#wlRoot .wl-picks { flex-wrap: wrap; margin-bottom: 8px; }
+#wlRoot .wl-picks button { min-height: 29px; flex: 1 1 auto; padding-inline: 6px; }
+#wlRoot > .wl-picks button[aria-pressed="true"] { color: var(--accent); }
+#wlRoot :is(.datum strong, .chip) { max-width: 62%; white-space: normal; overflow-wrap: anywhere; }
+#wlRoot .datum { line-height: 1.32; }
+#wlRoot :is(.actions, .wl-between) { margin: 8px 0; }
+#wlRoot :is(select, input, button):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.wl-between, .wl-bar, #wlSave:not([hidden]) { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.wl-bar, #wlSave:not([hidden]) { align-items: end; margin: 8px 0 12px; }
+.wl-bar > label, #wlSave label { flex: 1; min-width: 0; }
+.wl-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 10px 0; }
+#wlRoot .wl-field, #wlRoot .wl-check { display: grid; min-width: 0; gap: 4px; margin: 0; font-size: 0.92rem; font-weight: 560; color: var(--soft); }
+#wlRoot .wl-field :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding-inline: 7px;
+  border-radius: 8px;
+  border: 1px solid var(--border-input);
+  background: var(--input-bg);
+  color: var(--ink);
+  font: 520 1rem/1.25 var(--font);
+  text-overflow: ellipsis;
+  user-select: text;
+}
+#wlRoot .wl-check { display: flex; align-items: center; align-self: end; min-height: 34px; }
+.wl-check input { accent-color: var(--accent); }
+.wl-box { margin-block: 12px; padding: 12px; border-radius: 10px; background: var(--press); }
+#wlRoot .wl-box .wl-note:last-child { margin-bottom: 0; }
+#wlRoot .wl-box h2 { color: var(--ink); }
+.wl-window, .wl-detail, .wl-event { padding-block: 7px; border-top: 1px solid var(--line); }
+.wl-range, .wl-stack { display: flex; height: 9px; margin: 10px 0; background: var(--rail); border-radius: 4px; overflow: hidden; }
+.wl-range i { background: var(--fuel); }
+.wl-range s { background: repeating-linear-gradient(120deg, var(--fuel) 0 2px, var(--rail) 2px 4px); }
+.wl-table > div { display: grid; grid-template-columns: minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr); gap: 5px; padding: 7px 0; font-size: 0.96rem; text-align: end; }
+.wl-table > div + div { border-top: 1px solid var(--line); }
+.wl-table > div > :first-child { text-align: start; }
+.wl-table span { color: var(--soft); }
+.wl-trend { display: flex; align-items: end; gap: 2px; height: 62px; border-bottom: 1px solid var(--line); }
+.wl-trend i { flex: 1 1 0; background: var(--fuel); border-radius: 3px 3px 0 0; }
+.wl-trend .before { background: color-mix(in srgb, var(--fuel) 48%, var(--rail)); }
+.wl-split { display: flex; flex-wrap: wrap; gap: 5px 11px; margin-block: 8px; font-size: 0.92rem; }
+.wl-split span { display: flex; align-items: center; gap: 5px; }
+.wl-split i, .wl-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; }
+.wl-split span:nth-child(1) i, .wl-stack i:nth-child(1), .wl-legend .reset, .wl-day .reset { background: var(--fuel); }
+.wl-split span:nth-child(2) i, .wl-stack i:nth-child(2), .wl-legend .charge, .wl-day .charge { background: var(--mint); }
+.wl-split span:nth-child(3) i, .wl-stack i:nth-child(3) { background: var(--ink-secondary); }
+.wl-split span:nth-child(4) i, .wl-stack i:nth-child(4), .wl-legend .out, .wl-day .out { background: var(--ember); }
+.wl-split span:nth-child(5) i, .wl-stack i:nth-child(5) { background: var(--rail); }
+#wlRoot summary > span { flex: 1; min-width: 0; }
+#wlRoot summary b { flex-shrink: 0; max-width: 48%; }
+.wl-map { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; gap: 5px; margin-top: 12px; color: var(--ink-secondary); font-size: 0.86rem; }
+.wl-axis { grid-column: 2; display: flex; justify-content: space-between; gap: 3px; }
+.wl-y { grid-area: 2 / 1; display: grid; place-items: center; }
+.wl-grid { display: grid; grid-template-columns: repeat(13,minmax(0,1fr)); gap: 4px; }
+.wl-map[data-grain="hour"] .wl-grid { grid-template-columns: repeat(24,minmax(0,1fr)); }
+.wl-map[data-grain="month"] .wl-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
+#wlRoot .wl-cell { min-width: 0; min-height: 0; border-radius: 4px; background: var(--rail); }
+#wlRoot button.wl-cell { aspect-ratio: 1; width: 100%; max-height: 44px; }
+#wlRoot .wl-cell[data-level="missing"] { background: var(--surface-subtle); box-shadow: inset 0 0 0 1px var(--line); }
+#wlRoot .wl-cell[data-level="1"] { background: color-mix(in srgb, var(--mint) 28%,var(--mint-bg)); }
+#wlRoot .wl-cell[data-level="2"] { background: color-mix(in srgb, var(--mint) 50%,var(--mint-bg)); }
+#wlRoot .wl-cell[data-level="3"] { background: color-mix(in srgb, var(--mint) 74%,var(--mint-bg)); }
+#wlRoot .wl-cell[data-level="4"] { background: var(--mint); }
+#wlRoot .wl-cell:is([aria-pressed="true"],:hover) { outline: 2px solid var(--ink); outline-offset: 0; }
+.wl-legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 5px; margin: 10px 0; color: var(--soft); font-size: 0.91rem; }
+.wl-calendar { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 4px; margin-block: 12px; text-align: center; }
+.wl-calendar b { color: var(--ink-secondary); font-size: 0.9rem; }
+#wlRoot .wl-day { flex-direction: column; gap: 3px; height: 39px; background: var(--surface-subtle); }
+#wlRoot .wl-day[aria-current] { color: var(--accent); font-weight: 700; box-shadow: inset 0 0 0 1px var(--accent-border); }
+#wlRoot .wl-day[aria-pressed="true"] { background: var(--tint); box-shadow: inset 0 0 0 2px var(--fuel); }
+.wl-day span { display: flex; gap: 2px; height: 5px; }
+.wl-day i { width: 5px; height: 5px; border-radius: 50%; }
+.wl-event { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.wl-event small { display: block; color: var(--ink-secondary); font-size: 0.91rem; line-height: 1.36; }
+.wl-event strong { flex-shrink: 0; }
+.wl-event:is([data-kind=estimate],[data-kind=out]) strong { color: var(--ember); }
+#wlShare { scroll-margin-top: 58px; }
+#wlPreview { display: block; width: 100%; height: auto; margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; }
+@container (max-width: 350px) {
+  #wlRoot .wl-picks button { padding-inline: 4px; font-size: 0.88rem; }
+  .wl-grid { gap: 3px; }
+  .wl-map[data-grain="hour"] .wl-grid { gap: 2px; }
+  #wlRoot .wl-map[data-grain="hour"] button.wl-cell { aspect-ratio: auto; height: 18px; border-radius: 2px; }
+  .wl-table > div { font-size: 0.91rem; }
+  .wl-fields { gap: 7px; }
+}
+
 /* =========================================================================
    Glass window (opt-in): html[data-glass="on"] only.
    The native window is transparent and Windows blurs the desktop behind it.
@@ -4762,7 +4874,7 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
       <button class="icon-btn wide-item" id="themeBtn" type="button" title="Switch theme" aria-label="Switch theme"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-sun"/></svg></button>
       <button class="icon-btn" id="tabBtn" type="button" title="Shrink to the mini monitor" aria-label="Open mini monitor"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-mini"/></svg></button>
       <button class="icon-btn wide-item" id="focusBtn" type="button" title="Focus one view" aria-label="Focus one view" aria-pressed="false"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-panel"/></svg></button>
-      <button class="share-btn wide-item" id="shareBtn" type="button" title="Copy a picture of your week"><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-share"/></svg>Share</button>
+      <button class="share-btn wide-item" id="shareBtn" type="button" title="Preview a picture of your week"><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-share"/></svg>Share</button>
       <button class="icon-btn more-btn" id="moreBtn" type="button" title="More" aria-label="More" aria-haspopup="dialog" aria-expanded="false" aria-controls="opsMenu"><svg class="i" width="19" height="19" aria-hidden="true"><use href="#i-more"/></svg></button>
       <button class="icon-btn close-btn" id="closeBtn" type="button" title="Close" aria-label="Close window"><svg class="i" width="15" height="15" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
@@ -4803,6 +4915,11 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
               </div>
             </div>
             <button type="button" class="decision" id="ovDecision"></button>
+            <button type="button" class="wl-launch" data-work="planner" aria-haspopup="dialog">
+              <svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-target"/></svg>
+              <span>Plan a workload</span>
+              <svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg>
+            </button>
             <div class="ov-alerts" id="ovAlerts" hidden></div>
             <div class="tool-section">
               <div class="scale-head" id="providersHead">
@@ -4916,6 +5033,11 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
             <button type="button" class="changes-line" id="changesBtn" aria-haspopup="dialog" hidden><span id="changesIcon"></span><span id="changesText">What changed</span><b>See why<svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-right"/></svg></b></button>
           </div>
 
+          <div class="wl-links" role="group" aria-label="Explore usage">
+            <button type="button" data-work="efficiency" aria-haspopup="dialog">Efficiency</button>
+            <button type="button" data-work="map" aria-haspopup="dialog">Heatmap</button>
+            <button type="button" data-work="week" id="wlWeekly" aria-haspopup="dialog">Weekly report</button>
+          </div>
           <div class="analysis-notice" id="analysisNotice" hidden>
             <span id="analysisMessage" role="status"></span>
             <button type="button" id="retryAnalysis" hidden>Try again</button>
@@ -5132,7 +5254,8 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
                 <span><strong id="h9HeatLabel">Peak window</strong>: <strong id="h9HeatValue">—</strong></span>
               </div>
               <div class="h9-heat-grid" id="h9Heatmap" role="group" aria-label="Usage by weekday and hour. Use arrow keys to inspect, Home and End to move across a day."></div>
-              <div class="h9-card-sub" id="h9HeatUnit">reference usage (USD at documented rates)</div>
+            <div class="h9-card-sub" id="h9HeatUnit">reference usage (USD at documented rates)</div>
+            <button class="text-btn" type="button" data-work="map" aria-haspopup="dialog">Explore activity by date</button>
               <div class="sr-only">
                 <table aria-label="Activity heatmap data">
                   <thead><tr><th>Day</th><th>Hour</th><th>Reference usage</th></tr></thead>
@@ -5157,6 +5280,11 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
               <button type="button" data-plan-period="all" aria-pressed="false">All</button>
             </div>
           </div>
+          <button type="button" class="wl-launch" data-work="calendar" aria-haspopup="dialog">
+            <svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-clock"/></svg>
+            <span>Renewals &amp; resets</span>
+            <svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg>
+          </button>
           <div class="plans-section" id="plansCard">
             <div class="plan-head">
               <div class="between">
@@ -5371,7 +5499,7 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
     <button class="item ops-pill" id="diagBtn" type="button" title="Diagnostics &amp; data health"><svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-sources"/></svg><span>Sources &amp; diagnostics</span><b id="menuSources"></b><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg></button>
     <button class="item ops-pill" id="menuAlerts" type="button"><svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-bell"/></svg><span>Run-out reminders</span><b id="menuAlertState"></b><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg></button>
     <button class="item ops-pill" id="menuPrices" type="button"><svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-plans"/></svg><span>Plan prices</span><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg></button>
-    <button class="item ops-pill" id="shareWeekBtn" type="button" title="Copy weekly share card"><svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-share"/></svg><span>Copy weekly card</span><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg></button>
+    <button class="item ops-pill" id="shareWeekBtn" type="button" title="Preview weekly share card"><svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-share"/></svg><span>Weekly share card</span><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg></button>
     <button class="item ops-pill" id="menuTheme" type="button"><svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-sun"/></svg><span>Light mode</span><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg></button>
     <button class="item ops-pill" id="menuFocus" type="button"><svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-panel"/></svg><span>Focus one view</span><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg></button>
     <button class="item ops-pill" id="menuMini" type="button"><svg class="i" width="17" height="17" aria-hidden="true"><use href="#i-mini"/></svg><span>Mini monitor</span><svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg></button>
@@ -8047,6 +8175,7 @@ function basisView() {
 /* ---- search ---- */
 function searchItems() {
   const items = VIEWS.map(view => ({ name: VIEW_NAMES[view], todo: "page:" + view, lead: icon(VIEW_ICONS[view]), kind: "View" }));
+  for (const [key, name] of Object.entries(workNames)) items.push({ name, todo: "workload:" + key, lead: icon("target"), kind: "Workload" });
   for (const t of forecast.tools) items.push({ name: t.label, todo: "tool:" + t.key, lead: sizedLogo(t.key, 18), kind: "Tool" });
   for (const row of reportModels()) items.push({ name: row.name, todo: `entity:model:${row.toolKey}:${row.key}`, lead: sizedLogo(row.toolKey, 18), kind: "Model" });
   for (const p of runsReport()?.projects || []) if (p.project) items.push({ name: p.project, todo: "entity:project::" + p.project, lead: `<span class="repo">${icon("projects", 17)}</span>`, kind: "Project" });
@@ -8146,6 +8275,7 @@ const CARD_ACTIONS = {
   "add-source": () => openSettings("sources"),
   settings: tab => { closeCard(); openSettings(tab); },
   page: view => { closeCard(); switchReportView(view); },
+  workload: key => openWorkload(key),
   usage: key => { closeCard(); showUsageOf(key); },
   included: fixIncluded,
   entity: openEntityCard,
@@ -11440,6 +11570,634 @@ document.addEventListener("toggle", e => {
   else directoryBook.open.delete(row);
 }, true);
 
+/* Workloads use the same dialog and account epoch as Spend. No browser storage. */
+const workNames = { planner: "Plan a workload", efficiency: "Agent efficiency", map: "Usage heatmap", week: "Weekly report", calendar: "Renewals & resets" };
+const work = { seq: 0, page: "", report: null, week: null, timer: 0, key: "", epoch: 0 };
+const wl = id => document.getElementById("wl" + id);
+const workRoot = () => wl("Root");
+const wlPct = x => x == null ? "—" : (x > 0 && x < 0.1 ? "<0.1" : Number(x.toFixed(1))) + "%";
+const wlMoney = r => !r || r.usd == null ? "—" : (r.unpriced ? "≥" : "") + fmtMoney(r.usd);
+const wlDate = (key, opts = { month: "short", day: "numeric" }) =>
+  new Date(key + "T12:00:00Z").toLocaleDateString(undefined, { ...opts, timeZone: "UTC" });
+const wlTime = stamp => stamp ? new Date(stamp).toLocaleString(undefined, {
+  month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: work.report.timezone
+}) : "—";
+const wlSpan = r => wlDate(r.from) + " – " + wlDate(r.through);
+const wlNote = (text, warn = false) => `<p class="wl-note${warn ? " wl-warn" : ""}">${esc(text)}</p>`;
+const wlButton = (action, label, primary = false, extra = "") =>
+  `<button type="button" class="action ${primary ? "primary" : "quiet"}" data-wl="${action}" ${extra}>${esc(label)}</button>`;
+const wlPick = (name, title, list, current) => `<label class="wl-field"><span>${esc(title)}</span>
+  <select name="${name}">${list.map(([key,label]) => `<option value="${esc(key)}"${String(key) === String(current) ? " selected" : ""}>${esc(label)}</option>`).join("")}</select></label>`;
+const wlPills = (name, entries, selected, label) => `<div class="picks wl-picks" role="group" aria-label="${esc(label)}">${entries.map(([key,title]) =>
+  `<button type="button" data-wl="${name}" data-val="${key}" aria-pressed="${String(key) === String(selected)}">${esc(title)}</button>`).join("")}</div>`;
+const wlNum = (name, label, value, max) => `<label class="wl-field"><span>${label}</span>
+  <input name="${name}" type="number" required min="1" max="${max}" step="1" value="${Number(value)}"></label>`;
+const wlRange = (band, fmt) => band ? (fmt(band[0]) === fmt(band.at(-1)) ? fmt(band[0]) : fmt(band[0]) + " – " + fmt(band.at(-1))) : "—";
+const wlScope = r => r.scope === "local-fallback" ? "This computer only · server unavailable" :
+  r.scope === "computer" ? "Selected computer" : "All computers";
+const wlMachine = page => ["calendar","planner"].includes(page) ? "all" : state.machine || "all";
+
+function resetWorkloads() {
+  work.seq++;
+  work.epoch++;
+  clearTimeout(work.timer);
+  Object.assign(work, { report: null, week: null, key: "", page: "" });
+  wl("Weekly").removeAttribute("title");
+  if (workRoot() && cardOpen()) closeCard();
+}
+
+async function wlRequest(query) {
+  const epoch = usageViewEpoch;
+  const generation = work.epoch;
+  if (!apiHas("fetch_workloads")) throw Error("Workload history requires an updated desktop service.");
+  const answer = await window.pywebview.api.fetch_workloads({ ...query, viewEpoch: epoch });
+  if (epoch !== usageViewEpoch || generation !== work.epoch || (answer?.ok && (answer.viewEpoch ?? null) !== epoch))
+    throw Error("Connection changed. Reopen the report.");
+  if (!answer?.ok || answer.report?.section !== query.section || answer.report.machine !== query.machine)
+    throw Error(answer?.error || "This report is unavailable.");
+  return answer.report;
+}
+
+/* One digest after a week closes, even if the app was asleep on Monday. Re-opening reads corrections. */
+function queueWeeklyReport(report) {
+  if (!apiHas("fetch_workloads") || !report.generatedAt || report.scope === "unavailable" || document.hidden) return;
+  const at = new Date(report.generatedAt);
+  if (!Number.isFinite(at.getTime())) return;
+  let parts;
+  try {
+    parts = new Intl.DateTimeFormat("en-CA", { timeZone: report.timezone || "UTC", year:"numeric", month:"2-digit", day:"2-digit" }).formatToParts(at);
+  } catch { return; }
+  const part = name => Number(parts.find(p => p.type === name)?.value);
+  const local = new Date(Date.UTC(part("year"), part("month") - 1, part("day")));
+  local.setUTCDate(local.getUTCDate() - (local.getUTCDay() + 6) % 7);
+  const machine = wlMachine("week");
+  const key = machine + local.toISOString();
+  if (key === work.key) return;
+  work.week = null;
+  work.key = key;
+  clearTimeout(work.timer);
+  work.timer = setTimeout(async () => {
+    try {
+      const r = await wlRequest({ section: "week", machine });
+      if (work.key === key && machine === wlMachine("week")) {
+        work.week = { r, at: Date.now() };
+        wl("Weekly").title = wlSpan(r) + " · " + fmtTokens(r.current.tokens) + " recorded tokens";
+      }
+    } catch { if (key === work.key) work.key = ""; }
+  }, 4000);
+}
+
+function wlFrame(text) {
+  showCard({ title: workNames[work.page], body: `<div id="wlRoot">
+    ${wlPills("page", [["planner","Plan"],["efficiency","Efficiency"],["map","Map"],["week","Week"],["calendar","Calendar"]], work.page, "Workload views")}
+    <div id="wlStatus" role="status">${esc(text)}</div><div id="wlBody"></div></div>` });
+}
+
+function openWorkload(page, preview = false) {
+  if (!Object.hasOwn(workNames, page)) return;
+  Object.assign(work, { page, preview, report: null, preset: "", offset: 0, days: 7, by: "provider", filters: {}, grain: "day", metric: "tokens", trend: "tokens",
+    selected: null, choice: null, count: 10, share: { metric: "tokens", tone: "fuel", shape: "wide", cache: true } });
+  wlFrame("Reading recorded usage…");
+  loadWorkload();
+}
+
+async function loadWorkload(extra = {}) {
+  const { page, days, offset, filters, grain } = work;
+  const seq = ++work.seq;
+  const machine = wlMachine(page);
+  const query = { section: page, days, offset, machine, grain, ...filters, ...extra };
+  const body = wl("Body");
+  const focus = document.activeElement;
+  const oldTop = document.getElementById("sheet").scrollTop;
+  wl("Status").textContent = "Reading recorded usage…";
+  body.setAttribute("aria-busy", "true");
+  body.inert = true;
+  try {
+    const cached = page === "week" && !offset && work.week?.r.machine === machine && Date.now() - work.week.at < 30000 && !extra.refresh;
+    const r = cached ? work.week.r : await wlRequest(query);
+    if (!workRoot() || seq !== work.seq || machine !== wlMachine(page) || !body.isConnected) return;
+    work.report = r;
+    wl("Status").textContent = (r.demo ? "Sample data · " : "") + wlScope(r) + " · " + r.timezone;
+    paintWorkload();
+    if (extra.action) cardLive.textContent = "Workload updated";
+    if (focus && focus !== document.body && (focus.name || focus.dataset.wl)) {
+      const next = [...body.querySelectorAll("button,input,select")].find(el => focus.name ? el.name === focus.name :
+        el.dataset.wl === focus.dataset.wl && el.dataset.val === focus.dataset.val);
+      body.inert = false;
+      if (next) next.focus({ preventScroll: true });
+    }
+    document.getElementById("sheet").scrollTop = oldTop;
+    if (work.preview && wl("Share")) {
+      body.inert = false;
+      wl("Share").focus({preventScroll:true});
+      wl("Share").scrollIntoView({block:"start"});
+      work.preview = false;
+    }
+  } catch (error) {
+    if (seq !== work.seq || !body.isConnected) return;
+    wl("Status").textContent = error.message || "Report unavailable.";
+    if (!extra.action) body.innerHTML = wlButton("retry", "Try again");
+  } finally {
+    if (seq === work.seq) { body.inert = false; body.removeAttribute("aria-busy"); }
+  }
+}
+
+function paintWorkload() {
+  const r = work.report;
+  if (!workRoot() || !r) return;
+  const byPage = { planner: wlPlanner, efficiency: wlEfficiency, map: wlMap, week: wlWeek, calendar: wlCalendar };
+  wl("Body").innerHTML = byPage[work.page](r);
+  if (work.page === "week") paintWeekPreview();
+}
+
+const wlKinds = [["research","Research"],["implementation","Implementation"],["debugging","Debugging"],["review","Review"],["swarm","Swarm"]];
+const wlEfforts = [["any","Any effort"],["minimal","Minimal"],["low","Low"],["medium","Medium"],["high","High"],["xhigh","Extra high"],["max","Max"]];
+const wlRisks = { unknown: "No reliable fit estimate", lower: "Likely within allowance", possible: "May run short", high: "Likely to run short", exhausted: "Allowance exhausted" };
+
+function wlPlanner(r) {
+  const f = r.forecast;
+  const p = r.pending;
+  const running = p ? `<div class="wl-box">${datum("Tracking since", wlTime(p.start))}
+    ${wlNote(p.config.agents + " × " + p.config.model + " · " + p.config.kind + ". Finish only if this was the only workload using that allowance.")}
+    <div class="actions">${wlButton("discard","Discard")}${wlButton("finish","Finish isolated run",true)}</div></div>` : "";
+  const presets = Object.keys(r.presets);
+  const saved = presets.length ? `<div class="wl-bar">${wlPick("preset","Saved on this computer",[["","Choose a preset"],...presets.map(n => [n,n])],work.preset || "")}
+    ${wlButton("remove","Remove",false,work.preset ? "" : "disabled")}</div>` : "";
+  if (!f) return running + saved + wlNote("No model usage recorded over the last 28 days. Run a session and refresh to start planning.") + wlHistory(r);
+  const c = work.choice || f.config;
+  const providers = [...new Map(r.choices.map(t => [t.provider, t.name]))];
+  const models = r.choices.filter(t => t.provider === c.provider).map(t => [t.model,t.modelName]);
+  return running + saved + (r.limited ? wlNote("Showing the 200 most active provider and model pairs.") : "") + `<form id="wlPlan">
+    <div class="wl-fields">${wlPick("provider","Provider / tool",providers,c.provider)}${wlPick("model","Model",models,c.model)}
+    ${wlPick("kind","Workload",wlKinds,c.kind)}${wlPick("effort","Reasoning",wlEfforts,c.effort)}
+    ${wlNum("agents","Parallel agents",c.agents,128)}${wlNum("minutes","Minutes per agent",c.minutes,10080)}</div>
+    <div class="actions">${r.demo ? "" : wlButton("preset","Save preset")}
+      <button class="action primary" type="submit">Estimate workload</button></div>
+    <div id="wlSave" hidden><label class="wl-field">Preset name<input name="label" maxlength="32" autocomplete="off" placeholder="Morning review"></label>
+      ${wlButton("save","Save here",true)}</div></form>
+    <div id="wlAnswer" aria-live="polite">${work.choice ? wlNote("Estimate to update the ranges.") : wlForecast(f,r)}</div>
+    ${wlHistory(r)}`;
+}
+
+function wlHistory(r) {
+  if (!r.totalCompleted) return "";
+  return `<details><summary>Checked runs · ${r.totalCompleted}</summary>${r.completed.map(item =>
+    `<h3>${esc(item.kind)} · ${item.agents} × ${esc(item.model)}</h3>${wlNote(wlTime(item.end) + " · " + item.elapsed + " min recorded / " + item.minutes + " planned")}
+    ${item.actuals.map(a => datum(a.limit + " · measured", wlPct(a.actual)) + datum("Original estimate", wlRange(a.forecast,wlPct)) +
+      wlNote(a.inside == null ? (Object.hasOwn(item.rates, a.limit) ? "Used for calibration only" : "Reading recorded · excluded from calibration") : a.inside ? "Inside range" : "Outside range",a.inside === false)).join("")}`).join("")}
+    ${wlButton("clear","Clear calibration history")}</details>`;
+}
+
+function wlForecast(f,r) {
+  const b = f.backtest;
+  const config = f.config;
+  const note = f.effortMatched ? "Matched reasoning effort." : "Pooled effort where no matching sample exists.";
+  const summary = `<div class="wl-box"><h2 class="verdict">${wlRisks[f.risk]}</h2>
+    ${datum("Estimated tokens",wlRange(f.range,fmtTokens))}${wlNote(f.samples + " recent sessions · " + note)}
+    ${f.windows.length ? "" : wlNote("No subscription window reported. Token usage alone cannot establish remaining allowance.")}</div>`;
+  const lanes = f.windows.map(w => {
+    const visible = w.fresh && r.scope === "all-computers";
+    const why = !visible ? "Reading missing or stale" : w.spansReset ? "Resets during this run" : !w.range ? "Need 3 comparable observations" : wlRisks[w.risk];
+    const band = w.range && w.left > 0 && visible && !w.spansReset;
+    const fill = band ? Math.min(100,w.range[0] / w.left * 100) : 0;
+    const high = band ? Math.min(100,w.range[2] / w.left * 100) : 0;
+    return `<section class="wl-window"><div class="wl-between"><b>${esc(w.limit)} · ${visible ? esc(wlPct(w.left)) + " left" : "Unavailable"}</b>
+      <span class="chip${["possible","high","exhausted"].includes(w.risk) ? " is-warn" : ""}">${esc(why)}</span></div>
+      ${band ? `<div class="wl-range" aria-hidden="true"><i style="width:${fill}%"></i><s style="width:${high-fill}%"></s></div>` : ""}
+      ${datum("Estimated use",wlRange(w.range,wlPct))}${datum("Left afterward",wlRange(w.after,wlPct))}
+      ${wlNote("Confidence " + w.confidence + " · " + (w.tuned ? w.samples + " matching runs" : w.samples + " observed intervals · " + w.matched + "/3 matching runs"))}
+      ${w.at ? wlNote("Read " + wlTime(w.at) + " · Reset " + wlTime(w.reset)) : ""}
+      ${w.backtest?.tested ? wlNote(w.backtest.inside + " of " + w.backtest.tested + (w.tuned ? " checked runs" : " historical intervals") + " fell inside the predicted range.") : ""}</section>`;
+  }).join("");
+  const s = f.suggestion;
+  return summary + lanes + (s ? `<div class="wl-box"><b>Leave 10% of what’s left</b><div class="actions">
+    ${s.agents ? wlButton("fewer","Try " + s.agents + " agents") : ""}${s.minutes ? wlButton("shorter","Try " + s.minutes + " min") : wlNote("Wait for a reset.")}</div></div>` : "") +
+    `<details><summary>How reliable is this?</summary>
+    ${wlNote("One active agent-hour means twelve 5-minute intervals with usage. The estimate assumes continuous activity, proportional scaling and no other traffic.")}
+    ${wlNote("Ranges use observed rates, trimming 10% from each end when possible. Usage percentages are points of the whole window. No allowance is assumed beyond a reset.")}
+    ${wlNote("After three comparable runs in 28 days with the same model, workload, effort and agent count, their measured rates replace the pooled quota estimate.")}
+    ${wlNote(b.tested ? b.inside + " of " + b.tested + " later sessions were inside the token range. Median error " + wlPct(b.medianErrorPct) + "." : "Too little prior history for a token accuracy check.")}</details>` +
+    (r.demo || r.pending || !f.windows.some(w => w.fresh && w.left > 0) ? "" :
+      `<div class="actions">${wlButton("start","Track this run",true)}</div>${wlNote("Stores this estimate locally. Start your " + config.kind + " separately.")}`);
+}
+
+function wlConfig() {
+  const form = wl("Plan");
+  if (!form || !form.reportValidity()) return null;
+  const { provider, model, effort, kind, agents, minutes } = Object.fromEntries(new FormData(form));
+  return { provider, model, effort, kind, agents: Number(agents), minutes: Number(minutes) };
+}
+
+function wlSubmit(action, config = wlConfig(), name = "") {
+  if (!config && !["discard","finish","remove","clear"].includes(action)) return;
+  work.choice = null;
+  work.preset = "";
+  loadWorkload({ action, config, name });
+}
+
+document.addEventListener("submit", e => {
+  if (e.target.id === "wlPlan") { e.preventDefault(); wlSubmit("estimate"); }
+});
+document.addEventListener("input", e => {
+  if (e.target.closest("#wlPlan") && e.target.name !== "label")
+    wl("Answer").innerHTML = wlNote("Estimate to update the ranges.");
+});
+document.addEventListener("change", e => {
+  if (!e.target.closest("#wlRoot")) return;
+  const { name, value } = e.target;
+  if (name === "preset") {
+    work.preset = value;
+    const preset = work.report.presets[value];
+    work.choice = preset && work.report.choices.some(row => row.model === preset.model && row.provider === preset.provider) ? preset : null;
+    paintWorkload();
+    if (preset && !work.choice) wl("Status").textContent = "This preset has no matching usage in the last 28 days.";
+    wl("Root").querySelector('[name="preset"]').focus();
+  } else if (name === "provider" && work.page === "planner") {
+    const select = wl("Plan").elements.model;
+    select.replaceChildren(...work.report.choices.filter(c => c.provider === value).map(c => new Option(c.modelName, c.model)));
+  } else if (work.page === "map") wlMapFilter(name,value);
+  else if (work.page === "week") wlCustomize(e.target);
+});
+
+document.addEventListener("click", async e => {
+  const launcher = e.target.closest("[data-work]");
+  if (launcher) return openWorkload(launcher.dataset.work);
+  const button = e.target.closest("#wlRoot [data-wl]");
+  if (!button || button.disabled) return;
+  const { wl: action, val } = button.dataset;
+  if (action === "page") return openWorkload(val);
+  if (action === "retry") return loadWorkload({ refresh: true });
+  if (action === "preset") { wl("Save").hidden = false; wl("Plan").elements.label.focus(); return; }
+  if (action === "save") return wlSubmit(action,wlConfig(),wl("Plan").elements.label.value);
+  if (action === "remove") return wlSubmit(action,null,work.preset);
+  if (action === "clear" && !button.dataset.confirm) {
+    button.dataset.confirm = "yes"; button.textContent = "Confirm clearing checked runs"; return;
+  }
+  if (["finish","discard","clear"].includes(action)) return wlSubmit(action,null);
+  if (action === "start") return wlSubmit(action);
+  if (["fewer","shorter"].includes(action)) {
+    const f = work.report.forecast;
+    const key = action === "fewer" ? "agents" : "minutes";
+    return wlSubmit("estimate",{ ...f.config, [key]: f.suggestion[key] });
+  }
+  if (action === "copy") return copyWeekPreview(button);
+  wlChartAction(action,val,button);
+});
+
+document.getElementById("sheet").addEventListener("close", () => {
+  if (!cardOpen()) { work.seq++; work.report = null; work.preset = ""; }
+});
+
+/* Date keys come from the report zone. Calendar arithmetic stays in plain dates. */
+const wlMarked = r => (r.partial && r.tokens != null ? "≥" : "") + fmtTokens(r.tokens);
+const wlUsd = amount => amount == null ? "—" : fmtMoney(amount);
+const wlDiff = (r, old, key, fmt, partial = false) => {
+  if (partial || r?.[key] == null || old?.[key] == null) return "—";
+  const n = r[key] - old[key];
+  return n === 0 ? "No change" : (n > 0 ? "+" : "−") + fmt(Math.abs(n));
+};
+const wlPoints = n => Number(n.toFixed(2)) + " pp";
+const wlPairs = (r, old) => [
+  ["Recorded tokens",wlMarked(r),wlDiff(r,old,"tokens",fmtTokens,r.partial || old?.partial)],
+  ["API equivalent",wlMoney(r),wlDiff(r,old,"usd",fmtMoney,r.unpriced || old?.unpriced)],
+  ["Cache reuse",wlPct(r.cachePct),wlDiff(r,old,"cachePct",wlPoints)],
+  ["Est. cache savings",wlUsd(r.savedUsd),wlDiff(r,old,"savedUsd",fmtMoney)],
+  ["API / session",wlUsd(r.perSession),wlDiff(r,old,"perSession",fmtMoney)],
+  ["API / active hour",wlUsd(r.perHour),wlDiff(r,old,"perHour",fmtMoney)]
+];
+
+function wlCompare(r, old, extra = []) {
+  return `<div class="wl-table"><div><b>Metric</b><b>Period</b><b>Change</b></div>${[...wlPairs(r,old),...extra].map(([k,v,d]) =>
+    `<div><span>${esc(k)}</span><strong>${esc(v)}</strong><span>${esc(d)}</span></div>`).join("")}</div>`;
+}
+
+function wlTokens(r) {
+  const recorded = n => r.partial ? (n ? "≥" + fmtTokens(n) : "—") : fmtTokens(n);
+  const split = [["Fresh input",r.input],["Cache reads",r.cached],["Cache writes",r.writes],["Output",r.output],["Unclassified",r.unclassified]];
+  return `<div class="wl-stack" aria-hidden="true">${split.map(([,n]) => `<i style="width:${100*n/(r.tokens || 1)}%"></i>`).join("")}</div>
+    <div class="wl-split">${split.map(([k,n]) => `<span><i></i>${k} <b>${esc(recorded(n))}</b></span>`).join("")}</div>` +
+    datum("Reasoning within output",(r.reasoning != null && r.reasoningPartial ? "≥" : "") + fmtTokens(r.reasoning)) +
+    datum("Sessions / est. active hours", (r.sessions || "—") + " / " + (r.activeHours?.toFixed(2) || "—")) +
+    (r.partial || r.unpriced || r.unassigned ? wlNote([r.partial && "Incomplete token split", r.unpriced && r.unpriced + " unpriced", r.unassigned && "Missing session IDs"].filter(Boolean).join(" · "), true) : "");
+}
+
+function wlTrend(r) {
+  const key = work.trend || "tokens";
+  const metric = d => key === "tokens" ? wlMarked(d) : key === "cachePct" ? wlPct(d[key]) : wlUsd(d[key]);
+  const high = Math.max(0,...r.days.map(d => d[key] || 0)) || 1;
+  const series = r.days.map(d => d.date + " · " + metric(d));
+  return `<div class="wl-between"><h3>Daily trend</h3><span class="chip">Previous / current</span></div>
+    ${wlPills("trend",[["tokens","Tokens"],["cachePct","Cache"],["perHour","API / hour"],["perSession","API / session"]],key,"Daily trend")}
+    <div class="wl-trend" role="img" aria-label="${esc(series.join(", "))}">${r.days.map((d,i) => `<i class="${i < r.days.length/2 ? "before" : ""}" title="${esc(series[i])}"
+      style="height:${d[key] == null ? 0 : Math.max(3, d[key]/high*100)}%"></i>`).join("")}</div>
+    <div class="wl-between wl-note"><span>${wlDate(r.days[0].date)}</span><span>${wlDate(r.from)}</span><span>${wlDate(r.through)}</span></div>`;
+}
+
+function wlEfficiency(r) {
+  const list = r.groups[work.by];
+  const head = wlPills("days",[[7,"7 days"],[14,"14 days"],[28,"28 days"]],work.days,"Compare periods") +
+    wlNote(wlSpan(r) + " vs. the preceding " + work.days + " complete days");
+  if (!r.current.events) return head + wlNote("No usage recorded in the selected period.");
+  return head + wlCompare(r.current,r.previous) + wlTrend(r) +
+    `<details><summary>Token split & active time</summary>${wlTokens(r.current)}
+      ${wlNote("Each session counts once per active 5-minute interval. Parallel sessions count separately. Cache reuse includes writes as misses. Reasoning is already in output.")}
+      ${wlNote("≥ marks a subtotal. A dash means the comparison or measurement is unavailable.")}</details>
+    <h3>Compare by</h3>${wlPills("by",[["provider","Provider"],["model","Model"],["agent","Agent"],["children","Subagent"]],work.by,"Group results")}
+    ${wlNote(({agent:"One session per agent. Short IDs stay consistent across these reports.", children:"Explicit local spawn links only. Each row points to the parent session. Included in agent totals.", model:"Model and recorded tool. A shared model may appear more than once."})[work.by] || "Recorded provider or tool, including separate profiles.")}
+    ${list.length ? list.slice(0,work.count).map(x => `<details class="wl-detail"><summary><span>${esc(x.name)}</span><b>${esc(wlMoney(x))}</b></summary>
+      ${wlCompare(x,x.previous)}${wlTokens(x)}</details>`).join("") : wlNote("No attributed sessions in this group.")}
+    ${list.length > work.count ? wlButton("more","Show more") : ""}
+    ${r.truncated.includes(work.by) ? wlNote("Highest 150 rows by API value.") : ""}`;
+}
+
+const wlMapValue = cell => cell[work.metric];
+const wlMapLabel = cell => work.metric === "tokens" ? wlMarked(cell) : work.metric === "usd" ? wlMoney(cell) : cell.quota == null ? "—" : wlPoints(cell.quota);
+const wlCellText = cell => cell.key + " · " + (wlMapValue(cell) == null ? (cell.events && work.metric === "usd" ? "Unpriced" : "No reading") : wlMapLabel(cell));
+const wlColumns = () => ({hour:24,day:13,week:13,month:4})[work.grain];
+
+function wlPattern(cells) {
+  if (!["day","hour"].includes(work.grain)) return "";
+  const interval = work.grain === "hour" ? 24 : 7;
+  const bins = Array.from({length:interval}, () => ({sum:0,n:0}));
+  cells.forEach((c,i) => {
+    const v = wlMapValue(c);
+    if (v == null || (work.metric === "usd" && c.unpriced) || (work.metric === "tokens" && c.partial)) return;
+    bins[i%interval].sum += v; bins[i%interval].n++;
+  });
+  const best = bins.filter(b => b.n >= 3 && b.sum > 0).sort((a,b) => b.sum/b.n - a.sum/a.n)[0];
+  if (!best) return "";
+  const i = bins.indexOf(best);
+  const when = interval === 24 ? String(i).padStart(2,"0") + ":00" : wlDate(cells[i].key,{weekday:"long"});
+  const average = best.sum/best.n;
+  const value = work.metric === "tokens" ? fmtTokens(average) + " tokens" : work.metric === "usd" ? fmtMoney(average) : wlPoints(average);
+  return wlNote(when + " had the highest average · " + value + " across " + best.n + " recorded dates. Requires 3 dates.");
+}
+
+function wlMap(r) {
+  const isQuota = work.metric === "quota";
+  const fields = isQuota ? ["provider","lane"] : ["provider","model","project","agent","computer"];
+  const selection = fields.map(k => wlPick(k,({provider:"Provider / tool",lane:"Quota window",agent:"Agent session",project:"Project",computer:"Computer",model:"Model"})[k],
+    [...(k === "lane" ? [] : [["","All"]]), ...Object.entries(r.options[k])],k === "lane" ? r.lane : work.filters[k] || "")).join("");
+  const peak = r.cells.reduce((best,c) => wlMapValue(c) != null && (!best || wlMapValue(c) > wlMapValue(best)) ? c : best,null);
+  const scale = Math.max(0,...r.cells.map(wlMapValue)) || 1;
+  const chosen = work.selected ?? Math.max(0,r.cells.indexOf(peak));
+  const cellHtml = r.cells.map((cell,i) => {
+    const value = wlMapValue(cell);
+    const level = value == null ? "missing" : value === 0 ? 0 : Math.min(4,Math.ceil(Math.sqrt(value/scale)*4));
+    const position = work.grain === "day" ? `grid-area:${i%7+1} / ${Math.floor(i/7)+1}` : "";
+    return `<button type="button" class="wl-cell" data-level="${level}" data-wl="cell" data-val="${i}"
+      title="${esc(wlCellText(cell))}" aria-label="${esc(wlCellText(cell))}" aria-pressed="${i===chosen}"
+      tabindex="${i===chosen ? 0 : -1}" style="${position}"></button>`;
+  }).join("");
+  const dates = r.cells.map(c => c.key.slice(0,10));
+  const labels = work.grain === "hour" ? ["00","06","12","18","23"] : work.grain === "day" ?
+    [dates[0],dates[42],dates[84]].map(d => wlDate(d)) : [];
+  const buttons = wlPills("grain",[["hour","Hour"],["day","Day"],["week","Week"],["month","Month"]],work.grain,"Time per cell") +
+    wlPills("metric",[["tokens","Tokens"],["usd","API value"],["quota","Quota"]],work.metric,"Measure");
+  const help = isQuota ? "Measured increases in one window, in percentage points. No allocation to models, computers or sessions. Gaps and resets are excluded." :
+    "Blank cells have no recorded value. ≥ means partial. Use arrow keys or choose a cell for details.";
+  const msg = isQuota && r.scope !== "all-computers" ? "Choose All computers to see account-wide readings." : "No readings for these filters.";
+  const rows = work.grain === "day" ? ["M","T","W","T","F","S","S"] :
+    dates.filter((_,i) => i%wlColumns() === 0).map(d => work.grain === "hour" ? wlDate(d,{weekday:"short"}) :
+      wlDate(d.length === 7 ? d + "-01" : d,{month:"short",year:"2-digit"}));
+  return buttons + `<details id="wlFilters"${Object.keys(work.filters).length || isQuota ? " open" : ""}>
+    <summary>Filters · ${Object.values(work.filters).filter(Boolean).length || "All"}</summary>
+    <div class="wl-fields">${selection}</div><div class="actions">${wlButton("reset","Clear filters")}</div>
+    ${r.limited.length ? wlNote("First 500 options shown for " + r.limited.join(", ") + ".") : ""}</details>
+    <div class="wl-between"><h3>${peak ? "Peak · " + esc(peak.key) : "Usage"}</h3><strong>${peak ? esc(wlMapLabel(peak)) : "—"}</strong></div>
+    <div class="wl-map" data-grain="${work.grain}">
+      <div class="wl-axis">${labels.map(label => `<span>${esc(label)}</span>`).join("")}</div>
+      <div class="wl-y">${rows.map(row => `<span>${esc(row)}</span>`).join("")}</div>
+      <div class="wl-grid" role="group" aria-label="Activity by date">${cellHtml}</div></div>
+    <div class="wl-legend">Less ${[0,1,2,3,4].map(n => `<i class="wl-cell" data-level="${n}"></i>`).join("")} More</div>
+    <div class="wl-box" id="wlReadout" role="status">${peak ? esc(wlCellText(r.cells[chosen])) : esc(msg)}</div>
+    ${wlPattern(r.cells)}${wlNote(help)}${work.grain === "hour" ? wlNote("Last seven dates in the report timezone. Repeated clock hours are combined.") : ""}
+    ${work.grain === "week" ? wlNote("Weeks start on Monday. The current week is partial.") : ""}`;
+}
+
+function wlMapFilter(name, value) {
+  if (name === "provider") delete work.filters.lane;
+  if (value) work.filters[name] = value;
+  else delete work.filters[name];
+  work.selected = null;
+  loadWorkload();
+}
+
+const wlEventNames = { starts:"Plan starts", renewal:"Est. renewal", pastReset:"Reported reset", reset:"Next reset", out:"Observed exhausted", estimate:"May run out" };
+function wlCalendar(r) {
+  if (!r.month) return wlNote("Reconnect to view account-wide renewals and resets.");
+  const month = r.month.slice(0,7);
+  const today = r.today.slice(0,7) === month;
+  const day = new Date(r.month + "T12:00:00Z");
+  const gap = (day.getUTCDay()+6)%7;
+  const count = new Date(Date.UTC(day.getUTCFullYear(),day.getUTCMonth()+1,0)).getUTCDate();
+  const selected = work.selected || (today ? Number(r.today.slice(-2)) : Number(r.entries[0]?.date.slice(-2)) || 1);
+  const dates = Array.from({length:count},(_,i) => {
+    const n = i+1;
+    const active = r.plans.filter(p => p.from <= n && p.through >= n);
+    const key = month + "-" + String(n).padStart(2,"0");
+    const items = r.entries.filter(e => e.date === key);
+    const flags = [...new Set(items.map(e => ["starts","renewal"].includes(e.kind) ? "charge" : ["out","estimate"].includes(e.kind) ? "out" : "reset"))];
+    return `<button data-wl="date" data-val="${n}" type="button" class="wl-day" aria-pressed="${n===selected}"
+      aria-label="${esc(key + ", " + items.length + " events, " + active.length + " plans")}" ${key === r.today ? 'aria-current="date"' : ""}
+      tabindex="${n===selected ? 0 : -1}" style="${n===1 ? "grid-column:" + (gap+1) : ""}">${n}
+      <span>${flags.map(f => `<i class="${f}"></i>`).join("")}</span></button>`;
+  }).join("");
+  const active = r.plans.filter(p => p.from <= selected && p.through >= selected);
+  const charges = r.entries.filter(e => e.kind === "renewal" && e.date >= r.today);
+  const line = e => `<div class="wl-event" data-kind="${e.kind}"><span><b>${esc(e.name)}</b>
+    <small>${wlEventNames[e.kind]}${e.stale ? " · old reading" : ""}${e.until ? " · reset due " + esc(e.until) : ""}</small></span>
+    <strong>${esc(e.time || wlUsd(e.amount))}</strong></div>`;
+  const picked = r.entries.filter(e => Number(e.date.slice(-2)) === selected);
+  return `<div class="wl-between">${wlButton("prev","‹",false,'aria-label="Previous month" ' + (work.offset <= -12 ? "disabled" : ""))}
+    <strong>${wlDate(r.month,{year:"numeric",month:"long"})}</strong>
+    ${wlButton("next","›",false,'aria-label="Next month" ' + (work.offset >= 12 ? "disabled" : ""))}</div>
+    ${charges.length ? datum("Upcoming renewals",fmtMoney(charges.reduce((n,e) => n+e.amount,0))) : ""}
+    <div class="wl-calendar">${["M","T","W","T","F","S","S"].map(d => `<b>${d}</b>`).join("")}${dates}</div>
+    <div class="wl-legend"><i class="charge"></i>Plan <i class="reset"></i>Reset <i class="out"></i>Limit</div>
+    <h3>${wlDate(month+"-"+String(selected).padStart(2,"0"))}</h3>
+    ${active.length ? wlNote((active.length > 1 ? active.length + " overlapping plans · " : "Active · ") + active.map(p => p.name).join(", ")) : ""}
+    ${picked.map(line).join("") || wlNote("No events recorded for this day.")}
+    <details><summary>Month agenda · ${r.entries.length}</summary>${r.entries.map(e => `<h3>${wlDate(e.date)}</h3>` + line(e)).join("")}</details>
+    ${wlNote("Renewals assume each saved term starts a billing cycle. Charges are estimates. Reset dates come from reported windows. Exhaustion history shows times observed at 100%.")}`;
+}
+
+function wlChartAction(action,val,button) {
+  if (action === "cell") {
+    work.selected = Number(val);
+    for (const b of workRoot().querySelectorAll("button.wl-cell")) {
+      b.tabIndex = b === button ? 0 : -1;
+      b.setAttribute("aria-pressed", String(b === button));
+    }
+    wl("Readout").textContent = wlCellText(work.report.cells[work.selected]);
+    return;
+  }
+  if (action === "date") work.selected = Number(val);
+  if (action === "more") work.count += 20;
+  if (action === "trend") work.trend = val;
+  if (action === "by") { work.by = val; work.count = 10; }
+  if (action === "metric") {
+    if (val === "quota" || work.metric === "quota") work.filters = work.filters.provider ? {provider: work.filters.provider} : {};
+    work.metric = val; work.selected = null;
+    return loadWorkload();
+  }
+  if (action === "grain") { work.grain = val; work.selected = null; return loadWorkload(); }
+  if (action === "reset") { work.filters = {}; work.selected = null; return loadWorkload(); }
+  if (action === "days") { work.days = Number(val); return loadWorkload(); }
+  if (action === "prev" || action === "next") {
+    work.selected = null; work.offset += action === "next" ? 1 : -1; return loadWorkload();
+  }
+  paintWorkload();
+  workRoot().querySelector(`[data-wl="${action}"]${val ? '[data-val="' + val + '"]' : ""}`)?.focus({ preventScroll:true });
+}
+
+document.addEventListener("keydown", e => {
+  const target = e.target.closest("#wlRoot [data-wl=cell],#wlRoot [data-wl=date]");
+  if (!target) return;
+  const buttons = [...workRoot().querySelectorAll("[data-wl=" + target.dataset.wl + "]")];
+  const day = work.page === "map" && work.grain === "day";
+  const x = day ? 7 : 1;
+  const y = work.page === "calendar" ? 7 : day ? 1 : wlColumns();
+  const at = buttons.indexOf(target);
+  const step = {ArrowRight:x, ArrowLeft:-x, ArrowUp:-y, ArrowDown:y, Home:-at, End:buttons.length-1-at}[e.key];
+  if (step == null) return;
+  e.preventDefault();
+  const next = buttons[at+step];
+  if (next) { next.focus(); next.click(); }
+});
+
+/* The public image receives a fixed numeric projection, never the private rankings. */
+function wlWeek(r) {
+  const c = r.current;
+  const a = r.ledger;
+  const b = r.previousLedger;
+  const bill = (x,k) => x[k] == null ? "—" : (k === "billed" && x.partial ? "≥" : "") + fmtMoney(x[k]);
+  const extra = [["Accrued plan fees",bill(a,"fees"),wlDiff(a,b,"fees",fmtMoney)],
+    ["Reported charges",bill(a,"billed"),wlDiff(a,b,"billed",fmtMoney,a.partial || b.partial)]];
+  const title = `<div class="wl-between">${wlButton("prev","‹",false,'aria-label="Earlier week" ' + (work.offset <= -12 ? "disabled" : ""))}
+    <b>${esc(wlSpan(r))}</b>${wlButton("next","›",false,'aria-label="Later week" ' + (work.offset === 0 ? "disabled" : ""))}</div>`;
+  const top = [["project","Projects"],["agent","Agent sessions"],["provider","Providers / tools"]].map(([key,label]) =>
+    `<details><summary>${label}</summary>${r.groups[key].map(x => datum(x.name,wlMoney(x) + " · " + wlMarked(x) + " tokens")).join("") || wlNote("No attributed usage.")}</details>`).join("");
+  const unusual = r.unusual.map(u => wlNote(wlDate(u.date) + " reached " + u.factor.toFixed(1) + "× last week’s median active day. " +
+    u.tool + " accounted for " + wlPct(u.share) + " of recorded tokens.",true)).join("");
+  const utilization = r.utilization.map(w => datum(w.provider + " · " + w.limit,wlPct(w.peak))).join("");
+  const options = work.share;
+  return title +
+    (c.events ? `<div class="wl-box"><h2 class="verdict">${esc(wlMarked(c))} tokens</h2>
+      ${wlNote(wlMoney(c) + " API equivalent · " + (c.sessions || "No attributed") + " sessions")}</div>` : wlNote("No usage recorded during this week.")) +
+    wlNote("Changes compare the previous Monday–Sunday. ≥ marks a subtotal. Missing data stays blank.") +
+    wlCompare(c,r.previous,extra) +
+    wlNote("Published rates estimate API value. Reported charges include only complete provider billing periods. Fees accrue from saved plans.") +
+    (c.events ? wlTrend(r) + `<h3>Highest API value</h3>${top}` : "") +
+    `<h3>What stood out</h3>${unusual || wlNote("No recorded day reached twice the previous median, or fewer than four baseline days were available.")}
+    <details><summary>Peak measured utilization</summary>${utilization || wlNote("No comparable account readings.")}
+    ${wlNote("Highest recorded percentage per window. A low peak alone cannot establish waste.")}</details>
+    ${r.tips.length ? `<h3>Next steps</h3>${r.tips.map(t => wlNote(t)).join("")}` : ""}
+    ${c.events ? `<h3 id="wlShare" tabindex="-1">Share a snapshot</h3>
+    <div class="wl-fields">${wlPick("metric","Headline",[["tokens","Tokens"],["usd","API value"],["sessions","Sessions"]],options.metric)}
+      ${wlPick("tone","Accent",[["fuel","Cobalt"],["mint","Mint"],["ember","Ember"]],options.tone)}
+      ${wlPick("shape","Format",[["wide","Landscape"],["square","Square"]],options.shape)}
+      <label class="wl-check"><input type="checkbox" name="cache" ${options.cache ? "checked" : ""}>Cache reuse</label></div>
+    <canvas id="wlPreview" role="img"></canvas>
+    ${wlNote("Only the preview is copied. Names, projects, plan prices and identifiers stay private.")}
+    <div class="actions">${wlButton("copy","Copy image",true)}</div><p id="wlCopyResult" role="status"></p>` : ""}`;
+}
+
+function wlCustomize(el) {
+  if (!Object.hasOwn(work.share,el.name)) return;
+  work.share[el.name] = el.type === "checkbox" ? el.checked : el.value;
+  paintWeekPreview();
+}
+
+function paintWeekPreview() {
+  const canvas = wl("Preview");
+  if (!canvas) return;
+  const r = work.report;
+  const c = r.current;
+  const { metric, tone, shape, cache } = work.share;
+  const headline = metric === "usd" ? wlMoney(c) : metric === "sessions" ? (c.sessions ? String(c.sessions) : "—") : wlMarked(c);
+  const label = metric === "usd" ? "estimated API equivalent" : metric === "sessions" ? "recorded sessions" : "recorded tokens";
+  const available = headline !== "—";
+  workRoot().querySelector('[data-wl="copy"]').disabled = !available;
+  wl("CopyResult").textContent = available ? "" : "This metric is unavailable. Choose another headline.";
+  const details = [cache && c.cachePct != null ? wlPct(c.cachePct) + " cache reuse" : "", r.demo ? "Sample data" :
+    r.scope === "all-computers" ? "All computers" : "One computer"].filter(Boolean).join("  ·  ");
+  const days = r.days.slice(-7).map(d => d.tokens);
+  const range = r.from.slice(0,4) === r.through.slice(0,4) ? wlSpan(r) + ", " + r.through.slice(0,4) : r.from + " – " + r.through;
+  canvas.setAttribute("aria-label", [range,headline,label,details,"Daily token activity"].join(" · "));
+  drawWorkloadCard(canvas,{ headline,label,details,days,range,tone,square:shape === "square" });
+}
+
+function drawWorkloadCard(canvas, {headline,label,details,days,range,tone,square}) {
+  const style = getComputedStyle(document.documentElement);
+  const token = name => style.getPropertyValue("--" + name).trim();
+  const accent = token(tone === "fuel" ? "accent" : tone);
+  const ink = token("ink");
+  const secondary = token("ink-secondary");
+  const w = canvas.width = 1200;
+  const h = canvas.height = square ? 1200 : 630;
+  const x = canvas.getContext("2d");
+  const text = (s,left,y,size,weight,color,max) => {
+    x.font = weight + " " + size + "px " + token("font");
+    x.fillStyle = color;
+    x.fillText(s,left,y,max);
+  };
+  const round = (left,top,width,height,radius,fill) => {
+    x.fillStyle = fill; x.beginPath();
+    if (x.roundRect) x.roundRect(left,top,width,height,radius);
+    else x.rect(left,top,width,height);
+    x.fill();
+  };
+  const bg = x.createLinearGradient(0,0,w,h);
+  bg.addColorStop(0,token("bg-canvas")); bg.addColorStop(1,token("press"));
+  x.fillStyle = bg; x.fillRect(0,0,w,h);
+  x.save(); x.globalAlpha = 0.09;
+  for (let i=0; i<7; i++) {
+    x.strokeStyle = accent; x.lineWidth = 3; x.beginPath();
+    x.arc(w+100,0,205+i*40,0,Math.PI*2); x.stroke();
+  }
+  x.restore();
+  round(72,70,48,48,14,accent);
+  text("↗",81,106,33,700,token("bg-canvas"),32);
+  text("myBurnRate",140,105,34,700,ink,410);
+  x.textAlign = "right"; text(range,w-72,105,27,560,secondary,535); x.textAlign = "left";
+  text(headline,68,square ? 355 : 317,square ? 150 : 118,760,ink,square ? 1060 : 575);
+  text(label,76,square ? 424 : 383,37,540,accent,575);
+  const base = square ? 917 : 395;
+  const left = square ? 76 : 680;
+  const step = square ? 151 : 65;
+  const high = Math.max(1,...days);
+  days.forEach((v,i) => {
+    const height = square ? 300 : 172;
+    const width = step * 0.74;
+    const xx = left + i*step;
+    round(xx,base-height,width,height,11,token("rail"));
+    if (v != null) {
+      const amount = Math.max(4,height*v/high);
+      round(xx,base-amount,width,amount,11,accent);
+    }
+    x.textAlign = "center";
+    text("MTWTFSS"[i],xx+width/2,base+40,22,600,secondary,width);
+    x.textAlign = "left";
+  });
+  text("DAILY TOKENS",left,base-(square ? 344 : 200),20,650,secondary,350);
+  round(76,h-137,w-152,2,0,token("rail"));
+  text(details,76,h-69,27,540,secondary,820);
+  x.textAlign = "right"; text("WEEKLY",w-76,h-69,24,700,accent,210);
+}
+
+async function copyWeekPreview(button) {
+  const canvas = wl("Preview");
+  const status = wl("CopyResult");
+  if (!canvas || work.report.machine !== wlMachine("week")) return;
+  button.disabled = true;
+  try {
+    const res = await window.pywebview.api.copy_image_to_clipboard(canvas.toDataURL("image/png"));
+    status.textContent = res?.ok ? "Image copied." : "Could not copy the image.";
+  } catch { status.textContent = "Clipboard unavailable."; }
+  finally { if (button.isConnected) button.disabled = false; }
+}
+
 /* Keep every tool in its original layout slot until the pointer is released. */
 const dragState = {
   pointerId: null, item: null, row: null, active: false, pendingRender: false,
@@ -11958,6 +12716,7 @@ async function loadUsage(restart = false, opts = {}) {
           document.getElementById("h9AnalyticsSection").hidden = true;
           document.getElementById("toolFilterBtn").hidden = true;
           dropPlanReport();
+          resetWorkloads();
           dropRuns(accountChanged);
           if (state.h9View === "detail") resetH9DetailData();
         }
@@ -11975,6 +12734,7 @@ async function loadUsage(restart = false, opts = {}) {
         if (!document.hidden) rememberClientView(usageReportCache, cacheKey, { at: Date.now(), report: res.report });
         clearUpgradeState();
         renderReport(res.report);
+        queueWeeklyReport(res.report);
         scheduleRangePreviews();
         checkSuggestedPlan();
         if (state.diagnosticsOpen) {
@@ -20177,7 +20937,10 @@ document.getElementById("viewNavBar")?.addEventListener("click", (e) => {
 });
 document.getElementById("diagnosticsBackBtn")?.addEventListener("click", () => closeDiagnostics(true));
 document.getElementById("diagRefreshBtn")?.addEventListener("click", () => loadDiagnostics(false));
-for (const id of ["shareWeekBtn", "shareBtn"]) document.getElementById(id).addEventListener("click", () => shareWeek());
+for (const id of ["shareWeekBtn", "shareBtn"]) document.getElementById(id).addEventListener("click", () => {
+  if (apiHas("fetch_workloads")) openWorkload("week", true);
+  else shareWeek();
+});
 document.getElementById("scopePopover")?.addEventListener("click", (e) => {
   const opt = e.target.closest("[data-scope-id]");
   if (opt && typeof window.selectScope === "function") window.selectScope(opt.dataset.scopeId);

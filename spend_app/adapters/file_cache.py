@@ -150,6 +150,9 @@ def ingest_jsonl(
                     ended_at=session["ended_at"],
                     model_key=session["model_key"],
                 )
+                if session.get("agent_parent") or session.get("agent_effort"):
+                    from spend_app.workload_history import remember_agent
+                    remember_agent(connection, tool_key, session)
             save(connection, source, [*cacheable(), *((key, signature, 0, reason) for key, signature, reason in empty)])
             if final and note_rejected is not None:
                 note_rejected(connection, rejections)
@@ -267,6 +270,8 @@ def ingest_jsonl(
                 "started_at": _iso(session["started_at"]),
                 "ended_at": _iso(latest_time),
                 "model_key": latest_model,
+                "agent_parent": session.get("agent_parent"),
+                "agent_effort": session.get("agent_effort"),
             })
         batch["pending"].append((cache_key, signature, len(events) + retained, not (health.partial or health.quarantined or health.skipped)))
         if batched and len(batch["usage_rows"]) >= BATCH_EVENTS:

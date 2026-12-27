@@ -201,7 +201,8 @@
                 <span><strong id="h9HeatLabel">Peak window</strong>: <strong id="h9HeatValue">—</strong></span>
               </div>
               <div class="h9-heat-grid" id="h9Heatmap" role="group" aria-label="Usage by weekday and hour. Use arrow keys to inspect, Home and End to move across a day."></div>
-              <div class="h9-card-sub" id="h9HeatUnit">reference usage (USD at documented rates)</div>
+            <div class="h9-card-sub" id="h9HeatUnit">reference usage (USD at documented rates)</div>
+            <button class="text-btn" type="button" data-work="map" aria-haspopup="dialog">Explore activity by date</button>
               <div class="sr-only">
                 <table aria-label="Activity heatmap data">
                   <thead><tr><th>Day</th><th>Hour</th><th>Reference usage</th></tr></thead>
@@ -226,6 +227,11 @@
               <button type="button" data-plan-period="all" aria-pressed="false">All</button>
             </div>
           </div>
+          <button type="button" class="wl-launch" data-work="calendar" aria-haspopup="dialog">
+            <svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-clock"/></svg>
+            <span>Renewals &amp; resets</span>
+            <svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg>
+          </button>
           <div class="plans-section" id="plansCard">
             <div class="plan-head">
               <div class="between">

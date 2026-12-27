@@ -59,6 +59,8 @@ def base_chrome_flags(
 def run_chrome_command(
     cmd: list[str], tmp: Path, *, timeout: int = 60
 ) -> tuple[int, str, str]:
+    # A one-off invocation (special flags or a capture) owns the only browser slot.
+    _close_persistent_chrome()
     # Write stdout/stderr to files rather than OS pipes so Chrome helper
     # processes (e.g. crashpad/GPU) cannot hold pipe write-ends open on Windows.
     tmp.mkdir(parents=True, exist_ok=True)
