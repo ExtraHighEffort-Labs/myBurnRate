@@ -26,6 +26,8 @@ const wlScope = r => r.scope === "local-fallback" ? "This computer only · serve
 const wlMachine = page => ["calendar","planner"].includes(page) ? "all" : state.machine || "all";
 
 function resetWorkloads() {
+  wlSetWatch(null,null);
+  wlWatch.restored=false;
   work.seq++;
   work.epoch++;
   clearTimeout(work.timer);
@@ -124,6 +126,7 @@ async function loadWorkload(extra = {}) {
     const r = page === "week" && !offset ? await wlLatestWeek(machine,extra.refresh) : await wlRequest(query);
     if (!workRoot() || seq !== work.seq || machine !== wlMachine(page) || !body.isConnected) return;
     work.report = r;
+    if (page==="planner") wlSetWatch(r.pending?.start,r.live);
     wl("Status").textContent = (r.demo ? "Sample data · " : "") + wlScope(r) + " · " + r.timezone;
     paintWorkload();
     if (expanded.length) for (const select of body.querySelectorAll("details select")) {
@@ -172,9 +175,7 @@ const wlRisks = { unknown: "No reliable fit estimate", lower: "Range fits measur
 function wlPlanner(r) {
   const f = r.forecast;
   const p = r.pending;
-  const running = p ? `<div class="wl-box">${datum("Tracking since", wlTime(p.start))}
-    ${wlNote(p.config.agents + " × " + p.config.model + " · " + p.config.kind + ". Finish only if this was the only workload using that allowance.")}
-    <div class="actions">${wlButton("discard","Discard")}${wlButton("finish","Finish isolated run",true)}</div></div>` : "";
+  const running = p ? wlRunning(p,r.live) : "";
   const presets = Object.keys(r.presets);
   const saved = presets.length ? `<div class="wl-bar">${wlPick("preset","Saved on this computer",[["","Choose a preset"],...presets.map(n => [n,n])],work.preset || "")}
     ${wlButton("remove","Remove",false,work.preset ? "" : "disabled")}</div>` : "";
@@ -186,6 +187,7 @@ function wlPlanner(r) {
     <div class="wl-fields">${wlPick("provider","Provider / tool",providers,c.provider)}${wlPick("model","Model",models,c.model)}
     ${wlPick("kind","Workload",wlKinds,c.kind)}${wlPick("effort","Reasoning",wlEfforts,c.effort)}
     ${wlNum("agents","Parallel agents",c.agents,128)}${wlNum("minutes","Minutes per agent",c.minutes,10080)}</div>
+    ${wlAgentFields(c)}
     <div class="actions">${r.demo ? "" : wlButton("preset","Save preset")}
       <button class="action primary" type="submit">Estimate workload</button></div>
     <div id="wlSave" hidden><label class="wl-field">Preset name<input name="label" maxlength="32" autocomplete="off" placeholder="Morning review"></label>
@@ -198,6 +200,9 @@ function wlHistory(r) {
   if (!r.totalCompleted) return "";
   return `<details><summary>Checked runs · ${r.totalCompleted}</summary>${r.completed.map(item =>
     `<h3>${esc(item.kind)} · ${item.agents} × ${esc(item.model)}</h3>${wlNote(wlTime(item.end) + " · " + item.elapsed + " min recorded / " + item.minutes + " planned")}
+    ${item.tokens ? datum("Recorded tokens",fmtTokens(item.tokens.tokens)) + datum("Original token range",wlRange(item.tokens.forecast,fmtTokens)) +
+        wlNote((item.tokens.errorPct==null ? "Unscored" : wlPct(item.tokens.errorPct)+" token error") + " · "+item.tokens.agentMinutes+" active agent-min · "+item.tokens.peak+" peak sessions · "+item.tokens.children+" linked children · "+wlPct(item.tokens.cachePct)+" cache reuse") : ""}
+    ${(item.updates || []).map(u=>datum(Math.floor(u.minute) + " min · revised error",wlPct(u.errorPct))).join("")}
     ${item.actuals.map(a => datum(a.limit + " · measured", wlPct(a.actual)) + datum("Original estimate", wlRange(a.forecast,wlPct)) +
       wlNote(a.inside == null ? (Object.hasOwn(item.rates, a.limit) ? "Used for calibration only" : "Reading recorded · excluded from calibration") : a.inside ? "Inside range" : "Outside range",a.inside === false)).join("")}`).join("")}
     ${wlButton("clear","Clear calibration history")}</details>`;
@@ -211,16 +216,17 @@ function wlForecast(f,r) {
     ${datum("Estimated tokens",wlRange(f.range,fmtTokens))}
     ${f.range && f.range[0] !== f.range[2] ? datum("Middle estimate",fmtTokens(f.range[1])) : ""}
     ${wlNote(f.samples + " recent sessions · " + note)}
-    ${f.recentSamples >= 3 ? wlNote("The middle estimate uses " + f.recentSamples + " sessions from the past 6 hours. The range uses all " + f.samples + " matching sessions.") : ""}
+    ${wlPlanBasis(f)}
+    ${f.basis?.basis==="history" && f.recentSamples >= 3 ? wlNote("The middle estimate uses " + f.recentSamples + " sessions from the past 6 hours. The range uses all " + f.samples + " matching sessions.") : ""}
     ${wlNote(f.kindMatched ? "Matched " + wlKindName(config.kind) + " sessions." : (f.kindMatches || 0) + "/3 matching sessions · Using all workload types. Label past sessions in Efficiency → Agent.")}
-    ${b.tested ? wlNote(b.inside + " of " + b.tested + " earlier sessions fit the range · " + wlPct(b.medianErrorPct) + " median error", b.medianErrorPct > 20) : wlNote("Too little history to validate token estimates.")}
+    ${b.tested ? wlNote("Historical baseline · " + b.inside + " of " + b.tested + " sessions in range · " + wlPct(b.medianErrorPct) + " median error", b.medianErrorPct > 20) : wlNote("Too little history to validate token estimates.")}
     ${b.medianErrorPct > 20 ? wlNote("Token use varies widely. Leave headroom and check the meter during the run.") : ""}
     ${f.windows.length ? "" : wlNote("No subscription window reported. Token usage alone cannot establish remaining allowance.")}</div>`;
   const lanes = f.windows.map(w => {
     const visible = w.fresh && r.scope === "all-computers";
     const why = !visible ? "Reading missing or stale" : w.risk === "exhausted" ? "Allowance exhausted" :
       w.spansReset ? "Resets during this run" : !w.range ? "Need 3 comparable observations" :
-      w.fitLimited ? "Limited accuracy evidence" : wlRisks[w.risk];
+      w.fitLimited ? "Limited accuracy evidence" : w.marginLimited ? "Too close to call" : wlRisks[w.risk];
     const band = w.range && w.left > 0 && visible && !w.spansReset;
     const fill = band ? Math.min(100,w.range[0] / w.left * 100) : 0;
     const high = band ? Math.min(100,w.range[2] / w.left * 100) : 0;
@@ -230,7 +236,9 @@ function wlForecast(f,r) {
       ${datum("Estimated use",wlRange(w.range,wlPct))}
       ${w.range && w.range[0] !== w.range[2] ? datum("Middle estimate",wlPct(w.range[1])) : ""}
       ${datum("Left afterward",wlRange(w.after,wlPct))}
+      ${w.decisionRange && w.decisionRange[2]>w.range[2] ? wlNote("Safety check uses "+wlPct(w.decisionRange[2])+" from a smaller configuration.",true) : ""}
       ${w.fitLimited ? wlNote("The range fits, but a favorable verdict needs at least 5 earlier checks with 80% or more in range.",true) : ""}
+      ${w.marginLimited ? wlNote("Past changes were all in whole percentage points. The upper estimate leaves less than one point to spare.",true) : ""}
       ${wlNote("Confidence " + w.confidence + " · " + (w.tuned ? w.samples + " matching runs" : w.samples + (w.kindMatched ? " " + wlKindName(config.kind) + " intervals" : " intervals across workloads") + " · " + w.matched + "/3 matching runs"))}
       ${w.at ? wlNote("Read " + wlTime(w.at) + " · Reset " + wlTime(w.reset)) : ""}
       ${w.backtest?.tested ? wlNote(w.backtest.inside + " of " + w.backtest.tested + (w.tuned ? " calibrated runs" : " historical intervals") + " inside the range" +
@@ -241,20 +249,26 @@ function wlForecast(f,r) {
   return summary + lanes + (s ? `<div class="wl-box"><b>Leave 10% of what’s left</b><div class="actions">
     ${s.agents ? wlButton("fewer","Try " + s.agents + " agents") : ""}${s.minutes ? wlButton("shorter","Try " + s.minutes + " min") : wlNote("Wait for a reset.")}</div></div>` : "") +
     `<details><summary>How reliable is this?</summary>
-    ${wlNote("One active agent-hour means twelve 5-minute intervals with usage. The estimate assumes continuous activity, proportional scaling and no other traffic.")}
+    ${wlNote("Each active agent-hour represents twelve occupied 5-minute intervals. Independent agents run for the full plan. Coordinated workers use your active share. No other traffic is assumed.")}
     ${wlNote("Recent rates need 3 matching sessions in 6 hours, including one at least as long as the plan per agent. The planner sets aside the fastest and slowest and uses the geometric mean of the rest. Otherwise it uses the historical median.")}
-    ${wlNote("Quota estimates favor intervals with similar agent time. When enough comparable intervals exist, the middle estimate uses their median measured change. Percentages are points of the full allowance.")}
+    ${wlNote("Quota estimates use measured intervals for each window and protect against lower estimates when adding agents. Percentages are points of the full allowance.")}
+    ${wlNote("Automatic context uses later activity when one recent session is detected. Fresh compares the first three active intervals with later usage. These are estimates of session stage.")}
+    ${wlEvidence(f.basis?.model,"Token model before adjustments","tokens")}
+    ${f.windows.map(w=>wlEvidence(w.modelFit,w.limit,"quota") + (w.parallelIntervals!=null ? wlNote(w.parallelIntervals+" intervals with concurrent activity in this history.") : "") +
+      (w.mix?.active ? wlNote("Token mix can refine live readings · "+w.mix.tested+" historical checks.") : "")).join("")}
     ${wlNote("After three comparable runs in 28 days with the same model, workload, effort and agent count, their measured rates replace the pooled quota estimate.")}
     ${wlNote("Historical checks replay earlier usage at the recorded active time with today’s labels. Only tracked runs compare against a saved estimate. The planner cannot predict how long agents will stay busy.")}</details>` +
-    (r.demo || r.pending || !f.windows.some(w => w.fresh && w.left > 0) ? "" :
+    (r.demo || r.pending || r.scope!=="all-computers" || (!f.range && !f.windows.some(w => w.fresh && w.left > 0)) ? "" :
       `<div class="actions">${wlButton("start","Track this run",true)}</div>${wlNote("Stores this estimate locally. Start your " + config.kind + " separately.")}`);
 }
 
 function wlConfig() {
   const form = wl("Plan");
   if (!form || !form.reportValidity()) return null;
-  const { provider, model, effort, kind, agents, minutes } = Object.fromEntries(new FormData(form));
-  return { provider, model, effort, kind, agents: Number(agents), minutes: Number(minutes) };
+  const { provider, model, effort, kind, agents, minutes, context, layout, workerPct } = Object.fromEntries(new FormData(form));
+  return { provider, model, effort, kind, agents: Number(agents), minutes: Number(minutes),
+    ...(context && context!=="auto" ? {context} : {}),
+    ...(layout==="coordinated" ? {layout,workerPct:Number(workerPct)} : {}) };
 }
 
 function wlSubmit(action, config = wlConfig(), name = "") {
@@ -274,6 +288,10 @@ document.addEventListener("input", e => {
 document.addEventListener("change", e => {
   if (!e.target.closest("#wlRoot")) return;
   const { name, value } = e.target;
+  if (name==="layout" && work.page==="planner") {
+    wl("Workers").hidden=value!=="coordinated";
+    wl("Plan").elements.workerPct.disabled=wl("Workers").hidden;
+  }
   if (work.page === "efficiency" && /^tag-[a-f0-9]{20}$/.test(name)) {
     return loadWorkload({ action: "classify", sessionKey: name.slice(4), kind: value });
   }
@@ -298,6 +316,11 @@ document.addEventListener("click", async e => {
   if (!button || button.disabled) return;
   const { wl: action, val } = button.dataset;
   if (action === "page") return openWorkload(val);
+  if (action === "refreshRun") return wlRefreshRun();
+  if (action === "useDuty") {
+    const f=work.report.forecast;
+    return wlSubmit("estimate",{...f.config,workerPct:f.basis.observedWorkerPct});
+  }
   if (action === "retry") return loadWorkload({ refresh: true });
   if (action === "preset") { wl("Save").hidden = false; wl("Plan").elements.label.focus(); return; }
   if (action === "save") return wlSubmit(action,wlConfig(),wl("Plan").elements.label.value);

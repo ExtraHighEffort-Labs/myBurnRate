@@ -52,6 +52,11 @@
 .wl-box { margin-block: 12px; padding: 12px; border-radius: 10px; background: var(--press); }
 #wlRoot .wl-box .wl-note:last-child { margin-bottom: 0; }
 #wlRoot .wl-box h2 { color: var(--ink); }
+.wl-tracking { border-inline-start: 3px solid var(--fuel); }
+#wlRoot .wl-tracking .wl-between > b { flex: 1 1 125px; min-width: 0; }
+#wlRoot .wl-tracking .actions { flex-wrap: wrap; }
+#wlRoot .wl-tracking .actions button { max-width: 100%; white-space: normal; }
+#wlWorkers:not([hidden]) { margin: 6px 0 12px; padding: 10px; background: var(--tint); border-radius: 9px; }
 .wl-window, .wl-detail, .wl-event { padding-block: 7px; border-top: 1px solid var(--line); }
 .wl-range, .wl-stack { display: flex; height: 9px; margin: 10px 0; background: var(--rail); border-radius: 4px; overflow: hidden; }
 .wl-range i { background: var(--fuel); }

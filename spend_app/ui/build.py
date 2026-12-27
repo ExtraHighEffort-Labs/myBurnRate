@@ -65,6 +65,7 @@ JS_PARTS: tuple[str, ...] = (
     "34_plan_price.js",
     "35_directory.js",
     "36_workloads.js",
+    "36_workload_tracking.js",
     "37_workload_charts.js",
     "38_weekly.js",
     "40_drag_load.js",

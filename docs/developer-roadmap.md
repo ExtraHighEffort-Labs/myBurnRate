@@ -16,6 +16,15 @@ The [workload guide](workloads.md) describes the available controls and limits. 
 | 4. Weekly report | Closed-week comparisons, activity drivers, fees, utilization, recommendations and private share previews | Verify late uploads and account changes. Check both image formats and confirm identifiers stay out of the export. |
 | 5. Subscription calendar | Estimated renewals, overlapping terms, reported resets, pace projections and exhausted readings | Check short months, early terminations, missing readings and changing reset dates. |
 
+### Adaptive forecasting · local review
+
+The planner now compares fresh and continuing sessions, separates coordinated workers from independent agents and checks demand across increasing plan sizes. Live projections use measured progress, comparable session starts and provider-specific meter evidence. Confirmed outcomes preserve the launch forecast. The desktop tests numerical forecasting methods chronologically and retains the historical fallback.
+
+- [x] Add a reusable offline replay for launch and 5, 10 and 15 minute checkpoints. Check simulated headroom at 1, 2, 5, 10 and 20 percentage points.
+- [x] Compare quota decisions across independent and coordinated plans. Keep user labels, pending plans and calibration local.
+- [ ] Collect prospective isolated outcomes with authentic roles and planned durations. Review overestimates, high-side misses, unavailable forecasts and interval widths by model and window.
+- [ ] Measure progress toward median token error below 25% at launch and 15% at ten minutes, coverage of 85–90%, fewer than 5% incorrect favorable verdicts and calculation within 100 ms after loading history. These are evaluation targets. Treat simulated headroom and actual exhaustion separately.
+
 ### Remaining review gates
 
 - Local replay now checks historical session rates and measured quota changes with a chronological split. Keep confirmed workload outcomes separate from historical proxies. Validate additional accounts, missing-usage cases and actual exhaustion before making general reliability claims.

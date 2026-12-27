@@ -56,7 +56,7 @@ Everything is in one folder:
 | `.env` | Settings, and any keys you typed into it yourself |
 | `.burnrate-auth\` | The key the window uses to talk to the local service |
 | `price-feed.json` | The last downloaded price list |
-| `native-window.json` | Window position, display choices, session label corrections, workload presets and up to 60 locally checked forecasts per connection |
+| `native-window.json` | Window position, display choices, session label corrections, workload presets, the current run and up to 60 locally checked forecasts per connection |
 | `updates\`, `snapshots\`, `run\`, `native-python\` | Update files, safety copies, process details and the app's own Python if you installed that way |
 
 The app also creates two folders elsewhere. `%TEMP%\burnrate-wv2-sessions` holds the window's browser profile. `%APPDATA%\antigravity-cli` is the working folder the app gives Antigravity's `agy` command. It appears only if you have `agy`.
@@ -180,6 +180,8 @@ If you find a case where this is not true, [report it as a security problem](../
 - **Other computers** cannot reach the service. It listens on `127.0.0.1` only, and requests need the key in `.burnrate-auth`. Without the key, a program on your computer can learn only that myBurnRate is running and which version of its sync protocol it uses.
 
 A session label you choose stays in local preferences as a short session hash and a category. Clear these labels under **Efficiency → Agent**. A recognized role on a newly read Codex record can also supply a category. The app uses the role field, never prompt text, to make that match. Similar-session hints are calculated in memory and need your confirmation.
+
+A [tracked run](workloads.md#follow-a-run) uses a start-time filter on the existing owner report. On a paired computer that time goes to the configured hub. Your workload type, layout, selected context and preset name stay on this desktop. The pending run can include numeric token, event and cache histories from comparable starts and meter coefficients, without session identifiers. Finishing or discarding removes those temporary histories. Confirmed outcomes store aggregate measurements and forecasts. Live snapshots remain in memory until confirmation. Clear calibration history to remove saved outcomes. No new telemetry or third-party inference service is involved.
 
 The [weekly report](workloads.md) shows projects and agent sessions privately. **Share** opens a preview with only aggregate numbers. Names and identifiers stay out of the picture. Dollar values require a separate choice. **Copy image** writes the preview to the system clipboard. The app never posts it.
 

@@ -535,6 +535,7 @@ async function loadUsage(restart = false, opts = {}) {
         clearUpgradeState();
         renderReport(res.report);
         queueWeeklyReport(res.report);
+        if (!wlWatch.restored && !document.hidden) wlRefreshRun();
         scheduleRangePreviews();
         checkSuggestedPlan();
         if (state.diagnosticsOpen) {

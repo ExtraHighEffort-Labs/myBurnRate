@@ -10,8 +10,10 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from urllib.parse import urlencode
 
-from spend_app.workload_forecast import estimate, finish
+from spend_app.timeutil import epoch_micros, parse_utc
+from spend_app.workload_forecast import estimate, finish, training_samples
 from spend_app.workload_history import KINDS, opaque
+from spend_app.workload_live import observe, templates
 from spend_app.workload_reports import from_query, query_options
 
 
@@ -104,10 +106,18 @@ def _classify(report, query, book):
     return {**report, "groups": groups, "localLabels": len(labels)}
 
 
-def _planner(report, query, book):
+def _planner(report, query, book, checkpoints=()):
     action = query.get("action", "estimate")
-    choices = report["choices"]
     pending = book.get("pending")
+    if action == "monitor":
+        return {
+            k: report[k]
+            for k in ("section", "machine", "timezone", "generatedAt", "scope")
+        } | {
+            "tracking": pending["start"] if pending else None,
+            "live": observe(pending, report) if pending else None,
+        }
+    choices = report["choices"]
     config = query.get("config")
     if config is None and choices:
         config = {
@@ -122,6 +132,18 @@ def _planner(report, query, book):
         if not pending or report["scope"] != "all-computers":
             raise ValueError("Reconnect before comparing a run.")
         result = finish(pending, report)
+        if result.get("tokens", {}).get("inside") is not None:
+            total = result["tokens"]["tokens"]
+            result["updates"] = [
+                {
+                    "minute": minute,
+                    "forecast": band,
+                    "errorPct": abs(band[1] - total) * 100 / total,
+                    "inside": band[0] <= total <= band[2],
+                }
+                for minute, band in checkpoints
+                if minute < result["elapsed"]
+            ]
         book["completed"] = [result, *book["completed"]][:60]
         book.pop("pending")
     elif action == "discard":
@@ -154,16 +176,39 @@ def _planner(report, query, book):
         if (
             not forecast
             or report["scope"] != "all-computers"
-            or not any(w["fresh"] and w["left"] > 0 for w in forecast["windows"])
+            or not (
+                forecast["range"]
+                or any(w["fresh"] and w["left"] > 0 for w in forecast["windows"])
+            )
         ):
-            raise ValueError("A fresh allowance reading is required to track a run.")
+            raise ValueError(
+                "Tracking requires a token estimate or a fresh allowance reading."
+            )
+        plan = forecast["config"]
+        item = next(
+            c
+            for c in choices
+            if c["provider"] == plan["provider"] and c["model"] == plan["model"]
+        )
+        samples, _, _ = training_samples(item, plan, book.get("labels", {}))
         book["pending"] = {
+            "version": 2,
+            "paths": templates(
+                samples, parse_utc(report["generatedAt"]).timestamp(), plan["minutes"]
+            )
+            if forecast["basis"]["context"] != "continuing"
+            else [],
+            "effectiveAgents": forecast["basis"]["agentHours"] * 60 / plan["minutes"],
             "config": forecast["config"],
             "start": report["generatedAt"],
+            "range": forecast["range"],
+            "basis": forecast["basis"]["basis"],
+            "context": forecast["basis"]["context"],
             "windows": [
                 {
                     k: w[k]
                     for k in (
+                        "provider",
                         "limit",
                         "reset",
                         "at",
@@ -172,12 +217,15 @@ def _planner(report, query, book):
                         "range",
                         "series",
                         "tuned",
+                        "risk",
+                        "mix",
                     )
                 }
                 for w in forecast["windows"]
                 if w["fresh"]
             ],
         }
+    pending = book.get("pending")
     return {
         **report,
         "choices": [
@@ -186,7 +234,10 @@ def _planner(report, query, book):
         ],
         "forecast": forecast,
         "presets": book["presets"],
-        "pending": book.get("pending"),
+        "pending": {k: v for k, v in pending.items() if k != "paths"}
+        if pending
+        else None,
+        "live": observe(pending, report) if pending and action != "start" else None,
         "completed": book["completed"][:8],
         "totalCompleted": len(book["completed"]),
     }
@@ -197,6 +248,28 @@ def desktop_report(bridge, query):
         raise TypeError("Invalid options.")
     options = query_options(query)
     auth = bridge._quota_session_scope()
+    # The client cannot choose a tracking boundary. Send only the time filter
+    # from this connection's book, never the user's configuration or labels.
+    options.pop("since", None)
+    options.pop("monitor", None)
+    monitoring = options["section"] == "planner" and query.get("action") == "monitor"
+    if options["section"] == "planner":
+        saved = (
+            bridge._prefs.read().get(_book_key(auth), {})
+            if auth and not bridge._demo
+            else {}
+        )
+        pending = saved.get("pending")
+        if monitoring and not pending:
+            _, scope = bridge._read_for_account(lambda _: None)
+            return {
+                "ok": True,
+                "report": {"section": "planner", "machine": "all", "tracking": None},
+                **scope,
+            }
+        if pending and query.get("action") != "discard":
+            options["since"] = epoch_micros(parse_utc(pending["start"]))
+            options["monitor"] = int(monitoring)
     path = "/api/spend/workloads?" + urlencode(options)
     with bridge._bounded_read_lock:
         report, scope = bridge._read_for_account(lambda client: client.request(path))
@@ -212,7 +285,7 @@ def desktop_report(bridge, query):
         if not auth or auth != bridge._quota_session_scope():
             return {"ok": False, "error": "Connection changed. Reopen the report."}
         key = _book_key(auth)
-        write = query.get("action", "estimate") != "estimate"
+        write = query.get("action", "estimate") not in ("estimate", "monitor")
         if write and (bridge._demo or query.get("viewEpoch") != scope.get("viewEpoch")):
             return {
                 "ok": False,
@@ -224,8 +297,26 @@ def desktop_report(bridge, query):
             else {"presets": {}, "completed": []}
         )
         try:
-            transform = _planner if report["section"] == "planner" else _classify
-            report = transform(report, query, book)
+            if report["section"] == "planner":
+                # Never write during a poll. Freeze at most three estimates
+                # in memory and commit only with a confirmed isolated run.
+                owner = (
+                    key,
+                    scope.get("viewEpoch"),
+                    (book.get("pending") or {}).get("start"),
+                )
+                prior, trail = getattr(bridge, "_workload_checkpoints", (None, {}))
+                if prior != owner:
+                    trail = {}
+                report = _planner(report, query, book, trail.values())
+                live = report.get("live")
+                if live and live.get("projected") and 5 <= live["elapsed"] < 20:
+                    trail.setdefault(
+                        int(live["elapsed"] // 5), (live["elapsed"], live["projected"])
+                    )
+                bridge._workload_checkpoints = owner, trail
+            else:
+                report = _classify(report, query, book)
         except ValueError as error:
             return {"ok": False, "error": str(error)}
         if write and (
@@ -233,4 +324,5 @@ def desktop_report(bridge, query):
             or not bridge._prefs.update({key: book})
         ):
             return {"ok": False, "error": "Could not save this change locally."}
+    report.pop("activity", None)
     return {"ok": True, "report": report, **scope}

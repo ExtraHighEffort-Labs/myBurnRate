@@ -98,10 +98,10 @@ def windows(connection, now):
     return out
 
 
-def observations(connection, now, *, arrivals=None):
+def observations(connection, now, *, arrivals=None, since=None):
     """One observation series per lane. A change of source breaks the chain, even inside a reset."""
     series = defaultdict(list)
-    cutoff = now - timedelta(days=31)
+    cutoff = since if since is not None else now - timedelta(days=31)
     # Several windows can share a poll and thousands of readings can share a
     # reset. Cache only parsed timestamps, scoped to this read.
     parse = lru_cache(maxsize=256)(parse_utc)

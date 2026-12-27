@@ -37,7 +37,45 @@ def fixture(tmp_path):
         db.commit()
     book = {"completed": [], "presets": {"Review": CONFIG}}
     r = report(settings)
+    active = _planner(
+        r,
+        {
+            "action": "start",
+            "config": {**CONFIG, "layout": "coordinated", "workerPct": 50},
+        },
+        {"completed": [], "presets": {}},
+    )
+    active["live"] = {
+        "actual": {
+            "tokens": 28000,
+            "partial": False,
+            "sessions": 2,
+            "peak": 2,
+            "cachePct": 88,
+            "reasoning": 400,
+        },
+        "forecast": active["pending"]["range"],
+        "projected": [30000, 42000, 71000],
+        "elapsed": 10,
+        "planned": 30,
+        "warning": True,
+        "at": r["generatedAt"],
+        "perMinute": 2800,
+        "requestsPerMinute": 2,
+        "neighbors": 10,
+        "windows": [
+            {
+                "limit": "weekly",
+                "reported": 10,
+                "projected": [12, 20, 22],
+                "after": [0, 6],
+                "risk": "high",
+                "exhaustion": r["windows"][0]["reset"],
+            }
+        ],
+    }
     return {
+        "active": active,
         "planner": _planner(r, {"config": CONFIG}, book),
         "large": _planner(r, {"config": {**CONFIG, "agents": 4}}, book),
         "efficiency": report(settings, "efficiency"),
@@ -62,6 +100,11 @@ def page(tmp_path, body, theme="light"):
         api.fetch_workloads = async q => {{
           window.__calls.push(['workload',q]);
           if(window.__stale) return {{ok:true, report:records.week, viewEpoch:45}};
+          if(q.action==="start" || q.action==="monitor" && window.__running) {{
+            window.__running=true;
+            return {{ok:true,report:{{...structuredClone(records.active),tracking:records.active.pending.start}}}};
+          }}
+          if(q.action==="discard") window.__running=false;
           if(q.action === 'classify') {{
             for (const key of ['agent','children']) for (const row of records.efficiency.groups[key]) {{
               if(row.sessionKey === q.sessionKey) {{row.kind=q.kind;row.kindSource="user";}}
@@ -210,6 +253,10 @@ def test_workload_dialog_fit_and_contrast(tmp_path, theme):
 const errors=[];
 for(const section of ['planner','efficiency','map','week','calendar']) {
   await open(section);
+  if(section==="planner") {
+    click('[data-wl="start"]');
+    await until(()=>wl("Live") && !wl("Body").inert);
+  }
   if(section === "efficiency") click('[data-wl="by"][data-val="agent"]');
   workRoot().querySelectorAll('details').forEach(d=>d.open=true);
   for(const width of [304,320,336,364,380,480,760,1120]) {
@@ -265,6 +312,19 @@ checks.large=find("#wlAnswer .verdict").textContent;
 click('[data-wl="fewer"]');
 await until(()=>work.report?.forecast?.config.agents===2);
 checks.fewer=wl("Plan").elements.agents.value;
+choose("context","continuing"); choose("layout","coordinated"); choose("workerPct","50");
+checks.controls=wlConfig().context==="continuing" && wlConfig().workerPct===50 && !wl("Workers").hidden;
+wl("Plan").requestSubmit();
+await until(()=>!wl("Body").inert && find('[data-wl="start"]'));
+click('[data-wl="start"]');
+await until(()=>wl("Live") && !wl("Body").inert);
+checks.tracking=wl("Live").textContent.includes("Updated midpoint") && wl("Live").textContent.includes("Check the meter");
+const edit=wl("Plan").elements.minutes; edit.focus(); edit.value="47";
+await wlRefreshRun();
+checks.unchanged=edit===document.activeElement && edit.value==="47" && wl("LaunchText").textContent.includes("Check usage");
+click('[data-wl="discard"]');
+await until(()=>!wl("Live") && !wl("Body").inert);
+checks.stopped=!wlWatch.id && !wl("Live");
 await open("efficiency");
 click('[data-wl="by"][data-val="children"]');
 checks.child=find(".wl-detail summary").textContent.includes("→");
@@ -320,6 +380,10 @@ report(checks);
         "edited": True,
         "large": "Likely to run short",
         "fewer": "2",
+        "controls": True,
+        "tracking": True,
+        "unchanged": True,
+        "stopped": True,
         "child": True,
         "labeled": True,
         "sharedLabel": True,

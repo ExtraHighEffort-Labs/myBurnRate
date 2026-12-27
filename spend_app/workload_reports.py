@@ -13,7 +13,7 @@ from spend_app.db import connect_readonly
 from spend_app.plan_service import effective_terms
 from spend_app.pricing import snapshot_pricing
 from spend_app.sync import list_machines
-from spend_app.timeutil import iso_utc, local_day
+from spend_app.timeutil import from_epoch_micros, iso_utc, local_day
 from spend_app.workload_forecast import profile
 from spend_app.workload_history import (
     Counts,
@@ -31,6 +31,7 @@ from spend_app.workload_limits import (
     utilization,
     windows,
 )
+from spend_app.workload_live import activity
 
 SECTIONS = ("planner", "efficiency", "map", "week", "calendar")
 GRIDS = ("hour", "day", "week", "month")
@@ -76,6 +77,16 @@ def query_options(query):
             if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{20}", value):
                 raise ValueError("Unknown filter.")
             options[key] = value
+    if "since" in query or "monitor" in query:
+        since = int(query.get("since", 0))
+        monitor = int(query.get("monitor", 0))
+        if (
+            section != "planner"
+            or not 0 < since < 253402300800000000
+            or monitor not in (0, 1)
+        ):
+            raise ValueError("Unknown tracking interval.")
+        options.update(since=since, monitor=monitor)
     return options
 
 
@@ -477,6 +488,8 @@ def workload_report(
     agentPage=0,
     projectPage=0,
     listPage=0,
+    since=None,
+    monitor=0,
 ):
     if (
         section not in SECTIONS
@@ -521,6 +534,17 @@ def workload_report(
                 {"agent": agentPage, "project": projectPage},
             )
         elif section == "planner":
+            if since is not None and machine == "all":
+                report["activity"] = activity(
+                    connection, pricing, from_epoch_micros(since), now
+                )
+            if monitor:
+                return {
+                    **report,
+                    "windows": list(windows(connection, now).values())
+                    if machine == "all"
+                    else [],
+                }
             arrivals = {}
             rows = history(
                 connection,
