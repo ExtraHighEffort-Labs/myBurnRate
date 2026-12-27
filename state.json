@@ -36,34 +36,34 @@
    ]
   }
  },
- "published": "8d9e0e8afa13fcec",
- "published_at": "2026-12-27T03:48:59Z",
+ "published": "30d2d5a77a47f550",
+ "published_at": "2026-12-27T04:01:02Z",
  "schema": 1,
  "sources": {
   "anthropic": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-27T03:48:59Z"
+   "read_at": "2026-12-27T04:01:02Z"
   },
   "deepseek": {
    "listed": 2,
    "pending": {},
-   "read_at": "2026-12-27T03:48:59Z"
+   "read_at": "2026-12-27T04:01:02Z"
   },
   "google": {
    "listed": 11,
    "pending": {},
-   "read_at": "2026-12-27T03:48:59Z"
+   "read_at": "2026-12-27T04:01:02Z"
   },
   "openai": {
    "listed": 44,
    "pending": {},
-   "read_at": "2026-12-27T03:48:59Z"
+   "read_at": "2026-12-27T04:01:02Z"
   },
   "opencode-go": {
    "listed": 34,
    "pending": {},
-   "read_at": "2026-12-27T03:48:59Z"
+   "read_at": "2026-12-27T04:01:02Z"
   },
   "openrouter": {
    "listed": 313,
@@ -74,19 +74,25 @@
       "output_per_mtok": "0.45"
      },
      "since": "2026-12-27T01:41:56Z"
+    },
+    "openrouter:mistralai/mistral-large-2512": {
+     "changes": {
+      "cached_input_per_mtok": "0.5"
+     },
+     "since": "2026-12-27T04:01:02Z"
     }
    },
-   "read_at": "2026-12-27T03:48:59Z"
+   "read_at": "2026-12-27T04:01:02Z"
   },
   "xai": {
    "listed": 7,
    "pending": {},
-   "read_at": "2026-12-27T03:48:59Z"
+   "read_at": "2026-12-27T04:01:02Z"
   },
   "zai": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-27T03:48:59Z"
+   "read_at": "2026-12-27T04:01:02Z"
   }
  },
  "watched": {
