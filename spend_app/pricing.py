@@ -572,7 +572,18 @@ class PricingEngine:
         if cache_write_1h_tokens > cache_write_tokens:
             raise ValueError("cache_write_1h_tokens cannot exceed cache_write_tokens")
         price = self.resolve(model_key, occurred_at)
-        fresh_input = input_tokens - cached_input_tokens
+        tier, is_long = self.request_tier(price, input_tokens, cache_write_tokens, request_bucket, request_count)
+        return self.components_at_tier(
+            tier, is_long, occurred_at, input_tokens, cached_input_tokens,
+            cache_write_tokens, cache_write_1h_tokens, output_tokens,
+        )
+
+    @staticmethod
+    def request_tier(
+        price: Price, input_tokens: int, cache_write_tokens: int,
+        request_bucket: bool = False, request_count: int | None = None,
+    ) -> tuple[Price, bool]:
+        """Select a tier from an individual validated prompt, before combining any usage."""
         prompt_tokens = input_tokens + (
             cache_write_tokens if price.long_context_includes_cache_writes else 0
         )
@@ -595,6 +606,15 @@ class PricingEngine:
                 if request_bucket and request_count != 1:
                     raise UncertainAggregatePriceError("Reporting bucket does not determine a request pricing tier.")
                 price = reached[-1]
+        return price, is_long
+
+    @staticmethod
+    def components_at_tier(
+        price: Price, is_long: bool, occurred_at: datetime, input_tokens: int,
+        cached_input_tokens: int, cache_write_tokens: int, cache_write_1h_tokens: int, output_tokens: int,
+    ) -> tuple[Price, dict[str, Decimal], Decimal]:
+        """Value validated tokens sharing the same dated card, prompt tier and peak period."""
+        fresh_input = input_tokens - cached_input_tokens
         input_multiplier = price.long_input_multiplier if is_long else Decimal(1)
         output_multiplier = price.long_output_multiplier if is_long else Decimal(1)
         if price.peak_hours_utc and price.is_peak(occurred_at):

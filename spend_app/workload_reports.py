@@ -85,7 +85,21 @@ def from_query(settings, pricing, now, options):
     return workload_report(settings, pricing, now=now, filters=filters, **options)
 
 
-def _ranking(groups, previous, labels, limit=LIMIT, page=0):
+def _session_fields(key, group, tags, contexts):
+    context = contexts.get(key)
+    pattern = group.pattern()
+    comparable = context and context[2] and pattern not in ("incomplete", "brief")
+    return {
+        "sessionKey": key,
+        "reportedKind": tags.get(key, ("", "", ""))[2],
+        "pattern": pattern,
+        "firstBin": iso_utc(datetime.fromtimestamp(min(group.bins)[0], UTC)),
+        "lastBin": iso_utc(datetime.fromtimestamp(max(group.bins)[0], UTC)),
+        "cohort": opaque(*context, pattern) if comparable else "",
+    }
+
+
+def _ranking(groups, previous, labels, limit=LIMIT, page=0, *, sessions=None):
     rows = []
     for key, group in sorted(
         groups.items(),
@@ -100,6 +114,7 @@ def _ranking(groups, previous, labels, limit=LIMIT, page=0):
         rows.append(
             {
                 "name": labels[key],
+                **(_session_fields(key, group, *sessions) if sessions else {}),
                 **group.public(),
                 "previous": old.public() if old else None,
             }
@@ -154,7 +169,8 @@ def _summary(connection, rows, zone, start, middle, end, weekly, machine, page=0
     days = defaultdict(Group)
     labels = defaultdict(dict)
     sessions = {key[4] for key, _ in rows if key[4]}
-    tags = annotations(connection, sessions)
+    contexts = {}
+    tags = annotations(connection, sessions, include_kind=True)
     provider_keys = set()
     daily_tools = defaultdict(lambda: defaultdict(Counts))
     for key, counts in rows:
@@ -168,13 +184,19 @@ def _summary(connection, rows, zone, start, middle, end, weekly, machine, page=0
         days[day].add(key, counts)
         daily_tools[day][tool].merge(counts)
         part = groups[side]
-        labels["provider"][tool] = tool_label(tool)
-        labels["model"][tool, model] = f"{aggregate.display_model(model)} · {tool}"
+        if tool not in labels["provider"]:
+            labels["provider"][tool] = tool_label(tool)
+        if (tool, model) not in labels["model"]:
+            labels["model"][tool, model] = f"{aggregate.display_model(model)} · {tool}"
         labels["project"][project] = project or "Unassigned"
         part["provider"][tool].add(key, counts)
         part["model"][tool, model].add(key, counts)
         part["project"][project].add(key, counts)
         if sid:
+            if side and not weekly:
+                context = (tool, model, project)
+                if contexts.setdefault(sid, context) != context:
+                    contexts[sid] = None
             name = f"{aggregate.tool_name(tool)} · {sid[:8]}"
             if project:
                 name += f" · {project}"
@@ -182,7 +204,7 @@ def _summary(connection, rows, zone, start, middle, end, weekly, machine, page=0
                 name = f"{aggregate.tool_name(tool)} · {sid[:8]} · Multiple projects"
             labels["agent"][sid] = name
             part["agent"][sid].add(key, counts)
-            parent, _ = tags.get(sid, ("", ""))
+            parent, _, _ = tags.get(sid, ("", "", ""))
             if parent:
                 labels["children"][sid] = f"{name} → {parent[:8]}"
                 part["children"][sid].add(key, counts)
@@ -201,6 +223,9 @@ def _summary(connection, rows, zone, start, middle, end, weekly, machine, page=0
                 labels[k],
                 5 if weekly else LIMIT,
                 0 if weekly or k not in ("agent", "children") else page,
+                sessions=(tags, contexts)
+                if not weekly and k in ("agent", "children")
+                else None,
             )
             for k, v in groups[1].items()
         },
@@ -496,13 +521,24 @@ def workload_report(
                 {"agent": agentPage, "project": projectPage},
             )
         elif section == "planner":
-            rows = history(connection, pricing, now - timedelta(days=28), now, machine)
+            arrivals = {}
+            rows = history(
+                connection,
+                pricing,
+                now - timedelta(days=28),
+                now,
+                machine,
+                forecast_only=True,
+            )
             data = profile(
                 connection,
                 rows,
                 windows(connection, now) if machine == "all" else {},
-                observations(connection, now) if machine == "all" else {},
+                observations(connection, now, arrivals=arrivals)
+                if machine == "all"
+                else {},
                 now,
+                arrivals=arrivals,
             )
         else:
             weekly = section == "week"

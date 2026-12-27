@@ -10,8 +10,8 @@ The [workload guide](workloads.md) describes the available controls and limits. 
 
 | Phase | Implemented locally | Reliability check before release |
 | --- | --- | --- |
-| 1. Workload planning | Consumption ranges, measured headroom, per-window risk, safer configurations, presets, isolated-run checks and calibration | Compare chronological holdouts and confirmed outcomes for each supported window. Review misses and refusals separately by workload, effort, model and agent count. |
-| 2. Agent efficiency | Provider, model and session comparisons, explicit child links, cache savings, per-hour and per-session API value | Reconcile unpriced, incomplete, parallel and shared sessions. Expand child coverage only with explicit source evidence. |
+| 1. Workload planning | Consumption ranges, measured headroom, per-window risk, safer configurations, presets, workload labels, isolated-run checks and calibration | Compare chronological holdouts and confirmed outcomes for each supported window. Check personalized predictions separately from the pooled forecasts that trained them. |
+| 2. Agent efficiency | Provider, model and session comparisons, explicit child links and roles, local corrections, token patterns, cache savings and API value | Check label agreement against user-confirmed intent. Keep inferred patterns separate from task labels and test unknown roles and shared sessions. |
 | 3. Heatmap | Four time scales, five usage filters, separate account-wide quota lanes and keyboard inspection | Check dense years, DST boundaries, gaps, reset transitions and partial totals. |
 | 4. Weekly report | Closed-week comparisons, activity drivers, fees, utilization, recommendations and private share previews | Verify late uploads and account changes. Check both image formats and confirm identifiers stay out of the export. |
 | 5. Subscription calendar | Estimated renewals, overlapping terms, reported resets, pace projections and exhausted readings | Check short months, early terminations, missing readings and changing reset dates. |
@@ -19,7 +19,8 @@ The [workload guide](workloads.md) describes the available controls and limits. 
 ### Remaining review gates
 
 - Local replay now checks historical session rates and measured quota changes with a chronological split. Keep confirmed workload outcomes separate from historical proxies. Validate additional accounts, missing-usage cases and actual exhaustion before making general reliability claims.
-- Verify the five dialogs in light and dark at 304–480 px and on multi-panel desktops. The first local Chrome launch rejected the temporary profile. The Node interaction checks do not establish rendered fit or contrast.
+- Recheck first-load and repeat timings on large histories with mixed providers. Compare the grouped valuation with individual request pricing after every pricing-engine change. A service benchmark covers report generation only. Record time to interactive on the native desktop separately.
+- The five dialogs passed synthetic layout checks in light and dark at 304, 320, 336, 364, 380, 480, 760 and 1,120 CSS pixels. The browser checks also cover contrast at 320 pixels, keyboard navigation, label editing and private sharing. Verify the native WebView2 window and multi-monitor DPI changes separately.
 - Check a paired desktop and hub with authorized test accounts before shipping. Existing syncing is unchanged. Older hubs lack this report, and local annotations and presets stay on their originating computer.
 - **Subscription optimizer is deferred.** Revisit it only after these five features are implemented and reliable. The existing plan-price comparison remains available.
 

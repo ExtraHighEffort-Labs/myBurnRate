@@ -29,7 +29,7 @@ function resetWorkloads() {
   work.seq++;
   work.epoch++;
   clearTimeout(work.timer);
-  Object.assign(work, { report: null, week: null, key: "", page: "" });
+  Object.assign(work, { report: null, week: null, digest: null, key: "", page: "" });
   wl("Weekly").removeAttribute("title");
   if (workRoot() && cardOpen()) closeCard();
 }
@@ -46,7 +46,27 @@ async function wlRequest(query) {
   return answer.report;
 }
 
-/* One digest after a week closes, even if the app was asleep on Monday. Re-opening reads corrections. */
+/* The weekly launcher and scheduled digest can race on startup. Read the closed week once. */
+async function wlLatestWeek(machine, refresh = false) {
+  const key = work.key, epoch = usageViewEpoch;
+  const same = item => item?.machine === machine && item.key === key && item.epoch === epoch;
+  if (!refresh && same(work.week) && Date.now() - work.week.at < 30000) return work.week.r;
+  if (!refresh && same(work.digest)) return work.digest.pending;
+  const request = { key, epoch, machine, pending: wlRequest({ section: "week", machine }) };
+  work.digest = request;
+  try {
+    const r = await request.pending;
+    if (request === work.digest && work.key === key && machine === wlMachine("week") && epoch === usageViewEpoch) {
+      work.week = { key, epoch, machine, r, at: Date.now() };
+      wl("Weekly").title = wlSpan(r) + " · " + fmtTokens(r.current.tokens) + " recorded tokens";
+    }
+    return r;
+  } finally {
+    if (request === work.digest) work.digest = null;
+  }
+}
+
+/* One digest after a week closes, even if the app was asleep on Monday. */
 function queueWeeklyReport(report) {
   if (!apiHas("fetch_workloads") || !report.generatedAt || report.scope === "unavailable" || document.hidden) return;
   const at = new Date(report.generatedAt);
@@ -62,16 +82,13 @@ function queueWeeklyReport(report) {
   const key = machine + local.toISOString();
   if (key === work.key) return;
   work.week = null;
+  wl("Weekly").removeAttribute("title");
   work.key = key;
   clearTimeout(work.timer);
   work.timer = setTimeout(async () => {
-    try {
-      const r = await wlRequest({ section: "week", machine });
-      if (work.key === key && machine === wlMachine("week")) {
-        work.week = { r, at: Date.now() };
-        wl("Weekly").title = wlSpan(r) + " · " + fmtTokens(r.current.tokens) + " recorded tokens";
-      }
-    } catch { if (key === work.key) work.key = ""; }
+    if (work.key !== key || machine !== wlMachine("week")) return;
+    try { await wlLatestWeek(machine); }
+    catch { if (key === work.key) work.key = ""; }
   }, 4000);
 }
 
@@ -98,18 +115,21 @@ async function loadWorkload(extra = {}) {
   if (page === "efficiency") query.listPage = work.listPage;
   const body = wl("Body");
   const focus = document.activeElement;
+  const expanded = extra.action === "classify" ? [...body.querySelectorAll("details[open] select")].map(s => s.name) : [];
   const oldTop = document.getElementById("sheet").scrollTop;
   wl("Status").textContent = "Reading recorded usage…";
   body.setAttribute("aria-busy", "true");
   body.inert = true;
   try {
-    const cached = page === "week" && !offset && work.week?.r.machine === machine && Date.now() - work.week.at < 30000 && !extra.refresh;
-    const r = cached ? work.week.r : await wlRequest(query);
+    const r = page === "week" && !offset ? await wlLatestWeek(machine,extra.refresh) : await wlRequest(query);
     if (!workRoot() || seq !== work.seq || machine !== wlMachine(page) || !body.isConnected) return;
     work.report = r;
     wl("Status").textContent = (r.demo ? "Sample data · " : "") + wlScope(r) + " · " + r.timezone;
     paintWorkload();
-    if (extra.action) cardLive.textContent = "Workload updated";
+    if (expanded.length) for (const select of body.querySelectorAll("details select")) {
+      if (expanded.includes(select.name)) select.closest("details").open = true;
+    }
+    if (extra.action) cardLive.textContent = extra.action === "classify" ? "Session label saved on this computer" : "Workload updated";
     if (focus && focus !== document.body && (focus.name || focus.dataset.wl)) {
       const next = [...body.querySelectorAll("button,input,select")].find(el => focus.name ? el.name === focus.name :
         el.dataset.wl === focus.dataset.wl && el.dataset.val === focus.dataset.val);
@@ -126,6 +146,10 @@ async function loadWorkload(extra = {}) {
   } catch (error) {
     if (seq !== work.seq || !body.isConnected) return;
     wl("Status").textContent = error.message || "Report unavailable.";
+    if (extra.action === "classify" && focus?.options) {
+      const original = [...focus.options].find(o => o.defaultSelected);
+      focus.value = original?.value || "";
+    }
     if (!extra.action) body.innerHTML = wlButton("retry", "Try again");
   } finally {
     if (seq === work.seq) { body.inert = false; body.removeAttribute("aria-busy"); }
@@ -141,6 +165,7 @@ function paintWorkload() {
 }
 
 const wlKinds = [["research","Research"],["implementation","Implementation"],["debugging","Debugging"],["review","Review"],["swarm","Swarm"]];
+const wlKindName = kind => wlKinds.find(([k]) => k === kind)?.[1] || "Unclassified";
 const wlEfforts = [["any","Any effort"],["minimal","Minimal"],["low","Low"],["medium","Medium"],["high","High"],["xhigh","Extra high"],["max","Max"]];
 const wlRisks = { unknown: "No reliable fit estimate", lower: "Range fits measured limits", possible: "May run short", high: "Likely to run short", exhausted: "Allowance exhausted" };
 
@@ -183,7 +208,11 @@ function wlForecast(f,r) {
   const config = f.config;
   const note = f.effortMatched ? "Matched reasoning effort." : config.effort === "any" ? "All efforts." : "Too few matching sessions. Using all efforts.";
   const summary = `<div class="wl-box"><h2 class="verdict">${wlRisks[f.risk]}</h2>
-    ${datum("Estimated tokens",wlRange(f.range,fmtTokens))}${wlNote(f.samples + " recent sessions · " + note)}
+    ${datum("Estimated tokens",wlRange(f.range,fmtTokens))}
+    ${f.range && f.range[0] !== f.range[2] ? datum("Middle estimate",fmtTokens(f.range[1])) : ""}
+    ${wlNote(f.samples + " recent sessions · " + note)}
+    ${f.recentSamples >= 3 ? wlNote("The middle estimate uses " + f.recentSamples + " sessions from the past 6 hours. The range uses all " + f.samples + " matching sessions.") : ""}
+    ${wlNote(f.kindMatched ? "Matched " + wlKindName(config.kind) + " sessions." : (f.kindMatches || 0) + "/3 matching sessions · Using all workload types. Label past sessions in Efficiency → Agent.")}
     ${b.tested ? wlNote(b.inside + " of " + b.tested + " earlier sessions fit the range · " + wlPct(b.medianErrorPct) + " median error", b.medianErrorPct > 20) : wlNote("Too little history to validate token estimates.")}
     ${b.medianErrorPct > 20 ? wlNote("Token use varies widely. Leave headroom and check the meter during the run.") : ""}
     ${f.windows.length ? "" : wlNote("No subscription window reported. Token usage alone cannot establish remaining allowance.")}</div>`;
@@ -198,20 +227,25 @@ function wlForecast(f,r) {
     return `<section class="wl-window"><div class="wl-between"><b>${esc(w.limit)} · ${visible ? esc(wlPct(w.left)) + " left" : "Unavailable"}</b>
       <span class="chip${["possible","high","exhausted"].includes(w.risk) ? " is-warn" : ""}">${esc(why)}</span></div>
       ${band ? `<div class="wl-range" aria-hidden="true"><i style="width:${fill}%"></i><s style="width:${high-fill}%"></s></div>` : ""}
-      ${datum("Estimated use",wlRange(w.range,wlPct))}${datum("Left afterward",wlRange(w.after,wlPct))}
+      ${datum("Estimated use",wlRange(w.range,wlPct))}
+      ${w.range && w.range[0] !== w.range[2] ? datum("Middle estimate",wlPct(w.range[1])) : ""}
+      ${datum("Left afterward",wlRange(w.after,wlPct))}
       ${w.fitLimited ? wlNote("The range fits, but a favorable verdict needs at least 5 earlier checks with 80% or more in range.",true) : ""}
-      ${wlNote("Confidence " + w.confidence + " · " + (w.tuned ? w.samples + " matching runs" : w.samples + " comparable intervals · " + w.matched + "/3 matching runs"))}
+      ${wlNote("Confidence " + w.confidence + " · " + (w.tuned ? w.samples + " matching runs" : w.samples + (w.kindMatched ? " " + wlKindName(config.kind) + " intervals" : " intervals across workloads") + " · " + w.matched + "/3 matching runs"))}
       ${w.at ? wlNote("Read " + wlTime(w.at) + " · Reset " + wlTime(w.reset)) : ""}
-      ${w.backtest?.tested ? wlNote(w.backtest.inside + " of " + w.backtest.tested + (w.tuned ? " checked runs" : " historical intervals") + " fell inside the predicted range.") : ""}</section>`;
+      ${w.backtest?.tested ? wlNote(w.backtest.inside + " of " + w.backtest.tested + (w.tuned ? " calibrated runs" : " historical intervals") + " inside the range" +
+        (w.backtest.medianErrorPoints == null ? "" : " · " + wlPoints(w.backtest.medianErrorPoints) + " median error")) :
+        w.tuned ? wlNote("Tracking future runs will check this personalized estimate.") : ""}</section>`;
   }).join("");
   const s = f.suggestion;
   return summary + lanes + (s ? `<div class="wl-box"><b>Leave 10% of what’s left</b><div class="actions">
     ${s.agents ? wlButton("fewer","Try " + s.agents + " agents") : ""}${s.minutes ? wlButton("shorter","Try " + s.minutes + " min") : wlNote("Wait for a reset.")}</div></div>` : "") +
     `<details><summary>How reliable is this?</summary>
     ${wlNote("One active agent-hour means twelve 5-minute intervals with usage. The estimate assumes continuous activity, proportional scaling and no other traffic.")}
-    ${wlNote("Ranges use observed rates and keep more of the extremes in small samples. Quota rates favor similar amounts of active agent time. Percentages are points of the full allowance.")}
+    ${wlNote("Recent rates need 3 matching sessions in 6 hours, including one at least as long as the plan per agent. The planner sets aside the fastest and slowest and uses the geometric mean of the rest. Otherwise it uses the historical median.")}
+    ${wlNote("Quota estimates favor intervals with similar agent time. When enough comparable intervals exist, the middle estimate uses their median measured change. Percentages are points of the full allowance.")}
     ${wlNote("After three comparable runs in 28 days with the same model, workload, effort and agent count, their measured rates replace the pooled quota estimate.")}
-    ${wlNote("Accuracy checks use only earlier records available when a session began. They compare rates at the observed active time. The planner cannot predict how long agents will stay busy.")}</details>` +
+    ${wlNote("Historical checks replay earlier usage at the recorded active time with today’s labels. Only tracked runs compare against a saved estimate. The planner cannot predict how long agents will stay busy.")}</details>` +
     (r.demo || r.pending || !f.windows.some(w => w.fresh && w.left > 0) ? "" :
       `<div class="actions">${wlButton("start","Track this run",true)}</div>${wlNote("Stores this estimate locally. Start your " + config.kind + " separately.")}`);
 }
@@ -240,6 +274,9 @@ document.addEventListener("input", e => {
 document.addEventListener("change", e => {
   if (!e.target.closest("#wlRoot")) return;
   const { name, value } = e.target;
+  if (work.page === "efficiency" && /^tag-[a-f0-9]{20}$/.test(name)) {
+    return loadWorkload({ action: "classify", sessionKey: name.slice(4), kind: value });
+  }
   if (name === "preset") {
     work.preset = value;
     const preset = work.report.presets[value];
@@ -265,6 +302,10 @@ document.addEventListener("click", async e => {
   if (action === "preset") { wl("Save").hidden = false; wl("Plan").elements.label.focus(); return; }
   if (action === "save") return wlSubmit(action,wlConfig(),wl("Plan").elements.label.value);
   if (action === "remove") return wlSubmit(action,null,work.preset);
+  if (action === "clearLabels") {
+    if (button.dataset.confirm) return loadWorkload({action});
+    button.dataset.confirm = "yes"; button.textContent = "Confirm clearing all local labels"; return;
+  }
   if (action === "clear" && !button.dataset.confirm) {
     button.dataset.confirm = "yes"; button.textContent = "Confirm clearing checked runs"; return;
   }

@@ -150,7 +150,7 @@ def ingest_jsonl(
                     ended_at=session["ended_at"],
                     model_key=session["model_key"],
                 )
-                if session.get("agent_parent") or session.get("agent_effort"):
+                if session.get("agent_parent") or session.get("agent_effort") or session.get("work_kind"):
                     from spend_app.workload_history import remember_agent
                     remember_agent(connection, tool_key, session)
             save(connection, source, [*cacheable(), *((key, signature, 0, reason) for key, signature, reason in empty)])
@@ -272,6 +272,7 @@ def ingest_jsonl(
                 "model_key": latest_model,
                 "agent_parent": session.get("agent_parent"),
                 "agent_effort": session.get("agent_effort"),
+                "work_kind": session.get("work_kind"),
             })
         batch["pending"].append((cache_key, signature, len(events) + retained, not (health.partial or health.quarantined or health.skipped)))
         if batched and len(batch["usage_rows"]) >= BATCH_EVENTS:

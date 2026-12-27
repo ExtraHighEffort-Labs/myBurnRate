@@ -6,6 +6,8 @@ import calendar
 import math
 from collections import defaultdict
 from datetime import date, timedelta
+from functools import lru_cache
+from itertools import groupby
 
 from spend_app import aggregate, capacity_forecast, reading_age
 from spend_app.codex_quota import quota_origin
@@ -15,7 +17,7 @@ from spend_app.timeutil import iso_utc, parse_utc
 from spend_app.workload_history import opaque, tool_label
 
 
-def _reading(row, now):
+def _reading(row, now, *, polled=None, parse=parse_utc):
     if row["is_payg"] or row["unit"] == "unavailable" or row["limit_key"] == "balance":
         return None
     used = row["pct"]
@@ -32,10 +34,11 @@ def _reading(row, now):
         or not 0 <= used <= 100
     ):
         return None
-    at = parse_utc(row["polled_at"])
-    if reading_age.tracked(row["provider_key"]) or row.get("observed_at"):
-        at = reading_age.believable(row.get("observed_at"), row["polled_at"], now)
-    reset = parse_utc(row["resets_at"])
+    at = polled or parse(row["polled_at"])
+    observed = row["observed_at"]
+    if observed or reading_age.tracked(row["provider_key"]):
+        at = reading_age.believable(observed, row["polled_at"], now)
+    reset = parse(row["resets_at"])
     if not at or at > now or not reset or reset <= at:
         return None
     return at, reset, used
@@ -95,25 +98,30 @@ def windows(connection, now):
     return out
 
 
-def observations(connection, now):
+def observations(connection, now, *, arrivals=None):
     """One observation series per lane. A change of source breaks the chain, even inside a reset."""
     series = defaultdict(list)
     cutoff = now - timedelta(days=31)
-    for record in connection.execute(
+    # Several windows can share a poll and thousands of readings can share a
+    # reset. Cache only parsed timestamps, scoped to this read.
+    parse = lru_cache(maxsize=256)(parse_utc)
+    for row in connection.execute(
         "SELECT provider_key,limit_key,source,polled_at,observed_at,pct,resets_at,used,allowance,unit,is_payg "
         "FROM quotas WHERE polled_at>=? AND limit_key!='balance' AND COALESCE(is_payg,0)=0 ORDER BY polled_at,id",
         (iso_utc(cutoff - timedelta(days=1)),),
     ):
-        row = dict(record)
         key = row["provider_key"], row["limit_key"]
-        polled = parse_utc(row["polled_at"])
+        polled = parse(row["polled_at"])
         if not polled or polled > now:
             continue
-        reading = _reading(row, now)
+        reading = _reading(row, now, polled=polled, parse=parse)
         at = reading[0] if reading else polled
         if not at or not cutoff <= at <= now:
             continue
         source = row["source"]
+        if arrivals is not None and reading:
+            stamp = (*key, source, at)
+            arrivals[stamp] = min(polled, arrivals.get(stamp, polled))
         series[key].append(
             (
                 at,
@@ -127,18 +135,32 @@ def observations(connection, now):
 
 
 def intervals(points, *, minimum=0):
-    """Same-window movement only. A confirmed flat pair is distinct from a missing pair."""
+    """Keep uncensored movement. A correction must recover before a new interval can start."""
     first = previous = None
-    for point in points:
+    peaks = {}
+    for _, repeated in groupby(points, key=lambda point: point[0]):
+        # Polling the same cached measurement again neither consumes quota nor
+        # restarts an interval. Conflicting observations at one instant break it.
+        distinct = set(repeated)
+        if len(distinct) != 1:
+            first = previous = None
+            continue
+        point = distinct.pop()
         at, reset, used, origin, source = point
-        if used is None:
+        series = reset, origin, source
+        if used is None or reset is None:
+            first = previous = None
+            continue
+        high = peaks.get(series, used)
+        peaks[series] = max(high, used)
+        if used < high or used >= 100:
             first = previous = None
             continue
         if (
             not previous
             or previous[1] != reset
             or previous[3:] != (origin, source)
-            or used < previous[2]
+            or at <= previous[0]
             or (at - previous[0]).total_seconds() > 7200
         ):
             first = point

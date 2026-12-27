@@ -62,6 +62,11 @@ def page(tmp_path, body, theme="light"):
         api.fetch_workloads = async q => {{
           window.__calls.push(['workload',q]);
           if(window.__stale) return {{ok:true, report:records.week, viewEpoch:45}};
+          if(q.action === 'classify') {{
+            for (const key of ['agent','children']) for (const row of records.efficiency.groups[key]) {{
+              if(row.sessionKey === q.sessionKey) {{row.kind=q.kind;row.kindSource="user";}}
+            }}
+          }}
           return {{ok:true,report:structuredClone(q.section === 'map' ? records.maps[q.grain] :
              records[q.section === "planner" && q.config?.agents === 4 ? 'large' : q.section])}};
         }};
@@ -205,6 +210,7 @@ def test_workload_dialog_fit_and_contrast(tmp_path, theme):
 const errors=[];
 for(const section of ['planner','efficiency','map','week','calendar']) {
   await open(section);
+  if(section === "efficiency") click('[data-wl="by"][data-val="agent"]');
   workRoot().querySelectorAll('details').forEach(d=>d.open=true);
   for(const width of [304,320,336,364,380,480,760,1120]) {
     await setWidth(width);
@@ -262,6 +268,14 @@ checks.fewer=wl("Plan").elements.agents.value;
 await open("efficiency");
 click('[data-wl="by"][data-val="children"]');
 checks.child=find(".wl-detail summary").textContent.includes("→");
+click(".wl-detail summary");
+const tag=find(".wl-detail select");
+tag.focus();
+choose(tag.name,"debugging");
+await until(()=>!wl("Body").inert && find(".wl-detail summary").textContent.includes("Debugging"));
+checks.labeled=find(".wl-detail").open && find(".wl-detail select").value==="debugging" && document.activeElement.name===tag.name;
+click('[data-wl="by"][data-val="agent"]');
+checks.sharedLabel=!!find('.wl-detail select [value="debugging"][selected]');
 await open("map");
 checks.grids=[];
 for(const grain of ["hour","day","week","month"]){
@@ -307,6 +321,8 @@ report(checks);
         "large": "Likely to run short",
         "fewer": "2",
         "child": True,
+        "labeled": True,
+        "sharedLabel": True,
         "grids": [168, 91, 52, 12],
         "quota": True,
         "overlap": True,
@@ -372,3 +388,63 @@ def test_week_digest_refreshes_on_local_monday_and_clears_on_account_change(tmp_
         fixture=fixture(tmp_path),
     )
     assert output == {"ready": True, "cleared": True, "requests": 2, "timers": 2}
+
+
+def test_weekly_launch_reuses_pending_read_and_expires_on_switch(tmp_path):
+    output = run_page(
+        tmp_path,
+        r"""
+    return (async()=>{
+      usageViewEpoch=3;
+      let calls=0, complete;
+      window.pywebview.api.fetch_workloads = q => {
+        calls++;
+        const epoch=q.viewEpoch;
+        return new Promise(done=>{complete=()=>done({ok:true,viewEpoch:epoch,report:fixture.week});});
+      };
+      const first=wlLatestWeek("all"), second=wlLatestWeek("all");
+      complete();
+      await Promise.all([first,second]);
+      const cached=await wlLatestWeek("all");
+      const after=calls;
+      const pending=wlLatestWeek("all",true);
+      resetWorkloads();
+      complete();
+      const stale=await pending.then(()=>false,()=>true);
+      return {after,calls,stale,empty:work.week===null && work.digest===null,same:cached===fixture.week};
+    })();
+    """,
+        fixture=fixture(tmp_path),
+    )
+    assert output == {
+        "after": 1,
+        "calls": 2,
+        "stale": True,
+        "empty": True,
+        "same": True,
+    }
+
+
+def test_session_controls_distinguish_measured_pattern_and_intent(tmp_path):
+    output = run_page(
+        tmp_path,
+        r"""
+    const e=fixture.efficiency;
+    work.report=e;
+    const row=e.groups.agent[0];
+    const original=wlSessionInfo(row,false);
+    const tool=wlSessionInfo({...row,reportedKind:"review"},false);
+    const manual=wlSessionInfo({...row,reportedKind:"review",kind:"swarm",kindSource:"user"},false);
+    const demo=wlSessionInfo(row,true);
+    const invalid=wlSessionInfo({...row,sessionKey:'" invalid'},false);
+    return {original,tool,manual,demo,invalid};
+    """,
+        fixture=fixture(tmp_path),
+    )
+    assert "Mixed tokens" in output["original"] and "Unclassified" in output["original"]
+    assert "Reported role" in output["tool"] and "Tool · Review" in output["tool"]
+    assert (
+        "Your label" in output["manual"]
+        and 'value="swarm" selected' in output["manual"]
+    )
+    assert "select" not in output["demo"] and output["invalid"] == ""

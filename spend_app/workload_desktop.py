@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,7 +11,7 @@ from types import SimpleNamespace
 from urllib.parse import urlencode
 
 from spend_app.workload_forecast import estimate, finish
-from spend_app.workload_history import opaque
+from spend_app.workload_history import KINDS, opaque
 from spend_app.workload_reports import from_query, query_options
 
 
@@ -45,6 +46,64 @@ def _book_key(auth):
     )
 
 
+def _classify(report, query, book):
+    """Overlay local corrections without changing a cached report or sending labels to a hub."""
+    action = query.get("action")
+    labels = book.get("labels", {})
+    groups = report["groups"].copy()
+    if action == "classify":
+        sid, kind = query.get("sessionKey"), query.get("kind")
+        if (
+            not isinstance(sid, str)
+            or not re.fullmatch("[a-f0-9]{20}", sid)
+            or kind not in ("", "unknown", *KINDS)
+            or not any(
+                row.get("sessionKey") == sid
+                for k in ("agent", "children")
+                for row in groups[k]
+            )
+        ):
+            raise ValueError("Reopen the session and choose a workload type.")
+        if kind:
+            labels[sid] = kind
+        else:
+            labels.pop(sid, None)
+        book["labels"] = labels
+    elif action == "clearLabels":
+        labels = book["labels"] = {}
+    elif action:
+        raise ValueError("Unknown efficiency action.")
+
+    # Each user-labeled session votes once. Do not feed suggestions back into the vote or forecast.
+    votes = defaultdict(Counter)
+    distinct = {
+        r.get("sessionKey"): r for k in ("agent", "children") for r in groups[k]
+    }
+    for sid, row in distinct.items():
+        if row.get("cohort") and labels.get(sid) in KINDS:
+            votes[row["cohort"]][labels[sid]] += 1
+
+    def overlay(row):
+        override = labels.get(row.get("sessionKey"), "")
+        reported = row.get("reportedKind", "")
+        suggestion = None
+        counts = votes.get(row.get("cohort"))
+        if not override and not reported and counts:
+            kind, count = counts.most_common(1)[0]
+            if kind != "swarm" and count >= 4 and count >= counts.total() * 0.8:
+                suggestion = {"kind": kind, "count": count, "total": counts.total()}
+        return {
+            **row,
+            "suggestedKind": suggestion,
+            "kind": "" if override == "unknown" else override or reported,
+            "kindSource": "user" if override else "reported" if reported else "",
+        }
+
+    for key in ("agent", "children"):
+        groups[key] = [overlay(row) for row in groups[key]]
+    return {**report, "groups": groups, "localLabels": len(labels)}
+
+
 def _planner(report, query, book):
     action = query.get("action", "estimate")
     choices = report["choices"]
@@ -74,7 +133,9 @@ def _planner(report, query, book):
     elif action not in ("estimate", "save", "start"):
         raise ValueError("Unknown planner action.")
     forecast = (
-        estimate(report, config, book["completed"]) if config and choices else None
+        estimate(report, config, book["completed"], labels=book.get("labels"))
+        if config and choices
+        else None
     )
     if action == "save":
         name = query.get("name", "").strip()
@@ -110,6 +171,7 @@ def _planner(report, query, book):
                         "fresh",
                         "range",
                         "series",
+                        "tuned",
                     )
                 }
                 for w in forecast["windows"]
@@ -146,9 +208,9 @@ def desktop_report(bridge, query):
         or report.get("hubCached")
     ):
         return {"ok": False, "error": "History is unavailable for this selection."}
-    if report["section"] == "planner":
+    if report["section"] in ("planner", "efficiency"):
         if not auth or auth != bridge._quota_session_scope():
-            return {"ok": False, "error": "Connection changed. Reopen the planner."}
+            return {"ok": False, "error": "Connection changed. Reopen the report."}
         key = _book_key(auth)
         write = query.get("action", "estimate") != "estimate"
         if write and (bridge._demo or query.get("viewEpoch") != scope.get("viewEpoch")):
@@ -162,7 +224,8 @@ def desktop_report(bridge, query):
             else {"presets": {}, "completed": []}
         )
         try:
-            report = _planner(report, query, book)
+            transform = _planner if report["section"] == "planner" else _classify
+            report = transform(report, query, book)
         except ValueError as error:
             return {"ok": False, "error": str(error)}
         if write and (

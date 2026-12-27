@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from datetime import timedelta
-from statistics import median
+from statistics import geometric_mean, median
 
 from spend_app import aggregate
 from spend_app.hud_data import _burn_tools, _lane_takes
@@ -13,17 +13,18 @@ from spend_app.timeutil import parse_utc
 from spend_app.workload_history import (
     ACTIVE_SECONDS,
     EFFORTS,
+    KINDS,
     annotations,
     opaque,
     tool_label,
 )
 from spend_app.workload_limits import intervals
 
-KINDS = ("research", "implementation", "debugging", "review", "swarm")
 MIN_SAMPLES = 3
 MAX_SAMPLES = 60
 MIN_FIT_CHECKS = 5
 MIN_FIT_COVERAGE = 0.8
+RECENT_SECONDS = 6 * 3600
 
 
 def scenario(values):
@@ -63,33 +64,70 @@ def _range(values):
     return [ordered[tail], median(ordered), ordered[-1 - tail]]
 
 
-def historical_band(samples, units, *, quota=False):
-    """Quota percentages are often quantized. Prefer comparable amounts of agent time."""
+def _recent_rates(samples, at, units):
+    recent = [
+        s
+        for s in samples
+        if len(s) >= 6 and s[5] <= at and 0 <= at - s[1] < RECENT_SECONDS and s[2] > 0
+    ]
+    # Do not extrapolate a burst of short tasks to a longer session. Compare
+    # duration per agent here. Only quota windows pool parallel agent time.
+    if not units or not any(s[4] >= units for s in recent):
+        return []
+    return [s[2] for s in recent]
+
+
+def historical_band(samples, units, *, quota=False, at=None):
+    """Choose a center without changing the empirical endpoints of the range."""
+    center = None
     if quota and units and len(samples) > 8 and all(len(s) >= 5 for s in samples):
         samples = sorted(samples, key=lambda r: (abs(r[4] - units), -r[1]))[
             : max(8, len(samples) // 3)
         ]
-    return _range([s[2] for s in samples]), len(samples)
+        # A meter tick is coarse. Compare actual changes across similar agent
+        # times, falling back to proportional rates for extrapolation.
+        typical = median(s[4] for s in samples)
+        if units / 2 <= typical <= units * 2:
+            center = median(s[2] * s[4] for s in samples) / units
+    elif not quota and at is not None:
+        recent = _recent_rates(samples, at, units)
+        if len(recent) >= MIN_SAMPLES:
+            # Keep outliers in the interval. A single spike or unusually quiet
+            # task should not dominate the point estimate for an entire group.
+            middle = sorted(recent)[1:-1]
+            center = middle[0] if middle[0] == middle[-1] else geometric_mean(middle)
+    band = _range([s[2] for s in samples])
+    if band and center is not None:
+        band[1] = min(band[2], max(band[0], center))
+    return band, len(samples)
 
 
-def validate(samples, *, quota=False):
+def validate(samples, *, quota=False, classified=False):
     """Rolling-origin holdouts. A concurrent session must finish before the test session starts."""
-    errors, hits = [], 0
+    errors, points, hits = [], [], 0
     for i, sample in enumerate(samples):
         start, _, actual = sample[:3]
         prior = [
             s for s in samples[:i] if s[1] <= start and (len(s) < 6 or s[5] <= start)
         ]
+        if classified and quota:
+            # Several meter changes from one long task are not independent labeled workloads.
+            prior = [s for s in prior if s[6] != sample[6]]
+            if len({s[6] for s in prior}) < MIN_SAMPLES:
+                continue
         band, _ = historical_band(
-            prior, sample[4] if len(sample) >= 5 else None, quota=quota
+            prior, sample[4] if len(sample) >= 5 else None, quota=quota, at=start
         )
         if band and actual > 0:
             hits += band[0] <= actual <= band[2]
             errors.append(abs(actual - band[1]) / actual * 100)
+            if quota and len(sample) >= 5:
+                points.append(abs(actual - band[1]) * sample[4] * ACTIVE_SECONDS / 3600)
     return {
         "tested": len(errors),
         "inside": hits,
         "medianErrorPct": median(errors) if errors else None,
+        **({"medianErrorPoints": median(points) if points else None} if quota else {}),
     }
 
 
@@ -100,14 +138,15 @@ def _applies(window, config):
     )(config["model"])
 
 
-def profile(connection, rows, lanes, series, now):
+def profile(connection, rows, lanes, series, now, *, arrivals=None):
     """Session throughput and independent quota observations per active agent-hour."""
     sessions, occupied = defaultdict(dict), defaultdict(lambda: defaultdict(dict))
+    cutoff = (now - timedelta(days=28)).timestamp()
     choices = {}
     for (stamp, tool, model, _project, sid, _computer), count in rows:
-        item = choices.setdefault(
-            (tool, model),
-            {
+        item = choices.get((tool, model))
+        if item is None:
+            item = choices[tool, model] = {
                 "provider": tool,
                 "name": tool_label(tool),
                 "model": model,
@@ -115,8 +154,7 @@ def profile(connection, rows, lanes, series, now):
                 "samples": [],
                 "rates": {},
                 "events": 0,
-            },
-        )
+            }
         item["events"] += count.events
         slot = occupied[tool][stamp]
         bad, seen = slot.get((model, sid), (False, 0))
@@ -129,7 +167,7 @@ def profile(connection, rows, lanes, series, now):
                 partial or bool(count.partial),
                 max(seen, count.available),
             )
-    meta = annotations(connection, {sid for _, _, sid in sessions})
+    meta = annotations(connection, {sid for _, _, sid in sessions}, include_kind=True)
     for (tool, model, sid), bins in sessions.items():
         end = max(bins) + ACTIVE_SECONDS
         if (
@@ -144,8 +182,11 @@ def profile(connection, rows, lanes, series, now):
             continue
         if tokens:
             rate = tokens * 3600 / (len(bins) * ACTIVE_SECONDS)
+            _, effort, kind = meta.get(sid, ("", "", ""))
+            # Keep the original six numeric/effort fields readable by older desktops.
+            # Only a scoped session hash and explicit role are needed to apply local corrections.
             choices[tool, model]["samples"].append(
-                [min(bins), end, rate, meta.get(sid, ("", ""))[1], len(bins), available]
+                [min(bins), end, rate, effort, len(bins), available, sid, kind]
             )
     for (provider, limit), points in series.items():
         lane = lanes.get((provider, limit))
@@ -156,14 +197,22 @@ def profile(connection, rows, lanes, series, now):
             continue
         takes = _lane_takes(provider, limit)
         # A different source breaks the observation chain even if both meters round to the same value.
-        eligible = (
-            p
-            if opaque(provider, limit, p[-1]) == lane["series"]
-            else (p[0], None, None, *p[3:])
-            for p in points
-        )
+        eligible, polled = [], {}
+        sources = {}
+        for point in points:
+            at, _, _, _, source = point
+            if source not in sources:
+                sources[source] = opaque(provider, limit, source) == lane["series"]
+            if not sources[source]:
+                eligible.append((at, None, None, *point[3:]))
+                continue
+            eligible.append(point)
+            if arrivals and point[2] is not None:
+                polled[at] = arrivals[provider, limit, source, at]
         rates = defaultdict(list)
         for a, b, delta in intervals(eligible, minimum=900):
+            if a.timestamp() < cutoff:
+                continue
             first = math.ceil(a.timestamp() / ACTIVE_SECONDS) * ACTIVE_SECONDS
             last = int(b.timestamp()) // ACTIVE_SECONDS * ACTIVE_SECONDS
             active = [
@@ -180,6 +229,8 @@ def profile(connection, rows, lanes, series, now):
                 continue
             models = {(tool, model) for tool, model, *_ in active}
             if len(models) == 1:
+                ids = {row[2] for row in active}
+                sid = ids.pop() if len(ids) == 1 else ""
                 rates[models.pop()].append(
                     [
                         a.timestamp(),
@@ -187,7 +238,14 @@ def profile(connection, rows, lanes, series, now):
                         delta * 3600 / (len(active) * ACTIVE_SECONDS),
                         "",
                         len(active),
-                        max(b.timestamp(), max(row[4] for row in active)),
+                        max(
+                            b.timestamp(),
+                            polled.get(a, a).timestamp(),
+                            polled.get(b, b).timestamp(),
+                            max(row[4] for row in active),
+                        ),
+                        sid,
+                        meta.get(sid, ("", "", ""))[2],
                     ]
                 )
         for pair, history in rates.items():
@@ -213,7 +271,18 @@ def _scale(rates, hours):
     return [n * hours for n in band] if band else None
 
 
-def estimate(report, config, completed=()):
+def _cohort(samples, kind, labels):
+    """Only explicit task evidence can narrow the pool. Single-session meters only."""
+    matching = [
+        s for s in samples if len(s) >= 8 and s[6] and labels.get(s[6], s[7]) == kind
+    ]
+    distinct = len({s[6] for s in matching})
+    if distinct >= MIN_SAMPLES:
+        return matching, distinct
+    return samples, distinct
+
+
+def estimate(report, config, completed=(), *, labels=None):
     """Estimate every limiting window separately. Never add parallel quota windows together."""
     config = scenario(config)
     item = next(
@@ -228,27 +297,39 @@ def estimate(report, config, completed=()):
         raise ValueError("No history for this model.")
     agents, minutes = config["agents"], config["minutes"]
     hours = agents * minutes / 60
-    samples = item["samples"]
+    labels = labels or {}
+    samples, kind_count = _cohort(item["samples"], config["kind"], labels)
     specific = [s for s in samples if s[3] == config["effort"]]
     use_effort = len(specific) >= MIN_SAMPLES and config["effort"] != "any"
     if use_effort:
         samples = specific
-    tokens = _scale([row[2] for row in samples], hours)
     results, suggestions = [], []
     now = parse_utc(report["generatedAt"])
+    per_agent = minutes * 60 / ACTIVE_SECONDS
+    token_band, _ = historical_band(samples, per_agent, at=now.timestamp())
+    tokens = [v * hours for v in token_band] if token_band else None
     for lane in report["windows"]:
         if not _applies(lane, config):
             continue
         key = lane["limit"]
-        known = [
-            r
-            for r in completed
-            if match(r, config)
-            and key in r["rates"]
-            and now - timedelta(days=28) <= parse_utc(r["end"]) <= now
-            and r.get("series", {}).get(key) == lane.get("series")
-        ]
-        history = item["rates"].get(key, [])
+        # The desktop tracks one run at a time. A repeated outcome must not
+        # count toward either the training threshold or validation confidence.
+        by_end = {}
+        for record in completed:
+            end = parse_utc(record.get("end"))
+            if (
+                end
+                and now - timedelta(days=28) <= end <= now
+                and match(record, config)
+                and key in record["rates"]
+                and lane.get("series")
+                and record.get("series", {}).get(key) == lane["series"]
+            ):
+                by_end.setdefault(end, record)
+        known = list(by_end.values())
+        history, kind_intervals = _cohort(
+            item["rates"].get(key, []), config["kind"], labels
+        )
         tuned = len(known) >= MIN_SAMPLES
         if tuned:
             band = _scale([r["rates"][key] for r in known], hours)
@@ -281,16 +362,26 @@ def estimate(report, config, completed=()):
                 )
                 if band[2] > 0:
                     suggestions.append(left * 0.9 / band[2])
+        # Early pooled predictions can train the personalized rate, but cannot validate that rate.
         scored = [
-            v["inside"]
+            v
             for r in known
             for v in r["actuals"]
-            if v["limit"] == key and v["inside"] is not None
+            if v["limit"] == key and v.get("calibrated") and v["inside"] is not None
         ]
+        hits = sum(v["inside"] for v in scored)
         checked = (
-            validate(history, quota=True)
+            validate(history, quota=True, classified=kind_intervals >= MIN_SAMPLES)
             if not tuned
-            else {"tested": len(scored), "inside": sum(scored)}
+            else {
+                "tested": len(scored),
+                "inside": hits,
+                "medianErrorPoints": median(
+                    abs(v["actual"] - v["forecast"][1]) for v in scored
+                )
+                if scored
+                else None,
+            }
         )
         # A range can fit on paper while repeatedly missing actual workload demand.
         # Preserve the numbers and any shortage warning, but withhold a favorable verdict.
@@ -306,7 +397,7 @@ def estimate(report, config, completed=()):
             and band
             and band[2] <= 2 * band[0]
             and len(scored) >= 3
-            and sum(scored) / len(scored) >= 2 / 3
+            and hits / len(scored) >= 2 / 3
         )
         results.append(
             {
@@ -318,6 +409,7 @@ def estimate(report, config, completed=()):
                 "spansReset": spans,
                 "samples": count,
                 "matched": len(known),
+                "kindMatched": not tuned and kind_intervals >= MIN_SAMPLES,
                 "tuned": tuned,
                 "confidence": "unavailable"
                 if not band or risk == "unknown"
@@ -349,7 +441,10 @@ def estimate(report, config, completed=()):
         "config": config,
         "range": tokens,
         "samples": len(samples),
+        "recentSamples": len(_recent_rates(samples, now.timestamp(), per_agent)),
         "effortMatched": use_effort,
+        "kindMatches": kind_count,
+        "kindMatched": kind_count >= MIN_SAMPLES,
         "backtest": validate(samples),
         "windows": results,
         "risk": risk,
@@ -411,6 +506,7 @@ def finish(pending, report):
                 "actual": delta,
                 "forecast": band,
                 "inside": band[0] <= delta <= band[2] if band and comparable else None,
+                **({"calibrated": True} if before.get("tuned") else {}),
             }
         )
     if not actuals:

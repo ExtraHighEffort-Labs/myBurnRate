@@ -208,12 +208,12 @@ def test_confirmed_run_calibration_is_configuration_specific(store):
     assert result["actuals"] == [
         {"limit": "weekly", "actual": 5, "forecast": [16] * 3, "inside": False}
     ]
-    assert estimate(after, CONFIG, [result] * 2)["windows"][0]["tuned"] is False
-    assert estimate(after, CONFIG, [result] * 3)["windows"][0]["range"] == [5] * 3
+    assert estimate(after, CONFIG, [result] * 6)["windows"][0]["tuned"] is False
+    runs = [{**result, "end": iso_utc(NOW - timedelta(hours=i))} for i in range(3)]
+    assert not estimate(after, CONFIG, runs[:2])["windows"][0]["tuned"]
+    assert estimate(after, CONFIG, runs)["windows"][0]["range"] == [5] * 3
     for change in ({"kind": "review"}, {"agents": 4}, {"effort": "medium"}):
-        assert not estimate(after, {**CONFIG, **change}, [result] * 5)["windows"][0][
-            "tuned"
-        ]
+        assert not estimate(after, {**CONFIG, **change}, runs)["windows"][0]["tuned"]
     after["windows"][0]["reset"] = iso_utc(NOW + timedelta(days=4))
     with pytest.raises(ValueError):
         finish(pending, after)
@@ -573,13 +573,28 @@ def test_dense_history_reuses_revisions(store, monkeypatch):
     )
 
 
+@pytest.mark.parametrize(
+    "role,kind",
+    [
+        ("Reviewer", "review"),
+        ("debugger", "debugging"),
+        ("researcher", "research"),
+        ("implementer", "implementation"),
+        ("northwind-secret-role", ""),
+        (None, ""),
+    ],
+)
 def test_codex_explicit_child_survives_reread_without_changing_tokens(
-    store, tmp_path, pricing_engine
+    store, tmp_path, pricing_engine, role, kind
 ):
     from spend_app.workload_history import annotations
     from tests_spend.test_release_0628_append import ingest, line, usage
 
-    source = {"subagent": {"thread_spawn": {"parent_thread_id": "northwind-parent"}}}
+    source = {
+        "subagent": {
+            "thread_spawn": {"parent_thread_id": "northwind-parent", "agent_role": role}
+        }
+    }
     raw = line(
         "session_meta",
         {"id": "northwind-child", "source": source, "originator": "codex_cli_rs"},
@@ -598,6 +613,9 @@ def test_codex_explicit_child_survives_reread_without_changing_tokens(
             child = opaque("codex", "local", "northwind-child")
             parent = opaque("codex", "local", "northwind-parent")
             assert annotations(db, {child}) == {child: (parent, "high")}
+            assert annotations(db, {child}, include_kind=True) == {
+                child: (parent, "high", kind)
+            }
             assert db.execute("SELECT COUNT(*) FROM usage_events").fetchone()[0] == 1
             assert all(
                 "northwind" not in text
@@ -651,11 +669,24 @@ def test_checks_only_learn_from_comparable_readings(store):
         assert not checked["rates"] and checked["actuals"][0]["inside"] is None
     window["left"] = 2
     good = finish(pending, after)
-    assert estimate(after, CONFIG, [good] * 6)["windows"][0]["confidence"] == "moderate"
+    runs = [{**good, "end": iso_utc(NOW - timedelta(hours=i))} for i in range(6)]
+    trained = estimate(after, CONFIG, runs)["windows"][0]
+    assert trained["confidence"] == "low" and trained["backtest"]["tested"] == 0
+    calibrated = finish(
+        {**pending, "windows": [{**pending["windows"][0], "tuned": True}]}, after
+    )
+    recent = [{**calibrated, "end": r["end"]} for r in runs[:3]]
+    calibrated_window = estimate(after, CONFIG, runs[3:] + recent * 2)["windows"][0]
+    assert calibrated_window["confidence"] == "moderate"
+    assert calibrated_window["backtest"] == {
+        "tested": 3,
+        "inside": 3,
+        "medianErrorPoints": 0,
+    }
     window["series"] = "changed"
     with pytest.raises(ValueError):
         finish(pending, after)
-    assert not estimate(after, CONFIG, [good] * 6)["windows"][0]["tuned"]
+    assert not estimate(after, CONFIG, runs)["windows"][0]["tuned"]
 
 
 def test_zero_fee_and_unknown_fee_differ(store):
@@ -904,3 +935,589 @@ def test_true_zero_and_scarce_quota_do_not_get_confused(store):
         estimate(report(store, now=NOW + timedelta(days=2)), CONFIG)["risk"]
         == "unknown"
     )
+
+
+def test_local_labels_correct_tool_roles_and_train_without_upload(store, tmp_path):
+    seed(store)
+    with connect(store.database_path) as db:
+        for i in range(3):
+            remember_agent(
+                db, "grok", {"session_id": f"private-{i}", "work_kind": "debugging"}
+            )
+        db.commit()
+    base = report(store, "efficiency")
+
+    class Client:
+        def ensure_service(self):
+            pass
+
+        def request(self, path):
+            assert not any(
+                term in path
+                for term in (
+                    "classify",
+                    "debugging",
+                    "swarm",
+                    "private",
+                    "sessionKey",
+                    "kind",
+                    "Northwind",
+                )
+            )
+            return base if "section=efficiency" in path else report(store)
+
+    prefs = tmp_path / "prefs.json"
+    bridge = DesktopBridge(Client(), preferences=prefs)
+
+    def read(**query):
+        r = bridge.fetch_workloads(dict(section="efficiency", **query))
+        assert r["ok"]
+        return r["report"]
+
+    def forecast(kind):
+        return bridge.fetch_workloads({"config": {**CONFIG, "kind": kind}})["report"][
+            "forecast"
+        ]
+
+    ids = [opaque("grok", "local", f"private-{i}") for i in range(3)]
+    agents = {r["sessionKey"]: r for r in read()["groups"]["agent"]}
+    assert (
+        agents[ids[0]]["kindSource"] == "reported"
+        and agents[ids[0]]["kind"] == "debugging"
+    )
+    assert forecast("debugging")["samples"] == 3
+    assert not forecast("swarm")["kindMatched"]
+    for i, sid in enumerate(ids):
+        response = read(action="classify", sessionKey=sid, kind="swarm")
+        assert response["localLabels"] == i + 1
+        f = forecast("swarm")
+        assert f["samples"] == (3 if i == 2 else 8)
+        assert f["windows"][0]["kindMatched"] == (i == 2)
+    assert "kind" not in base["groups"]["agent"][0]
+    assert not forecast("debugging")["kindMatched"]
+    assert "Northwind" not in prefs.read_text() and "private-" not in prefs.read_text()
+    for key, value in (
+        ("z" * 20, "review"),
+        ("0" * 20, "review"),
+        (ids[0], "custom label"),
+    ):
+        assert not bridge.fetch_workloads(
+            {
+                "section": "efficiency",
+                "action": "classify",
+                "sessionKey": key,
+                "kind": value,
+            }
+        )["ok"]
+    changed = read(action="classify", sessionKey=ids[0], kind="unknown")
+    row = next(a for a in changed["groups"]["agent"] if a["sessionKey"] == ids[0])
+    assert not row["kind"] and row["kindSource"] == "user"
+    assert not forecast("swarm")["kindMatched"]
+    assert read(action="classify", sessionKey=ids[0], kind="")["localLabels"] == 2
+    assert read(action="clearLabels")["localLabels"] == 0
+    assert forecast("debugging")["kindMatched"]
+    assert all("sessionKey" not in a for a in report(store, "week")["groups"]["agent"])
+
+
+def test_ambiguous_sessions_do_not_lend_intent_to_other_work(store):
+    from spend_app.workload_history import Counts, Group
+
+    seed(store)
+    t = NOW - timedelta(days=2) + timedelta(minutes=2)
+    with connect(store.database_path) as db:
+        upsert_usage_event(db, event(t, "other", session_id="secondary"))
+        upsert_usage_event(
+            db, event(t, "mixed", session_id="private-0", project="Mill")
+        )
+        db.commit()
+    r = report(store)
+    first = r["choices"][0]
+    assert first["rates"]["weekly"][0][6] == ""
+    assert "Northwind" not in json.dumps(r) and "Mill" not in json.dumps(r)
+    mixed = next(
+        a
+        for a in report(store, "efficiency")["groups"]["agent"]
+        if a["sessionKey"] == opaque("grok", "local", "private-0")
+    )
+    assert not mixed["cohort"]
+    # An older hub may still supply only the first six fields.
+    first["samples"] = [s[:6] for s in first["samples"]]
+    first["rates"]["weekly"] = [s[:6] for s in first["rates"]["weekly"]]
+    f = estimate(r, CONFIG, labels={opaque("grok", "local", "private-0"): "swarm"})
+    assert f["kindMatches"] == 0 and f["samples"] == 8
+    for c, pattern in [
+        (Counts(cached=90, output=10), "cache"),
+        (Counts(output=50, fresh=50), "output"),
+        (Counts(fresh=40, writes=10, output=10, cached=40), "input"),
+        (Counts(cached=70, output=30), "mixed"),
+        (Counts(cached=100, partial=1), "incomplete"),
+    ]:
+        g = Group()
+        for at in (0, 300):
+            g.add((at, "a", "b", "c", "s", "local"), c)
+        assert g.pattern() == pattern
+
+
+def test_direct_pricing_matches_request_math_and_avoids_per_event_pricing(
+    store, monkeypatch
+):
+    from spend_app.pricing import PricingEngine
+    from spend_app.workload_history import Counts
+
+    at = NOW - timedelta(days=1)
+    rates = {
+        "cached_input_per_mtok": 0.5,
+        "cache_write_1h_per_mtok": 4,
+        "peak_hours_utc": [[17, 18]],
+        "peak_weekdays": ["sun"],
+        "peak_multiplier": 1.5,
+        "fast_multiplier": 2,
+    }
+    price = _engine(
+        (
+            "edge",
+            2,
+            OLD,
+            None,
+            {
+                **rates,
+                "long_context_threshold": 1100,
+                "long_context_inclusive": True,
+                "long_context_includes_cache_writes": True,
+                "long_input_multiplier": 3,
+                "long_output_multiplier": 2,
+            },
+        ),
+        (
+            "tier",
+            2,
+            OLD,
+            None,
+            {
+                **rates,
+                "context_tiers": [
+                    {
+                        "min_prompt_tokens": 1100,
+                        "input_per_mtok": 8,
+                        "cached_input_per_mtok": 1,
+                        "cache_write_per_mtok": 10,
+                        "cache_write_1h_per_mtok": 12,
+                        "output_per_mtok": 14,
+                    }
+                ],
+            },
+        ),
+    )
+    with connect(store.database_path) as db:
+        for machine in ("", "m:north:"):
+            for model in ("edge", "edge-fast", "tier", "tier-fast"):
+                for i in range(45):
+                    time = at + timedelta(seconds=i - 3)
+                    upsert_usage_event(
+                        db,
+                        event(
+                            time,
+                            f"{machine}{model}-{i}",
+                            model_key=model,
+                            cache_write_1h_tokens=70,
+                            input_tokens=999 + i % 3,
+                            reasoning_tokens=None if i % 2 else 101,
+                        ),
+                    )
+        db.commit()
+        expected = {}
+        for machine in ("all", "local", "north"):
+            c = Counts()
+            for row in aggregate.usage_projection(
+                db, price, at - timedelta(days=1), NOW, machine=machine
+            ):
+                c.add(row)
+            expected[machine] = c.public()
+    original = PricingEngine.components_at_tier
+    calls = []
+
+    def count(*args):
+        calls.append(1)
+        return original(*args)
+
+    monkeypatch.setattr(PricingEngine, "components_at_tier", staticmethod(count))
+    for machine in ("all", "local", "north"):
+        r = workload_report(
+            store, price, now=NOW, section="efficiency", machine=machine
+        )
+        assert {k: r["current"][k] for k in expected[machine]} == expected[machine]
+    assert 0 < len(calls) <= 64
+    calls.clear()
+    workload_report(store, price, now=NOW, section="planner")
+    workload_report(store, price, now=NOW, section="map", metric="tokens")
+    assert not calls
+
+
+def test_mid_interval_card_revision_corruption_and_unpriced_fallback(store):
+    start = NOW - timedelta(days=2)
+    boundary = iso_utc(start + timedelta(seconds=31))
+    price = _engine(("flat", 1, OLD, boundary, {}), ("flat", 5, boundary, None, {}))
+    with connect(store.database_path) as db:
+        for i in (30, 31):
+            upsert_usage_event(db, event(start + timedelta(seconds=i), str(i)))
+        db.commit()
+
+    def current(p):
+        return workload_report(store, p, now=NOW, section="efficiency")["current"]
+
+    assert current(price)["usd"] == pytest.approx(1200 * 6 / 1e6)
+    assert current(RATE)["usd"] == pytest.approx(2 * 1500 / 1e6)
+    with connect(store.database_path) as db:
+        db.execute("UPDATE usage_events SET cost_usd='bad' WHERE raw_id='30'")
+        db.commit()
+    corrupt = current(RATE)
+    assert (
+        corrupt["partial"] and corrupt["unpriced"] == 1 and corrupt["savedUsd"] is None
+    )
+    assert corrupt["usd"] == pytest.approx(1500 / 1e6)
+    assert not report(store)["choices"][0]["samples"]
+    with connect(store.database_path) as db:
+        db.execute("UPDATE usage_events SET cost_usd=NULL,model_key='absent'")
+        db.commit()
+    missing = current(RATE)
+    assert missing["usd"] is missing["savedUsd"] is None
+    assert missing["unpriced"] == 2 and not missing["partial"]
+
+
+def test_label_hint_requires_independent_examples_and_never_trains_itself(store):
+    from spend_app.workload_desktop import _classify
+
+    seed(store)
+    r = report(store, "efficiency")
+    labels = {opaque("grok", "local", f"private-{i}"): "research" for i in range(3)}
+    book = {"labels": labels}
+
+    def suggestions():
+        rows = _classify(r, {}, book)["groups"]["agent"]
+        return [a["suggestedKind"] for a in rows if a["suggestedKind"]]
+
+    assert not suggestions()  # The child is in both lists.
+    labels[opaque("grok", "local", "private-3")] = "research"
+    assert suggestions() == [{"kind": "research", "count": 4, "total": 4}] * 4
+    assert (
+        estimate(report(store), {**CONFIG, "kind": "research"}, labels=labels)[
+            "samples"
+        ]
+        == 4
+    )
+    labels[opaque("grok", "local", "private-4")] = "review"
+    assert len(suggestions()) == 3
+    labels[opaque("grok", "local", "private-5")] = "debugging"
+    assert not suggestions()
+    book["labels"] = {k: "swarm" for k in labels}
+    assert not suggestions()
+
+
+def test_quota_training_excludes_recoveries_and_saturation():
+    def p(n, used):
+        return (
+            NOW + timedelta(minutes=n * 15),
+            NOW + timedelta(days=1),
+            used,
+            "provider",
+            "meter",
+        )
+
+    points = [
+        p(i, value) for i, value in enumerate((45, 55, 35, 40, None, 49, 55, 57, 100))
+    ]
+    assert [d for _, _, d in intervals(points, minimum=900)] == [10, 2]
+
+
+def test_classification_needs_separate_sessions_even_on_a_long_meter_trace(store):
+    seed(store)
+    r = report(store)
+    history = r["choices"][0]["rates"]["weekly"]
+    labels = {s[6]: "swarm" for s in history[:3]}
+    for point in history[2:]:
+        point[6] = history[0][6]
+    w = estimate(r, CONFIG, labels=labels)["windows"][0]
+    assert not w["kindMatched"]
+    history[2][6] = next(k for k in labels if k not in (history[0][6], history[1][6]))
+    w = estimate(r, CONFIG, labels=labels)["windows"][0]
+    assert w["kindMatched"] and not w["backtest"]["tested"] and w["risk"] == "unknown"
+
+
+def test_shared_cursor_and_organization_rows_use_canonical_projection(
+    store, monkeypatch
+):
+    """A cross-source duplicate can straddle two otherwise independent cached slices."""
+    from spend_app.organization import ORGANIZATION_SOURCES
+    from spend_app.workload_history import Counts
+
+    first = NOW - timedelta(days=4)
+    last = NOW - timedelta(days=2)
+    scope = "5" * 64
+    with connect(store.database_path) as db:
+        upsert_usage_event(
+            db,
+            event(
+                first,
+                "cursor-csv:shared",
+                source="cursor_csv",
+                tool_key="cursor",
+                cost_usd=None,
+            ),
+        )
+        upsert_usage_event(
+            db,
+            event(
+                last,
+                "cursor-admin:shared",
+                source="cursor_admin",
+                tool_key="cursor",
+                input_tokens=1800,
+            ),
+        )
+        upsert_usage_event(
+            db,
+            event(
+                last,
+                "openai-usage:" + "b" * 64 + ":org:" + scope,
+                source="openai_admin",
+                tool_key="codex",
+                admin_request_count=4,
+                organization_scope=scope,
+            ),
+        )
+        vals = vars(event(last, "extra", model_key="missing", cost_usd=None)).copy()
+        for key in ("computed_cost_usd", "is_exact"):
+            vals.pop(key)
+        upsert_unpriced_event(
+            db,
+            UnpricedUsageEvent(
+                **vals, telemetry_complete=False, unclassified_tokens=17
+            ),
+        )
+        db.commit()
+        expected = Counts()
+        for row in aggregate.usage_projection(db, RATE, first - timedelta(days=1), NOW):
+            if row["source"] not in ORGANIZATION_SOURCES:
+                expected.add(row)
+    assert expected.events == 2 and expected.tokens == 3217 and expected.partial
+    canonical = aggregate.usage_projection
+    calls = []
+
+    def trace(*args, **kwargs):
+        calls.append(1)
+        return canonical(*args, **kwargs)
+
+    monkeypatch.setattr(aggregate, "usage_projection", trace)
+    r = report(store, "efficiency")["current"]
+    assert {k: r[k] for k in expected.public()} == expected.public()
+    assert (
+        sum(
+            cell["tokens"] or 0
+            for cell in report(store, "map", metric="tokens")["cells"]
+        )
+        == 3217
+    )
+    assert sum(c["events"] for c in report(store)["choices"]) == 2
+    assert len(calls) == 3
+
+
+def test_grouped_decimal_value_and_saved_match_even_when_rate_requires_rounding(store):
+    from spend_app.workload_history import Counts, history
+
+    rate = _engine(
+        (
+            "flat",
+            "2.123456789123456789123456789",
+            OLD,
+            None,
+            {"cached_input_per_mtok": "0.0123456789123456789123456789"},
+        )
+    )
+    first = NOW - timedelta(days=1)
+    with connect(store.database_path) as db:
+        for i in range(10):
+            upsert_usage_event(
+                db,
+                event(
+                    first + timedelta(seconds=i),
+                    f"x{i}",
+                    input_tokens=1030 + i,
+                    cached_input_tokens=970 - i,
+                ),
+            )
+        db.commit()
+        expected = Counts()
+        for row in aggregate.usage_projection(db, rate, first, NOW):
+            expected.add(row)
+        with aggregate._report_snapshot(db):
+            groups = list(history(db, rate.snapshot_engine(), first, NOW, "all"))
+        assert len(groups) == 1
+        assert groups[0][1] == expected
+
+
+def test_repolling_one_observation_does_not_restart_meter_or_inflate_samples():
+    end = NOW + timedelta(days=1)
+
+    def point(n, pct):
+        return NOW + timedelta(minutes=n), end, pct, "", "meter"
+
+    points = [
+        point(0, 10),
+        point(5, 11),
+        point(5, 11),
+        point(15, 12),
+        point(15, 12),
+        point(30, 13),
+    ]
+    assert [d for _, _, d in intervals(points, minimum=900)] == [2, 1]
+    # Disagreeing readings at the same instant invalidate both sides of it.
+    points.insert(4, point(15, 18))
+    assert not list(intervals(points, minimum=900))
+
+
+def test_meter_training_waits_for_poll_that_observed_the_change(store):
+    seed(store)
+    with connect(store.database_path) as db:
+        db.execute(
+            "update quotas set observed_at=polled_at,polled_at=? where pct=24 and polled_at=?",
+            (
+                iso_utc(NOW - timedelta(minutes=7)),
+                iso_utc(NOW - timedelta(days=2) + timedelta(minutes=15)),
+            ),
+        )
+        db.commit()
+    r = report(store)
+    history = r["choices"][0]["rates"]["weekly"]
+    assert history[0][5] == (NOW - timedelta(minutes=7)).timestamp()
+    assert estimate(r, CONFIG)["windows"][0]["backtest"]["tested"] == 4
+
+
+def test_unknown_arrival_counts_for_totals_but_cannot_train(store):
+    seed(store)
+    with connect(store.database_path) as db:
+        db.execute(
+            "update usage_events set ingested_at='unknown' where raw_id='turn-0-0'"
+        )
+        db.commit()
+    r = report(store)
+    assert len(r["choices"][0]["samples"]) == 7
+    assert len(r["choices"][0]["rates"]["weekly"]) == 7
+    assert report(store, "efficiency")["current"]["events"] == 24
+    json.dumps(r, allow_nan=False)
+
+
+def test_token_bins_match_individual_rows_across_computers_and_credit_only_events(
+    store,
+):
+    when = NOW - timedelta(days=2)
+    with connect(store.database_path) as db:
+        for i in range(24):
+            remote = "m:east:" if i % 2 else ""
+            upsert_usage_event(
+                db,
+                event(
+                    when + timedelta(seconds=i),
+                    f"{remote}read-{i}",
+                    reasoning_tokens=None if i % 3 else 124,
+                    project="Northwind" if i % 4 else None,
+                ),
+            )
+        upsert_usage_event(
+            db,
+            event(
+                when,
+                "credit",
+                input_tokens=0,
+                cached_input_tokens=0,
+                cache_write_tokens=0,
+                output_tokens=0,
+                cost_usd=2.5,
+                reasoning_tokens=None,
+            ),
+        )
+        db.commit()
+    for machine in ("all", "east", "local", "absent"):
+        original = report(store, "map", metric="usd", machine=machine)
+        fast = report(store, "map", metric="tokens", machine=machine)
+        assert fast["options"] == original["options"]
+        for a, b in zip(original["cells"], fast["cells"], strict=True):
+            for key in (
+                "events",
+                "tokens",
+                "input",
+                "cached",
+                "writes",
+                "output",
+                "reasoning",
+                "reasoningConflicts",
+                "reasoningMissing",
+                "valueOnly",
+                "partial",
+                "cachePct",
+            ):
+                assert a[key] == b[key]
+            assert b["usd"] is b["savedUsd"] is None
+
+
+def test_heatmap_falls_back_instead_of_overflowing_integer_sum(store):
+    with connect(store.database_path) as db:
+        for i in range(2):
+            upsert_usage_event(
+                db, event(NOW - timedelta(days=2), str(i), input_tokens=2**62 + 1024)
+            )
+        db.commit()
+    r = report(store, "map", metric="tokens")
+    assert sum(c["tokens"] or 0 for c in r["cells"]) == 2 * (2**62 + 1024 + 200)
+
+
+def test_short_term_rate_only_uses_completed_samples_and_preserves_bounds():
+    from spend_app.workload_forecast import historical_band
+
+    now = 100000
+    older = [[i, i + 1, 10, "", 3, i + 900] for i in range(8)]
+    recent = [
+        [now - 9000 + i, now - 8000 + i, x, "", 3, now - 500]
+        for i, x in enumerate((20, 40, 80))
+    ]
+    assert historical_band(older + recent, 3, at=now)[0] == pytest.approx([10, 40, 80])
+    assert historical_band(older + recent, 4, at=now)[0] == [10, 10, 80]
+    assert historical_band(older + recent, 3, at=now + 6 * 3600)[0] == [10, 10, 80]
+    recent[-1][5] = now + 1
+    assert historical_band(older + recent, 3, at=now)[0] == [10, 10, 80]
+    report_data = {
+        "choices": [
+            {
+                **CONFIG,
+                "samples": older
+                + recent[:2]
+                + [[now - 9000, now - 8000, 80, "", 3, now - 1]],
+            }
+        ],
+        "generatedAt": iso_utc(datetime.fromtimestamp(now, UTC)),
+        "windows": [],
+    }
+    short = estimate(report_data, {**CONFIG, "agents": 4, "minutes": 15})
+    long = estimate(report_data, {**CONFIG, "agents": 1, "minutes": 60})
+    assert short["recentSamples"] == 3 and short["range"] == [10, 40, 80]
+    assert long["recentSamples"] == 0 and long["range"] == [10, 10, 80]
+
+
+def test_meter_center_uses_measured_amounts_only_at_comparable_exposure():
+    from spend_app.workload_forecast import historical_band
+
+    s = [[n, n + 1, 3, "", 4] for n in range(8)] + [[8, 9, 1.5, "", 8]]
+    assert historical_band(s, 6, quota=True)[0] == pytest.approx([1.5, 2, 3])
+    assert historical_band(s, 60, quota=True)[0][1] == pytest.approx(3)
+
+
+def test_single_recent_spike_is_visible_without_shifting_the_center():
+    from spend_app.workload_forecast import historical_band
+
+    prior = [[i, i + 10, rate, "", 2, i + 20] for i, rate in enumerate([4, 4, 4, 400])]
+    assert historical_band(prior, 2, at=30)[0] == [4, 4, 400]
+    prior[-1][2] = 0.04
+    assert historical_band(prior, 2, at=30)[0] == [0.04, 4, 4]
+    prior[0][2] = 1
+    prior[2][2] = 16
+    prior[-1][2] = 400
+    assert historical_band(prior, 2, at=30)[0] == pytest.approx([1, 8, 400])

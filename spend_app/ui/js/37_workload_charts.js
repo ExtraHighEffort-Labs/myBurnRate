@@ -55,8 +55,23 @@ function wlPager(key, label, index, size, total) {
     ${wlButton(key,"›",false,'data-val="1" aria-label="Next ' + label + '" ' + ((index+1)*size >= total ? "disabled" : ""))}</div>`;
 }
 
+function wlSessionInfo(row, demo) {
+  if (!/^[a-f0-9]{20}$/.test(row.sessionKey)) return "";
+  const pattern = { cache: "Cache reads ≥80%", input: "Fresh input and writes ≥50%", output: "Output ≥50%",
+    mixed: "Mixed tokens", incomplete: "Incomplete tokens", brief: "One active interval" };
+  const source = row.kindSource === "user" ? "Your label" : row.reportedKind ? "Reported role" : "Workload type";
+  const defaults = row.reportedKind ? [["","Tool · " + wlKindName(row.reportedKind)],["unknown","Unclassified"]] : [["","Unclassified"]];
+  const current = row.kindSource === "user" ? row.kind || (row.reportedKind ? "unknown" : "") : "";
+  const time = row.firstBin === row.lastBin ? wlTime(row.firstBin) : wlTime(row.firstBin) + " – " + wlTime(row.lastBin);
+  const hint = row.suggestedKind;
+  return wlNote(time + " · " + (pattern[row.pattern] || "No pattern")) +
+    (!demo && hint ? wlNote("You labeled " + hint.count + " of " + hint.total + " similar sessions " + wlKindName(hint.kind) + ". Same project, tool, model and token pattern on these pages. Select a type to use it.") : "") +
+    (demo ? "" : wlPick("tag-" + row.sessionKey, source, [...defaults, ...wlKinds], current));
+}
+
 function wlEfficiency(r) {
   const list = r.groups[work.by];
+  const sessions = ["agent","children"].includes(work.by);
   const head = wlPills("days",[[7,"7 days"],[14,"14 days"],[28,"28 days"]],work.days,"Compare periods") +
     wlNote(wlSpan(r) + " vs. the preceding " + work.days + " complete days");
   if (!r.current.events) return head + wlNote("No usage recorded in the selected period.");
@@ -66,9 +81,11 @@ function wlEfficiency(r) {
       ${wlNote("≥ marks a subtotal. A dash means the comparison or measurement is unavailable.")}</details>
     <h3>Compare by</h3>${wlPills("by",[["provider","Provider"],["model","Model"],["agent","Agent"],["children","Subagent"]],work.by,"Group results")}
     ${wlNote(({agent:"One session per agent. Short IDs stay consistent across these reports.", children:"Explicit local spawn links only. Each row points to the parent session. Included in agent totals.", model:"Model and recorded tool. A shared model may appear more than once."})[work.by] || "Recorded provider or tool, including separate profiles.")}
-    ${["agent","children"].includes(work.by) ? wlPager("listPage","Sessions",work.listPage || 0,150,r.groupSizes?.[work.by]) : ""}
-    ${list.length ? list.slice(0,work.count).map(x => `<details class="wl-detail"><summary><span>${esc(x.name)}</span><b>${esc(wlMoney(x))}</b></summary>
-      ${wlCompare(x,x.previous)}${wlTokens(x)}</details>`).join("") : wlNote("No attributed sessions in this group.")}
+    ${sessions && !r.demo && list.some(x => x.sessionKey) ? wlNote("Expand a session to label its workload on this computer. The planner uses 3 or more matching samples. Times show active 5-minute intervals.") : ""}
+    ${sessions && r.localLabels ? wlButton("clearLabels","Clear local labels (" + r.localLabels + ")") : ""}
+    ${sessions ? wlPager("listPage","Sessions",work.listPage || 0,150,r.groupSizes?.[work.by]) : ""}
+    ${list.length ? list.slice(0,work.count).map(x => `<details class="wl-detail"><summary><span>${esc(x.name)}${x.kind ? " · " + wlKindName(x.kind) : ""}</span><b>${esc(wlMoney(x))}</b></summary>
+      ${wlSessionInfo(x,r.demo)}${wlCompare(x,x.previous)}${wlTokens(x)}</details>`).join("") : wlNote("No attributed sessions in this group.")}
     ${list.length > work.count ? wlButton("more","Show more") : ""}
     ${r.truncated.includes(work.by) && !["agent","children"].includes(work.by) ? wlNote("Highest 150 rows by API value.") : ""}`;
 }
