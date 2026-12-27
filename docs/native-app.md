@@ -22,6 +22,10 @@ The refresh button also shows how fresh the numbers are, for example **Live** or
 
 Closing the window keeps the app in the tray. **Quit** closes the window and the tray icon. The background service keeps recording and sending notifications. [How to stop it](troubleshooting.md#stop-the-background-service)
 
+## Workload reports
+
+In the [local workload preview](workloads.md), open **Plan a workload** in Overview, **Efficiency**, **Heatmap** or **Weekly report** in Spend, and **Renewals & resets** in Plans. **Share** previews the last completed week. Choose the picture's contents before you copy it. You can also find each report with Ctrl+K.
+
 ## Overview
 
 The headline is about one tool. Without a choice from you, it is the tool in use that runs out first. **Make primary** on a tool's card keeps that tool there. **Choose automatically** undoes it.

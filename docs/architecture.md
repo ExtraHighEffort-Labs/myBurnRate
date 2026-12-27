@@ -81,6 +81,7 @@ The page and the mini monitor use this API. It is not a stable public interface.
 | `GET /api/spend/hud` | Limits, forecasts and running sessions |
 | `GET /api/spend/hud/usage` | Usage in the open limit windows |
 | `GET /api/spend/usage` | A usage report for `today`, `week`, `month` or `all` |
+| `GET /api/spend/workloads` | Owner-scoped planner inputs, efficiency comparisons, activity cells, completed weeks or subscription calendar |
 | `GET /api/spend/summary` | Totals for a time range |
 | `GET /api/spend/entity` | Details for one tool or model |
 | `GET /api/spend/changes` | `today`, `week` or `month` so far against the same elapsed time before it: totals, rankings, usage and price split, late uploads |
@@ -93,6 +94,18 @@ The page and the mini monitor use this API. It is not a stable public interface.
 Except for `/healthz` and `/api/hub/info`, requests need the installation's key. Reads return saved data. They never wait for a provider. The service sends no web pages.
 
 On a computer connected to a hub, the window shows the last answer from the hub for up to 5 minutes while it fetches a new one. A slow hub does not block the window.
+
+## Workload reports
+
+The desktop uses the existing native bridge and local API. The server reads one SQLite snapshot and an immutable pricing snapshot. `workload_history.py` groups canonical priced and unpriced events in revision-aware slices. Shared identities still use whole-range reconciliation. The cache has a separate size budget. Token heatmaps group ordinary usage in SQLite and fall back to Python counters on integer overflow. Reports that need API value stream ordinary priced rows into counters. Each request selects its own context tier before integer token counts are combined by rate card, UTC hour and tier. The regular pricing engine then values each group. Mid-hour rate changes, invalid counters and inexact arithmetic fall back to per-request processing. The planner retains ingestion times and the earliest poll of each meter observation for chronological validation even when it skips API valuation. A pending weekly read is shared only within the same week, computer and account view. `workload_reports.py` and `workload_limits.py` produce the [five reports](workloads.md). Their inputs are bounded by date and scope. The map sends opaque filter values. The server does not receive preset names or workload classifications.
+
+The hub uses the same read and the cloud handler resolves the requesting account first. A machine credential cannot read the combined report. When the selected hub is unavailable, only the local computer can supply history. Account-wide capacity and plan data stay unavailable. Existing push records and database schema versions are unchanged.
+
+The desktop calls the pure `scenario` and `estimate` functions in `workload_forecast.py`. The request fields are `provider`, `model`, `effort`, `kind`, `agents` and `minutes`. Optional fields are `context` (auto, fresh or continuing), `layout` (independent or coordinated) and `workerPct` (integer 1–100, default 100). The count includes the coordinator. A future codeQomposer caller can provide `kind=swarm` through the same contract. There is no launcher, background inference or dependency on that project. `workload_desktop.py` isolates manual session labels, presets and confirmed runs by connection in the existing atomic desktop preferences. The report endpoint has no write path. Explicit roles follow the existing local agent metadata path. The owner report can carry a hashed session key and an explicit role category after the original six sample fields. Older reports without these fields stay usable. Local label corrections override tool categories on the desktop. Hints require agreement among distinct user-labeled sessions and cannot train a forecast.
+
+The planner can append aggregate phase, concurrency, token mix and first-hour statistics after the session hash and role. `workload_live.py` reads activity in a half-open UTC interval using the existing workload slices. The desktop supplies `since` in epoch microseconds from its scoped pending run. `monitor=1` skips the 28-day model history. The service returns bounded per-tool and model counters, with no session identifiers in the progress report. The desktop checks connection identity and view epoch and fits the results to its local plan. Pending numeric trajectories are removed on finish or discard. The three in-memory update checkpoints are scoped to the connection, view and run.
+
+`workload_learning.py` fits bounded, deterministic numerical models from past usage. It includes median regression, gradient-boosted stumps, a weighted median, nearest neighbors, nonnegative token mix regression and a past-error-weighted ensemble. It has no external dependencies or persistent model files. `workload_replay.py` evaluates ordered, anonymous histories by series, with independent launch and progress scores, range widths, and hypothetical headroom tests. Supply only observations available at each checkpoint. Simulated limits cannot certify real exhaustion behavior.
 
 ## Database
 

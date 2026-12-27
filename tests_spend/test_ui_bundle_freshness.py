@@ -54,11 +54,14 @@ def test_assembled_ui_matches_checked_in_bundle_byte_for_byte():
 def test_manifest_accounts_for_all_partials_with_clean_lf_hygiene():
     validate_manifest()
     assert set(MANIFEST) == {"css", "html", "js"}
-    assert len(CSS_PARTS) == 13
+    assert len(CSS_PARTS) == 14
+    assert "79_workloads.css" in CSS_PARTS
     assert "75_report_controls.css" in CSS_PARTS
     assert {"76_compact.css", "77_dialogs.css"} <= set(CSS_PARTS)
     assert len(HTML_PARTS) == 7
-    assert len(JS_PARTS) == 24
+    assert len(JS_PARTS) == 28
+    assert "36_workload_tracking.js" in JS_PARTS
+    assert {"36_workloads.js", "37_workload_charts.js", "38_weekly.js"} <= set(JS_PARTS)
     assert "25_report_controls.js" in JS_PARTS
     assert {"22_forecast.js", "23_dialogs.js", "24_plans.js", "27_what_if.js", "28_breakdown.js", "29_panes.js"} <= set(JS_PARTS)
     assert {"31_included.js", "32_changes.js", "33_targets.js", "34_plan_price.js", "35_directory.js"} <= set(JS_PARTS)
