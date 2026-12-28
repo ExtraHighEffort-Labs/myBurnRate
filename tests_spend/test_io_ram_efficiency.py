@@ -300,3 +300,47 @@ def test_native_usage_settled_cache_matches_uncached_across_periods(tmp_path: Pa
         assert warm2["tools"] == cold2["tools"]
         assert len(warm2["series"]) == len(cold2["series"])
         assert warm1["total"]["tokens"] == warm2["total"]["tokens"]
+
+
+def test_traycer_changed_grok_cutoff_preserves_unpriced_outcome_and_rechecks_mixed_ledger(
+    tmp_path, monkeypatch, pricing_engine
+):
+    from spend_app.adapters import unchanged
+
+    db = tmp_path / "app.db"
+    initialize(db)
+    ledger = tmp_path / "app-assets.db"
+    ledger.write_bytes(b"northwind")
+    traycer_local.reset_projection_cache()
+    unchanged.clear_cache(db)
+    facts = [
+        ("fact-1", 1794500000000, "one", "openrouter", "unpriced-northwind",
+         "measured", 12, 5, 0, 8, 2, None, None, None)
+    ]
+    monkeypatch.setattr(traycer_local, "_fetch_raw_facts", lambda path: list(facts))
+
+    def scan(cutoff):
+        return traycer_local.ingest(
+            database_path=db, pricing=pricing_engine, database_glob=str(ledger),
+            grok_covered_from=cutoff,
+        )
+
+    first = scan(None)
+    assert first["status"] == "partial" and first["unpricedEventsWritten"] == 1
+    replay = scan(datetime(2026, 11, 1, tzinfo=UTC))
+    assert replay["unchanged"]
+    assert replay["status"] == "partial"
+    assert replay["unpricedModels"] == first["unpricedModels"]
+    assert replay["usageRowsChanged"] == 0
+    with connect(db) as conn:
+        runs = conn.execute(
+            "SELECT status, error FROM ingest_runs WHERE source='traycer_local' ORDER BY id"
+        ).fetchall()
+        assert len(runs) == 2 and tuple(runs[0]) == tuple(runs[1])
+    facts.append(("fact-2", 1794500000000, "two", "grok", *facts[0][4:]))
+    ledger.write_bytes(b"northwind-revised")
+    mixed = scan(datetime(2026, 11, 2, tzinfo=UTC))
+    assert mixed["mirroredGrokEvents"] == 1
+    revised = scan(datetime(2026, 12, 1, tzinfo=UTC))
+    assert revised["mirroredGrokEvents"] == 0
+    assert revised["usageRowsChanged"] == 1

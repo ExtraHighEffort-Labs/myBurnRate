@@ -333,3 +333,175 @@ def test_mixed_batch_results_and_replayed_counters(tmp_path):
     replay = unchanged.replay(path, "grok_local", key, ())
     assert replay["unchanged"] and replay["repricedEvents"] == 0
     assert ingest_runner.usage_writes(replay) == 0
+
+
+def test_price_only_replays_wait_but_stay_partial_and_retry_on_the_minute():
+    from spend_app.ingest_runner import usage_summary
+
+    now = [0]
+    decision = cadence.SourceCadence(clock=lambda: now[0])
+    key = "opencode_local"
+    active = {key: {"status": "partial", "written": 1}}
+    unchanged = usage_summary(
+        {
+            "status": "partial",
+            "unchanged": True,
+            "unpricedModels": ["northwind"],
+            "usageRowsChanged": 0,
+        }
+    )
+    assert unchanged["status"] == "partial"
+    assert unchanged["inputsUnchanged"] is True
+
+    def plan(t, **kwargs):
+        now[0] = t
+        return decision.plan((key,), quiet=(key,), **kwargs)
+
+    decision.observe(plan(0), active)
+    for t in (15, 30):
+        p = plan(t)
+        assert p.due == (key,)
+        decision.observe(p, {key: unchanged})
+    assert not plan(45).due
+    assert not plan(75).due
+    p = plan(90)
+    assert p.due == (key,) and p.intervals[key] == 60
+    decision.observe(p, {key: unchanged})
+    assert plan(105, changed={key}).due == (key,)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        {"issues": ["permission_denied"]},
+        {"quarantined": 1},
+        {"historicalRepairPending": True},
+        {"unclassifiedEvents": 1},
+        {"status": "failed"},
+        {"usageRowsChanged": 1},
+        {"unpricedModels": []},
+        {"unchanged": False},
+    ],
+)
+def test_incomplete_or_changed_replays_cannot_defer_a_provider(fault):
+    from spend_app.ingest_runner import usage_summary
+
+    result = {
+        "status": "partial",
+        "usageRowsChanged": 0,
+        "unpricedModels": ["northwind"],
+        "unchanged": True,
+    }
+    assert not usage_summary(result | fault).get("inputsUnchanged")
+
+
+def test_exact_database_watch_detects_in_place_rewrite_wal_removal_and_revision(
+    tmp_path, monkeypatch
+):
+    _local_home(tmp_path, monkeypatch)
+    settings = SimpleNamespace(database_path=tmp_path / "app.db")
+    selected = tmp_path / "northwind.db"
+    wal = tmp_path / "northwind.db-wal"
+    selected.write_bytes(b"first")
+    key = "opencode_local"
+    record = {"enabled": True, "location": str(selected), "revision": 1}
+    state = {"bindings": {key: record}}
+    signals = SourceSignals()
+
+    def poll():
+        return signals.take_changes(settings, [], state)
+
+    try:
+        assert not poll() and not signals.quiet
+        assert not poll() and signals.quiet == {key}
+        stamp = selected.stat()
+        selected.write_bytes(b"other")
+        os.utime(selected, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        assert poll() == {key} and not signals.quiet
+        wal.write_bytes(b"wal")
+        assert poll() == {key}
+        assert not poll() and signals.quiet == {key}
+        wal.unlink()
+        assert poll() == {key} and not signals.quiet
+        assert not poll()
+        record["revision"] += 1
+        assert poll() == {key}
+        selected.unlink()
+        assert poll() == {key} and not signals.quiet
+        assert not poll()
+        selected.write_bytes(b"again")
+        assert poll() == {key}
+        assert selected.read_bytes() == b"again"
+    finally:
+        signals.close()
+
+
+def test_unreadable_wal_cannot_leave_a_quiet_primary(tmp_path, monkeypatch):
+    from spend_app import connection_paths
+
+    _local_home(tmp_path, monkeypatch)
+    settings = SimpleNamespace(database_path=tmp_path / "app.db")
+    db = tmp_path / "northwind.sqlite"
+    db.touch()
+    wal = tmp_path / "northwind.sqlite-wal"
+    wal.touch()
+    key = "zcode_local"
+    state = {"bindings": {key: {"location": str(db), "enabled": True}}}
+    old = connection_paths.readonly_fd
+    signals = SourceSignals()
+
+    def unavailable(path):
+        if path == wal:
+            raise PermissionError
+        return old(path)
+
+    try:
+        for _ in range(2):
+            signals.take_changes(settings, [], state)
+        assert signals.quiet == {key}
+        monkeypatch.setattr(connection_paths, "readonly_fd", unavailable)
+        assert signals.take_changes(settings, [], state) == {key}
+        assert not signals.quiet and not signals._targets
+        monkeypatch.setattr(connection_paths, "readonly_fd", old)
+        assert signals.take_changes(settings, [], state) == {key}
+    finally:
+        signals.close()
+
+
+def test_only_an_explicit_enabled_antigravity_cache_is_observed(tmp_path, monkeypatch):
+    home = _local_home(tmp_path, monkeypatch)
+    root = home / "BURNRATE-imports" / "antigravity"
+    root.mkdir(parents=True)
+    settings = SimpleNamespace(database_path=tmp_path / "app.db")
+    record = {"location": str(root), "enabled": False}
+    state = {"bindings": {"antigravity_local": record}}
+    assert not list(configured_targets(settings, [], {}))
+    assert not list(configured_targets(settings, [], state))
+    record["enabled"] = True
+    assert [item.path for item in configured_targets(settings, [], state)] == [root]
+
+
+def test_price_replacement_advances_every_source_without_filesystem_change(
+    tmp_path, monkeypatch, pricing_engine
+):
+    from spend_app.pricing import PricingEngine
+
+    _local_home(tmp_path, monkeypatch)
+    _quiet_scheduler_parts(monkeypatch)
+    monkeypatch.delenv("BURNRATE_COLLECTOR_PROCESS", raising=False)
+    passes = _recording_sources(monkeypatch)
+    rates = PricingEngine([pricing_engine.prices[0]])
+    service = scheduler.create_scheduler(settings_for(tmp_path), rates)
+    clock = [3000.0]
+    job = _local_job(service, clock)
+    try:
+        _pass(job, clock, 0)
+        _pass(job, clock)
+        assert passes[0] and not passes[-1]
+        rates.replace_with(pricing_engine)
+        _pass(job, clock)
+        assert passes[-1] == passes[0]
+        _pass(job, clock)
+        assert not passes[-1]
+    finally:
+        service.shutdown(wait=False)

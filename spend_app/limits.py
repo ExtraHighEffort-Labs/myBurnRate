@@ -30,20 +30,31 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-
-from spend_app.child_environment import child_environment
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 from urllib.parse import urlparse
 
-import httpx
-
-from spend_app.adapters.local_common import sqlite_read_only, folder_name
+from spend_app.adapters.local_common import folder_name, sqlite_read_only
 from spend_app.adapters.traycer_local import projection_index, settings_candidates
+from spend_app.child_environment import child_environment
 from spend_app.connection_paths import source_files as _DEFAULT_CP_SOURCE_FILES
 from spend_app.db import connect
 from spend_app.integration_policy import PolicyDenied, authorize, hands_off, identity_headers, require
 from spend_app.platform_paths import app_support_dir, process_command_lines
 from spend_app.platform_paths import executable as platform_executable
+
+if TYPE_CHECKING:
+    import httpx
+
+
+def __getattr__(name: str):
+    if name == "httpx":
+        # Retain the module seam for in-memory transports without loading
+        # the HTTP stack on local-only service startup.
+        import httpx
+
+        return httpx
+    raise AttributeError(name)
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -206,6 +217,8 @@ def _request_provider(
     json_body: dict | None = None,
     timeout: float = 10,
 ) -> httpx.Response:
+    import httpx
+
     _assert_allowed_https_host(url, allowed_hosts)
     if method == "POST":
         return httpx.post(
@@ -568,6 +581,8 @@ def _antigravity_loopback_client(base_url: str, *, timeout: float = 8) -> httpx.
     parsed = urlparse(base_url)
     if parsed.scheme != "https" or (parsed.hostname or "").lower() != "127.0.0.1":
         raise RuntimeError("refusing unverified TLS outside https://127.0.0.1")
+    import httpx
+
     return httpx.Client(
         verify=False,
         timeout=timeout,
@@ -795,6 +810,8 @@ def _openrouter_credits_uncached(api_key: str | None = None) -> dict:
     key = api_key or os.getenv("OPENROUTER_MANAGEMENT_KEY")
     if not key:
         return _limit_result("openrouter", "OpenRouter", "unavailable", "OPENROUTER_MANAGEMENT_KEY is not configured.", plan="PAYG")
+    import httpx
+
     try:
         payload = _fetch_provider_json(
             OPENROUTER_CREDITS_URL, OPENROUTER_ALLOWED_HOSTS, headers={"Authorization": f"Bearer {key}"}
@@ -821,6 +838,8 @@ def _openrouter_credits_uncached(api_key: str | None = None) -> dict:
 
 def _lookup_failed(name: str, exc: BaseException) -> str:
     """Why ``name`` gave no reading, for the person waiting for it."""
+    import httpx
+
     LOGGER.info("%s limit check failed (%s)", name, type(exc).__name__)
     if isinstance(exc, httpx.HTTPStatusError):
         return f"{name} answered with an error ({exc.response.status_code}). It will try again by itself."
@@ -831,6 +850,8 @@ def _lookup_failed(name: str, exc: BaseException) -> str:
 
 def _rejected(exc: BaseException) -> bool:
     """True when the provider refused the key itself (HTTP 401/403)."""
+    import httpx
+
     return isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in {401, 403}
 
 
@@ -844,6 +865,8 @@ def _deepseek_balance_uncached(api_key: str | None = None) -> dict:
     key = api_key or os.getenv("DEEPSEEK_BALANCE_KEY")
     if not key:
         return _limit_result("deepseek", "DeepSeek", "absent", "No DeepSeek key is connected.", plan="PAYG")
+    import httpx
+
     try:
         payload = _fetch_provider_json(
             DEEPSEEK_BALANCE_URL, DEEPSEEK_ALLOWED_HOSTS,
@@ -2271,6 +2294,8 @@ def _antigravity_active_sessions(*, now: datetime | None = None) -> list[dict]:
     """
     current = (now or datetime.now(UTC)).astimezone(UTC)
     cutoff = current.timestamp() - LOCAL_ACTIVITY_MAX_AGE_SECONDS
+    import httpx
+
     try:
         payload = _antigravity_rpc_json("GetAllCascadeTrajectories", {}, timeout=5)
         raw = payload.get("trajectorySummaries") or {}

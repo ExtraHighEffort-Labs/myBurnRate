@@ -11,6 +11,7 @@ import hashlib
 import os
 import threading
 from collections import OrderedDict
+from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, replace
 
@@ -113,7 +114,7 @@ class AppendReader:
         self.decoded = 0
         self.verified = 0
 
-    def read(self, path, key, signature):
+    def read(self, path, key, signature, *, stream=None):
         if path.suffix.lower() != ".jsonl":
             return (*self.fallback(path), 0)
         with _lock:
@@ -123,7 +124,12 @@ class AppendReader:
             # after the replacement transaction succeeds.
             self.pending[key] = None
         if signature[0] < MIN_BYTES:
-            return (*self.fallback(path), 0)
+            result = (
+                self.fallback(path)
+                if stream is None
+                else self.fallback(path, stream=stream)
+            )
+            return (*result, 0)
         if prior and (
             prior.database != self.database
             or prior.signature[2] != signature[2]
@@ -143,14 +149,18 @@ class AppendReader:
         if prior and prior.signature[0] == signature[0]:
             prior = None
         try:
-            return self._read(path, key, signature, prior)
+            return self._read(path, key, signature, prior, stream)
         except ReplayRequired:
             # Use the regular parser for corrections and bare CR separators.
             return (*self.fallback(path), 0)
 
-    def _read(self, path, key, signature, prior):
+    def _read(self, path, key, signature, prior, raw_input):
         sha = hashlib.sha256()
-        with open_binary_read_only(path) as stream:
+        with (
+            open_binary_read_only(path)
+            if raw_input is None
+            else nullcontext(raw_input) as stream
+        ):
             before = os.fstat(stream.fileno())
             if prior and not _verified(stream, prior, sha):
                 stream.seek(0)

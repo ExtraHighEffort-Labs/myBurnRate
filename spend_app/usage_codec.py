@@ -111,7 +111,14 @@ _STRING_TAGS = frozenset(
 )
 
 
+_SINGLE_BYTE = tuple(bytes([i]) for i in range(128))
+
+
 def _uvarint(value: int) -> bytes:
+    if 0 <= value < 128:
+        return _SINGLE_BYTE[value]
+    if 128 <= value < 16384:
+        return bytes([(value & 0x7F) | 0x80, value >> 7])
     out = bytearray()
     while True:
         byte = value & 0x7F
@@ -145,30 +152,39 @@ def _token_parts(text: str):
     return text[:-64], raw
 
 
-def _encode_string(text: str, out: bytearray) -> None:
-    token = _token_parts(text)
-    if token is not None:
-        head, raw = token
-        head_id = _TOKEN_HEAD_IDS.get(head)
-        if head_id is not None:
-            out.append(_TAG_TOKEN_HEAD)
-            out += _uvarint(head_id)
-        else:
+# Field names recur in every identity record. Pre-encode only the fixed
+# on-disk registry, never any provider data.
+_INTERNED_BYTES = {
+    text: bytes([_TAG_INTERNED]) + _uvarint(index)
+    for text, index in _INTERNED_IDS.items()
+}
+
+
+_TOKEN_PREFIXES = {
+    text: bytes([_TAG_TOKEN_HEAD]) + _uvarint(index)
+    for text, index in _TOKEN_HEAD_IDS.items()
+}
+_RAW_PREFIX = _V2_PREFIX + bytes([_MODE_RAW])
+_COMPRESSED_PREFIX = _V2_PREFIX + bytes([_MODE_ZLIB])
+_STRING_PREFIX = bytes([_TAG_STRING])
+_INLINE_PREFIX = bytes([_TAG_TOKEN_INLINE])
+
+
+def _string_bytes(text: str) -> bytes:
+    interned = _INTERNED_BYTES.get(text)
+    if interned is not None:
+        return interned
+    if len(text) >= 64:
+        token = _token_parts(text)
+        if token is not None:
+            head, raw = token
+            prefix = _TOKEN_PREFIXES.get(head)
+            if prefix is not None:
+                return prefix + raw
             head_bytes = head.encode("utf-8", "surrogatepass")
-            out.append(_TAG_TOKEN_INLINE)
-            out += _uvarint(len(head_bytes))
-            out += head_bytes
-        out += raw
-        return
-    interned_id = _INTERNED_IDS.get(text)
-    if interned_id is not None:
-        out.append(_TAG_INTERNED)
-        out += _uvarint(interned_id)
-        return
+            return _INLINE_PREFIX + _uvarint(len(head_bytes)) + head_bytes + raw
     data = text.encode("utf-8", "surrogatepass")
-    out.append(_TAG_STRING)
-    out += _uvarint(len(data))
-    out += data
+    return _STRING_PREFIX + _uvarint(len(data)) + data
 
 
 def _encode_value(value, out: bytearray) -> None:
@@ -186,7 +202,7 @@ def _encode_value(value, out: bytearray) -> None:
         out.append(_TAG_FLOAT)
         out += struct.pack(">d", value)
     elif isinstance(value, str):
-        _encode_string(value, out)
+        out += _string_bytes(value)
     elif isinstance(value, (list, tuple)):
         out.append(_TAG_LIST)
         out += _uvarint(len(value))
@@ -200,7 +216,7 @@ def _encode_value(value, out: bytearray) -> None:
                 raise TypeError(
                     f"usage codec requires str dict keys, got {type(key).__name__}"
                 )
-            _encode_string(key, out)
+            out += _string_bytes(key)
             _encode_value(item, out)
     else:
         raise TypeError(f"usage codec cannot encode {type(value).__name__}")
@@ -208,13 +224,18 @@ def _encode_value(value, out: bytearray) -> None:
 
 def encode(value) -> bytes:
     """Encode a JSON value in v2 form (always BLOB)."""
-    tree = bytearray()
-    _encode_value(value, tree)
+    # Alias values are scalar strings. Encode directly but apply the
+    # identical size threshold and compression choice as for a full tree.
+    if isinstance(value, str):
+        tree = _string_bytes(value)
+    else:
+        tree = bytearray()
+        _encode_value(value, tree)
     if len(tree) >= _ZLIB_MIN_TREE:
-        compressed = zlib.compress(bytes(tree), 6)
+        compressed = zlib.compress(tree, 6)
         if len(compressed) < len(tree):
-            return _V2_PREFIX + bytes([_MODE_ZLIB]) + compressed
-    return _V2_PREFIX + bytes([_MODE_RAW]) + bytes(tree)
+            return _COMPRESSED_PREFIX + compressed
+    return _RAW_PREFIX + bytes(tree)
 
 
 def _read_uvarint(buf: bytes, pos: int):

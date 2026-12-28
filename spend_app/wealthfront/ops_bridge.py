@@ -123,7 +123,9 @@ class _OpsBridgeMixin:
             client = self._client
             if self._demo or self._service_ready:
                 return client
-        client.ensure_service()
+            if self._database_upgraded:
+                raise DesktopError(format_error("APP-904"), code="APP-904")
+        self._await_service_start()
         with self._lock:
             self._service_ready = True
         return client
@@ -755,6 +757,7 @@ class _OpsBridgeMixin:
             client = self._client
             if not demo:
                 self._service_ready = False
+                self._service_start = None
         if demo:
             return {
                 "ok": False,
@@ -967,7 +970,10 @@ class _OpsBridgeMixin:
         self._ui_busy = True
         selected = None
         try:
-            import webview
+            if getattr(self._window, "is_win32", False) is True:
+                from spend_app import win32_webview as webview
+            else:
+                import webview
 
             selected = self._window.create_file_dialog(
                 webview.FileDialog.SAVE,
@@ -1021,7 +1027,10 @@ class _OpsBridgeMixin:
         prev_busy = self._ui_busy
         self._ui_busy = True
         try:
-            import webview
+            if getattr(self._window, "is_win32", False) is True:
+                from spend_app import win32_webview as webview
+            else:
+                import webview
 
             selected = self._window.create_file_dialog(
                 webview.FileDialog.SAVE,

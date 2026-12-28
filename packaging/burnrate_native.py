@@ -18,7 +18,7 @@ def main() -> int:
 
         return service_main(arguments[1:])
     # Reuse CLI validation and configuration; desktop is the executable's
-    # default action. No embedded web renderer or browser process is used.
+    # default action. Service and wipe commands do not open the renderer.
     from spend_app.cli import main as cli_main
 
     # The uninstaller runs `BURNRATE.exe wipe --credentials --yes` before it removes the files.

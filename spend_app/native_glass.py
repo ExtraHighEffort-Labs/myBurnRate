@@ -399,14 +399,17 @@ class GlassController:
     def _apply(self, hwnd: int) -> None:
         api = self._win32()
         native = self._window.native
-        import System.Drawing  # type: ignore[import-not-found]
+        if getattr(native, "is_win32", False) is True:
+            native.set_background(None)
+        else:
+            import System.Drawing  # type: ignore[import-not-found]
 
-        webview = getattr(native, "webview", None)
-        if webview is not None and not self._active:
-            self._saved_background = webview.DefaultBackgroundColor
-        if webview is not None:
-            webview.DefaultBackgroundColor = System.Drawing.Color.Transparent
-        native.BackColor = System.Drawing.Color.Black
+            webview = getattr(native, "webview", None)
+            if webview is not None and not self._active:
+                self._saved_background = webview.DefaultBackgroundColor
+            if webview is not None:
+                webview.DefaultBackgroundColor = System.Drawing.Color.Transparent
+            native.BackColor = System.Drawing.Color.Black
         if api.extend_frame(hwnd, -1) != 0:
             raise OSError("DwmExtendFrameIntoClientArea failed")
         if api.set_dword(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_ACRYLIC) != 0:
@@ -432,6 +435,9 @@ class GlassController:
                 raise OSError(f"{name} returned {result:#x}")
 
         def restore_colours() -> None:
+            if getattr(native, "is_win32", False) is True:
+                native.set_background(background)
+                return
             import System.Drawing  # type: ignore[import-not-found]
 
             native.BackColor = System.Drawing.ColorTranslator.FromHtml(background)

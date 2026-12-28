@@ -24,9 +24,6 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-import httpx
-_DEFAULT_HTTPX_CLIENT = httpx.Client
-
 from spend_app import native_theme as theme
 from spend_app import schema_handoff, webview2_runtime
 from spend_app.config import SETTINGS_FILE_ENV, Settings, load_settings, load_user_env, saved_environment, settings_file
@@ -35,6 +32,16 @@ from spend_app.native_frame import NativeFrame
 from spend_app.native_prefs import store_for
 from spend_app.platform_paths import NO_WINDOW
 from spend_app.timeutil import parse_utc
+
+
+def __getattr__(name):
+    if name == "httpx":
+        # Preserve the public module seam for in-memory HTTP transports.
+        import httpx
+
+        return httpx
+    raise AttributeError(name)
+
 
 LOGGER = logging.getLogger(__name__)
 FALLBACK_PORT_START = 17332
@@ -891,7 +898,9 @@ class NativeClient:
                 fallback_port = self.port
             parsed_port = urlsplit(target_base).port
             target_port = parsed_port if parsed_port is not None else fallback_port
-            real_http = isinstance(client, _DEFAULT_HTTPX_CLIENT)
+            from httpx._client import Client as default_client
+
+            real_http = isinstance(client, default_client)
             if cached is not None:
                 bearer_ok = (
                     self._pid_file_allows_bearer(target_port)
@@ -960,6 +969,8 @@ class NativeClient:
             return session_token
 
     def request(self, path: str, body: dict | None = None) -> dict:
+        import httpx
+
         if not path.startswith("/api/"):
             raise ValueError("Only local myBurnRate API paths are supported")
         with self._state_lock:
@@ -1099,6 +1110,8 @@ class NativeClient:
         Returns ``(None, None)`` when nothing is listening, ``(False, None)`` for
         foreign listeners, and ``(True, protocol_version)`` for BURNRATE responses.
         """
+        import httpx
+
         base = f"http://127.0.0.1:{port}"
         try:
             health = client.get(base + "/healthz")
@@ -1195,13 +1208,20 @@ class NativeClient:
         creating ``run/burnrate.pid`` or ``run/burnrate.port``, permit the injected
         mock only when neither ownership file is present on disk.
         """
+        import httpx
+
         if self._pid_file_allows_bearer(port):
             return True
-        if httpx.Client is _DEFAULT_HTTPX_CLIENT:
+        # Resolve the canonical implementation independently of a test transport.
+        from httpx._client import Client as default_client
+
+        if httpx.Client is default_client:
             return False
         return not self._has_ownership_files()
 
     def _health_check_pid(self, port: int) -> int | None:
+        import httpx
+
         from spend_app.local_access import read_local_key
 
         url = f"http://127.0.0.1:{port}/healthz?supervisor=1"
@@ -1222,7 +1242,14 @@ class NativeClient:
                         self._validate_protocol_version(protocol)
                         if not self._allow_bearer_for_port(port):
                             raise DesktopError(_port_busy_text(port))
-                        options = {"headers": {"Authorization": "Bearer " + key}}
+                        # Only the desktop's authenticated startup probe signals
+                        # dashboard demand. Watchdog health checks stay inexpensive.
+                        options = {
+                            "headers": {
+                                "Authorization": "Bearer " + key,
+                                "X-BURNRATE-View": "dashboard",
+                            }
+                        }
                     else:
                         options = {}
                     result = client.get(url, **options)
@@ -1260,6 +1287,8 @@ class NativeClient:
         return self._health_check_pid(port) is not None
 
     def _read_supervisor_pid(self, port: int) -> int | None:
+        import httpx
+
         from spend_app.local_access import read_local_key
 
         url = f"http://127.0.0.1:{port}/healthz?supervisor=1"
@@ -4040,8 +4069,6 @@ def main(
     port: int | None = None,
     smoke_test=False,
 ) -> int:
-    import tkinter as tk
-
     if smoke_test and not demo:
         raise ValueError("Native smoke tests require --demo")
     if not demo:
@@ -4059,9 +4086,20 @@ def main(
             # then run the native Tk window smoke path.
             from spend_app.tab_window import load_tab_html
             from spend_app.wealthfront_window import DesktopBridge, load_ui_html
+            from spend_app.win32_webview import backend, packaged
 
             bundled_html = load_ui_html()
-            if '<symbol id="claude"' not in load_tab_html():
+            tab_html = load_tab_html()
+            if packaged():
+                # Session 0 cannot paint. Still load the pinned DLL, resolve
+                # its exported functions and prepare both actual documents.
+                from spend_app.desktop_rpc import document
+
+                if not backend().native_host:
+                    return 1
+                document(bundled_html, tab=False)
+                document(tab_html, tab=True)
+            if '<symbol id="claude"' not in tab_html:
                 return 1
             bridge = DesktopBridge(
                 DemoClient()
@@ -4081,8 +4119,13 @@ def main(
             ):
                 return 1
         else:
+            from spend_app.win32_webview import WindowError, packaged
+
             try:
-                from webview.errors import WebViewException
+                if packaged():
+                    WebViewException = WindowError
+                else:
+                    from webview.errors import WebViewException
 
                 from spend_app.wealthfront_window import run_webview
             except ImportError:
@@ -4109,7 +4152,10 @@ def main(
                     if not webview2_runtime.offer_basic_window():
                         return 0
                 except WebViewException:
-                    pass
+                    if packaged():
+                        LOGGER.warning("Native WebView2 startup failed")
+                        if smoke_test:
+                            return 1
     if sys.platform == "win32":
         try:
             import ctypes
@@ -4117,6 +4163,8 @@ def main(
             ctypes.windll.shcore.SetProcessDpiAwareness(1)
         except (OSError, AttributeError):
             pass
+    import tkinter as tk
+
     try:
         root = tk.Tk()
         root.withdraw()

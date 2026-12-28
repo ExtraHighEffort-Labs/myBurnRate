@@ -20,7 +20,7 @@ import logging
 import threading
 from pathlib import Path
 
-from spend_app.db import connect
+from spend_app.db import collection_reader, connect
 from spend_app.ingest_runner import usage_writes
 
 LOGGER = logging.getLogger("burnrate.ingest")
@@ -56,11 +56,17 @@ def warm(database_path, source: str, signatures: dict, counts: dict, quarantined
     with _LOCK:
         if marker in _LOADED:
             return
-        with connect(Path(database_path)) as connection:
-            connection.executescript(TABLE_SQL)
-            rows = connection.execute(
-                "SELECT cache_key, signature, events, quarantined FROM ingest_file_cache WHERE source=?", (source,)
-            ).fetchall()
+        select = "SELECT cache_key, signature, events, quarantined FROM ingest_file_cache WHERE source=?"
+        rows = None
+        with collection_reader(Path(database_path), fallback=None) as reader:
+            if reader is not None and reader.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ingest_file_cache'"
+            ).fetchone():
+                rows = reader.execute(select, (source,)).fetchall()
+        if rows is None:
+            with connect(Path(database_path)) as connection:
+                connection.executescript(TABLE_SQL)
+                rows = connection.execute(select, (source,)).fetchall()
         for row in rows:
             try:
                 key = tuple(json.loads(row["cache_key"]))
@@ -75,6 +81,15 @@ def warm(database_path, source: str, signatures: dict, counts: dict, quarantined
                 quarantined.setdefault(key, int(row["quarantined"]))
         _LOADED.add(marker)
         _DATABASES.setdefault(source, set()).add(str(database_path))
+
+
+def changed_input(path, stat, reuse):
+    """Custom parsers and compressed archives still open their own streams."""
+    from spend_app.connection_paths import file_signature, signed_stream
+
+    if reuse:
+        return signed_stream(path, stat)
+    return nullcontext((file_signature(path, stat), None))
 
 
 def ingest_jsonl(
@@ -110,7 +125,7 @@ def ingest_jsonl(
     """
     from spend_app.adapters.common import persist_rows
     from spend_app.adapters.event_identity import reconcile
-    from spend_app.connection_paths import APPROVED_ROOT, _resolve, adapter_files, cache_identity, file_signature, stat_path
+    from spend_app.connection_paths import APPROVED_ROOT, _resolve, adapter_files, cache_identity, stat_path
     from spend_app.db import initialize, upsert_session
     from spend_app.timeutil import iso_utc as _iso
 
@@ -190,10 +205,11 @@ def ingest_jsonl(
             stat = stat_path(path)
         except OSError:
             continue
-        if not resolve_parents:
-            cache_key = cache_identity(database_path, path, parser_version)
-        elif paths_resolved:
+        if paths_resolved:
+            # The confined walk has already resolved the root and excluded links.
             cache_key = cache_identity(database_path, path, parser_version, resolved=True)
+        elif not resolve_parents:
+            cache_key = cache_identity(database_path, path, parser_version)
         else:
             parent = path.parent
             resolved_parent = resolved_parents.get(parent)
@@ -205,30 +221,35 @@ def ingest_jsonl(
         if known_malformed(cache_key, stat):
             issues.append(f"{issue_prefix}_file_malformed")
             continue
-        try:
-            signature = cached if unchanged(cached, stat) else file_signature(path, stat)
-        except OSError:
-            issues.append(f"{issue_prefix}_file_unavailable")
-            continue
-        if cached == signature:
-            skipped_files += 1
-            confirmed_events += counts.get(cache_key, 0)
-            if rejected and (reason := rejected.get(cache_key)):
-                rejections[reason] = rejections.get(reason, 0) + 1
-            continue
+        signature = None
         try:
             retained = 0
-            if reader is not None:
-                session, events, health, retained = reader.read(path, cache_key, signature)
-            else:
-                session, events, health = parse_file(path)
+            if unchanged(cached, stat):
+                skipped_files += 1
+                confirmed_events += counts.get(cache_key, 0)
+                if rejected and (reason := rejected.get(cache_key)):
+                    rejections[reason] = rejections.get(reason, 0) + 1
+                continue
+            reuse = reader is not None and path.suffix.lower() == ".jsonl"
+            with changed_input(path, stat, reuse) as (signature, stream):
+                if cached == signature:
+                    skipped_files += 1
+                    confirmed_events += counts.get(cache_key, 0)
+                    if rejected and (reason := rejected.get(cache_key)):
+                        rejections[reason] = rejections.get(reason, 0) + 1
+                    continue
+                if reader is not None:
+                    session, events, health, retained = reader.read(path, cache_key, signature, stream=stream)
+                else:
+                    session, events, health = parse_file(path)
         except OSError as exc:
             from spend_app.adapters.codex_archives import ArchiveError
 
             issues.append(str(exc) if isinstance(exc, ArchiveError) else f"{issue_prefix}_file_unavailable")
             continue
         except Exception as exc:  # noqa: BLE001 -- one malformed file must not stop the others
-            note_malformed(cache_key, signature, source, exc)
+            if signature is not None:
+                note_malformed(cache_key, signature, source, exc)
             issues.append(f"{issue_prefix}_file_malformed")
             continue
         raw_usage_lines = health.parsed

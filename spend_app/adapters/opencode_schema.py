@@ -28,6 +28,8 @@ PARSER_VERSION = "opencode-message-providers-v5"
 #   deepseek-v4.1-flash-1017-fast where Isoquant bills output + reasoning together.
 SEPARATE_REASONING_PROVIDERS = frozenset({GO_PROVIDER, "deepseek", "openrouter", "isoquant"})
 LEGACY_COLUMNS = frozenset(("id", "project_id", "directory", "path", "model", "cost", "tokens_input", "tokens_output", "tokens_reasoning", "tokens_cache_read", "tokens_cache_write", "time_updated"))
+_MESSAGE_FIELDS = ("id", "sessionID", "role", "modelID", "providerID", "model", "tokens", "time", "path")
+_MESSAGE_PATHS_SQL = ",".join(f"'$.{field}'" for field in _MESSAGE_FIELDS)
 
 
 class UnsupportedSchema(ValueError):
@@ -235,8 +237,14 @@ def read_messages(connection, columns, limit=None, session_ids=None):
         table = "session_message" if format == "v2" else "message"
         role = ('"type"' if "type" in columns[table] else '"role"') if format == "v2" else "NULL"
         # Project only usage metadata, never prompts, message parts or source text.
-        projection = "CASE WHEN json_valid(data) THEN json_object(" + ",".join(
-            "'" + field + "',json_extract(data,'$." + field + "')" for field in ("id", "sessionID", "role", "modelID", "providerID", "model", "tokens", "time", "cost", "path")) + ") ELSE NULL END"
+        # Keep the scalar extraction of cost: SQLite's scalar and multi-path
+        # JSON conversions differ for booleans and high-precision numbers.
+        projection = f"json_array(json_extract(data,{_MESSAGE_PATHS_SQL}),json_extract(data,'$.cost'))"
+        if format == "v2":
+            # Skip unused metadata only for valid rows. Invalid input still
+            # counts towards malformed, and LIMIT applies before the filter.
+            projection = f"CASE WHEN ({role} COLLATE BINARY) IN ('assistant', 'compaction') THEN {projection} ELSE '' END"
+        projection = f"CASE WHEN json_valid(data) THEN {projection} ELSE NULL END"
         updated = "time_updated" if "time_updated" in columns[table] else "NULL"
         base_sql = f'SELECT id,session_id,{role},{updated},{projection} FROM "{table}"'
         if session_list is not None:
@@ -254,8 +262,16 @@ def read_messages(connection, columns, limit=None, session_ids=None):
                 sql += " LIMIT ?"
                 params = (*params, limit)
             for row_id, session, role_value, updated_at, payload in connection.execute(sql, params):
+                if payload is None:
+                    malformed += 1
+                    continue
+                if not payload:
+                    continue
+                fields, cost = json.loads(payload)
+                decoded = dict(zip(_MESSAGE_FIELDS, fields))
+                decoded["cost"] = cost
                 message = parse_message(
-                    payload,
+                    decoded,
                     row_id=row_id,
                     session_id=session,
                     role=role_value,
@@ -265,10 +281,7 @@ def read_messages(connection, columns, limit=None, session_ids=None):
                 )
                 if message:
                     messages.append(message)
-                elif payload is None:
-                    malformed += 1
                 else:
-                    decoded = json.loads(payload)
                     model = decoded.get("model") if isinstance(decoded.get("model"), dict) else {}
                     provider = decoded.get("providerID") or model.get("providerID")
                     effective_role = role_value if format == "v2" else decoded.get("role")

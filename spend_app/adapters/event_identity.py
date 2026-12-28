@@ -1,8 +1,10 @@
 """Atomic, exact-ID compatibility for repaired event parsers."""
+import sqlite3
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from dataclasses import dataclass, replace
 
+from spend_app import db, session_state
 from spend_app.adapters.common import stable_id
 from spend_app.adapters.usage_repair import delete_event, read_meta, write_meta
 
@@ -124,6 +126,94 @@ def _link_claude_requests(connection, observations, issues):
     return normalized, former_ids
 
 
+def _fresh_identities(connection, grouped):
+    """Prove a whole group is new under the existing transaction.
+
+    Check both key encodings, the legacy metadata and every candidate raw
+    ID in both event tables. Any old state or shared alias takes the normal
+    ordered path, including all migrations and ownership decisions.
+    """
+    if not 32 <= len(grouped) <= 5000 or not isinstance(connection, sqlite3.Connection) or not connection.in_transaction:
+        return False
+    from spend_app.db import USAGE_KEY_PREFIXES
+    from spend_app.usage_codec import SOURCE_CODES
+
+    source = next(iter(grouped.values())).row.source
+    code = SOURCE_CODES.get(source)
+    if code is None:
+        return False
+    for prefix, kind in USAGE_KEY_PREFIXES.items():
+        if connection.execute(
+            "SELECT 1 FROM usage_keys WHERE kind=? AND source IN (?,?) "
+            "UNION ALL SELECT 1 FROM app_meta WHERE key GLOB ? LIMIT 1",
+            (kind, source, code, f"{prefix}{source}:*"),
+        ).fetchone():
+            return False
+    ids = set()
+    for canonical, item in grouped.items():
+        if item.row.source != source or item.request_envelopes:
+            return False
+        for alias in dict.fromkeys((canonical, *item.aliases)):
+            if not isinstance(alias, str) or alias in ids or len(ids) >= 10000:
+                return False
+            ids.add(alias)
+    ids = list(ids)
+    for start in range(0, len(ids), 400):
+        chunk = ids[start:start + 400]
+        marks = ",".join("?" for _ in chunk)
+        if connection.execute(
+            f"SELECT 1 FROM usage_events WHERE raw_id IN ({marks}) "
+            f"UNION ALL SELECT 1 FROM unpriced_usage_events WHERE raw_id IN ({marks}) LIMIT 1",
+            chunk + chunk,
+        ).fetchone():
+            return False
+    return True
+
+
+def _new_transcript_keys(connection, grouped):
+    """Prove every ID in this append is unused, after envelope linking.
+
+    The empty-store proof is insufficient once a source has any history.
+    A single ambiguous group falls back to the ordered scalar path. Only
+    disjoint groups can be independent of their predecessors' alias writes.
+    """
+    if (not 12 <= len(grouped) <= 5000 or not isinstance(connection, sqlite3.Connection)
+            or not connection.in_transaction):
+        return None
+    from spend_app.usage_codec import SOURCE_CODES
+
+    source = next(iter(grouped.values())).row.source
+    if source not in ("claude_local", "codex_local") or source not in SOURCE_CODES:
+        return None
+    digests = {}
+    for canonical, item in grouped.items():
+        if item.row.source != source:
+            return None
+        for raw_id in dict.fromkeys((canonical, *item.aliases)):
+            if type(raw_id) is not str or raw_id in digests or len(digests) >= 10000:
+                return None
+            digests[raw_id] = stable_id(source, raw_id)
+
+    # For N IDs there are 5N + 2 parameters. Probe *both* kinds even
+    # for aliases, and include the legacy metadata and both event tables.
+    ids = tuple(digests)
+    for start in range(0, len(ids), 192):
+        chunk = ids[start:start + 192]
+        names = [digests[k] for k in chunk]
+        binary = [bytes.fromhex(name.rsplit(":", 1)[1]) for name in names]
+        legacy = [prefix + name for name in names for prefix in ("usage.identity.v1:", "usage.alias.v1:")]
+        marks = ",".join("?" for _ in chunk)
+        if connection.execute(
+            f"SELECT 1 FROM usage_keys WHERE kind IN (0, 1) AND source IN (?,?) AND digest IN ({marks}) "
+            f"UNION ALL SELECT 1 FROM app_meta WHERE key IN ({marks},{marks}) "
+            f"UNION ALL SELECT 1 FROM usage_events WHERE raw_id IN ({marks}) "
+            f"UNION ALL SELECT 1 FROM unpriced_usage_events WHERE raw_id IN ({marks}) LIMIT 1",
+            (source, SOURCE_CODES[source], *binary, *legacy, *chunk, *chunk),
+        ).fetchone():
+            return None
+    return digests
+
+
 def reconcile(connection, observations, issues=None, *, claude_models=None):
     issues = issues if issues is not None else []
     linked = []
@@ -152,23 +242,26 @@ def reconcile(connection, observations, issues=None, *, claude_models=None):
         if previous and rank == old_rank and replace(observation.row, project=None, session_id=None) != replace(previous.row, project=None, session_id=None):
             issues.append("conflicting_equal_revision_copies")
         if not previous or rank > old_rank or rank == old_rank and observation.row.source == "codex_local" and dict(observation.components).get("request_equivalent_counter"):
-            grouped[canonical] = replace(observation, aliases=aliases)
+            winner = observation
         else:
-            grouped[canonical] = replace(previous, aliases=aliases)
+            winner = previous
+        grouped[canonical] = winner if winner.aliases == aliases else replace(winner, aliases=aliases)
     from spend_app.adapters.claude_records import merge_observations
     grouped.update({key: merge_observations(group, issues=issues) for key, group in claude_groups.items()})
+    fresh = not claude_former_ids and _fresh_identities(connection, grouped)
+    new_keys = None if fresh or claude_former_ids else _new_transcript_keys(connection, grouped)
+    fresh = fresh or new_keys is not None
     rows = []
     for canonical, observation in grouped.items():
         source = observation.row.source
-        namespace = source
-        allowed_sources = {source}
-        key = _identity_key(namespace, canonical)
-        record = read_meta(connection, key, None)
+        digest = new_keys[canonical] if new_keys is not None else stable_id(source, canonical)
+        key = "usage.identity.v1:" + digest
+        record = None if fresh else read_meta(connection, key, None)
         target = record["raw_id"] if record else canonical
         found = []
         former_ids = claude_former_ids.get(canonical, [])
         if source == "claude_local":
-            existing = stored_event(connection, target)
+            existing = None if fresh else stored_event(connection, target)
             saved = [(record, existing)]
             for former_id in former_ids:
                 previous_record = read_meta(connection, _identity_key(source, former_id), None)
@@ -178,14 +271,21 @@ def reconcile(connection, observations, issues=None, *, claude_models=None):
                     found.append(previous_target)
                     if previous_target != target:
                         saved.append((previous_record, previous_event))
-            observation = merge_observations([observation], saved=saved, issues=issues)
+            # A new group has already been reduced above. Empty saved
+            # evidence only contributes the legacy (0, 0) revision floor.
+            if (record or existing or len(saved) > 1 or not observation.row.telemetry_complete
+                    or (observation.revision, observation.authority) < (0, 0)):
+                observation = merge_observations([observation], saved=saved, issues=issues)
         rank = [observation.revision, int(observation.row.telemetry_complete), observation.authority]
         if source != "claude_local" and record and rank < record["rank"]:
             issues.append("older_usage_revision_ignored")
             continue
         for alias in dict.fromkeys((canonical, *former_ids, *observation.aliases)):
-            owner_key = _alias_key(namespace, alias)
-            owner = read_meta(connection, owner_key, None)
+            if new_keys is not None:
+                owner_key = "usage.alias.v1:" + new_keys[alias]
+            else:
+                owner_key = "usage.alias.v1:" + digest if alias == canonical else _alias_key(source, alias)
+            owner = None if fresh else read_meta(connection, owner_key, None)
             if owner is not None and owner != canonical:
                 proven_counter = source == "codex_local" and dict(observation.components).get("request_equivalent_counter") == alias
                 if not ((proven_counter or alias in former_ids) and owner == alias):
@@ -198,8 +298,10 @@ def reconcile(connection, observations, issues=None, *, claude_models=None):
                     old_event = stored_event(connection, old_target)
                     if old_event and old_event["source"] == source:
                         found.append(old_target)
-            existing = stored_event(connection, alias)
-            if existing and existing["source"] in allowed_sources:
+            # With a saved identity, found only selects other rows to delete.
+            # The accepted target itself is never one of them.
+            existing = None if fresh or (record and alias == target) else stored_event(connection, alias)
+            if existing and existing["source"] == source:
                 found.append(alias)
             if owner != canonical:
                 write_meta(connection, owner_key, canonical)
@@ -209,7 +311,7 @@ def reconcile(connection, observations, issues=None, *, claude_models=None):
         for alias in found:
             if alias != target:
                 delete_event(connection, alias)
-        row = replace(observation.row, raw_id=target)
+        row = observation.row if target == canonical else replace(observation.row, raw_id=target)
         rows.append(row)
         components = dict(record.get("components", {})) if record else {}
         components.update(dict(observation.components))
@@ -299,6 +401,19 @@ class _IntervalIndex:
             self._ends.insert(idx, end)
 
 
+def _no_legacy_codex_events(connection):
+    """True when neither event table holds any 0.3.0 ``codex-local:`` row.
+
+    Both ranges use the unique raw_id index. A hit only means that the
+    per-session question has to be asked.
+    """
+    return connection.execute(
+        "SELECT 1 FROM usage_events WHERE raw_id>='codex-local:' AND raw_id<'codex-local;' "
+        "UNION ALL SELECT 1 FROM unpriced_usage_events "
+        "WHERE raw_id>='codex-local:' AND raw_id<'codex-local;' LIMIT 1"
+    ).fetchone() is None
+
+
 def guard_counter_fragments(connection, observations, issues):
     """Do not layer truncated cumulative prefixes over accepted intervals.
 
@@ -314,10 +429,21 @@ def guard_counter_fragments(connection, observations, issues):
         scope = dict(observation.components).get("counter_scope")
         if scope:
             grouped.setdefault("codex.counter-ranges.v1:" + scope, []).append(observation)
+    # Every scope has its own key and this step writes them only at its end,
+    # so one read under the caller's write lock serves the whole step.
+    batching = (db.BATCH_RECONCILIATION and isinstance(connection, sqlite3.Connection)
+                and connection.in_transaction)
+    stored_states = session_state.read_many(connection, grouped) if batching and len(grouped) > 1 else None
+    no_legacy = None if batching else False
     replacements, ignored = {}, set()
     for key, group in grouped.items():
         if key not in states:
-            stored_ranges = read_meta(connection, key, _MISSING)
+            if stored_states is None:
+                stored_ranges = read_meta(connection, key, _MISSING)
+            elif key in stored_states:
+                stored_ranges = session_state.decode(stored_states[key])
+            else:
+                stored_ranges = _MISSING
             if stored_ranges is _MISSING:
                 states[key] = {}
                 dirty.add(key)
@@ -398,7 +524,10 @@ def guard_counter_fragments(connection, observations, issues):
         if start == 0 and not ranges and not components.get("counter_reset"):
             from spend_app.adapters.local_common import parse_iso_time
             earlier_legacy = False
-            for table in ("usage_events", "unpriced_usage_events"):
+            if no_legacy is None:
+                # No event is written before this step returns.
+                no_legacy = _no_legacy_codex_events(connection)
+            for table in () if no_legacy else ("usage_events", "unpriced_usage_events"):
                 for old in connection.execute(f"SELECT * FROM {table} WHERE source=? AND session_id=?", ("codex_local", observation.row.session_id)):
                     when = parse_iso_time(old["occurred_at"])
                     if old["raw_id"].startswith("codex-local:") and when and when < observation.row.occurred_at:
@@ -416,6 +545,11 @@ def guard_counter_fragments(connection, observations, issues):
             dirty.add(key)
         index.add(start, end)
         accepted.append(observation)
-    for key in dirty:
-        write_meta(connection, key, states[key])
+    if stored_states is not None:
+        session_state.write_many(
+            connection, [(key, states[key], stored_states.get(key)) for key in grouped if key in dirty]
+        )
+    else:
+        for key in dirty:
+            write_meta(connection, key, states[key])
     return accepted

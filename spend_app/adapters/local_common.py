@@ -10,6 +10,7 @@ on each adapter module.
 
 from __future__ import annotations
 
+import io
 import math
 import os
 import sqlite3
@@ -173,18 +174,19 @@ def open_binary_read_only(path: Path):
     return os.fdopen(readonly_fd(confined(path)), "rb")
 
 
-def iter_jsonl_records(path: Path, location: str, health):
+def iter_jsonl_records(path: Path, location: str, health, *, stream=None):
     from spend_app.source_health import parse_jsonl_record
 
-    with open_text_read_only(path) as handle:
+    text = open_text_read_only(path) if stream is None else io.TextIOWrapper(stream, encoding="utf-8", errors="replace")
+    with text as handle:
         for index, line in enumerate(handle, 1):
             record, _ = parse_jsonl_record(line, line_number=index, location=location, health=health)
             if record is not None:
                 yield record
 
 
-def read_jsonl_records(path: Path, location: str, health) -> list[dict]:
-    return list(iter_jsonl_records(path, location, health))
+def read_jsonl_records(path: Path, location: str, health, *, stream=None) -> list[dict]:
+    return list(iter_jsonl_records(path, location, health, stream=stream))
 
 
 def parse_iso_time(value: object) -> datetime | None:

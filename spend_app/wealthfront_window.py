@@ -11,6 +11,7 @@ import sqlite3
 import tempfile
 import threading
 import time
+from concurrent.futures import Future
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import urlencode
@@ -225,6 +226,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         self._window = None
         self._hwnd = 0
         self._service_ready = demo
+        self._service_start: Future[None] | None = None
         # Set once the service reports APP-904: stop trying to start it again.
         self._database_upgraded = False
         self._lock = threading.Lock()
@@ -627,6 +629,8 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         blocks the caller and serializes calls through one worker thread to
         preserve ordering without spawning a thread per chunk.
         """
+        if getattr(getattr(self, "_host", None), "unloaded", False):
+            return
         if method not in HOST_PAGE_METHODS or self._window is None:
             return
         call = ", ".join(json.dumps(arg) for arg in args)
@@ -942,6 +946,53 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         self._tab_model.set_backups(backups)
         return {"ok": True}
 
+    def _begin_service_start(self, *, restoring: bool = False) -> None:
+        """Overlap the verified service check with a new or restored renderer."""
+        if self._demo or self._smoke_test or not isinstance(self._client, NativeClient):
+            return
+        with self._lock:
+            if self._service_start is not None or self._database_upgraded:
+                return
+            if self._service_ready and not restoring:
+                return
+            # The local service can still be healthy while its routes are
+            # parked. Reuse the single verified startup probe to prepare them.
+            self._service_ready = False
+            pending = self._service_start = Future()
+
+        def start():
+            try:
+                self._client.ensure_service()
+            except BaseException as exc:  # noqa: BLE001 -- deliver every worker exit to the waiting caller
+                pending.set_exception(exc)
+            else:
+                pending.set_result(None)
+
+        try:
+            threading.Thread(target=start, name="burnrate-service-start", daemon=True).start()
+        except RuntimeError as exc:
+            pending.set_exception(exc)
+
+    def _await_service_start(self) -> None:
+        # The first request must see the ordinary startup result (including
+        # schema handoff errors). Never wait under the bridge or lifecycle lock.
+        with self._lock:
+            pending = self._service_start
+        if pending is None:
+            self._client.ensure_service()
+            return
+        try:
+            pending.result()
+        except DesktopError as exc:
+            if exc.code == "APP-904":
+                with self._lock:
+                    self._database_upgraded = True
+            raise
+        finally:
+            with self._lock:
+                if self._service_start is pending:
+                    self._service_start = None
+
     def set_ui_busy(self, busy: bool) -> dict:
         self._ui_busy = bool(busy)
         return {"ok": True}
@@ -1171,7 +1222,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             need_ensure = (restart or not self._service_ready) and not self._database_upgraded
         try:
             if need_ensure:
-                self._client.ensure_service()
+                self._await_service_start()
                 refreshed_scope = (
                     self._quota_session_scope() if auth_scope is None else auth_scope
                 )
@@ -1652,7 +1703,10 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         prev_busy = self._ui_busy
         self._ui_busy = True
         try:
-            import webview
+            if getattr(self._window, "is_win32", False) is True:
+                from spend_app import win32_webview as webview
+            else:
+                import webview
 
             dialog_type = (
                 webview.FileDialog.OPEN

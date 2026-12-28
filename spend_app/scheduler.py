@@ -25,46 +25,23 @@ from spend_app.pricing import PricingEngine
 from spend_app.providers import (
     ProviderSpec,
     REGISTRY,
-    ingest_anthropic_admin,
-    ingest_antigravity_local,
-    ingest_claude_local,
-    ingest_codex_local,
-    ingest_copilot_local,
-    ingest_grok_local,
-    ingest_minimax_local,
-    ingest_muse_local,
-    ingest_opencode_local,
-    ingest_openai_admin,
-    ingest_qoder_local,
-    ingest_traycer_local,
-    ingest_zcode_local,
     iter_admin_ingest,
     iter_local_ingest,
 )
 from spend_app.quotas import nudge_quota_lanes, poll_activity, poll_quotas
 from spend_app.subscriptions import materialize_subscription_days
 
-# Re-exported so existing tests can monkeypatch scheduler.ingest_* aliases.
-# The local/admin loops resolve these at call time via scheduler_alias
-_ = (
-    ingest_anthropic_admin,
-    ingest_antigravity_local,
-    ingest_claude_local,
-    ingest_codex_local,
-    ingest_grok_local,
-    ingest_opencode_local,
-    ingest_openai_admin,
-    ingest_traycer_local,
-    ingest_zcode_local,
-)
+# Retain the historical public exports without importing the collectors.
+_ = iter_admin_ingest, iter_local_ingest
+_INGEST_ALIASES = {spec.scheduler_alias: spec for spec in REGISTRY if spec.scheduler_alias}
 
 
-_ = (
-    ingest_copilot_local,
-    ingest_minimax_local,
-    ingest_muse_local,
-    ingest_qoder_local,
-)
+def __getattr__(name: str):
+    """Resolve legacy aliases only when requested, leaving unused adapters unloaded."""
+    if name in _INGEST_ALIASES:
+        return _INGEST_ALIASES[name].ingest
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 _SOURCE_TO_QUOTA_PROVIDER: dict[str, str] = {
     "codex_local": "codex",
@@ -645,17 +622,37 @@ def create_scheduler(settings: Settings, pricing: PricingEngine, *, history_acti
         "misfire_grace_time": max(5, settings.local_ingest_interval_seconds * 2),
     }
 
+    input_context = None
+
     def local_plan():
         """Registry sources, and the extra profile lanes by their cadence keys."""
+        nonlocal input_context
         from spend_app.adapters import profiles_local
+        from spend_app.connections import Store
+        from spend_app.pricing import pricing_digest
+
+        # A price refresh or replaced store can invalidate an unchanged
+        # source even though its own filesystem has not moved.
+        try:
+            stat = settings.database_path.stat()
+            context = (stat.st_dev, stat.st_ino, pricing_digest(pricing))
+        except OSError:
+            context = None
+        if input_context is not None and context != input_context:
+            cadence.request_refresh()
+        input_context = context
 
         sources = tuple(spec.key for spec in REGISTRY if spec.kind in {"local", "manual"})
         try:
-            profiles = profiles_local.lanes(settings.database_path)
+            # The watch set and lane list must describe the same revision.
+            state = Store(settings.database_path).read()
+            profiles = profiles_local.lanes(settings.database_path, state=state)
+            changed = signals.take_changes(settings, profiles, state)
         except Exception:
             profiles = []  # unreadable settings: no lane can be matched this pass
+            signals.poll(())
+            changed = set()
         lanes = [profiles_local.lane_key(profile) for profile in profiles]
-        changed = signals.take_changes(settings, profiles)
         return cadence.plan(sources, lanes, changed=changed, quiet=signals.quiet)
 
     def local_ingest_jobs() -> None:
@@ -810,10 +807,16 @@ def create_scheduler(settings: Settings, pricing: PricingEngine, *, history_acti
         if errors:
             raise RuntimeError(f"{len(errors)} local ingest job(s) failed") from errors[0]
 
+    def dashboard_parked() -> bool:
+        # This signal controls only speculative reads. No ingest, maintenance
+        # or sync job depends on the dashboard's lifetime.
+        ready = getattr(scheduler, "dashboard_ready", None)
+        return ready is not None and not ready.is_set()
+
     def queue_warm_summaries() -> None:
         # Optional, replaceable work on the scheduler's bounded executor.
         # Never queue history simply because this computer is a hub.
-        if os.getenv("BURNRATE_SUMMARY_PREWARM", "1") == "0" or os.getenv("BURNRATE_USAGE_ONLY") == "1":
+        if dashboard_parked() or os.getenv("BURNRATE_SUMMARY_PREWARM", "1") == "0" or os.getenv("BURNRATE_USAGE_ONLY") == "1":
             return
         pending = [item for item in recently_requested_summaries()
                    if item[0] in {"15m", "30m", "1h", "3h", "6h", "12h", "1d", "1w"}][:2]
@@ -829,9 +832,11 @@ def create_scheduler(settings: Settings, pricing: PricingEngine, *, history_acti
             logger.debug("Skipping optional summary warm-up", exc_info=True)
 
     def warm_summaries(pending) -> None:
+        if dashboard_parked():
+            return
         clock = data_clock(settings.database_path, settings.local_ingest_interval_seconds)
         for window_key, tool in pending:
-            if scheduler.collection_stopping.is_set():
+            if scheduler.collection_stopping.is_set() or dashboard_parked():
                 return
             try:
                 aggregate_summary_cached(

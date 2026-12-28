@@ -76,10 +76,12 @@ class Target:
     directory: bool
     identity: tuple
     stamp: tuple
+    revision: int = 0
+    sampled: bool = False
 
 
-def _target(key, path):
-    from spend_app.connection_paths import is_name_surrogate
+def _target(key, path, *, revision=0, sample=False):
+    from spend_app.connection_paths import is_name_surrogate, signed_stream
 
     info = path.stat(follow_symlinks=False)
     is_dir = stat.S_ISDIR(info.st_mode)
@@ -87,9 +89,15 @@ def _target(key, path):
         return None
     if is_name_surrogate(path):
         return None
-    return Target(
-        key, path, is_dir, (info.st_dev, info.st_ino), (info.st_size, info.st_mtime_ns)
-    )
+    # A DB or its WAL may be rewritten while the writer keeps the handle
+    # open. Include the existing bounded head/tail digest, never the bytes.
+    sampled = bool(sample and not is_dir and info.st_ino)
+    if sampled:
+        with signed_stream(path, info) as (stamp, _):
+            pass
+    else:
+        stamp = (info.st_size, info.st_mtime_ns)
+    return Target(key, path, is_dir, (info.st_dev, info.st_ino), stamp, revision, sampled)
 
 
 def _locations(source, root, *, default):
@@ -108,26 +116,37 @@ def _locations(source, root, *, default):
         for prefix in sorted(prefixes):
             yield root if prefix == "**" else root / prefix
     elif source == "grok_local":
-        yield root / "logs"
-        yield root / "sessions"
-    elif source in ("muse_local", "copilot_local", "qoder_local"):
+        if root.name == ".grok" or (root / "logs").is_dir():
+            yield root / "logs"
+            yield root / "sessions"
+        else:
+            # A selected native history can have updates anywhere below it.
+            yield root
+    elif source in (
+        "muse_local", "copilot_local", "qoder_local", "opencode_local",
+        "zcode_local", "traycer_local", "antigravity_local",
+    ):
         yield root
 
 
-def configured_targets(settings, profiles):
-    """Observe only automatic local providers and enabled, unchanged extra profiles."""
+def configured_targets(settings, profiles, state=None):
+    """Observe automatic sources and approved, enabled local profiles only."""
     from spend_app import connections, profile_store
     from spend_app.adapters.profiles_local import lane_key
-    from spend_app.connection_paths import identity, normalize
+    from spend_app.connection_paths import _resolve, identity, normalize
     from spend_app.providers import REGISTRY
 
-    state = connections.Store(settings.database_path).read()
+    if state is None:
+        state = connections.Store(settings.database_path).read()
     candidates = []
     for spec in REGISTRY:
         meta = spec.connection
-        if spec.kind != "local" or not meta or meta.manual_only or meta.shape == "api":
+        if spec.kind != "local" or not meta or meta.shape == "api":
             continue
         binding = state.get("bindings", {}).get(spec.key)
+        # No automatic discovery, RPC or producer access for manual imports.
+        if meta.manual_only and not (binding and spec.key == "antigravity_local"):
+            continue
         if binding:
             if not binding.get("enabled"):
                 continue
@@ -140,11 +159,11 @@ def configured_targets(settings, profiles):
             )
         else:
             continue
-        candidates.append((spec.key, spec, raw, not binding))
+        candidates.append((spec.key, spec, raw, not binding, (binding or {}).get("revision", 0)))
         if spec.key == "codex_local" and not binding:
             # Either folder can be missing on a new profile.
             candidates.append(
-                (spec.key, spec, str(Path(raw).parent / "archived_sessions"), True)
+                (spec.key, spec, str(Path(raw).parent / "archived_sessions"), True, 0)
             )
     for profile in profiles:
         spec = REGISTRY.get(profile.provider)
@@ -152,10 +171,10 @@ def configured_targets(settings, profiles):
             spec
             and spec.kind == "local"
             and spec.connection
-            and not spec.connection.manual_only
+            and (not spec.connection.manual_only or spec.key == "antigravity_local")
         ):
-            candidates.append((lane_key(profile), spec, profile.location, False))
-    for key, spec, raw, default in candidates:
+            candidates.append((lane_key(profile), spec, profile.location, False, profile.revision))
+    for key, spec, raw, default, revision in candidates:
         try:
             if not default and not profile_store.location_unchanged(
                 raw, spec.connection
@@ -171,15 +190,22 @@ def configured_targets(settings, profiles):
             ):
                 continue
             root = Path(normalized)
+            targets = []
+            database = root.suffix.lower() in {".db", ".sqlite"} and root.is_file()
             for path in _locations(spec.key, root, default=default):
                 try:
-                    if identity(path.resolve(strict=True)) != identity(path):
-                        continue
-                    target = _target(key, path)
-                    if target:
-                        yield target
-                except OSError:
-                    continue
+                    if path != root and str(_resolve(path, strict=True)) != str(path):
+                        raise ValueError("Source location changed")
+                    target = _target(key, path, revision=revision, sample=database)
+                    if target is None:
+                        raise ValueError("Source location unavailable")
+                    targets.append(target)
+                except FileNotFoundError:
+                    # A WAL or optional transcript folder may not exist yet.
+                    # Its appearance or disappearance changes the target set.
+                    if path == root:
+                        raise
+            yield from targets
         except (OSError, ValueError):
             continue
 
@@ -191,8 +217,8 @@ class SourceSignals:
         self._lock = threading.Lock()
         self._targets = {}
         self._signals = {}
-        # Only stable, successfully armed recursive directory watchers
-        # can vouch for a quiet tick. A missing handle is never silence.
+        # A missing directory handle never counts as quiet. Only exact
+        # database files can qualify through a bounded content sample.
         self.quiet = frozenset()
         self._armed = False
         self._closed = False
@@ -211,7 +237,7 @@ class SourceSignals:
             self._targets.clear()
             self.quiet = frozenset()
 
-    def poll(self, targets):
+    def poll(self, targets, *, include_lost=False):
         from itertools import islice
 
         items = list(islice(targets, MAX_TARGETS + 1))
@@ -222,6 +248,8 @@ class SourceSignals:
                 return changed
             quiet = {t.key for t in current.values()} if len(items) <= MAX_TARGETS else set()
             for key in self._targets.keys() - current.keys():
+                if include_lost:
+                    changed.add(key[0])
                 quiet.discard(key[0])
                 self._drop(key)
             for key, target in current.items():
@@ -230,7 +258,11 @@ class SourceSignals:
                     changed.add(target.key)
                 if previous is None or previous.identity != target.identity:
                     self._drop(key)
-                if not target.directory or os.name != "nt":
+                if not target.directory:
+                    if not target.sampled or previous != target:
+                        quiet.discard(target.key)
+                    continue
+                if os.name != "nt":
                     quiet.discard(target.key)
                     continue
                 try:
@@ -240,6 +272,8 @@ class SourceSignals:
                     elif self._signals[key].take():
                         changed.add(target.key)
                 except OSError:
+                    if include_lost and key in self._signals:
+                        changed.add(target.key)
                     quiet.discard(target.key)
                     self._drop(key)
             self.quiet = frozenset(quiet - changed)
@@ -247,9 +281,15 @@ class SourceSignals:
             self._armed = True
         return changed
 
-    def take_changes(self, settings, profiles):
+    def take_changes(self, settings, profiles, state=None):
         try:
-            return self.poll(configured_targets(settings, profiles))
+            # A removed WAL, moved root or lost watcher needs a real check.
+            changed = self.poll(configured_targets(settings, profiles, state), include_lost=True)
+            # Native sessions can invalidate a previously independent Traycer result.
+            native = {"claude_local", "codex_local", "opencode_local", "grok_local"}
+            if any(key.partition(":")[0] in native for key in changed):
+                changed.update(k for k in self.quiet if k.partition(":")[0] == "traycer_local")
+            return changed
         except Exception:  # noqa: BLE001 -- optional hints must never stop the scheduled pass
             # Discard stale locations immediately on unreadable configuration.
             self.poll(())

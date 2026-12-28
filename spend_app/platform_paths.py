@@ -10,6 +10,24 @@ from pathlib import Path
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
+def trim_windows_working_set() -> None:
+    """Offer idle resident pages back to Windows without changing commit limits."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+
+        kernel = ctypes.WinDLL("kernel32")
+        kernel.GetCurrentProcess.restype = ctypes.c_void_p
+        trim = kernel.SetProcessWorkingSetSize
+        trim.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t]
+        trim.restype = ctypes.c_int
+        trim(kernel.GetCurrentProcess(), -1, -1)
+    except (AttributeError, OSError, TypeError, ValueError):
+        # Memory pressure hints are optional. Never prevent a restore or scan.
+        pass
+
+
 def app_support_dir() -> Path:
     """Per-user application data: %APPDATA%, ~/Library/Application Support, or ~/.config."""
     if os.name == "nt":

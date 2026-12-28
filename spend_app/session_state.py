@@ -28,7 +28,7 @@ import sqlite3
 import zlib
 from pathlib import Path
 
-from spend_app.db import _table_exists, connect, utc_now
+from spend_app.db import _table_exists, collection_reader, connect, utc_now
 
 FAMILIES = ("opencode.granular.v1:", "codex.counter-ranges.v1:")
 MARKER = "session_state.migrated.v1"
@@ -87,6 +87,37 @@ def write(connection: sqlite3.Connection, key: str, value) -> bool:
     return True
 
 
+def read_many(connection: sqlite3.Connection, keys) -> dict:
+    """The stored (still encoded) value of every key that exists."""
+    keys = list(keys)
+    width = min(500, connection.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER))
+    found = {}
+    for start in range(0, len(keys), width):
+        chunk = keys[start : start + width]
+        marks = ",".join("?" for _ in chunk)
+        for key, stored in connection.execute(
+            f"SELECT key, value FROM app_meta WHERE key IN ({marks})", chunk
+        ):
+            found[key] = stored
+    return found
+
+
+def write_many(connection: sqlite3.Connection, entries) -> int:
+    """:func:`write` for distinct ``(key, value, stored)`` entries.
+
+    ``stored`` is what :func:`read_many` returned for the key (None when absent)
+    in this same write transaction, with no write to the key since.
+    """
+    rows = []
+    for key, value, stored in entries:
+        text = canonical(value)
+        if stored is None or not _holds(stored, text):
+            rows.append((key, encode(text)))
+    if rows:
+        connection.executemany(_UPSERT, rows)
+    return len(rows)
+
+
 def _holds(stored, text: str) -> bool:
     try:
         return stored_text(stored) == text
@@ -109,6 +140,13 @@ def migrate_step(path, *, budget: int = STEP_BYTES) -> int:
     path = Path(path)
     if not path.exists():
         return 0
+    # Keep the migration and its marker transactional. A completed migration
+    # needs only a fresh read, never a per-process assumption about the file.
+    with collection_reader(path, fallback=None) as reader:
+        if reader is not None and _table_exists(reader, "app_meta") and reader.execute(
+            "SELECT 1 FROM app_meta WHERE key=?", (MARKER,)
+        ).fetchone():
+            return 0
     with connect(path) as connection:
         if not _table_exists(connection, "app_meta"):
             return 0  # not initialized yet

@@ -9,9 +9,11 @@ profile lane, now runs at the cadence its own activity justifies:
     idle    no rows for 24 hours, not detected,
             or skipped for missing configuration         every 5 minutes
 
-For primary Codex and Claude transcript folders only, two healthy no-op passes
-and a continuously armed quiet directory watcher allow a one-minute
-safety interval. A signal, lost watcher or refresh restores the normal check.
+Two verified no-op passes and a continuously quiet input allow a one-minute
+safety interval. Primary Claude and Codex folders retain their original
+successful-run rule. Other default collectors must confirm unchanged inputs.
+Extra profiles retain their own write-based cadence. A signal, lost watcher
+or refresh restores the normal check.
 
 The first pass after a start runs everything, and so does the pass after a
 user asks for a refresh. A source returns to active on the pass after it
@@ -104,8 +106,8 @@ class SourceCadence:
                 interval, tier = self._schedule(key, now)
                 if forced or key in changed or key not in quiet:
                     self._quiet_runs.pop(key, None)
-                elif (tier == "active" and key in {"codex_local", "claude_local"}
-                      and self._quiet_runs.get(key, 0) >= 2 and interval < RECENT_INTERVAL_SECONDS):
+                elif (tier == "active" and self._quiet_runs.get(key, 0) >= 2
+                      and interval < RECENT_INTERVAL_SECONDS):
                     interval, tier = RECENT_INTERVAL_SECONDS, "recent"
                 intervals[key], tiers[key] = interval, tier
                 ran = self._runs.get(key)
@@ -133,7 +135,12 @@ class SourceCadence:
             for key in planned.due:
                 summary = results.get(key)
                 wrote = summary.get("written") if isinstance(summary, dict) else 0
-                if not wrote and isinstance(summary, dict) and summary.get("status") == "success":
+                if not wrote and isinstance(summary, dict) and (
+                    (summary.get("status") == "success" and key in {"codex_local", "claude_local"}
+                        and summary.get("inputsUnchanged", True))
+                    or (":" not in key and summary.get("inputsUnchanged") is True
+                        and summary.get("status") in {"success", "partial"})
+                ):
                     self._quiet_runs[key] = min(2, self._quiet_runs.get(key, 0) + 1)
                 else:
                     self._quiet_runs.pop(key, None)

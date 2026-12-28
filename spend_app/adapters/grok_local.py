@@ -103,10 +103,30 @@ def coverage_start(path: Path, database_path: Path | None = None) -> datetime | 
         try:
             connection = store_read_only(db_file)
             try:
-                row = connection.execute(
-                    "SELECT MIN(occurred_at) FROM (SELECT occurred_at FROM usage_events WHERE source=? UNION ALL SELECT occurred_at FROM unpriced_usage_events WHERE source=?)",
-                    (SOURCE, SOURCE),
-                ).fetchone()
+                from spend_app import db
+
+                if db.BATCH_RECONCILIATION:
+                    # Use both local-source partial indexes without losing
+                    # remote history. ASCII LIKE matches either m: or M:.
+                    row = connection.execute(
+                        "SELECT MIN(occurred_at) FROM ("
+                        + " UNION ALL ".join(
+                            f"SELECT occurred_at FROM {table} WHERE source=?1 AND {scope}"
+                            for table in ("usage_events", "unpriced_usage_events")
+                            for scope in (
+                                "raw_id NOT LIKE 'm:%'",
+                                "raw_id>='m:' AND raw_id<'m;'",
+                                "raw_id>='M:' AND raw_id<'M;'",
+                            )
+                        )
+                        + ")",
+                        (SOURCE,),
+                    ).fetchone()
+                else:
+                    row = connection.execute(
+                        "SELECT MIN(occurred_at) FROM (SELECT occurred_at FROM usage_events WHERE source=? UNION ALL SELECT occurred_at FROM unpriced_usage_events WHERE source=?)",
+                        (SOURCE, SOURCE),
+                    ).fetchone()
             finally:
                 connection.close()
             if row and row[0]:

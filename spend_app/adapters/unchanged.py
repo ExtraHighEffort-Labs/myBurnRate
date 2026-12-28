@@ -17,14 +17,15 @@ import time
 from collections.abc import Iterable
 from pathlib import Path
 
-from spend_app.db import connect, initialize
+from spend_app.adapters.common import ingest_connection
+from spend_app.db import collection_reader
 from spend_app.ingest import IngestRun
 from spend_app.pricing import pricing_digest
 
 FORCE_SECONDS = 300
 _LOCK = threading.Lock()
-# key -> (signature, recorded monotonic time, result, run error text)
-_LAST: dict[tuple, tuple[tuple, float, dict, str | None]] = {}
+# key -> (signature, recorded monotonic time, result, run error text, optional journal guard)
+_LAST: dict[tuple, tuple[tuple, float, dict, str | None, tuple[str, int] | None]] = {}
 
 
 def clear_cache(db_path: Path | str | None = None) -> None:
@@ -97,18 +98,49 @@ def check(database_path: Path, source: str, location: Path, list_files, pricing)
     return cache_key, current, replay(database_path, source, cache_key, current)
 
 
-def replay(database_path: Path, source: str, cache_key: tuple, current: tuple) -> dict | None:
+def journal_position(connection) -> int:
+    row = connection.execute("SELECT seq FROM sqlite_sequence WHERE name='usage_changes'").fetchone()
+    return row[0] if row else 0
+
+
+def _journal_clean(connection, prefix: str, since: int) -> bool:
+    # Check only a bounded tail. A folded/pruned history or a matching
+    # correction/deletion means we must reconcile the source again.
+    changed = journal_position(connection) - since
+    if not 0 <= changed <= 4096:
+        return False
+    if not changed:
+        return True
+    count, hit = connection.execute(
+        "SELECT COUNT(*), MAX(raw_id GLOB ?) FROM usage_changes WHERE seq>?",
+        (prefix + "*", since),
+    ).fetchone()
+    return count == changed and not hit
+
+
+def replay(database_path: Path, source: str, cache_key: tuple, current) -> dict | None:
     """Record an unchanged pass with the previous outcome, or None when a full pass is needed."""
     with _LOCK:
         cached = _LAST.get(cache_key)
     if cached is None:
         return None
-    previous, recorded_at, result, error = cached
-    if previous != current or time.monotonic() - recorded_at >= FORCE_SECONDS:
+    previous, recorded_at, result, error, journal = cached
+    if time.monotonic() - recorded_at >= FORCE_SECONDS:
         return None
-    initialize(database_path)
-    with connect(database_path) as connection:
+    if previous != (current() if callable(current) else current):
+        return None
+    with ingest_connection(database_path) as connection:
+        # Initialization can invalidate the receipt during a database restore.
+        with _LOCK:
+            if _LAST.get(cache_key) is not cached:
+                return None
+        if journal is not None:
+            connection.execute("BEGIN IMMEDIATE")
+            if not _journal_clean(connection, *journal):
+                return None
         run = IngestRun.start(connection, source)
+        if journal is not None:
+            run.usage_rows_changed = 0
         run.finish(status=result["status"], error=error)
     return {
         **result, "eventsWritten": 0, "unpricedEventsWritten": 0, "coverageGapsWritten": 0,
@@ -116,7 +148,8 @@ def replay(database_path: Path, source: str, cache_key: tuple, current: tuple) -
     }
 
 
-def remember(database_path: Path, source: str, cache_key: tuple, current: tuple, result: dict) -> None:
+def remember(database_path: Path, source: str, cache_key: tuple, current: tuple, result: dict,
+             *, journal: tuple[str, int] | None = None) -> None:
     """Keep a clean pass's outcome so the next unchanged pass can repeat it."""
     if cache_key is None or current is None:
         return
@@ -124,10 +157,10 @@ def remember(database_path: Path, source: str, cache_key: tuple, current: tuple,
         with _LOCK:
             _LAST.pop(cache_key, None)
         return
-    with connect(database_path) as connection:
+    with collection_reader(database_path) as connection:
         row = connection.execute(
             "SELECT error FROM ingest_runs WHERE source=? AND status=? ORDER BY id DESC LIMIT 1",
             (source, result["status"]),
         ).fetchone()
     with _LOCK:
-        _LAST[cache_key] = (current, time.monotonic(), dict(result), row[0] if row else None)
+        _LAST[cache_key] = (current, time.monotonic(), dict(result), row[0] if row else None, journal)

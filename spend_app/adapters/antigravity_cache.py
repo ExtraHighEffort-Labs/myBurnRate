@@ -1,11 +1,12 @@
 """User-selected Tokscale Antigravity sync artifacts; never invokes a producer."""
+import hashlib
 import json
 from pathlib import Path
 
 from spend_app.adapters.common import UsageRow, stable_id, persist_rows
 from spend_app.adapters.local_common import parse_millis
 from spend_app.adapters.local_common import count
-from spend_app.connection_paths import source_files, confined
+from spend_app.connection_paths import confined
 
 
 def reduce_records(records):
@@ -54,7 +55,7 @@ def files(root, budget=100000):
     return source_files(root, ("sessions/*.jsonl",) if broader else ("*.jsonl",), budget)
 
 
-def read_file(path, *, limit=None):
+def read_file(path, *, limit=None, digest=None):
     records, issues = [], []
     with confined(path).open("rb") as stream:
         index, remaining = 0, 131072
@@ -65,6 +66,8 @@ def read_file(path, *, limit=None):
             line = stream.readline(size)
             if not line:
                 break
+            if digest is not None:
+                digest.update(line)
             index += 1
             remaining -= len(line)
             if len(line) > 131072 or not line.endswith(b"\n") and limit is not None and remaining <= 0:
@@ -78,20 +81,69 @@ def read_file(path, *, limit=None):
     return rows, issues + parsed_issues
 
 
+def _fingerprints(paths):
+    # Producer files can be edited in place. Check the middle too, even
+    # when the file size, timestamps, head and tail all match.
+    for file in paths:
+        with confined(file).open("rb") as stream:
+            yield str(file), hashlib.file_digest(stream, "sha256").digest()
+
+
 def ingest(*, database_path, pricing, import_path):
-    rows, issues, found = [], [], 0
-    for file in files(import_path):
-        found += 1
+    from spend_app.adapters import unchanged
+    from spend_app.adapters.event_identity import Observation, reconcile
+    from spend_app.db import PRESERVE_EXISTING_TOOL_KEYS
+    from spend_app.pricing import snapshot_pricing
+
+    source = "antigravity_local"
+    paths = list(files(import_path))
+    if not paths:
+        raise ValueError("Antigravity cache is not populated. Its separate producer must create supported history first.")
+
+    pricing = snapshot_pricing(pricing)
+    cache_key = unchanged.key(database_path, import_path, source)
+    context = (unchanged.signature([], pricing), PRESERVE_EXISTING_TOOL_KEYS.get())
+    try:
+        info = Path(database_path).stat()
+    except OSError:
+        info = None
+    if info and info.st_ino:
+        context += (info.st_dev, info.st_ino)
         try:
-            parsed, errors = read_file(file)
+            replayed = unchanged.replay(
+                database_path, source, cache_key, lambda: (context, tuple(_fingerprints(paths)))
+            )
+        except OSError:
+            # Read failures belong to the ordinary partial pass below.
+            replayed = None
+        if replayed is not None:
+            return replayed
+
+    rows, issues, fingerprints = [], [], []
+    for file in paths:
+        try:
+            digest = hashlib.sha256()
+            parsed, errors = read_file(file, digest=digest)
+            fingerprints.append((str(file), digest.digest()))
             rows.extend(parsed)
             issues.extend(errors)
         except OSError:
             issues.append("antigravity_cache_unreadable")
-    if not found:
-        raise ValueError("Antigravity cache is not populated. Its separate producer must create supported history first.")
-    from spend_app.adapters.event_identity import Observation, reconcile
     observations = [Observation(row, (), row.occurred_at.timestamp(), "antigravity-cache") for row in rows]
-    result = persist_rows(database_path=database_path, pricing=pricing, source="antigravity_local", usage_rows=rows,
-                          prepare=lambda connection, _: reconcile(connection, observations, issues), issues=issues)
-    return {**result, "files": found, "issues": sorted(set(issues))}
+    journal = None
+
+    def checkpoint(connection):
+        nonlocal journal
+        journal = ("antigravity-local:", unchanged.journal_position(connection))
+
+    result = persist_rows(
+        database_path=database_path, pricing=pricing, source=source, usage_rows=rows,
+        prepare=lambda connection, _: reconcile(connection, observations, issues),
+        finalize=checkpoint, issues=issues,
+    )
+    output = {**result, "files": len(paths), "issues": sorted(set(issues))}
+    if info and info.st_ino and not issues and not result["quarantined"]:
+        unchanged.remember(
+            database_path, source, cache_key, (context, tuple(fingerprints)), output, journal=journal
+        )
+    return output

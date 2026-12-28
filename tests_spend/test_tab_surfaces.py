@@ -551,7 +551,10 @@ def test_a_full_launch_creates_the_main_window_visible(monkeypatch, tmp_path):
     fake.start = start
     ww.run_webview(DemoClient(), demo=True)
     assert fake.windows[0].kwargs["hidden"] is False
-    assert fake.windows[1].calls == ["destroy"]  # never shown; torn down with the app
+    if sys.platform == "win32":
+        assert len(fake.windows) == 1
+    else:
+        assert fake.windows[1].calls == ["destroy"]
 
 
 def test_the_second_launch_puts_the_tab_away(monkeypatch):

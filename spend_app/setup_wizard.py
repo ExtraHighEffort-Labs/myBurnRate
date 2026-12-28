@@ -14,10 +14,11 @@ import sys
 import threading
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse
+from starlette.requests import Request
+from starlette.responses import JSONResponse
 
 from spend_app import aggregate, auth_throttle
 from spend_app.config import dashboard_enabled
@@ -51,6 +52,9 @@ from spend_app.subscription_transfer import (
     import_legacy_history,
 )
 from spend_app.subscriptions import add_subscription, materialize_subscription_days
+
+if TYPE_CHECKING:
+    from fastapi import APIRouter
 
 _LOG = logging.getLogger("burnrate.sync")
 from spend_app.sync import (
@@ -458,6 +462,8 @@ class RequestTooLargeError(ValueError):
 
 async def _bounded_json(request: Request, limit: int = 65536, *, require_mutation_header=True) -> dict:
     """Read a small JSON object without letting an anonymous body exhaust memory."""
+    from fastapi import HTTPException
+
     if require_mutation_header and request.headers.get("x-burnrate-request") != "1":
         raise HTTPException(
             status_code=403,
@@ -484,6 +490,8 @@ async def _bounded_json(request: Request, limit: int = 65536, *, require_mutatio
 
 async def _account_request_body(request: Request) -> dict | JSONResponse:
     """Read an account request's JSON body, or the error response for a bad one."""
+    from fastapi import HTTPException
+
     try:
         body = await _bounded_json(request)
     except RequestTooLargeError:
@@ -1378,7 +1386,15 @@ def _api_connections(settings) -> dict:
     return {"connections": rows, "vaultAvailable": bool(listing.get("vaultAvailable"))}
 
 
+def notification_settings(settings) -> JSONResponse:
+    from spend_app.notify import public_settings
+
+    return JSONResponse(public_settings(settings.database_path), headers={"Cache-Control": "no-store"})
+
+
 def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRouter:
+    from fastapi import APIRouter
+
     router = APIRouter()
     # Enrollment must use the same startup role as the enclosing access boundary.
     central_accounts = central_server_for_accounts()
@@ -1458,9 +1474,7 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
 
     @router.get("/api/setup/notifications")
     def setup_notifications():
-        from spend_app.notify import public_settings
-
-        return JSONResponse(public_settings(settings.database_path), headers={"Cache-Control": "no-store"})
+        return notification_settings(settings)
 
     @router.post("/api/setup/notifications")
     async def setup_save_notifications(request: Request):

@@ -1,9 +1,6 @@
 """Display-only speed preference from the default Codex config on this PC."""
 
-import tomllib
 from pathlib import Path
-
-from spend_app.providers import default_codex_glob
 
 _MAX_CONFIG_BYTES = 256 * 1024
 _SPEEDS = {
@@ -43,6 +40,10 @@ def configured_codex_speed(connections: list[dict] | None) -> str | None:
     location = profile.get("location")
     if not isinstance(location, str) or not location:
         return None
+    import tomllib
+
+    from spend_app.providers import default_codex_glob
+
     try:
         sessions = Path(default_codex_glob()).parents[1].resolve()
         if Path(location).expanduser().resolve() != sessions:

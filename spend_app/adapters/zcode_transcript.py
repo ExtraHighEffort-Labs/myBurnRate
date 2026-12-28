@@ -3,6 +3,8 @@ from spend_app.adapters.common import UsageRow, stable_id
 from spend_app.adapters.local_common import parse_iso_time, parse_millis
 from spend_app.adapters.local_common import count
 
+_SESSION_LOOKUP_BATCH = 500
+
 
 def reduce_records(records):
     rows, issues, positions = [], [], {}
@@ -69,20 +71,46 @@ def reduce_records(records):
 
 def reconcile(connection, observations, issues):
     from spend_app.adapters.event_identity import reconcile as exact_reconcile
+
+    # Keep the existing session iteration order, including its effect on
+    # journal positions, while grouping each observation exactly once.
+    session_ids = list({item.row.session_id for item in observations})
+    grouped = {sid: [] for sid in session_ids}
+    for observation in observations:
+        grouped[observation.row.session_id].append(observation)
+
     accepted = []
-    for sid in {o.row.session_id for o in observations}:
-        ids = set()
+    for start in range(0, len(session_ids), _SESSION_LOOKUP_BATCH):
+        chunk = session_ids[start:start + _SESSION_LOOKUP_BATCH]
+        ids_by_session = {}
+        text_ids = [sid for sid in chunk if isinstance(sid, str)]
+        other_ids = [sid for sid in chunk if sid is not None and not isinstance(sid, str)]
+        placeholders = ",".join("?" for _ in text_ids)
         for table in ("usage_events", "unpriced_usage_events"):
-            ids.update(row["raw_id"] for row in connection.execute(f"SELECT * FROM {table} WHERE source=? AND session_id=?", ("zcode_local", sid)))
-        families = {"transcript" if raw.startswith("zcode-transcript:") else "database" for raw in ids}
-        for observation in observations:
-            row = observation.row
-            if row.session_id != sid:
-                continue
-            family = "transcript" if row.raw_id.startswith("zcode-transcript:") else "database"
-            if families and family not in families and row.raw_id not in ids:
-                issues.append("zcode_cross_format_identity_unproven")
-                continue
-            accepted.append(observation)
-            families.add(family)
+            if text_ids:
+                for row in connection.execute(
+                    f"SELECT session_id, raw_id FROM {table} WHERE source=? AND session_id IN ({placeholders})",
+                    ("zcode_local", *text_ids),
+                ):
+                    ids_by_session.setdefault(row["session_id"], set()).add(row["raw_id"])
+            # A legacy numeric transcript ID compares using SQLite's TEXT
+            # affinity. A Python dict lookup on that TEXT would miss it.
+            for sid in other_ids:
+                ids_by_session.setdefault(sid, set()).update(
+                    row["raw_id"] for row in connection.execute(
+                        f"SELECT raw_id FROM {table} WHERE source=? AND session_id=?", ("zcode_local", sid)
+                    )
+                )
+
+        for sid in chunk:
+            ids = ids_by_session.get(sid, ())
+            families = {"transcript" if raw.startswith("zcode-transcript:") else "database" for raw in ids}
+            for observation in grouped[sid]:
+                raw_id = observation.row.raw_id
+                family = "transcript" if raw_id.startswith("zcode-transcript:") else "database"
+                if families and family not in families and raw_id not in ids:
+                    issues.append("zcode_cross_format_identity_unproven")
+                    continue
+                accepted.append(observation)
+                families.add(family)
     return exact_reconcile(connection, accepted, issues)

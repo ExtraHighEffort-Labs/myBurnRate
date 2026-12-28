@@ -179,11 +179,17 @@ def _same_physical(a, b) -> bool:
             return False
 
 
+def _is_path_link(path: Path) -> bool:
+    # Windows symlinks and junctions are both name surrogates. One lstat
+    # covers both and still fails closed on unreadable reparse metadata.
+    return is_name_surrogate(path) if os.name == "nt" else path.is_symlink()
+
+
 def _has_surrogate_ancestor(path: Path) -> bool:
     candidate = path
     while candidate.parent != candidate:
         try:
-            if candidate.is_symlink() or is_name_surrogate(candidate):
+            if _is_path_link(candidate):
                 return True
         except OSError:
             return True
@@ -199,7 +205,7 @@ def _check_local_link_targets(path: Path) -> None:
         if spelling.casefold().startswith(("\\??\\unc\\", "\\\\?\\unc\\")) or _plain_path(spelling).startswith("\\\\"):
             raise LocationError("Network locations are not supported.")
         for node in (*reversed(path.parents), path):
-            if not node.is_symlink() and not is_name_surrogate(node):
+            if not _is_path_link(node):
                 continue
             if node in visited:
                 raise LocationError("The source contains a symbolic link cycle.")
@@ -302,7 +308,13 @@ def confined(path, root=None):
         return path if not isinstance(path, (str, os.PathLike)) else Path(path)
     base = Path(root)
     resolved = _resolve(path, strict=True)
-    resolved_base = _resolve(base, strict=True)
+    # A strict resolution has already walked this exact prefix. Compare
+    # spelling component by component (Windows Path equality folds case).
+    # Still check all ancestors and physical identities at this open.
+    if resolved.parts[:len(base.parts)] == base.parts:
+        resolved_base = base
+    else:
+        resolved_base = _resolve(base, strict=True)
     if identity(resolved_base) != identity(base) or _has_surrogate_ancestor(base):
         raise LocationError("The saved location changed. Recheck it before collecting.")
     try:
@@ -363,14 +375,34 @@ def cache_identity(database, path, parser_version="0.3.0", *, resolved: bool = F
     return (_database_identity(database), path_id, APPROVED_REVISION.get(), parser_version)
 
 
+def _stream_signature(stream, info):
+    first = stream.read(4096)
+    if info.st_size <= 4096:
+        last = first
+    else:
+        stream.seek(info.st_size - 4096)
+        last = stream.read(4096)
+    return (info.st_size, info.st_mtime_ns, getattr(info, "st_ino", 0), getattr(info, "st_ctime_ns", 0), hashlib.blake2b(first + last, digest_size=16).hexdigest())
+
+
 def file_signature(path, stat=None):
     path = confined(path)
     info = stat or stat_path(path)
     with os.fdopen(readonly_fd(path), "rb") as stream:
-        first = stream.read(4096)
-        stream.seek(max(0, info.st_size - 4096))
-        last = stream.read(4096)
-    return (info.st_size, info.st_mtime_ns, getattr(info, "st_ino", 0), getattr(info, "st_ctime_ns", 0), hashlib.blake2b(first + last, digest_size=16).hexdigest())
+        return _stream_signature(stream, info)
+
+
+@contextmanager
+def signed_stream(path, info):
+    """Fingerprint and parse one confined, read-only file descriptor."""
+    with os.fdopen(readonly_fd(confined(path)), "rb") as stream:
+        opened = os.fstat(stream.fileno())
+        if (getattr(info, "st_ino", 0) and opened.st_ino != info.st_ino
+                or opened.st_size != info.st_size or opened.st_mtime_ns != info.st_mtime_ns):
+            raise OSError("Source changed before collection")
+        signature = _stream_signature(stream, info)
+        stream.seek(0)
+        yield signature, stream
 
 
 def matches_parts(parts, pattern, *, prefix=False):
@@ -483,6 +515,17 @@ def _entry_kind(entry):
         raise
 
 
+def _entry_parts(path: Path, base: Path):
+    # os.scandir normally returns its exact directory prefix. Tuple slicing
+    # avoids constructing Path objects for every possible parent on Python
+    # 3.12. Preserve pathlib's fallback for alternate Windows spellings.
+    prefix = base.parts
+    parts = path.parts
+    if prefix and base.is_absolute() and parts[:len(prefix)] == prefix:
+        return parts[len(prefix):]
+    return path.relative_to(base).parts
+
+
 def source_file_entries(root, suffix, budget=100000, *, skip_dirs=frozenset(), unreadable=None, newest_first=False):
     """Yield ``(path, stat_result_or_none)`` inside ``root`` without re-resolving every file.
 
@@ -543,15 +586,13 @@ def source_file_entries(root, suffix, budget=100000, *, skip_dirs=frozenset(), u
                     if skip_dirs and entry.name in skip_dirs:
                         continue
                     entry_path = Path(_plain_path(entry.path))
-                    relative = entry_path.relative_to(base).parts
+                    relative = _entry_parts(entry_path, base)
                     if any(matches_parts(relative, pattern, prefix=True) for pattern in patterns):
                         stack.append(entry_path)
                 elif kind == "file":
                     entry_path = Path(_plain_path(entry.path))
-                    relative = entry_path.relative_to(base).as_posix()
-                    if any(matches_parts(relative.split("/"), pattern) for pattern in patterns):
-                        if not entry_path.is_relative_to(base):
-                            raise LocationError("A source link points outside the approved location.")
+                    relative = _entry_parts(entry_path, base)
+                    if any(matches_parts(relative, pattern) for pattern in patterns):
                         try:
                             info = entry.stat(follow_symlinks=False)
                         except OSError:

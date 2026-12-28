@@ -13,7 +13,7 @@ import sqlite3
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Request
+from starlette.requests import Request
 
 from spend_app.db import UserFacingError, connect, initialize
 from spend_app.organization import ORGANIZATION_SOURCES
@@ -1034,6 +1034,8 @@ def register_forecast(scheduler, settings) -> None:
 
 
 def forecast_router(settings):
+    from fastapi import APIRouter
+
     from spend_app.setup_wizard import RequestTooLargeError, _bounded_json
 
     router = APIRouter()

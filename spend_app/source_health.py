@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
+from spend_app.adapters.transcript_json import loads as _load_line
 from spend_app.source_evidence import sanitize_reason as sanitize_reason
 
 # Only these codes can appear in a persisted diagnostic. No input fragments,
@@ -98,17 +99,16 @@ def parse_jsonl_record(
     An invalid line without a newline is counted as quarantined and separately
     labelled as a possible unfinished tail. The next file change retries it.
     """
-    text = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
-    where = f"{location}:{line_number}"
     try:
-        record = json.loads(text)
+        record = _load_line(raw)
     except (ValueError, RecursionError) as exc:
-        pending = isinstance(exc, json.JSONDecodeError) and not text.endswith("\n")
-        health.note(quarantine("unfinished_tail" if pending else "invalid_json", where))
+        newline = b"\n" if isinstance(raw, bytes) else "\n"
+        pending = isinstance(exc, json.JSONDecodeError) and not raw.endswith(newline)
+        health.note(quarantine("unfinished_tail" if pending else "invalid_json", f"{location}:{line_number}"))
         return None, RecordOutcome(status="quarantined")
     if not isinstance(record, dict):
-        health.note(quarantine("invalid_shape", where))
+        health.note(quarantine("invalid_shape", f"{location}:{line_number}"))
         return None, RecordOutcome(status="quarantined")
-    health.note(ok())
+    health.note_ok()
     return record, ok()
 
