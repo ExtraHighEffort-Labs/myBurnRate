@@ -153,18 +153,21 @@ def seed_subscriptions(connection, *, today: str | None = None) -> int:
     return inserted
 
 
-def materialize_subscription_days(connection, *, start: date, end: date) -> int:
+def materialize_subscription_days(connection, *, start: date, end: date, plan_id: int | None = None) -> int:
     written = 0
+    scope = "AND subscription_id IN (SELECT id FROM subscriptions WHERE plan_id=?) " if plan_id is not None else ""
     connection.execute(
-        "DELETE FROM subscription_daily_costs WHERE date>=? AND date<=? AND NOT EXISTS "
+        f"DELETE FROM subscription_daily_costs WHERE date>=? AND date<=? {scope}AND NOT EXISTS "
         "(SELECT 1 FROM subscriptions s LEFT JOIN subscription_plans p ON p.id=s.plan_id WHERE s.id=subscription_daily_costs.subscription_id "
         "AND s.start_date<=subscription_daily_costs.date AND "
         "(s.end_date IS NULL OR s.end_date>=subscription_daily_costs.date) AND "
         "(p.end_date IS NULL OR p.end_date>=subscription_daily_costs.date))",
-        (start.isoformat(), end.isoformat()),
+        (start.isoformat(), end.isoformat(), *((plan_id,) if plan_id is not None else ())),
     )
     from spend_app.plan_service import effective_terms
     subscriptions = effective_terms(connection)
+    if plan_id is not None:
+        subscriptions = [s for s in subscriptions if s["plan_id"] == plan_id]
     day = start
     while day <= end:
         for subscription in subscriptions:

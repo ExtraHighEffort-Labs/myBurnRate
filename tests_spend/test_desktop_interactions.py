@@ -287,7 +287,8 @@ const base = {...state.report, subscriptions:[plan], plans:{reference:plan.compa
 const shown = data => {
   state.report = {...base, ...data};
   renderPlans();
-  return [plansList, planSay, planLine].map(el => el.offsetParent || el.id !== 'planLine' ? el.textContent.replace(/\\s+/g, ' ').trim() : '');
+  return [plansList.querySelector('.entry-top'), planSay, planLine].map(el => el.textContent.replace(/\\s+/g, ' ').trim())
+      .concat([planMetrics.hidden, planValue.textContent, planFees.textContent, planRecurring.textContent]);
 };
 switchReportView('plans');
 report({expired, current:current.rem, drawer:renderWindowItem(quota), paid:shown({}),
@@ -301,11 +302,13 @@ report({expired, current:current.rem, drawer:renderWindowItem(quota), paid:shown
     # The plan is compared with its own usage, never with the $2.75 another account used.
     assert result["paid"][0] == "Work$0.24 / $0.54" and result["paid"][1] == "0.4× plan cost"
     assert result["paid"][2] == "$0.24 at API rates · $0.54 in fees"
+    assert result["paid"][3:] == [False, "$0.24", "$0.54", "$30"]
     assert result["free"][0] == "Workno paid plan"
-    assert result["pending"] == [
+    assert result["pending"][:4] == [
         "Work$30/mo",
         "Your plans changed",
         "Refresh usage to compare the updated plans.",
+        True,
     ]
 
 

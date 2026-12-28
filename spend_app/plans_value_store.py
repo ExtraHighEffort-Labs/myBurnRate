@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 from spend_app.aggregate import _connection_identity
 from spend_app.db import connect_readonly, usage_cache_revision
 from spend_app.diagnostics import is_stale, safe_reason
+from spend_app.plan_identity import plan_usage_key
 from spend_app.plan_service import list_plans
 from spend_app.plans_value import (
     assemble_group_valuation,
@@ -568,9 +569,11 @@ def load_source_health(connection, as_of: datetime | None = None) -> list[dict]:
 
 def _flatten_plans_for_groups(connection, today: date) -> list[dict]:
     """list_plans shape → per-term dicts expected by ``build_groups``."""
-    listed = list_plans(connection, today)
+    listed = list_plans(connection, today, review=False)
     flat: list[dict] = []
     for plan in listed["plans"]:
+        if plan.get("excluded"):
+            continue
         plan_end = plan.get("end_date")
         for term in plan["terms"]:
             ends = [value for value in (term.get("end_date"), plan_end) if value]
@@ -725,7 +728,7 @@ def _prepare_cycle_windows(
     for plan in plans:
         tool_key = str(plan.get("tool_key") or "").strip().lower()
         if tool_key:
-            plans_by_tool.setdefault(canonical_tool_key(tool_key), []).append(plan)
+            plans_by_tool.setdefault(plan_usage_key(plan), []).append(plan)
     stored = _stored_resets_by_provider(connection)
     active_groups = []
     cycles = {}

@@ -34,7 +34,8 @@ from spend_app.error_codes import (
     map_transport_error,
 )
 from spend_app.diagnostics import detect_local_sources
-from spend_app.plan_service import PlanConflict, PlanError, apply_mutation, effective_terms, list_plans
+from spend_app.plan_identity import normalized_name, plan_usage_key
+from spend_app.plan_service import PlanConflict, PlanError, apply_mutation, effective_terms, list_plans, plan_authority
 from spend_app.pricing import PricingEngine
 from spend_app.setup_checks import (
     collection_progress,
@@ -569,7 +570,10 @@ def _apply_subscription_presets_and_custom(
     now_local = datetime.now(UTC).astimezone(ZoneInfo(timezone_name)).date()
     month_first = date(now_local.year, now_local.month, 1).isoformat()
     existing = effective_terms(connection)
-    existing_pairs = {(row["tool_key"], row["name"].lower()) for row in existing}
+    existing_pairs = {
+        (plan_usage_key(row), normalized_name(row["name"])) for row in existing
+        if not row["end_date"] or row["end_date"] >= month_first
+    }
     preset_map = {p["key"]: p for p in SUBSCRIPTION_PRESETS}
     added_plans = 0
 
@@ -577,7 +581,7 @@ def _apply_subscription_presets_and_custom(
         preset = preset_map.get(key) or preset_map.get(key.replace("-", "_"))
         if not preset:
             continue
-        pair = (preset["tool_key"], preset["name"].lower())
+        pair = (plan_usage_key(preset), normalized_name(preset["name"]))
         if pair in existing_pairs:
             continue
         add_subscription(
@@ -601,7 +605,7 @@ def _apply_subscription_presets_and_custom(
         cad = str(item.get("cadence") or "monthly").strip()
         if not p_name or amt <= 0:
             continue
-        pair = (t_key, p_name.lower())
+        pair = (plan_usage_key({"tool_key": t_key, "name": p_name}), normalized_name(p_name))
         if pair in existing_pairs:
             continue
         add_subscription(
@@ -1437,8 +1441,20 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
         """One row per plan card: is usage read, does the meter have a current reading, and the fix."""
         initialize(settings.database_path)
         found = lane_rows(settings, _build_harness_list(settings))
+        from spend_app.sync import fetch_from_configured_hub
+
         with connect(settings.database_path) as connection:
-            plans = plan_suggestions(connection, found["lanes"], settings.timezone)
+            authority = plan_authority(read_setup_state(connection))
+            if authority == "local":
+                plans = plan_suggestions(connection, found["lanes"], settings.timezone)
+            else:
+                # A paired computer's local sign-in copy can be stale after any owner edit.
+                ledger = fetch_from_configured_hub(settings, "/api/subscriptions")
+                plans = {"active": [], "suggestions": []}
+                if (ledger and isinstance(ledger.get("plans"), list) and not ledger.get("hubCached")
+                        and authority == plan_authority(read_setup_state(connection))):
+                    plans = plan_suggestions(connection, found["lanes"], ledger.get("timezone") or settings.timezone,
+                                             managed=ledger)
         return JSONResponse(
             {**found, "consent": consent_for_setup(), "plans": plans, "checkedAt": utc_now()},
             headers={"Cache-Control": "no-store"},
@@ -1972,13 +1988,13 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
                     return JSONResponse(result, headers={"Cache-Control": "no-store"})
                 preset_keys = [str(k) for k in (body.get("presetKeys") or []) if k]
                 custom_plans = body.get("customPlans") if isinstance(body.get("customPlans"), list) else []
-                _apply_subscription_presets_and_custom(
+                added = _apply_subscription_presets_and_custom(
                     connection,
                     settings.timezone,
                     preset_keys,
                     custom_plans,
                 )
-                result = {**list_plans(connection, now_local), "timezone": settings.timezone}
+                result = {**list_plans(connection, now_local), "timezone": settings.timezone, "addedPlans": added}
                 if preset_keys or custom_plans:
                     request.state.audit_action = "subscription.change"
             aggregate.reset_memo()
@@ -2433,6 +2449,8 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
 
     @router.post("/api/setup/complete")
     async def complete_setup(request: Request):
+        from starlette.concurrency import run_in_threadpool
+
         refused = _setup_request_refused(request)
         if refused:
             return refused
@@ -2460,12 +2478,27 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
                 if role not in {"hub", "spoke", "standalone"}:
                     raise ValueError("Role must be 'hub', 'spoke', or 'standalone'.")
 
-                added_plans = _apply_subscription_presets_and_custom(
-                    connection,
-                    settings.timezone,
-                    preset_keys,
-                    custom_plans,
-                )
+                # Never create independent local and hub identities for one selection.
+                # On re-sign-in the local one would be uploaded as a second bill.
+                remote = None
+                if role == "spoke" and (preset_keys or custom_plans):
+                    remote = await run_in_threadpool(
+                        post_to_configured_hub, settings, "/api/account/subscriptions",
+                        {"presetKeys": preset_keys, "customPlans": custom_plans},
+                        strict=True, expected_plan_authority=plan_authority(state),
+                    )
+                    if not remote or not isinstance(remote.get("plans"), list):
+                        raise HubMutationError("Reconnect to your sync server before saving plans.")
+                    connection.execute("BEGIN IMMEDIATE")
+                    current = read_setup_state(connection)
+                    if plan_authority(current) != plan_authority(state):
+                        raise HubMutationError("The plan account changed. Reload setup.", 409)
+                    state = current
+                    added_plans = remote.get("addedPlans")
+                else:
+                    added_plans = _apply_subscription_presets_and_custom(
+                        connection, settings.timezone, preset_keys, custom_plans
+                    )
 
                 state["completed"] = True
                 state["completedAt"] = utc_now()
@@ -2481,17 +2514,13 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
                     "dock": str(hud_cfg.get("dock") or state["hudConfig"].get("dock") or "top-left"),
                 }
                 saved = write_setup_state(connection, state)
-                plans_out = effective_terms(connection)
+                plans_out = effective_terms(connection) if remote is None else [
+                    t for p in remote["plans"] for t in p["terms"] if t["status"] == "active"
+                ]
 
             from spend_app.sync_backoff import reset_spoke_sync_backoff
 
             reset_spoke_sync_backoff(settings.database_path)
-            if role == "spoke" and (preset_keys or custom_plans):
-                post_to_configured_hub(
-                    settings,
-                    "/api/account/subscriptions",
-                    {"presetKeys": preset_keys, "customPlans": custom_plans},
-                )
             if role == "spoke":
                 maybe_run_configured_spoke_sync(settings, pricing, reset_backoff=True)
 
@@ -2509,6 +2538,8 @@ def setup_router(settings, pricing: PricingEngine, *, collect_now=None) -> APIRo
                 },
                 headers={"Cache-Control": "no-store"},
             )
+        except HubMutationError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=exc.status_code)
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=422)
 

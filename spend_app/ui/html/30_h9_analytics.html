@@ -227,28 +227,49 @@
               <button type="button" data-plan-period="all" aria-pressed="false">All</button>
             </div>
           </div>
-          <button type="button" class="wl-launch" data-work="calendar" aria-haspopup="dialog">
-            <svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-clock"/></svg>
-            <span>Renewals &amp; resets</span>
-            <svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg>
-          </button>
           <div class="plans-section" id="plansCard">
-            <div class="plan-head">
+            <article class="plan-head" aria-label="Plan value and fees">
+              <svg class="plan-engraving" viewBox="0 0 240 100" preserveAspectRatio="none" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="0.8">
+                  <path d="M-6 85 C55 80,86 -34,142 22 S225 40,262 -52"/>
+                  <path d="M-4 87 C56 76,88 -29,144 24 S226 35,262 -48"/>
+                  <path d="M-2 89 C58 72,90 -24,146 26 S227 30,262 -44"/>
+                  <path d="M0 91 C59 68,92 -19,148 28 S228 25,262 -40"/>
+                  <path d="M2 93 C61 64,94 -14,150 30 S229 20,262 -36"/>
+                  <path d="M4 95 C63 60,96 -9,152 32 S230 15,262 -32"/>
+                  <path d="M6 97 C64 56,98 -4,154 34 S231 10,262 -28"/>
+                  <path d="M8 99 C66 52,100 1,156 36 S232 5,262 -24"/>
+                  <path d="M10 101 C67 48,102 6,158 38 S233 0,262 -20"/>
+                  <path d="M12 103 C69 44,104 11,160 40 S234 -5,262 -16"/>
+                  <path d="M14 105 C71 40,106 16,162 42 S235 -10,262 -12"/>
+                  <path d="M16 107 C72 36,108 21,164 44 S236 -15,262 -8"/>
+                  <path d="M18 109 C74 32,110 26,166 46 S237 -20,262 -4"/>
+                  <path d="M20 111 C75 28,112 31,168 48 S238 -25,262 0"/>
+                  <path d="M22 113 C77 24,114 36,170 50 S239 -30,262 4"/>
+                  <path d="M24 115 C79 20,116 41,172 52 S240 -35,262 8"/>
+                  <path d="M26 117 C80 16,118 46,174 54 S241 -40,262 12"/>
+              </svg>
               <div class="between">
-                <h3>API value vs. fees</h3>
-                <button class="text-btn" id="managePlansBtn" type="button" aria-label="Plan prices" hidden><svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-edit"/></svg>Prices</button>
+                <h3><svg class="i" width="15" height="15" aria-hidden="true"><use href="#i-devices"/></svg><span id="planScope">All computers</span></h3>
+                <button class="icon-btn" id="planBasisBtn" type="button" title="How plan costs work" aria-label="How plan costs work"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-info"/></svg></button>
               </div>
               <div id="planSummary" hidden>
                 <div class="headline" id="planSay"></div>
-                <div class="caption">
-                  <span id="planLine"></span>
-                  <button class="icon-btn" id="planBasisBtn" type="button" title="How plan costs work" aria-label="How plan costs work"><svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-info"/></svg></button>
-                </div>
+                <p class="caption" id="planLine"></p>
+                <dl class="plan-metrics" id="planMetrics" hidden>
+                  <div><dt>API value</dt><dd id="planValue"></dd></div>
+                  <div><dt>Period fees</dt><dd id="planFees"></dd></div>
+                  <div><dt>Monthly rate</dt><dd id="planRecurring"></dd></div>
+                </dl>
               </div>
+            </article>
+            <div class="plan-actions" role="group" aria-label="Plan tools">
+              <button class="text-btn" id="managePlansBtn" type="button" aria-label="Manage plans" hidden><svg class="i" width="15" height="15" aria-hidden="true"><use href="#i-edit"/></svg>Manage</button>
+              <button type="button" class="wl-launch" data-work="calendar" aria-haspopup="dialog" aria-label="Renewals and resets"><svg class="i" width="15" height="15" aria-hidden="true"><use href="#i-clock"/></svg>Renewals</button>
+              <button type="button" class="link-btn" id="simulateBtn" aria-haspopup="dialog" hidden><svg class="i" width="15" height="15" aria-hidden="true"><use href="#i-filter"/></svg>Simulate</button>
             </div>
+            <button id="planHistoryNote" type="button" aria-haspopup="dialog" hidden>Review ended plans</button>
             <div class="plan-key" id="planKey" hidden>
-              <span>API value</span><span>Plan cost</span>
-              <button type="button" class="link-btn" id="simulateBtn">Simulate<svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-filter"/></svg></button>
+              <h3>Subscriptions</h3><span>API value</span><span>Fees</span>
             </div>
             <div class="quick-plan-banner" id="hudQuickPlan" role="region" aria-label="Suggested subscription plan" hidden></div>
             <div class="plan-list" id="plansList"></div>

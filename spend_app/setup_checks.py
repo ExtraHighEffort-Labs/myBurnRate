@@ -134,16 +134,6 @@ PLAN_PRICES = (
     ("opencode go", 10.0),
     ("z.ai coding plan", 18.0),
 )
-# Words that tie a plan saved under "custom" to a plan lane.
-PLAN_NAME_WORDS = {
-    "claude-code": ("claude",),
-    "codex": ("chatgpt", "codex"),
-    "grok": ("grok",),
-    "opencode": ("z.ai", "zai", "glm"),
-    "opencode-go": ("opencode go",),
-    "antigravity": ("antigravity", "google ai"),
-    "muse": ("muse",),
-}
 DEFAULT_PLANS = {
     "codex": "ChatGPT Plus",
     "grok": "SuperGrok",
@@ -423,11 +413,9 @@ def lane_rows(settings, harnesses: list[dict], *, now: datetime | None = None) -
 
 
 def _plan_tool(lane: str) -> str:
-    if lane.startswith("claude-code"):
-        return "claude-code"
-    if lane.startswith("opencode-go"):
-        return "opencode-go"
-    return lane
+    from spend_app.plan_identity import canonical_tool_key, profile_family_tool_key
+
+    return canonical_tool_key(profile_family_tool_key(lane))
 
 
 def _price(name: str) -> float | None:
@@ -477,9 +465,18 @@ def _claude_tier_plan(lane: str) -> str | None:
     return None
 
 
-def _plan_hint(lane: str) -> tuple[str, float | None, str]:
+def _profile_label(lane: str) -> str | None:
     from spend_app.aggregate import provider_meta
+    from spend_app.plan_identity import profile_family_tool_key
 
+    label = (provider_meta(lane) or {}).get("accountLabel")
+    family = profile_family_tool_key(lane)
+    if not label and family != lane:
+        label = lane.removeprefix(family + "-").replace("-", " ").title()
+    return label
+
+
+def _plan_hint(lane: str) -> tuple[str, float | None, str]:
     tool = _plan_tool(lane)
     name, basis = None, "Typical price · check yours"
     if tool == "claude-code":
@@ -487,25 +484,28 @@ def _plan_hint(lane: str) -> tuple[str, float | None, str]:
         basis = "From the account tier Claude Code records" if name else basis
         name = name or "Claude Pro"
     elif tool == "codex":
-        name = reported_plan(tool)
+        name = reported_plan(lane)
         basis = "From Codex's own rate-limit record" if name else basis
     elif tool == "grok":
-        name = reported_plan(tool)
+        name = reported_plan(lane)
         basis = "From Grok's billing snapshot" if name else basis
+    if not name and lane != tool:
+        name = lane_name(tool)
     name = name or DEFAULT_PLANS.get(tool, lane_name(lane))
     price = _price(name)
     if price is None:
         basis += " · enter your price"
     # A second account's plan is its own row: "Claude Max 20x (Work)".
-    label = (provider_meta(lane) or {}).get("accountLabel")
+    label = _profile_label(lane)
     if label:
         name = f"{name} ({label})"
     return name, price, basis
 
 
-def plan_suggestions(connection, rows: list[dict], timezone_name: str) -> dict:
+def plan_suggestions(connection, rows: list[dict], timezone_name: str, *, managed=None) -> dict:
     """Plans already tracked, and one suggestion per measured plan card that has no plan yet."""
-    from spend_app.plan_service import effective_terms, plan_has_ended
+    from spend_app.plan_identity import plan_usage_key
+    from spend_app.plan_service import list_plans
 
     try:
         zone = ZoneInfo(timezone_name)
@@ -513,35 +513,43 @@ def plan_suggestions(connection, rows: list[dict], timezone_name: str) -> dict:
         zone = UTC
         timezone_name = "UTC"
     today = datetime.now(UTC).astimezone(zone).date()
-    today_iso = today.isoformat()
     active = []
     # Reserve one measured lane per existing plan, even when it starts in
     # the future. A scheduled price change is still the same subscription.
-    tracked_terms = {}
-    for term in effective_terms(connection, include_plan_end=True):
-        if plan_has_ended(term["plan_end"], today) or (term["end_date"] and term["end_date"] < today_iso):
+    tracked: dict[str, list[dict]] = {}
+    ledger = managed if managed is not None else list_plans(connection, today, review=False)
+    for plan in ledger["plans"]:
+        term = next((t for t in plan["terms"] if t["status"] in ("active", "scheduled")), None)
+        if not term or plan.get("excluded"):
             continue
-        plan_id = term["plan_id"] or ("legacy", term["id"])
-        if plan_id not in tracked_terms or term["start_date"] < tracked_terms[plan_id]["start_date"]:
-            tracked_terms[plan_id] = term
-        if term["start_date"] <= today_iso:
+        tracked.setdefault(plan_usage_key(term), []).append(term)
+        if term["status"] == "active":
             active.append({"tool_key": term["tool_key"], "name": term["name"], "amount_usd": float(term["amount_usd"]),
                            "cadence": term["cadence"]})
-    tracked: dict[str, int] = {}
-    for plan in tracked_terms.values():
-        tool = plan["tool_key"]
-        if tool not in PLAN_NAME_WORDS:
-            lowered = plan["name"].lower()
-            tool = next((key for key, words in PLAN_NAME_WORDS.items() if any(word in lowered for word in words)), tool)
-        tracked[tool] = tracked.get(tool, 0) + 1
     measured: dict[str, list[str]] = {}
     for row in rows:
         if row["meter"]["state"] in {"ok", "held"}:
             measured.setdefault(_plan_tool(row["key"]), []).append(row["key"])
     suggestions = []
     for tool, lanes in measured.items():
-        missing = len(lanes) - tracked.get(tool, 0)
-        for lane in lanes[len(lanes) - missing:] if missing > 0 else []:
+        # A second profile may have been saved first. Reserve labelled lanes before
+        # assigning any unlabelled subscriptions to the remaining accounts.
+        remaining = list(dict.fromkeys(lanes))
+        labels = {
+            lane: label.casefold() for lane in remaining if (label := _profile_label(lane))
+        }
+        anonymous = 0
+        for term in tracked.get(tool, []):
+            match = next((
+                lane for lane, label in labels.items()
+                if lane == term["tool_key"] or term["name"].casefold().endswith(f"({label})")
+            ), None)
+            if match:
+                if match in remaining:
+                    remaining.remove(match)
+            else:
+                anonymous += 1
+        for lane in remaining[anonymous:]:
             name, price, basis = _plan_hint(lane)
             suggestions.append({"lane": lane, "tool_key": tool, "name": name, "amount_usd": price,
                                 "cadence": "monthly", "basis": basis, "timezone": timezone_name})

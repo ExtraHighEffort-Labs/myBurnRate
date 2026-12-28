@@ -16,7 +16,7 @@ function comparePrice(source, price) {
   const fees = source.plans.map(planMonthly);
   const monthly = fees.every(fee => fee > 0) ? fees.reduce((a, b) => a + b, 0) : null;
   // An older hub only sends a cost for the whole source, which can include earlier prices.
-  const known = monthly !== null && source.cost > 0 && source.plans.every(p => finiteOrNull(p.comparison?.accruedUsd) !== null);
+  const known = !source.earlier && monthly !== null && source.cost > 0 && source.plans.every(p => finiteOrNull(p.comparison?.accruedUsd) !== null);
   const months = known ? source.cost / monthly : null;
   return { cost: months === null || price === null ? null : price * months,
     breakEven: months === null || source.value === null ? null : source.value / months };
@@ -31,7 +31,8 @@ function priceDoubts(source, { data, days }) {
   if (!compared) return [...doubts, "No usage was recorded in this period."];
   if (value === null) doubts.push("This usage has no known price.");
   else if (partial && plans.some(p => !p.comparison?.complete)) doubts.push("Part of this usage has no known price, so its real value is higher.");
-  if (comparePrice(source, 0).cost === null) doubts.push("The price or cost of this plan is not known.");
+  if (source.earlier) doubts.push("This period includes earlier prices or plans. Choose a period with just the current price.");
+  else if (comparePrice(source, 0).cost === null) doubts.push("The price or cost of this plan is not known.");
   if (plans.length > 1) doubts.push("These plans share one source, and the records do not say which plan paid.");
   // sv-SE writes a date as 2026-12-07, like the plan's own dates.
   const day = iso => new Date(iso).toLocaleDateString("sv-SE", data.timezone ? { timeZone: data.timezone } : {});
@@ -115,13 +116,13 @@ function openOtherPrice(key) {
 
 /* ---- tools in use whose plan has no price ----
    What Settings can save a plan for, as planSourceKey names it. Pay-as-you-go providers have no plan to price. */
-const PLAN_TOOLS = ["codex", "claude-code", "grok", "opencode", "opencode-go", "antigravity", "muse"];
+const PLAN_TOOLS = ["codex", "claude-code", "grok", "opencode", "opencode-go", "antigravity", "muse", "copilot"];
 
 function unsavedPlans({ data, pending }) {
   // A report without a plan list says nothing about what is saved.
-  if (pending || !planAccount(data) || !Array.isArray(data.subscriptions)) return [];
-  const tools = (data.tools || []).filter(t => !t.organization).map(t => ({ ...t, key: planSourceKey(t.key), brand: t.key }));
-  return PLAN_TOOLS.filter(key => !data.subscriptions.some(s => planSourceKey(s.toolKey) === key) && !(data.plans?.accruedByTool?.[key] > 0))
+  if (pending || !planAccount(data) || data.hubCached || data.warning || !Array.isArray(data.subscriptions)) return [];
+  const tools = (data.tools || []).filter(t => !t.organization).map(t => ({ ...t, brand: t.key }));
+  return PLAN_TOOLS.filter(key => !data.subscriptions.some(s => planUsageKey(s) === key || s.providerHint === key) && !(data.plans?.accruedByTool?.[key] > 0))
     .map(key => matchProviders(key, tools)).map(rows => ({ brand: rows[0]?.brand, name: rows.map(t => t.name).join(" + "),
       value: rows.reduce((n, t) => n + (finiteOrNull(t.valueUsd) || 0), 0), partial: rows.some(t => t.complete === false) }))
     .filter(row => row.value > 0).sort((a, b) => b.value - a.value);

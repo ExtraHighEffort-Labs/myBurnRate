@@ -182,7 +182,7 @@ def product_router(settings, pricing=None):
                     )
                 if hub_result is not None:
                     if (
-                        body.get("operation") == "correct"
+                        body.get("operation") in ("correct", "bulk")
                         and body.get("preview") is True
                     ):
                         valid = all(
@@ -193,6 +193,25 @@ def product_router(settings, pricing=None):
                                 "before_usd",
                                 "after_usd",
                                 "preview_token",
+                            )
+                        )
+                    elif body.get("operation") == "bulk":
+                        changed = hub_result.get("changed")
+                        targets = body.get("targets")
+                        valid = (
+                            isinstance(changed, list)
+                            and isinstance(targets, list)
+                            and bool(targets)
+                            and (
+                                len(changed) == len(targets)
+                                and all(
+                                    isinstance(row, dict)
+                                    and isinstance(target, dict)
+                                    and row.get("id") == target["plan_id"]
+                                    and row.get("version")
+                                    == target["expected_version"] + 1
+                                    for row, target in zip(changed, targets)
+                                )
                             )
                         )
                     else:

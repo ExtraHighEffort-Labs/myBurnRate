@@ -1082,7 +1082,7 @@ function renderH9Detail(data) {
   document.getElementById("h9DetailName").textContent = data.name || "—";
   const provider = data.selectedTool || data.providerKey || data.key;
   const subs = state.report?.subscriptions;
-  const names = (subs || []).filter(s => matchProviders(s.toolKey, [{ key: provider }]).length)
+  const names = (subs || []).filter(s => matchProviders(planUsageKey(s), [{ key: provider }]).length)
     .map(s => s.name).filter(Boolean);
   const account = state.machine === "all" && state.report?.scope !== "local-fallback";
   document.getElementById("h9DetailPlan").textContent = !account || !Array.isArray(subs)

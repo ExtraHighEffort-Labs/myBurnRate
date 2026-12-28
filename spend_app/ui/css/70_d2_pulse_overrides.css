@@ -19,8 +19,72 @@
 .plan-settings-row summary { cursor: pointer; color: var(--ink-secondary); font-size: 12px; }
 .plan-settings-row details .editor-actions { margin-top: 5px; }
 .plan-settings-row input, .plan-settings-row select { min-width: 0; font-family: inherit; }
+.plan-settings-row .source-name, .plan-review { white-space: normal; overflow-wrap: anywhere; }
+.plan-settings-row .source-name { overflow: visible; }
+.plan-settings-row .editor-field { min-width: 0; }
+.plan-settings-row .text-input { max-width: 100%; min-height: 32px; }
+.plan-picker { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.plan-picker label { cursor: pointer; padding-block: 4px; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.plan-picker small { font-size: 11px; color: var(--ink-secondary); }
+.plan-picker input { accent-color: var(--accent); flex: none; width: 17px; height: 17px; margin: 0; }
+.plan-selection {
+  position: sticky; top: 0; z-index: 2; background: var(--bg-canvas);
+  padding: 7px 12px; color: var(--ink-secondary); font-size: 12px;
+  border-bottom: 1px solid var(--divider);
+}
+#planActions:not([hidden]) { margin-top: 6px; justify-content: flex-start; }
+.plan-review { margin: 0; padding-inline-start: 18px; font-size: 12px; line-height: 1.5; }
+.plan-caution { color: var(--warn); background: var(--warn-bg); font-size: 12px; padding: 6px 8px; border-radius: 6px; overflow-wrap: anywhere; }
+.plan-settings-row :is(input, select):user-invalid { border-color: var(--danger); }
+.plan-manager-title { padding: 12px 14px 7px; }
+.plan-manager-title .card-title { font: 725 1.1rem/1.3 var(--display); letter-spacing: -0.024em; }
+#addPlanBtn { background: var(--button); color: var(--on-button); padding: 6px 11px; border: 0; }
+#addPlanBtn:hover { filter: brightness(1.07); }
+#sheetBody .plan-manager-help { border: 0; padding: 0 14px 12px; }
+#sheetBody .plan-records { border: none; }
+.plan-selection { box-shadow: 0 2px 6px var(--hair-faint); padding-inline: 14px; }
+.plan-selection .link-btn { min-height: 25px; padding-inline: 4px; }
+.plan-records, #endedPlans, #excludedPlans { display: grid; gap: 8px; padding: 8px 12px; }
+.plan-records:has([data-plan-row]):not(:has([data-plan-row]:not([hidden]))) { display: none; }
+#endedPlans, #excludedPlans { scroll-margin-top: 64px; }
+#endedPlans > summary, #excludedPlans > summary { padding: 5px 0; font-weight: 630; font-size: 13px; color: var(--ink); }
+.plan-settings-row[data-plan-row] {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 9px 11px;
+  gap: 6px;
+  background: var(--surface);
+  box-shadow: 0 1px 3px var(--hair-faint);
+}
+.plan-settings-row[data-plan-row]:has(.plan-picker input:checked) { background: var(--accent-soft); border-color: var(--accent); }
+.plan-settings-head .source-name { font-size: 13px; line-height: 1.35; }
+.plan-settings-head .plan-picker { flex: 1 1 130px; }
+.plan-settings-head strong { font-size: 13px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; margin-inline-start: auto; }
+.plan-settings-facts { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; color: var(--ink-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.plan-settings-facts .plan-roi-badge { margin-left: auto; font-size: 11px; }
+.plan-origin { border-radius: 5px; padding: 2px 5px; color: var(--soft); font-size: 11px; background: var(--press); }
+.plan-state { text-transform: capitalize; font-weight: 570; }
+.plan-settings-row[data-plan-row] .source-meta { font-size: 11.5px; line-height: 1.4; }
+.plan-settings-row[data-plan-row] .editor-actions { justify-content: flex-start; }
+.plan-settings-row .editor-actions:empty, #planNameHint:empty { display: none; }
+.plan-settings-row[data-plan-row] .btn-secondary { font-size: 11.5px; padding: 4px 8px; }
+.plan-settings-row [data-plan-action="end"] { background: transparent; color: var(--ink-secondary); border-color: transparent; }
+.plan-settings-row[data-plan-row] summary { padding: 6px 0 2px; color: var(--accent); font-weight: 550; }
+.plan-settings-row[data-plan-row] details[open] { border-top: 1px solid var(--line); }
+#planEditor { padding: 12px 15px; gap: 11px; }
+#planEditorTitle { font: 750 1.14rem/1.32 var(--display); letter-spacing: -0.025em; }
+#planEditor .editor-field { gap: 5px; }
+#planEditor .editor-label { color: var(--soft); font-size: 12px; font-weight: 560; }
+#planEditor .text-input { min-height: 35px; font-size: 13px; }
+#planEditor .editor-hint, .plan-caution { line-height: 1.45; }
+#planEditor .editor-actions { padding-top: 6px; }
+#planEditor .editor-actions button { flex: 1 1 auto; min-height: 34px; }
+@media (pointer: coarse) {
+  .plan-settings-row :is(button, .text-input), .plan-picker label, .plan-selection button { min-height: 48px; }
+}
 .plan-settings-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 6px;

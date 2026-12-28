@@ -623,6 +623,7 @@ def usage_report(
             result.append(
                 {
                     "key": tool,
+                    "usageKey": canonical_tool_key(profile_family_tool_key(tool)),
                     "name": name,
                     "organization": org,
                     **_public(parts),

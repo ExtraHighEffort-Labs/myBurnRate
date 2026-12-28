@@ -465,7 +465,7 @@ def test_emptying_the_date_in_the_form_reopens_the_plan(tmp_path):
     reopen = done["answer"]["reopen"]
     assert done["previewShown"] == [
         f"2026-08-01 to {TODAY.isoformat()}",
-        f"Accrued cost ${reopen['before_usd']} → ${reopen['after_usd']}",
+        f"Accrued cost ${float(reopen['before_usd']):.2f} → ${float(reopen['after_usd']):.2f}",
     ]
     assert confirm_request["preview_token"] == reopen["preview_token"]
     plan = the_plan(database)

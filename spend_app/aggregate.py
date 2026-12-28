@@ -55,6 +55,7 @@ from spend_app.capacity_forecast import (
     read_forecast_view,
 )
 from spend_app.quotas import REQUIRED_LIMITS, split_quota_label, without_limit
+from spend_app.plan_identity import plan_usage_key
 from spend_app.plan_service import effective_terms, monthly_equivalent as _monthly_equivalent, plan_has_ended
 from spend_app.plans_value_groups import canonical_tool_key as _subscription_tool_key, profile_family_tool_key
 from spend_app.plans_value_periods import accrue_term_cost
@@ -932,7 +933,7 @@ def _actualize_all_window(connection, window: ResolvedWindow, timezone: str) -> 
     if window.key != "all":
         return window
     earliest = _earliest_usage_at(connection)
-    subscription = connection.execute("SELECT MIN(start_date) FROM subscriptions").fetchone()[0]
+    subscription = min((row["start_date"] for row in effective_terms(connection)), default=None)
     starts: list[datetime] = []
     if earliest:
         starts.append(_parse(earliest))
@@ -981,7 +982,7 @@ def _subscription_cost(
             zone,
         )
         if accrued:
-            by_tool[_subscription_tool_key(row["tool_key"])] += accrued
+            by_tool[plan_usage_key(row)] += accrued
     return sum(by_tool.values(), Decimal(0)), dict(by_tool)
 
 
@@ -2586,7 +2587,7 @@ def providers_in_use(connection, now: datetime) -> set[str]:
         )
         plan_stamp = tuple(
             connection.execute(
-                "SELECT COUNT(*), MAX(id), MAX(end_date) FROM subscription_plans"
+                "SELECT COUNT(*), MAX(id), MAX(end_date), SUM(version) FROM subscription_plans"
             ).fetchone()
         )
         # Bucket `now` to 1-minute resolution so repeated HUD polls hit memo while
@@ -2608,7 +2609,7 @@ def _compute_providers_in_use(connection, now: datetime) -> set[str]:
     for term in effective_terms(connection):
         end = term.get("plan_end") or term.get("end_date")
         if not end or str(end) >= today:
-            plans.add(_subscription_tool_key(str(term["tool_key"])))
+            plans.add(plan_usage_key(term))
     since = epoch_micros(now - timedelta(days=IN_USE_DAYS))
     for provider in sorted(candidates - keys):
         if provider in plans:
@@ -2650,7 +2651,7 @@ def _name_plans(cards: list[dict], connection, now: datetime) -> None:
     recorded: dict[str, set[str]] = defaultdict(set)
     for term in effective_terms(connection):
         if term["start_date"] <= today and (not term["end_date"] or str(term["end_date"]) >= today):
-            recorded[_subscription_tool_key(str(term["tool_key"]))].add(str(term["name"]))
+            recorded[plan_usage_key(term)].add(str(term["name"]))
     for card in unnamed:
         names = recorded.get(card["providerKey"], set())
         card["plan"] = next(iter(names)) if len(names) == 1 else reported_plan(card["providerKey"])
@@ -3605,6 +3606,9 @@ def current_subscriptions(terms, today: date) -> list[dict]:
                 {
                     "name": row["name"],
                     "toolKey": row["tool_key"],
+                    "usageKey": plan_usage_key(row),
+                    "planId": row.get("plan_id"),
+                    "termId": row.get("id"),
                     "amountUsd": None if zero else float(amount),
                     "cadence": row["cadence"],
                     "note": None if zero else note,
@@ -3629,21 +3633,30 @@ def compare_plan_terms(
     subscriptions = []
     by_tool: dict[str, Decimal] = defaultdict(Decimal)
     counted = set()
+    by_source = defaultdict(PlanReference)
+    term_counts = defaultdict(int)
+    ended_fees = defaultdict(Decimal)
     total = PlanReference()
     for term in terms:
-        key = _subscription_tool_key(term["tool_key"])
+        key = plan_usage_key(term)
         start = date.fromisoformat(term["start_date"])
         end = date.fromisoformat(term["end_date"]) if term["end_date"] else None
         cost = accrue_term_cost(term["amount_usd"], term["cadence"], start, end, active_from, now, zone)
         ref = PlanReference()
         if cost > 0:
             by_tool[key] += cost
+            term_counts[key] += 1
+            # An ended subscription can still have paid days in this report.
+            # Count its logical ID once even if its price changed several times.
+            if plan_has_ended(term["plan_end"], today):
+                ended_fees[term.get("plan_id") or term.get("id")] += cost
             for day, daily in references.get(key, {}).items():
                 if day < start or (end and day > end):
                     continue
                 ref.merge(daily)
                 if (key, day) not in counted:
                     counted.add((key, day))
+                    by_source[key].merge(daily)
                     total.merge(daily)
         for sub in current_subscriptions([term], today):
             sub["comparison"] = {
@@ -3657,6 +3670,13 @@ def compare_plan_terms(
     return {
         "accruedUsd": float(accrual),
         "accruedByTool": {key: float(cost) for key, cost in by_tool.items()},
+        "endedPlans": {"count": len(ended_fees), "accruedUsd": float(sum(ended_fees.values()))},
+        # Current subscriptions retain the current term's own dates for price comparisons.
+        # The period rows include previous prices and ended terms, counting usage only once.
+        "bySource": {
+            key: {**by_source[key].public(), "accruedUsd": float(cost), "terms": term_counts[key]}
+            for key, cost in by_tool.items()
+        },
         "multiple": multiple,
         "basis": basis,
         "reference": total.public(),
@@ -3881,7 +3901,7 @@ def aggregate_summary(
             zero = amount <= 0
             if zero:
                 continue
-            sub_tool = _subscription_tool_key(row["tool_key"])
+            sub_tool = plan_usage_key(row)
             old_name, old_monthly = monthly_plans.get(sub_tool, (row["name"], Decimal(0)))
             plan_name = TOOL_NAMES.get(sub_tool, sub_tool) + " configured plans" if old_monthly else old_name
             monthly_plans[sub_tool] = (plan_name, old_monthly + monthly)

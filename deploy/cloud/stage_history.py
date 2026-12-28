@@ -17,7 +17,7 @@ HISTORY = {
     "subscription_plans", "subscription_daily_costs", "model_prices", "balance_samples",
     "pricing_gaps", "pricing_gap_events", "coverage_gap_events", "agent_runs", "quotas",
     "usage_cache_revisions", "unpriced_pending", "pricing_gap_dirty", "provider_cost_buckets",
-    "provider_cost_changes", "quota_pace_samples", "subscription_transfer_links",
+    "provider_cost_changes", "quota_pace_samples", "subscription_transfer_links", "subscription_exclusions",
 }
 META = {
     "schema_version", "subscription_store.v1", "subscription_seed_version",
@@ -76,8 +76,8 @@ def stage(source: Path, directory: Path):
         for table in sorted(HISTORY):
             columns = [r[1] for r in db.execute(f"PRAGMA main.table_info({table})")]
             if not columns:
-                # The first subscription exchange creates this table lazily.
-                if table == "subscription_transfer_links":
+                # Both tables are created only on first use.
+                if table in {"subscription_transfer_links", "subscription_exclusions"}:
                     continue
                 raise ValueError(f"Missing history table {table}")
             fields = ",".join(

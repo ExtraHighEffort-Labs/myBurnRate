@@ -674,12 +674,17 @@ class _OpsBridgeMixin:
             return {"ok": False, "error": "Could not load or save plans."}
 
     def get_plan_settings(self) -> dict:
-        return self._request_plan_settings("/api/subscriptions?manage=true")
+        from spend_app.setup_wizard import SUBSCRIPTION_PRESETS
+
+        response = self._request_plan_settings("/api/subscriptions?manage=true")
+        if response.get("ok"):
+            response["result"] = {**response["result"], "presets": list(SUBSCRIPTION_PRESETS)}
+        return response
 
     def change_plan(self, authority: str, mutation: dict) -> dict:
         if not isinstance(authority, str) or not re.fullmatch(r"local|hub-[0-9a-f]{64}", authority):
             return {"ok": False, "error": "Reload plans before saving."}
-        if not isinstance(mutation, dict) or mutation.get("operation") not in ("add", "schedule", "end", "correct"):
+        if not isinstance(mutation, dict) or mutation.get("operation") not in ("add", "schedule", "end", "correct", "bulk"):
             return {"ok": False, "error": "Invalid plan change."}
         return self._request_plan_settings("/api/subscriptions?" + urlencode({"authority": authority}), mutation)
 

@@ -410,6 +410,7 @@ async function loadPlanSettings() {
   settings.loading = true;
   settings.error = "";
   renderOpenPlanSettings();
+  if (state.settingsOpen && state.settingsTab === "plans") loadPlanReport();
   try {
     const response = await window.pywebview.api.get_plan_settings();
     if (!response?.ok) throw new Error(response?.error || "Could not load plans.");
@@ -420,58 +421,141 @@ async function loadPlanSettings() {
   } finally {
     settings.loading = false;
     renderOpenPlanSettings();
+    if (settings.showEnded) {
+      settings.showEnded = false;
+      const ended = document.getElementById("endedPlans");
+      if (ended && state.settingsOpen && state.settingsTab === "plans") {
+        ended.open = true;
+        ended.querySelector("summary")?.focus({ preventScroll: true });
+        ended.scrollIntoView({ block: "start" });
+      }
+    }
   }
 }
 
-function planField(label, control) {
-  return `<label class="editor-field"><span class="editor-label">${label}</span>${control}</label>`;
+const TRACKER_NOTE = "These changes only affect myBurnRate. They never change or cancel a vendor subscription.";
+const BULK_ACTIONS = { end: "End tracking", exclude: "Exclude mistakes", restore: "Restore to totals" };
+const planProvider = key => key === "custom" ? "Custom" : DIAG_SOURCE_DISPLAY_NAMES[key] || key;
+const termPrice = t => planPrice({ amountUsd: Number(t.amount_usd), cadence: t.cadence });
+const termLabel = t => `${t.name} · ${termPrice(t)} · ${planProvider(t.tool_key)}`;
+const displayedTerm = p => p.terms.find(t => t.status === "active") || p.terms.find(t => t.status === "scheduled")
+  || p.terms.filter(t => !p.end_date || t.start_date <= p.end_date).at(-1) || p.terms.at(-1);
+
+function planNameSuggestion(term) {
+  const tier = /^((?:codex|chatgpt) pro \$?)(\d+)(\s.*)?$/i.exec(term.name);
+  const amount = Number(term.amount_usd);
+  if (!tier || term.cadence !== "monthly" || !(amount > 0) || !Number.isInteger(amount) || Number(tier[2]) === amount) return "";
+  return tier[1] + amount + (tier[3] || "");
+}
+
+function planNameHint(values) {
+  const name = planNameSuggestion(values);
+  return name ? `The amount in the name differs from the price. <button type="button" class="link-btn" id="usePlanName">Use ${esc(name)}</button>` : "";
+}
+
+function planField(label, name, control) {
+  return `<div class="editor-field"><label class="editor-label" for="plan-${name}">${label}</label>${control}</div>`;
 }
 
 function planEditorHtml(editor, data, busy) {
-  const { operation, values, preview } = editor;
-  const text = (name, attributes = "") => `<input class="text-input" name="${name}" value="${esc(values[name] || "")}" ${attributes} ${busy ? "disabled" : ""}>`;
-  const select = (name, options, label) => buildCpSelectHtml({
-    name,
-    value: values[name] || "",
-    disabled: busy,
-    options: options.map(value => ({
-      value,
-      label: label(value),
-      iconHtml: name === "tool_key" ? logoHtml(value, "cp-select-ico", false) : "",
-    })),
-  });
+  const { operation, values, preview, term, change, selected } = editor;
+  const disable = busy ? "disabled" : "";
+  const text = (label, name, attributes = "") => planField(label, name,
+    `<input class="text-input" id="plan-${name}" name="${name}" value="${esc(values[name] ?? "")}" ${attributes} ${disable}>`);
+  const select = (label, name, options, required = true) => planField(label, name,
+    `<select class="text-input" id="plan-${name}" name="${name}" ${required ? "required" : ""} ${disable}>${options.map(([value, title]) =>
+      `<option value="${esc(value)}" ${value === values[name] ? "selected" : ""}>${esc(title)}</option>`).join("")}</select>`);
+  const bulk = operation === "bulk";
+  const schedule = operation === "schedule";
+  const title = bulk ? BULK_ACTIONS[change] : { add: "Add plan", schedule: "Change name or price", end: "End tracking", correct: "Correct a saved term" }[operation];
   let fields = "";
-  if (preview) {
-    fields = `<div class="source-meta">${esc(preview.from)} to ${esc(preview.through)}<br>Accrued cost $${esc(preview.before_usd)} → $${esc(preview.after_usd)}</div>`;
-  } else {
-    if (operation === "add" || operation === "correct") {
-      fields += planField("Plan name", text("name", 'required maxlength="80"'));
-      fields += planField("Provider", select("tool_key", data.tools, key => diagDisplayName(key) || key));
-    }
-    if (operation !== "end") {
-      fields += planField("Price in USD", text("amount_usd", 'type="number" required min="0" max="1000000" step="0.01"'));
-      fields += planField("Billing interval", select("cadence", data.cadences, key => ({ monthly: "Monthly", quarterly: "Quarterly", annual: "Annual" })[key] || key));
-    }
-    if (operation === "schedule") fields += planField("New price starts", text("effective_date", `type="date" required min="${esc(data.today)}"`));
-    if (operation === "add" || operation === "correct") fields += planField("First active day", text("start_date", 'type="date" required'));
-    if (operation !== "schedule") fields += planField(operation === "end" ? "Last active day" : "Last active day (optional)", text("end_date", `type="date" ${operation === "end" ? "required" : ""}`));
-    if (operation === "end") fields += '<div class="editor-hint">Choose today to move the plan to history now. Its cost accrues through the last active day.</div>';
+  let save = title;
+  if (bulk) {
+    fields += `<ul class="plan-review">${selected.map(p => `<li>#${Number(p.id)} · ${esc(termLabel(displayedTerm(p)))}<br>${esc(p.terms[0].start_date)}${p.end_date ? " through " + esc(p.end_date) : " onward"} · ${p.terms.length} ${p.terms.length === 1 ? "term" : "terms"}</li>`).join("")}</ul>`;
+    const effect = change === "exclude" ? "Exclude only entries that never belonged in totals. This removes all their fees and keeps their history for review and restore."
+      : change === "restore" ? "All original dates will count again, including any overlap with other plans."
+      : "Fees count through the last active day. Earlier costs stay in your history.";
+    fields += `<div class="editor-hint">${esc(effect)}</div>`;
+    save = preview ? `Confirm for ${selected.length}` : "Preview changes";
   }
-  const title = { add: "Add plan", schedule: "Change price", end: "End plan", correct: "Correct term" }[operation];
-  const save = preview ? "Confirm correction" : (operation === "correct" ? "Preview correction" : title);
-  return `<div class="wf-card"><form class="plan-settings-row" id="planEditor">
-    <div class="source-name">${title}${editor.name ? ` · ${esc(editor.name)}` : ""}</div>${fields}
+  if (preview) {
+    if (bulk && change === "end") fields += `<b>Last active day · ${esc(values.end_date)}</b>`;
+    if (!bulk) {
+      const next = { ...values, tool_key: values.tool_key || term.tool_key };
+      fields += `<div class="source-meta"><b>Was</b> · ${esc(termLabel(term))}<br>From ${esc(term.start_date)} through ${esc(editor.endShown || "ongoing")}</div>
+        <div class="source-meta"><b>Will be</b> · ${esc(termLabel(next))}<br>From ${esc(values.start_date)} through ${esc(values.end_date || "ongoing")}</div>`;
+      if (editor.endShown && !values.end_date && term === editor.plan.terms.at(-1)) fields += '<b>This reopens the plan.</b>';
+      save = "Confirm correction";
+    }
+    const money = amount => planDollars(Number(amount));
+    fields += `<div class="source-meta">${esc(preview.from)} to ${esc(preview.through)}<br>Accrued cost ${money(preview.before_usd)} → ${money(preview.after_usd)}</div>
+      <div class="editor-hint">Preview covers only the calendar days shown.</div>`;
+  } else {
+    if (operation === "add" && data.presets?.length) {
+      fields += select("Start with a preset (optional)", "preset", [["", "Enter my own"], ...data.presets.map(p =>
+        [p.key, `${p.name} · ${p.amount_usd > 0 ? termPrice(p) : "enter price"}`])], false);
+    }
+    if (operation === "correct") {
+      fields += '<div class="editor-hint">Fix an error for this date range, including past fees. For a new rate, use Change name or price.</div>';
+      save = "Preview correction";
+    }
+    if (operation === "add" || operation === "correct" || (schedule && data.maintenance)) {
+      fields += text("Plan name", "name", 'required maxlength="80"');
+      if (operation === "add") fields += '<div class="editor-hint">Use distinct names for separate accounts, such as Pro (Work) and Pro (Personal). Check the price against your bill.</div>';
+    }
+    if (operation === "add" || operation === "correct") {
+      const tools = data.tools.map(key => [key, planProvider(key)]);
+      if (values.tool_key && !data.tools.includes(values.tool_key)) tools.unshift([values.tool_key, values.tool_key + " (saved)"]);
+      fields += select("Match usage from", "tool_key", [["", "Choose a provider"], ...tools]);
+    }
+    if (!bulk && operation !== "end") {
+      fields += text("Price per billing interval (USD)", "amount_usd", 'type="number" inputmode="decimal" required min="0" max="1000000" step="0.01"');
+      fields += select("Billing interval", "cadence", data.cadences.map(key => [key, ({ monthly: "Monthly", quarterly: "Quarterly", annual: "Annual" })[key] || key]));
+      if (!schedule || data.maintenance) fields += `<div class="editor-hint" role="status" id="planNameHint">${planNameHint(values)}</div>`;
+    }
+    if (schedule) {
+      const last = [term.end_date, editor.plan.end_date].filter(Boolean).sort()[0];
+      fields += text("Change starts on", "effective_date", `type="date" required min="${esc(editor.earliest)}" ${last ? 'max="' + esc(last) + '"' : ""}`);
+      fields += `<div class="editor-hint">Earlier days keep ${esc(termLabel(term))}. To fix the first day of this term or a past date, use Correct.</div>`;
+    } else if (operation === "end" || change === "end") {
+      const targets = selected || [editor.plan];
+      const first = targets.map(p => p.terms[0].start_date).sort().at(-1);
+      const last = targets.map(p => p.end_date).filter(Boolean).sort()[0];
+      fields += text("Last active day", "end_date", `type="date" required min="${esc(first)}" ${bulk && last ? 'max="' + esc(last) + '"' : ""}`);
+      fields += '<div class="editor-hint">Choose today to move the plan to history now. Its cost accrues through the last active day.</div>';
+    } else if (!bulk) {
+      fields += text("First active day", "start_date", 'type="date" required');
+      fields += text("Last active day (optional)", "end_date", 'type="date"');
+    }
+    if (editor.duplicate) {
+      fields += `<div class="plan-caution" role="alert">Possible duplicate of #${Number(editor.duplicate)}. Both fees will count. Give separate profiles distinct names or cancel and review the existing plan.</div>`;
+      save = "Save separate plan";
+    }
+  }
+  return `<div class="wf-card plan-editor-card"><form class="plan-settings-row" id="planEditor" aria-labelledby="planEditorTitle">
+    <div class="source-name" id="planEditorTitle">${esc(title)}${editor.name ? " · " + esc(editor.name) : ""}</div>
+    ${fields}<div class="editor-hint">${TRACKER_NOTE}</div>
     <div class="editor-actions">
-      <button class="btn-secondary" id="cancelPlanEditBtn" type="button" ${busy ? "disabled" : ""}>${preview ? "Back" : "Cancel"}</button>
-      <button class="btn-primary" type="submit" ${busy ? "disabled" : ""}>${busy ? "Saving…" : save}</button>
+      <button class="btn-secondary" id="cancelPlanEditBtn" type="button" ${disable}>${preview ? "Back" : "Cancel"}</button>
+      <button class="btn-primary" type="submit" ${disable}>${busy ? "Working…" : esc(save)}</button>
     </div></form></div>`;
 }
 
+function applyPlanPreset(key) {
+  const { data, editor } = state.planSettings;
+  if (editor?.operation !== "add") return;
+  const preset = data.presets.find(p => p.key === key);
+  rememberPlanDraft();
+  Object.assign(editor.values, { preset: key, tool_key: preset?.tool_key || "", name: preset?.name || "",
+    amount_usd: preset?.amount_usd || "", cadence: preset?.cadence || "monthly" });
+  editor.duplicate = null;
+  renderOpenPlanSettings();
+}
+
 function planSettingsBadges(data) {
-  const report = state.report;
+  const report = planReport();
   const badges = new Map();
-  if (!report || state.machine !== "all" || usageScopeChanging ||
-      ["local-fallback", "unavailable"].includes(report.scope) || report.plans?.pending) return badges;
+  if (!report || !planAccount(report) || usageScopeChanging || report.hubCached || report.plans?.pending) return badges;
   const terms = data.plans.flatMap(plan => plan.terms.filter(t => t.status === "active" && Number(t.amount_usd) > 0));
   const subs = Array.isArray(report.subscriptions) ? report.subscriptions.filter(s => s?.name)
     : terms.map(t => ({ name: t.name, toolKey: t.tool_key, amountUsd: Number(t.amount_usd), cadence: t.cadence }));
@@ -480,9 +564,10 @@ function planSettingsBadges(data) {
   for (const term of terms) {
     // The settings and usage reads can straddle a price change. Never show
     // the old term's value against the new price while waiting for usage.
-    const sub = subs.find(s => s.toolKey === term.tool_key && s.name === term.name &&
+    const sub = subs.find(s => (s.termId == null || s.termId === term.id) && s.toolKey === term.tool_key && s.name === term.name &&
       Number(s.amountUsd) === Number(term.amount_usd) && s.cadence === term.cadence);
-    if (sub) badges.set(String(term.id), planBadge(sources.find(s => s.plans.includes(sub)), sub));
+    const source = sub && sources.find(s => s.plans.includes(sub));
+    if (source) badges.set(String(term.id), planBadge(source, sub));
   }
   return badges;
 }
@@ -501,39 +586,107 @@ function refreshPlanBadges() {
   }
 }
 
+function planWarnings(plan, term) {
+  const notes = [];
+  if (plan.duplicate_ids?.length) notes.push("Possible duplicate of " + plan.duplicate_ids.map(id => "#" + Number(id)).join(", ") + ". Check overlapping dates before excluding either entry.");
+  if (term.suggested_key) notes.push(`Name suggests ${planProvider(term.suggested_key)}. Check the saved provider.`);
+  if (planNameSuggestion(term)) notes.push("The amount in the name differs from the monthly fee. Check the name and price.");
+  return notes.length ? `<div class="plan-caution">${esc(notes.join(" "))}</div>` : "";
+}
+
 function planSettingsHtml() {
   const { data, loading, saving, editor, error } = state.planSettings;
   if (state.demo || !apiHas("get_plan_settings")) return '<div class="setting-note">Plan editing is unavailable here.</div>';
   const status = error ? `<div class="setting-note err" role="alert">${esc(error)}</div>` : "";
   if (loading) return '<div class="setting-note" role="status">Loading plans…</div>';
   if (!data) return `${status}<div class="settings-foot"><button class="btn-secondary" id="reloadPlansBtn" type="button">Reload plans</button></div>`;
-  const rows = [];
-  const endedRows = [];
+  if (editor) return status + planEditorHtml(editor, data, saving);
+  const rows = [], endedRows = [], excludedRows = [];
   const badges = planSettingsBadges(data);
+  const flagged = data.plans.filter(p => p.duplicate_ids?.length).length;
   for (const plan of data.plans) {
-    const current = plan.terms.find(term => term.status === "active");
-    const term = current || plan.terms.find(item => item.status === "scheduled") || plan.terms.at(-1);
-    const action = (op, label, item = term) => `<button class="btn-secondary" type="button" data-plan-action="${op}" data-plan-id="${Number(plan.id)}" data-term-id="${Number(item.id)}">${label}</button>`;
-    const price = item => planPrice({ amountUsd: Number(item.amount_usd) || null, cadence: item.cadence });
-    const where = term.status === "ended" ? endedRows : rows;
-    const lastDay = plan.end_date || (term.status === "ended" ? term.end_date : null);
-    const statusText = lastDay ? `${term.status} · last active ${lastDay}` : term.status;
-    const badgeAttr = current ? ` data-plan-badge="${Number(term.id)}"` : "";
-    where.push(`<div class="plan-settings-row">
-      <div class="plan-settings-head"${badgeAttr}><div class="source-name">${esc(term.name)}</div>${badges.get(String(term.id)) || ""}</div>
-      <div class="source-meta">${esc(price(term))} · ${esc(statusText)}</div>
-      <div class="editor-actions">${current ? action("schedule", "Change price") : ""}${term.status !== "ended" ? action("end", "End plan") : ""}</div>
-      <details><summary>History</summary>${plan.terms.map(item => `<div class="editor-actions">
-        <span class="source-meta">${esc(item.start_date)} · ${esc(price(item))}</span>${action("correct", "Correct", item)}</div>`).join("")}</details>
+    const term = displayedTerm(plan);
+    const id = Number(plan.id);
+    const action = (op, label, item = term) => `<button class="btn-secondary" type="button" data-plan-action="${op}" data-plan-id="${id}" data-term-id="${Number(item.id)}" aria-label="${label} · ${esc(item.name)} · ${esc(item.start_date)} · #${id}">${label}</button>`;
+    const where = plan.excluded ? excludedRows : term.status === "ended" ? endedRows : rows;
+    const lastDay = [term.end_date, plan.end_date].filter(Boolean).sort()[0];
+    const link = term.usage_key && term.tool_key !== term.usage_key ? `${planProvider(term.tool_key)} → ${planProvider(term.usage_key)}` : planProvider(term.tool_key);
+    const badgeAttr = term.status === "active" ? ` data-plan-badge="${Number(term.id)}"` : "";
+    const canSchedule = term.status === "active" && (!term.end_date || term.end_date > data.today || term.start_date < data.today);
+    const label = data.maintenance ? `<input id="pickPlan${id}" type="checkbox" name="pickPlan" value="${id}"><label for="pickPlan${id}" class="source-name">${sizedLogo(term.usage_key || term.tool_key, 23)}<span>${esc(term.name)} <small>#${id}</small></span></label>`
+      : `<div class="source-name">${esc(term.name)}</div>`;
+    where.push(`<div class="plan-settings-row" data-plan-row="${id}" data-duplicate="${!!plan.duplicate_ids?.length}">
+      <div class="plan-settings-head"><div class="plan-picker">${label}</div><strong>${esc(termPrice(term))}</strong></div>
+      <div class="plan-settings-facts"${badgeAttr}><span>${esc(link)}</span>${plan.imported ? '<span class="plan-origin">Imported</span>' : ""}${badges.get(String(term.id)) || ""}</div>
+      <div class="source-meta"><span class="plan-state">${esc(term.status)}</span> · ${esc(term.start_date)}${lastDay ? " through " + esc(lastDay) : " onward"}</div>
+      ${plan.excluded ? "" : planWarnings(plan, term)}
+      <div class="editor-actions">${canSchedule ? action("schedule", data.maintenance ? "Change name or price" : "Change price") : ""}${where === rows ? action("end", "End tracking") : ""}${!plan.excluded && (planNameSuggestion(term) || term.suggested_key) ? action("correct", "Correct entry") : ""}</div>
+      <details><summary>History${plan.excluded ? "" : " & corrections"}</summary>${plan.terms.map(item => {
+        const end = [item.end_date, plan.end_date].filter(Boolean).sort()[0];
+        const dates = end && item.start_date > end ? "Outside active dates · " + item.start_date : item.start_date + (end ? " through " + end : " onward");
+        return `<div class="editor-actions"><span class="source-meta">${esc(termLabel(item))}<br>${esc(dates)}</span>${plan.excluded ? "" : action("correct", "Correct", item)}</div>`;
+      }).join("")}</details>
     </div>`);
   }
-  return `${status}${editor ? planEditorHtml(editor, data, saving) : `
-    <div class="wf-card"><div class="card-header">
+  const selection = data.maintenance && data.plans.length ? `<div class="plan-selection">
+    <div class="editor-actions"><span id="planCount" role="status">Select entries to edit together</span>
+    ${flagged ? `<button type="button" class="link-btn" aria-pressed="false" id="filterDuplicates">Review overlaps (${flagged})</button>` : ""}</div>
+    <div class="editor-actions" id="planActions" hidden>
+      ${Object.entries(BULK_ACTIONS).map(([change, label]) => `<button type="button" class="btn-secondary" data-bulk="${change}">${label}</button>`).join("")}
+      <button type="button" class="link-btn" id="clearPlanSelection">Clear</button>
+    </div></div>` : "";
+  return `${status}<div class="card-header plan-manager-title">
       <span class="card-title">${data.authority === "local" ? "Plans on this computer" : "Plans on your sync server"}</span>
-      <button class="btn-secondary" id="addPlanBtn" type="button" data-plan-action="add">Add plan</button>
-    </div>${rows.join("") || '<div class="plan-settings-row source-meta">No active or scheduled plans.</div>'}</div>
-    ${endedRows.length ? `<details class="wf-card plan-settings-row" id="endedPlans"><summary>Ended plans</summary>${endedRows.join("")}</details>` : ""}
-    <div class="settings-foot"><button class="btn-secondary" id="reloadPlansBtn" type="button">Reload plans</button></div>`}`;
+      <button class="btn-secondary" id="addPlanBtn" type="button" data-plan-action="add">Add plan</button></div>
+    <p class="setting-note plan-manager-help">${TRACKER_NOTE}${!data.maintenance && data.authority !== "local" ? " Update the sync server to edit several entries together or schedule name changes." : ""}</p>${selection}
+    <div class="wf-card plan-records">${rows.join("") || '<div class="plan-settings-row source-meta">No active or scheduled plans.</div>'}</div>
+    ${endedRows.length ? `<details class="wf-card plan-settings-row" id="endedPlans"><summary>Ended plans (${endedRows.length})</summary><p class="editor-hint">Fees through the last active day still count. Exclude an entry only if it was a mistake.</p>${endedRows.join("")}</details>` : ""}
+    ${excludedRows.length ? `<details class="wf-card plan-settings-row" id="excludedPlans"><summary>Excluded from totals (${excludedRows.length})</summary>${excludedRows.join("")}</details>` : ""}
+    <div class="settings-foot"><button class="btn-secondary" id="reloadPlansBtn" type="button">Reload plans</button></div>`;
+}
+
+function selectedPlans() {
+  const ids = new Set(Array.from(document.querySelectorAll('#sheetBody [name="pickPlan"]:checked'), el => Number(el.value)));
+  return state.planSettings.data.plans.filter(p => ids.has(p.id));
+}
+
+function updatePlanSelection(clear = false) {
+  if (clear) document.querySelectorAll('#sheetBody [name="pickPlan"]:checked').forEach(el => { el.checked = false; });
+  const selected = selectedPlans();
+  const anyExcluded = selected.some(p => p.excluded);
+  const mixed = anyExcluded && !selected.every(p => p.excluded);
+  const count = selected.length;
+  document.getElementById("planCount").textContent = mixed ? "Select excluded entries separately" : count > 100 ? "Select up to 100 at once"
+    : count ? `${count} selected` : "Select entries to edit together";
+  document.getElementById("planActions").hidden = !count;
+  document.querySelectorAll("#planActions [data-bulk]").forEach(btn => {
+    btn.hidden = mixed || count > 100 || (btn.dataset.bulk === "restore") !== anyExcluded ||
+      (btn.dataset.bulk === "end" && selected.some(p => displayedTerm(p).status === "ended"));
+  });
+}
+
+function filterPlanDuplicates(button) {
+  const filter = button.getAttribute("aria-pressed") !== "true";
+  updatePlanSelection(true);
+  button.setAttribute("aria-pressed", String(filter));
+  button.textContent = filter ? "Show all plans" : "Review overlaps";
+  for (const row of document.querySelectorAll("#sheetBody [data-plan-row]")) row.hidden = filter && row.dataset.duplicate !== "true";
+  for (const group of document.querySelectorAll("#endedPlans,#excludedPlans")) {
+    group.hidden = filter && !group.querySelector('[data-duplicate="true"]');
+    group.open = filter && !group.hidden;
+  }
+}
+
+function editPlanSelection(change) {
+  const settings = state.planSettings;
+  const selected = selectedPlans();
+  if (!selected.length || settings.saving || !settings.data.maintenance) return;
+  settings.error = "";
+  const first = selected.map(p => p.terms[0].start_date).sort().at(-1);
+  settings.editor = { operation: "bulk", change, selected, authority: settings.data.authority,
+    values: { end_date: first > settings.data.today ? first : settings.data.today } };
+  renderOpenPlanSettings();
+  document.querySelector('#planEditor input, #planEditor [type="submit"]')?.focus();
 }
 
 function editPlan(operation, planId, termId) {
@@ -545,20 +698,19 @@ function editPlan(operation, planId, termId) {
   const today = settings.data.today;
   let effectiveDate = today;
   if (operation === "schedule" && term.start_date === today) {
-    const nextDay = new Date(`${today}T00:00:00Z`);
-    nextDay.setUTCDate(nextDay.getUTCDate() + 1);
-    effectiveDate = nextDay.toISOString().slice(0, 10);
+    const [year, month, day] = today.split("-").map(Number);
+    effectiveDate = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
   }
   // "End plan" keeps the last active day on the plan and leaves the last term's own date empty.
   const planEnd = operation === "correct" && term === plan.terms.at(-1) && plan.end_date >= term.start_date ? plan.end_date : "";
   const values = {
-    name: term?.name || "", tool_key: term?.tool_key || settings.data.tools[0],
+    name: term?.name || "", tool_key: term?.tool_key || (settings.data.maintenance ? "" : settings.data.tools[0]),
     amount_usd: term?.amount_usd || "", cadence: term?.cadence || "monthly",
     start_date: term?.start_date || today, effective_date: effectiveDate,
-    end_date: operation === "end" ? (term.start_date > today ? term.start_date : today) : (term?.end_date || planEnd),
+    end_date: operation === "end" ? (term.start_date > today ? term.start_date : today) : ([term?.end_date, planEnd].filter(Boolean).sort()[0] || ""),
   };
   settings.error = "";
-  settings.editor = { operation, values, plan, term, name: term?.name, authority: settings.data.authority, endShown: values.end_date };
+  settings.editor = { operation, values, plan, term, name: term?.name, authority: settings.data.authority, endShown: values.end_date, earliest: effectiveDate };
   renderOpenPlanSettings();
   document.getElementById("planEditor").querySelector("input")?.focus();
 }
@@ -570,19 +722,25 @@ function cancelPlanEdit() {
   else settings.editor = null;
   settings.error = "";
   renderOpenPlanSettings();
-  (document.querySelector("#planEditor input") || document.getElementById("addPlanBtn"))?.focus();
+  (document.querySelector('#planEditor input, #planEditor [type="submit"]') || document.getElementById("addPlanBtn"))?.focus();
 }
 
 // A committed edit invalidates the preceding comparison even if both
 // follow-up reads fail. Only a fresh usage report can restore the amounts.
-function markPlanReportPending(subscriptions = []) {
+function markPlanReportPending() {
+  const subscriptions = [];
+  planBook.request++;
+  planBook.loading = "";
+  if (planBook.report) Object.assign(planBook, { at: 0, report: { ...planBook.report, subscriptions, plans: { pending: true } } });
   if (!state.report || state.machine !== "all" ||
-      ["local-fallback", "unavailable"].includes(state.report.scope)) return;
+      ["local-fallback", "unavailable"].includes(state.report.scope)) {
+    renderPlans();
+    return;
+  }
   if (state.h9Summary) state.h9Summary = { ...state.h9Summary, subscriptions };
   state.report = { ...state.report, subscriptions, plans: { pending: true } };
   document.getElementById("metricPlans").textContent = "—";
   document.getElementById("metricPlansNote").textContent = "refresh needed";
-  if (planBook.report) Object.assign(planBook, { at: 0, report: { ...planBook.report, subscriptions, plans: { pending: true } } });
   renderPlans();
 }
 
@@ -595,14 +753,40 @@ async function submitPlanEdit(form) {
   const { name, tool_key, amount_usd, cadence, start_date, end_date, effective_date } = values;
   const body = { operation };
   if (plan) Object.assign(body, { plan_id: plan.id, expected_version: plan.version });
-  if (operation === "schedule") Object.assign(body, { effective_date, values: { amount_usd, cadence } });
+  if (operation === "bulk") {
+    body.change = editor.change;
+    body.targets = editor.selected.map(p => ({ plan_id: p.id, expected_version: p.version }));
+    if (editor.change === "end") body.end_date = end_date;
+  }
+  else if (operation === "schedule") {
+    Object.assign(body, { effective_date, values: { amount_usd, cadence } });
+    if (settings.data.maintenance) {
+      body.values.name = name;
+      body.term_id = term.id;
+    }
+  }
   else if (operation === "end") body.end_date = end_date;
   else body.values = { name, tool_key, amount_usd, cadence, start_date, end_date: end_date || null };
-  if (operation === "correct") {
-    Object.assign(body, { term_id: term.id, preview: !preview });
+  if (operation === "correct" || operation === "bulk") {
+    if (operation === "correct") body.term_id = term.id;
+    body.preview = !preview;
     if (preview) Object.assign(body, { confirmed: true, preview_token: preview.preview_token });
   }
   const fingerprint = JSON.stringify(body);
+  if (operation === "add" && editor.reviewed !== fingerprint) {
+    const label = n => n.trim().replace(/\s+/g, " ").toLowerCase();
+    const duplicate = settings.data.plans.find(p => !p.excluded && (!p.end_date || p.end_date >= start_date) &&
+      p.terms.some(t => label(t.name) === label(name) && (planSourceKey(t.usage_key || t.tool_key) === planSourceKey(tool_key) ||
+        t.tool_key === "custom" || tool_key === "custom") && t.cadence === cadence && Number(t.amount_usd) === Number(amount_usd) &&
+        (!t.end_date || t.end_date >= start_date) && (!end_date || t.start_date <= end_date)));
+    if (duplicate) {
+      editor.duplicate = duplicate.id;
+      editor.reviewed = fingerprint;
+      renderOpenPlanSettings();
+      document.querySelector("#planEditor [name=name]")?.focus();
+      return;
+    }
+  }
   if (editor.request?.fingerprint !== fingerprint) {
     editor.request = { fingerprint, id: "desktop-plan-" + crypto.getRandomValues(new Uint32Array(4)).join("-") };
   }
@@ -625,18 +809,25 @@ async function submitPlanEdit(form) {
     renderOpenPlanSettings();
   }
   if (saved) {
-    showToast(operation === "end" ? "Last active day saved" : "Plan saved");
+    showToast(operation === "bulk" ? `${body.targets.length} tracker entries updated` : operation === "end" ? "Last active day saved" : "Plan saved");
     clearClientViewCaches();
     markPlanReportPending();
-    invalidatePlanSuggestion(tool_key);
+    if (editor.selected) editor.selected.forEach(p => invalidatePlanSuggestion(displayedTerm(p).usage_key));
+    else invalidatePlanSuggestion(tool_key);
     checkSuggestedPlan(true);
     loadUsage(false);
+    loadPlanReport(true);
     await loadPlanSettings();
     if (settings.data && state.report?.plans?.pending) {
       const subscriptions = settings.data.plans.flatMap(plan => plan.terms
         .filter(item => item.status === "active")
         .map(item => ({ toolKey: item.tool_key, name: item.name, amountUsd: Number(item.amount_usd) || null, cadence: item.cadence })));
-      markPlanReportPending(subscriptions);
+      // Only fill the pending main view. The independent Plans period may
+      // already have refreshed, or still have a fresh request in flight.
+      state.report = { ...state.report, subscriptions };
+      if (state.h9Summary) state.h9Summary = { ...state.h9Summary, subscriptions };
+      if (planBook.report?.plans?.pending) planBook.report = { ...planBook.report, subscriptions };
+      renderPlans();
     }
     if (state.settingsOpen && state.settingsTab === "plans") document.getElementById("addPlanBtn")?.focus();
   } else if (editor.preview && body.preview) {
