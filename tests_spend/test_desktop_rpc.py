@@ -104,10 +104,10 @@ def test_replays_and_late_replies_cannot_reach_new_window():
 
 
 def test_errors_do_not_expose_form_values(caplog):
-    secret = "northwind-sensitive-field"
+    form_value = "Northwind demo input"
 
     def fail(_value):
-        raise ValueError(secret)
+        raise ValueError(form_value)
 
     done = threading.Event()
     calls = []
@@ -120,10 +120,10 @@ def test_errors_do_not_expose_form_values(caplog):
         SimpleNamespace(sign_in=fail), tab=False, reply=send, drag=lambda: None
     )
     d.bind(4)
-    d.accept(4, json.dumps({"id": 1, "method": "sign_in", "args": [secret]}).encode())
+    d.accept(4, json.dumps({"id": 1, "method": "sign_in", "args": [form_value]}).encode())
     assert done.wait(5)
     assert calls == [{"id": 1, "ok": False}]
-    assert secret not in caplog.text
+    assert form_value not in caplog.text
 
 
 def test_installer_uses_the_pinned_library_and_includes_its_notices():

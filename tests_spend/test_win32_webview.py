@@ -150,3 +150,24 @@ def test_dll_pin_is_checked_before_loading(monkeypatch, tmp_path):
     with pytest.raises(native.WindowError, match="Invalid"):
         native.library(dll, "0" * 64)
     loader.assert_not_called()
+
+
+def test_second_launch_asks_the_host_to_restore_a_parked_dashboard(monkeypatch):
+    from spend_app import wealthfront_window
+    from spend_app.wealthfront import host
+
+    view = window()
+    view.on_activate = Mock()
+    api = view.user
+    api.FindWindowW.return_value = view.hwnd
+    api.GetClassNameW.side_effect = lambda _h, buf, _n: setattr(
+        buf, "value", native.WINDOW_CLASS_PREFIX + "123"
+    )
+    monkeypatch.setattr(host.sys, "platform", "win32")
+    monkeypatch.setattr(host, "_win32_user32", lambda: api)
+    monkeypatch.setattr(wealthfront_window, "signal_running_instance", lambda: False)
+    assert host._focus_existing_window("myBurnRate")
+    api.PostMessageW.assert_called_once_with(123, native.ACTIVATE, 0, 0)
+    api.ShowWindow.assert_not_called()
+    view.message(native.ACTIVATE, 0, 0)
+    view.on_activate.assert_called_once_with()

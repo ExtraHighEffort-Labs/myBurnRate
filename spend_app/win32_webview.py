@@ -22,7 +22,9 @@ from types import SimpleNamespace
 from spend_app.desktop_rpc import MAX_MESSAGE, Dispatcher, document
 
 LOG = logging.getLogger(__name__)
+WINDOW_CLASS_PREFIX = "myBurnRate.Desktop."
 INVOKE = 0x8000 + 0x41
+ACTIVATE = 0x8000 + 0x42
 UINT = c.c_uint
 PTR = c.c_void_p
 SIZE = c.c_size_t
@@ -162,7 +164,7 @@ class Windows:
         self._next = count(1)
         self._lock = threading.Lock()
         self._calls = {}
-        self._class = "myBurnRate.Desktop." + str(os.getpid())
+        self._class = WINDOW_CLASS_PREFIX + str(os.getpid())
         self.user = _user32()
         self.dll = library(dll_path, digest)
         self._callback = self.dll.callback(self._message)
@@ -417,7 +419,7 @@ class Window(_TrayOwner):
         self._early = []
         self.tray_owner = None
         self.on_close = self.on_dpi = self.on_wake = None
-        self.on_system = self.on_failure = None
+        self.on_system = self.on_failure = self.on_activate = None
         self.background = _background(background_color)
         self.events = SimpleNamespace(
             **{
@@ -677,6 +679,10 @@ class Window(_TrayOwner):
         self.events.closed.fire()
 
     def message(self, msg, wp, lp):
+        if msg == ACTIVATE and not self.is_tab:
+            if self.on_activate:
+                self.on_activate()
+            return 0
         if msg == 0x10:  # WM_CLOSE, Alt+F4 and the taskbar
             if self.on_close:
                 self.on_close()

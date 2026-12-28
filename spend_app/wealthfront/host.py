@@ -64,6 +64,7 @@ def _win32_user32():
     """Return a private ``user32`` WinDLL handle with explicit 64-bit HWND prototypes."""
     return win32_user32(
         "FindWindowW",
+        "PostMessageW",
         "GetClassNameW",
         "ShowWindow",
         "IsWindowVisible",
@@ -158,6 +159,12 @@ def _focus_existing_window(title: str) -> bool:
         if hwnd:
             cls = ctypes.create_unicode_buffer(128)
             user32.GetClassNameW(hwnd, cls, len(cls))
+            from spend_app.win32_webview import ACTIVATE, WINDOW_CLASS_PREFIX
+
+            if cls.value.startswith(WINDOW_CLASS_PREFIX):
+                # Asking the controller also restores a parked renderer. A
+                # bare SW_SHOW here would leave the user with an empty HWND.
+                return bool(user32.PostMessageW(hwnd, ACTIVATE, 0, 0))
             if not cls.value.startswith(OWN_WINDOW_CLASSES):
                 return False  # a folder window, or its taskbar preview, that happens to have our title
             tab_hwnd = user32.FindWindowW(None, _wf_attr("TAB_WINDOW_TITLE", TAB_WINDOW_TITLE))
@@ -814,6 +821,7 @@ class WindowHost:
     def _install_form_hooks(self, native) -> None:
         if getattr(native, "is_win32", False) is True:
             native.on_close = self.close
+            native.on_activate = self.open_full
             native.on_wake = self._on_power_resume
             native.on_system = self._on_system_change
             native.on_failure = self.crash_guard.native_failure
