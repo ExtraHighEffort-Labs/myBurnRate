@@ -262,7 +262,10 @@ def test_draft_gathers_only_release_files_with_native_sources_present(tmp_path):
     sums = (folder / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
     assert len(sums) == len(wanted)
     hashes = {name: hashlib.sha256((folder / name).read_bytes()).hexdigest() for name in wanted}
-    assert {name: digest for digest, name in (line.split() for line in sums)} == hashes
+    # Git Bash marks binary input with "*". The Ubuntu release job uses a space.
+    assert {
+        name.removeprefix("*"): digest for digest, name in (line.split() for line in sums)
+    } == hashes
     feed = json.loads((folder / "native-latest.json").read_text(encoding="utf-8"))
     assert feed["platforms"][nu.PLATFORM_KEY]["sha256"] == hashes[nu.installer_name(version)]
     assert feed["wheel"]["sha256"] == hashes[nu.wheel_name(version)]
