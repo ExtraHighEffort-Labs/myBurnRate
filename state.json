@@ -52,34 +52,34 @@
    ]
   }
  },
- "published": "d0e8e2f7a7b54ec1",
- "published_at": "2026-12-28T21:06:42Z",
+ "published": "958ec88ed53f88b6",
+ "published_at": "2026-12-28T23:54:47Z",
  "schema": 1,
  "sources": {
   "anthropic": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-28T21:06:42Z"
+   "read_at": "2026-12-28T23:54:47Z"
   },
   "deepseek": {
    "listed": 2,
    "pending": {},
-   "read_at": "2026-12-28T21:06:42Z"
+   "read_at": "2026-12-28T23:54:47Z"
   },
   "google": {
    "listed": 11,
    "pending": {},
-   "read_at": "2026-12-28T21:06:42Z"
+   "read_at": "2026-12-28T23:54:47Z"
   },
   "openai": {
    "listed": 44,
    "pending": {},
-   "read_at": "2026-12-28T21:06:42Z"
+   "read_at": "2026-12-28T23:54:47Z"
   },
   "opencode-go": {
    "listed": 34,
    "pending": {},
-   "read_at": "2026-12-28T21:06:42Z"
+   "read_at": "2026-12-28T23:54:47Z"
   },
   "openrouter": {
    "listed": 311,
@@ -293,17 +293,17 @@
      "since": "2026-12-28T02:58:50Z"
     }
    },
-   "read_at": "2026-12-28T21:06:42Z"
+   "read_at": "2026-12-28T23:54:47Z"
   },
   "xai": {
    "listed": 7,
    "pending": {},
-   "read_at": "2026-12-28T21:06:42Z"
+   "read_at": "2026-12-28T23:54:47Z"
   },
   "zai": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-28T21:06:42Z"
+   "read_at": "2026-12-28T23:54:47Z"
   }
  },
  "watched": {
