@@ -52,46 +52,38 @@
    ]
   }
  },
- "published": "3d7590dab7d1e85b",
- "published_at": "2026-12-28T20:40:48Z",
+ "published": "d0e8e2f7a7b54ec1",
+ "published_at": "2026-12-28T21:06:42Z",
  "schema": 1,
  "sources": {
   "anthropic": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-28T20:40:48Z"
+   "read_at": "2026-12-28T21:06:42Z"
   },
   "deepseek": {
    "listed": 2,
    "pending": {},
-   "read_at": "2026-12-28T20:40:48Z"
+   "read_at": "2026-12-28T21:06:42Z"
   },
   "google": {
    "listed": 11,
    "pending": {},
-   "read_at": "2026-12-28T20:40:48Z"
+   "read_at": "2026-12-28T21:06:42Z"
   },
   "openai": {
    "listed": 44,
    "pending": {},
-   "read_at": "2026-12-28T20:40:48Z"
+   "read_at": "2026-12-28T21:06:42Z"
   },
   "opencode-go": {
    "listed": 34,
    "pending": {},
-   "read_at": "2026-12-28T20:40:48Z"
+   "read_at": "2026-12-28T21:06:42Z"
   },
   "openrouter": {
    "listed": 311,
    "pending": {
-    "openrouter:cognitivecomputations/dolphin-mistral-24b-venice-edition": {
-     "changes": {
-      "cached_input_per_mtok": "0.2",
-      "input_per_mtok": "0.2",
-      "output_per_mtok": "0.9"
-     },
-     "since": "2026-12-28T11:12:28Z"
-    },
     "openrouter:deepseek/deepseek-chat-v3-0324": {
      "changes": {
       "cached_input_per_mtok": "0.25"
@@ -301,17 +293,17 @@
      "since": "2026-12-28T02:58:50Z"
     }
    },
-   "read_at": "2026-12-28T20:40:48Z"
+   "read_at": "2026-12-28T21:06:42Z"
   },
   "xai": {
    "listed": 7,
    "pending": {},
-   "read_at": "2026-12-28T20:40:48Z"
+   "read_at": "2026-12-28T21:06:42Z"
   },
   "zai": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-28T20:40:48Z"
+   "read_at": "2026-12-28T21:06:42Z"
   }
  },
  "watched": {
