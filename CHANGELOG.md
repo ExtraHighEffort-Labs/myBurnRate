@@ -9,6 +9,12 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+## [0.6.47] - 2026-12-28
+
+### Fixed
+
+- The release workflow now gathers the signed Windows installer alongside the Python packages. This is the first desktop download with the changes listed under 0.6.46. The 0.6.46 build stopped before the desktop files were published.
+
 ## [0.6.46] - 2026-12-28
 
 ### Changed
