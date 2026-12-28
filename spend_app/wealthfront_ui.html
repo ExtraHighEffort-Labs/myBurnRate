@@ -48,6 +48,12 @@
   color-scheme: light;
   /* What the lines and marks mean: have or used, empty, a run-out. */
   --fuel: #346ddd;
+  --plan-base: #142943;
+  --plan-sheen: #264d86;
+  --plan-trace: #8fd9fa;
+  --plan-muted: #d2e4ff;
+  --plan-bright: #ffffff;
+  --plan-indent: 34px;
   --rail: #d9e2f0;
   /* A gap lies over the line, so it must cover it: never see-through. */
   --gap: var(--rail);
@@ -151,6 +157,11 @@
 html[data-theme="dark"] {
   color-scheme: dark;
   --fuel: #80b3ff;
+  --plan-base: #142238;
+  --plan-sheen: #203f70;
+  --plan-trace: #7ad5ff;
+  --plan-muted: #cbdffd;
+  --plan-bright: #f6fbff;
   --rail: #344258;
   --ember: #ff9560;
   --line: #2a3342;
@@ -3022,8 +3033,72 @@ html.is-diagnostics #scrollBody { display: none !important; }
 .plan-settings-row summary { cursor: pointer; color: var(--ink-secondary); font-size: 12px; }
 .plan-settings-row details .editor-actions { margin-top: 5px; }
 .plan-settings-row input, .plan-settings-row select { min-width: 0; font-family: inherit; }
+.plan-settings-row .source-name, .plan-review { white-space: normal; overflow-wrap: anywhere; }
+.plan-settings-row .source-name { overflow: visible; }
+.plan-settings-row .editor-field { min-width: 0; }
+.plan-settings-row .text-input { max-width: 100%; min-height: 32px; }
+.plan-picker { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.plan-picker label { cursor: pointer; padding-block: 4px; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.plan-picker small { font-size: 11px; color: var(--ink-secondary); }
+.plan-picker input { accent-color: var(--accent); flex: none; width: 17px; height: 17px; margin: 0; }
+.plan-selection {
+  position: sticky; top: 0; z-index: 2; background: var(--bg-canvas);
+  padding: 7px 12px; color: var(--ink-secondary); font-size: 12px;
+  border-bottom: 1px solid var(--divider);
+}
+#planActions:not([hidden]) { margin-top: 6px; justify-content: flex-start; }
+.plan-review { margin: 0; padding-inline-start: 18px; font-size: 12px; line-height: 1.5; }
+.plan-caution { color: var(--warn); background: var(--warn-bg); font-size: 12px; padding: 6px 8px; border-radius: 6px; overflow-wrap: anywhere; }
+.plan-settings-row :is(input, select):user-invalid { border-color: var(--danger); }
+.plan-manager-title { padding: 12px 14px 7px; }
+.plan-manager-title .card-title { font: 725 1.1rem/1.3 var(--display); letter-spacing: -0.024em; }
+#addPlanBtn { background: var(--button); color: var(--on-button); padding: 6px 11px; border: 0; }
+#addPlanBtn:hover { filter: brightness(1.07); }
+#sheetBody .plan-manager-help { border: 0; padding: 0 14px 12px; }
+#sheetBody .plan-records { border: none; }
+.plan-selection { box-shadow: 0 2px 6px var(--hair-faint); padding-inline: 14px; }
+.plan-selection .link-btn { min-height: 25px; padding-inline: 4px; }
+.plan-records, #endedPlans, #excludedPlans { display: grid; gap: 8px; padding: 8px 12px; }
+.plan-records:has([data-plan-row]):not(:has([data-plan-row]:not([hidden]))) { display: none; }
+#endedPlans, #excludedPlans { scroll-margin-top: 64px; }
+#endedPlans > summary, #excludedPlans > summary { padding: 5px 0; font-weight: 630; font-size: 13px; color: var(--ink); }
+.plan-settings-row[data-plan-row] {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 9px 11px;
+  gap: 6px;
+  background: var(--surface);
+  box-shadow: 0 1px 3px var(--hair-faint);
+}
+.plan-settings-row[data-plan-row]:has(.plan-picker input:checked) { background: var(--accent-soft); border-color: var(--accent); }
+.plan-settings-head .source-name { font-size: 13px; line-height: 1.35; }
+.plan-settings-head .plan-picker { flex: 1 1 130px; }
+.plan-settings-head strong { font-size: 13px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; margin-inline-start: auto; }
+.plan-settings-facts { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; color: var(--ink-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.plan-settings-facts .plan-roi-badge { margin-left: auto; font-size: 11px; }
+.plan-origin { border-radius: 5px; padding: 2px 5px; color: var(--soft); font-size: 11px; background: var(--press); }
+.plan-state { text-transform: capitalize; font-weight: 570; }
+.plan-settings-row[data-plan-row] .source-meta { font-size: 11.5px; line-height: 1.4; }
+.plan-settings-row[data-plan-row] .editor-actions { justify-content: flex-start; }
+.plan-settings-row .editor-actions:empty, #planNameHint:empty { display: none; }
+.plan-settings-row[data-plan-row] .btn-secondary { font-size: 11.5px; padding: 4px 8px; }
+.plan-settings-row [data-plan-action="end"] { background: transparent; color: var(--ink-secondary); border-color: transparent; }
+.plan-settings-row[data-plan-row] summary { padding: 6px 0 2px; color: var(--accent); font-weight: 550; }
+.plan-settings-row[data-plan-row] details[open] { border-top: 1px solid var(--line); }
+#planEditor { padding: 12px 15px; gap: 11px; }
+#planEditorTitle { font: 750 1.14rem/1.32 var(--display); letter-spacing: -0.025em; }
+#planEditor .editor-field { gap: 5px; }
+#planEditor .editor-label { color: var(--soft); font-size: 12px; font-weight: 560; }
+#planEditor .text-input { min-height: 35px; font-size: 13px; }
+#planEditor .editor-hint, .plan-caution { line-height: 1.45; }
+#planEditor .editor-actions { padding-top: 6px; }
+#planEditor .editor-actions button { flex: 1 1 auto; min-height: 34px; }
+@media (pointer: coarse) {
+  .plan-settings-row :is(button, .text-input), .plan-picker label, .plan-selection button { min-height: 48px; }
+}
 .plan-settings-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
@@ -4048,25 +4123,162 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 
 /* ---- Plans ---- */
 .plans-section { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-.plan-head { margin: 0 0 6px; }
-.plan-head h3 { font: 560 0.97rem/1.25 var(--font); letter-spacing: inherit; color: var(--ink-secondary); }
-.plan-head .headline { margin-block: 3px 1px; }
-.plan-head .headline.is-words { font-size: 1.7rem; letter-spacing: -0.045em; white-space: normal; text-wrap: balance; }
-.plan-key { display: flex; align-items: center; flex-shrink: 0; gap: 16px; height: 29px; border-block: 1px solid var(--line); color: var(--ink-secondary); font-size: 0.89rem; }
-.plan-key > span::before { content: ""; display: inline-block; width: 11px; height: 5px; margin-right: 6px; border-radius: 2px; background: var(--fuel); vertical-align: middle; }
-.plan-key > span + span::before { width: 2px; height: 12px; background: var(--ink); }
-.plan-key button { margin-left: auto; }
-.plan-list { gap: 3px; margin: 5px 0 8px; }
-.plan-list .entry { gap: 5px; }
-.plan-list .bar { height: 6px; }
-.bar > u { position: absolute; top: -4px; width: 2px; height: 14px; border-radius: 1px; background: var(--ink); box-shadow: 0 0 0 1px var(--bg-canvas); }
-.cost.is-under { color: var(--ember); }
+#panePlans .viewtitle { min-height: 48px; }
+#planPeriods { border: 1px solid var(--line); padding: 2px; border-radius: 10px; }
+#planPeriods button { border-radius: 7px; }
+#planPeriods button[aria-pressed="true"] { font-weight: 650; color: var(--accent); }
+
+/* The current monthly rate and fees accrued in the selected period are distinct. */
+.plan-head {
+  position: relative;
+  isolation: isolate;
+  color: var(--plan-bright);
+  background: radial-gradient(ellipse 88% 135% at 102% 0%, var(--plan-sheen), transparent), var(--plan-base);
+  border: 1px solid color-mix(in srgb, var(--plan-trace) 18%, var(--plan-base));
+  border-radius: 16px;
+  padding: 9px clamp(12px, 4cqi, 19px) 14px;
+  box-shadow: 0 3px 8px var(--hair-faint), 0 1px 2px var(--hair-strong);
+}
+.plan-head:has(#planSummary[hidden]) { display: none; }
+.plan-engraving {
+  position: absolute;
+  inset: 0 0 auto auto;
+  inline-size: 59%;
+  block-size: 67%;
+  z-index: -1;
+  pointer-events: none;
+  border-start-end-radius: inherit;
+  color: var(--plan-trace);
+  opacity: 0.48;
+  mask-image: linear-gradient(92deg, transparent 5%, currentColor 91%);
+}
+.plan-head h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 540 0.91rem/1.3 var(--font);
+  color: var(--plan-muted);
+  letter-spacing: 0;
+  word-spacing: normal;
+}
+#planBasisBtn {
+  width: 26px;
+  height: 26px;
+  margin-inline-end: -5px;
+  border-radius: 50%;
+  background: var(--plan-base);
+  color: var(--plan-muted);
+}
+#planBasisBtn:hover, #planBasisBtn:focus-visible { color: var(--plan-bright); background: var(--plan-sheen); outline: 2px solid var(--plan-muted); }
+.plan-head .headline {
+  font: 685 clamp(2.55rem, 10.6cqi, 3.7rem)/1.12 var(--display);
+  letter-spacing: -0.058em;
+  margin-block: 4px 2px;
+  color: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.plan-head .headline em { font: 520 1.06rem/1.2 var(--font); color: var(--plan-muted); letter-spacing: -0.02em; }
+.plan-head .headline.is-words { font-size: 1.59rem; letter-spacing: -0.04em; text-wrap: balance; }
+#planLine { color: var(--plan-muted); font-size: 0.935rem; line-height: 1.4; margin-top: 5px; }
+.plan-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-block-start: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  margin: 13px 0 0;
+  padding-top: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.plan-metrics div { display: grid; align-content: start; min-width: 0; gap: 3px; }
+.plan-metrics div + div { padding-inline-start: clamp(8px, 3.3cqi, 18px); border-inline-start: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+.plan-metrics dt { color: var(--plan-muted); font-size: 0.89rem; font-weight: 500; }
+.plan-metrics dd { margin: 0; font: 600 clamp(1rem, 3.95cqi, 1.38rem)/1.16 var(--font); letter-spacing: -0.03em; overflow-wrap: anywhere; user-select: text; }
+
+.plan-actions {
+  display: flex;
+  gap: 6px;
+  margin: 10px 0;
+}
+#panePlans .plan-actions button {
+  flex: 1 1 0;
+  gap: 6px;
+  width: auto;
+  min-height: 34px;
+  font-size: 0.94rem;
+  font-weight: 575;
+  padding: 4px;
+  border-radius: 10px;
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--soft);
+  box-shadow: 0 1px 2px var(--hair-faint);
+}
+#panePlans .plan-actions #managePlansBtn { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+#panePlans .plan-actions button:hover:not(:disabled) { border-color: var(--accent-border); background: var(--hover); color: var(--accent); }
+#planHistoryNote {
+  align-items: center;
+  flex-shrink: 0;
+  padding: 8px 10px;
+  margin-bottom: 4px;
+  text-align: start;
+  background: var(--surface-subtle);
+  color: var(--soft);
+  font-size: 0.91rem;
+  line-height: 1.42;
+  border-radius: 10px;
+}
+#planHistoryNote span { flex: 1; }
+#planHistoryNote .i { color: var(--ink-secondary); }
+#planHistoryNote:hover { color: var(--accent); background: var(--soft-focus); }
+.plan-key { display: flex; align-items: center; gap: 12px; min-height: 35px; font-size: 0.89rem; color: var(--ink-secondary); }
+.plan-key h3 { margin-right: auto; color: var(--ink); }
+.plan-key > span { display: inline-flex; align-items: center; gap: 5px; }
+.plan-key > span::before { content: ""; width: 10px; height: 4px; border-radius: 3px; background: var(--fuel); }
+.plan-key > span + span::before { width: 2px; height: 10px; background: var(--ink); }
+.plan-list { gap: 0; margin-bottom: 7px; grid-template-columns: minmax(0, 1fr); }
+.plan-list .entry { gap: 0; padding-block: 9px 11px; border-radius: 0; border-top: 1px solid var(--line); }
+#panePlans button.entry:hover:not(:disabled) { background-color: var(--surface-subtle); }
+#panePlans button.entry:hover .entry-top b { color: var(--accent); text-decoration: none; }
+.plan-list .entry-top { gap: 9px; }
+.plan-list .entry-top b { font-size: 1rem; font-weight: 625; letter-spacing: -0.013em; white-space: normal; overflow-wrap: anywhere; }
+.plan-list .entry-top .cost { color: var(--ink); font-weight: 625; font-size: 1.01rem; letter-spacing: -0.018em; }
+.plan-list .entry-top .cost small { font-weight: 500; color: var(--ink-secondary); }
+.plan-list .entry-top .cost.is-unpriced { color: var(--ink-secondary); font-size: 0.9rem; font-weight: 520; }
+.plan-list .entry-top .cost.is-under { color: var(--ember); }
+.plan-meta { display: flex; align-items: center; justify-content: space-between; margin-inline-start: var(--plan-indent); gap: 8px; font-size: 0.9rem; color: var(--ink-secondary); line-height: 1.4; font-variant-numeric: tabular-nums; }
+.plan-return { padding: 1px 6px; border-radius: 5px; color: var(--soft); background: var(--press); font-weight: 635; }
+.plan-return.above { color: var(--mint); background: var(--mint-bg); }
+.plan-return.below { color: var(--warn); background: var(--warn-bg); }
+.plan-list .bar { margin: 8px 0 1px var(--plan-indent); width: calc(100% - var(--plan-indent)); height: 4px; background: var(--track); }
+.plan-list .bar > u { position: absolute; top: -3px; width: 2px; height: 10px; border-radius: 1px; background: var(--ink); box-shadow: 0 0 0 1px var(--bg-canvas); }
+.plan-list .bar > i { background: linear-gradient(90deg, var(--fuel), color-mix(in srgb, var(--fuel) 70%, var(--plan-trace))); }
+@container panel (width < 370px) {
+  #panePlans .plan-actions button { font-size: 0.87rem; gap: 4px; }
+  .plan-metrics dt { font-size: 0.83rem; }
+  .plan-metrics dd { font-size: 0.98rem; }
+  .plan-list .entry-top .cost { font-size: 0.934rem; }
+  .plan-list .entry-top b { font-size: 0.96rem; }
+  .plan-engraving { inline-size: 51%; }
+}
+@container panel (width < 330px) {
+  #panePlans .plan-actions button { gap: 3px; font-size: 0.85rem; }
+  #panePlans .plan-actions .i { width: 13px; }
+  .plan-key { gap: 8px; }
+  .plan-metrics dd { font-size: 0.92rem; }
+  .plan-list .entry-top { gap: 6px; }
+  .plan-list { --plan-indent: 31px; }
+}
+@media (pointer: coarse) {
+  #panePlans .plan-actions button { min-height: 44px; }
+}
 .save-plan { flex-shrink: 0; justify-content: flex-start; gap: 9px; width: 100%; min-height: 42px; padding: 5px 10px; border-radius: 9px; background: var(--press); text-align: left; }
 .save-plan b { font-size: 1.04rem; }
 .save-plan small { display: block; margin-top: 1px; color: var(--ink-secondary); font-size: 0.9rem; }
 .save-icon { display: grid; place-items: center; flex-shrink: 0; width: 27px; height: 27px; border-radius: 50%; background: color-mix(in srgb, var(--mint) 11%, transparent); color: var(--mint); }
 .save-plan > .i { margin-left: auto; color: var(--ink-secondary); }
 .plan-notes { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 5px; }
+.plan-notes .text-btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
 .plan-notes .link-btn { margin-left: auto; }
 .plan-roi-badge { font-weight: 600; font-variant-numeric: tabular-nums; }
 
@@ -5291,28 +5503,49 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
               <button type="button" data-plan-period="all" aria-pressed="false">All</button>
             </div>
           </div>
-          <button type="button" class="wl-launch" data-work="calendar" aria-haspopup="dialog">
-            <svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-clock"/></svg>
-            <span>Renewals &amp; resets</span>
-            <svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-right"/></svg>
-          </button>
           <div class="plans-section" id="plansCard">
-            <div class="plan-head">
+            <article class="plan-head" aria-label="Plan value and fees">
+              <svg class="plan-engraving" viewBox="0 0 240 100" preserveAspectRatio="none" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="0.8">
+                  <path d="M-6 85 C55 80,86 -34,142 22 S225 40,262 -52"/>
+                  <path d="M-4 87 C56 76,88 -29,144 24 S226 35,262 -48"/>
+                  <path d="M-2 89 C58 72,90 -24,146 26 S227 30,262 -44"/>
+                  <path d="M0 91 C59 68,92 -19,148 28 S228 25,262 -40"/>
+                  <path d="M2 93 C61 64,94 -14,150 30 S229 20,262 -36"/>
+                  <path d="M4 95 C63 60,96 -9,152 32 S230 15,262 -32"/>
+                  <path d="M6 97 C64 56,98 -4,154 34 S231 10,262 -28"/>
+                  <path d="M8 99 C66 52,100 1,156 36 S232 5,262 -24"/>
+                  <path d="M10 101 C67 48,102 6,158 38 S233 0,262 -20"/>
+                  <path d="M12 103 C69 44,104 11,160 40 S234 -5,262 -16"/>
+                  <path d="M14 105 C71 40,106 16,162 42 S235 -10,262 -12"/>
+                  <path d="M16 107 C72 36,108 21,164 44 S236 -15,262 -8"/>
+                  <path d="M18 109 C74 32,110 26,166 46 S237 -20,262 -4"/>
+                  <path d="M20 111 C75 28,112 31,168 48 S238 -25,262 0"/>
+                  <path d="M22 113 C77 24,114 36,170 50 S239 -30,262 4"/>
+                  <path d="M24 115 C79 20,116 41,172 52 S240 -35,262 8"/>
+                  <path d="M26 117 C80 16,118 46,174 54 S241 -40,262 12"/>
+              </svg>
               <div class="between">
-                <h3>API value vs. fees</h3>
-                <button class="text-btn" id="managePlansBtn" type="button" aria-label="Plan prices" hidden><svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-edit"/></svg>Prices</button>
+                <h3><svg class="i" width="15" height="15" aria-hidden="true"><use href="#i-devices"/></svg><span id="planScope">All computers</span></h3>
+                <button class="icon-btn" id="planBasisBtn" type="button" title="How plan costs work" aria-label="How plan costs work"><svg class="i" width="16" height="16" aria-hidden="true"><use href="#i-info"/></svg></button>
               </div>
               <div id="planSummary" hidden>
                 <div class="headline" id="planSay"></div>
-                <div class="caption">
-                  <span id="planLine"></span>
-                  <button class="icon-btn" id="planBasisBtn" type="button" title="How plan costs work" aria-label="How plan costs work"><svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-info"/></svg></button>
-                </div>
+                <p class="caption" id="planLine"></p>
+                <dl class="plan-metrics" id="planMetrics" hidden>
+                  <div><dt>API value</dt><dd id="planValue"></dd></div>
+                  <div><dt>Period fees</dt><dd id="planFees"></dd></div>
+                  <div><dt>Monthly rate</dt><dd id="planRecurring"></dd></div>
+                </dl>
               </div>
+            </article>
+            <div class="plan-actions" role="group" aria-label="Plan tools">
+              <button class="text-btn" id="managePlansBtn" type="button" aria-label="Manage plans" hidden><svg class="i" width="15" height="15" aria-hidden="true"><use href="#i-edit"/></svg>Manage</button>
+              <button type="button" class="wl-launch" data-work="calendar" aria-haspopup="dialog" aria-label="Renewals and resets"><svg class="i" width="15" height="15" aria-hidden="true"><use href="#i-clock"/></svg>Renewals</button>
+              <button type="button" class="link-btn" id="simulateBtn" aria-haspopup="dialog" hidden><svg class="i" width="15" height="15" aria-hidden="true"><use href="#i-filter"/></svg>Simulate</button>
             </div>
+            <button id="planHistoryNote" type="button" aria-haspopup="dialog" hidden>Review ended plans</button>
             <div class="plan-key" id="planKey" hidden>
-              <span>API value</span><span>Plan cost</span>
-              <button type="button" class="link-btn" id="simulateBtn">Simulate<svg class="i" width="14" height="14" aria-hidden="true"><use href="#i-filter"/></svg></button>
+              <h3>Subscriptions</h3><span>API value</span><span>Fees</span>
             </div>
             <div class="quick-plan-banner" id="hudQuickPlan" role="region" aria-label="Suggested subscription plan" hidden></div>
             <div class="plan-list" id="plansList"></div>
@@ -8354,20 +8587,22 @@ function planMoney(amount) {
 }
 
 function planSourceKey(toolKey) {
-  // Keep the group names in sync with plans_value_groups.py.
+  // Older servers only send raw keys. New reports supply usageKey on both sides.
   const key = String(toolKey || "").trim().toLowerCase();
+  if (key.startsWith("zcode-")) return "opencode";
+  for (const family of ["opencode-go", "claude-code", "codex", "grok", "antigravity", "muse", "copilot"]) {
+    if (key.startsWith(family + "-")) return family;
+  }
   return key === "zcode" ? "opencode" : key === "cursor" ? "grok" : key;
 }
+
+const planUsageKey = sub => planSourceKey(sub.usageKey || sub.toolKey);
 
 function matchProviders(toolKey, providers) {
   const tk = planSourceKey(toolKey);
   if (!tk || !Array.isArray(providers)) return [];
   // OpenCode Go is a separate subscription from OpenCode / ZCode.
-  return providers.filter(p => {
-    const pk = String(p.key || "").toLowerCase();
-    if (tk === "opencode") return pk === "opencode" || pk === "zcode";
-    return pk === tk || pk.startsWith(tk + "-");
-  });
+  return providers.filter(p => p.key !== "cursor" && planSourceKey(p.usageKey || p.key) === tk);
 }
 
 /* The ledger includes actual start/end dates and price changes. A legacy
@@ -8392,13 +8627,18 @@ function planSources(data, subs, providers) {
     ? data.tools.filter(t => !t.organization) : providers;
   const groups = new Map();
   for (const sub of paid) {
-    const key = planSourceKey(sub.toolKey);
+    const key = planUsageKey(sub);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(sub);
   }
   return Array.from(groups, ([key, plans]) => {
     const rows = matchProviders(key, history);
-    const recorded = rows.some(p => p.tokens > 0 || p.creditEvents > 0 || p.valueUsd > 0);
+    const recorded = rows.some(p => p.events > 0 || p.tokens > 0 || p.creditEvents > 0 || p.valueUsd > 0);
+    const period = data?.plans?.bySource?.[key];
+    if (period) {
+      return { key, plans, recorded, compared: period.events > 0, value: finiteOrNull(period.valueUsd),
+        partial: !period.complete, cost: finiteOrNull(period.accruedUsd), earlier: period.terms > plans.length };
+    }
     const compared = plans.map(s => s.comparison).filter(Boolean);
     if (compared.length === plans.length) {
       const values = compared.filter(c => c.events).map(c => finiteOrNull(c.valueUsd));
@@ -8425,9 +8665,13 @@ function planLimitInUse(key, providers) {
 /* The small comparison beside each plan in Settings. */
 function planBadge(source, plan) {
   if (source.plans.length > 1) return '<span class="plan-roi-badge">Shared usage</span>';
-  const { value, partial, cost } = source;
+  // Settings labels a particular term, even when Plans also includes older prices.
+  const term = plan.comparison;
+  const value = term ? finiteOrNull(term.valueUsd) : source.value;
+  const partial = term ? !term.complete : source.partial;
+  const cost = term ? finiteOrNull(term.accruedUsd) : source.cost;
   if (!(cost > 0)) return "";
-  const missing = plan.comparison && !source.compared;
+  const missing = term && !term.events;
   const label = missing ? "No comparable usage" : value === null ? "—"
     : value > 0 ? `${fmtMultiple(value / cost)}${partial ? "+" : ""} · ${fmtMoney(value)}` : "0×";
   const tone = missing || value === null ? "" : value >= cost ? " is-good" : " is-warn";
@@ -8442,14 +8686,14 @@ function planMonthly(sub) {
   return known ?? (amount !== null && PLAN_MONTHS[sub.cadence] ? amount / PLAN_MONTHS[sub.cadence] : null);
 }
 
-const planLogoKey = sub => /z\.?ai|glm/i.test(sub.name) ? "zcode" : sub.toolKey;
-const planId = sub => [sub.toolKey, sub.name, sub.amountUsd].join("|");
+const planLogoKey = sub => /z\.?ai|glm/i.test(sub.name) ? "zcode" : planUsageKey(sub);
+const planId = sub => sub.planId != null ? "plan-" + sub.planId : [sub.toolKey, sub.name, sub.amountUsd].join("|");
 const plansAreEditable = () => !state.demo && apiHas("get_plan_settings");
 
 /* ---- the report behind this view ----
    Plans keep a period of their own, always for every computer, so a one-day Spend view never judges a monthly fee. */
 const PLAN_FRESH_MS = 60000;
-const planBook = { period: "", at: 0, report: null, loading: "", failed: "" };
+const planBook = { period: "", at: 0, report: null, loading: "", failed: "", request: 0 };
 const pauseTest = { ids: new Set(), draft: new Set() };
 const planPeriodNow = () => apiHas("fetch_plans") ? state.planPeriod : state.period;
 
@@ -8462,18 +8706,21 @@ function planReport() {
 }
 
 function dropPlanReport() {
-  Object.assign(planBook, { period: "", at: 0, report: null, failed: "" });
+  planBook.request++;
+  Object.assign(planBook, { period: "", at: 0, report: null, loading: "", failed: "" });
 }
 
 async function loadPlanReport(force = false) {
   const period = planPeriodNow();
   if (!state.report || !apiHas("fetch_plans") || planBook.loading === period || planReport() === state.report ||
       (!force && planBook.period === period && Date.now() - planBook.at < PLAN_FRESH_MS)) return;
+  const request = ++planBook.request;
   planBook.loading = period;
   planBook.failed = "";
   renderPlans();
   let res = null;
   try { res = await window.pywebview.api.fetch_plans(period); } catch { res = null; }
+  if (request !== planBook.request) return;
   if (planBook.loading === period) planBook.loading = "";
   // An answer for another account never replaces this one's.
   if (res?.ok && res.report && (res.viewEpoch ?? null) === usageViewEpoch) Object.assign(planBook, { period, at: Date.now(), report: res.report });
@@ -8493,7 +8740,8 @@ function planFacts() {
   const pending = !!data.plans?.pending;
   const sources = pending ? [] : planSources(data, subs, providers);
   // "Unused" is a claim about money, so it needs every computer, a source BURNRATE can count and no sign of use.
-  const idle = !planAccount(data) ? [] : sources.filter(s => s.plans.every(p => p.comparison && p.toolKey !== "cursor") &&
+  const idle = !planAccount(data) || data.hubCached || data.warning ? [] : sources.filter(s =>
+    PLAN_TOOLS.includes(s.key) && s.plans.every(p => p.comparison && p.toolKey !== "cursor") &&
     !s.compared && !s.recorded && !planLimitInUse(s.key, providers));
   const days = (Date.parse(data.generatedAt) - Date.parse(data.activeFrom)) / HZ_DAY;
   const spare = idle.flatMap(s => s.plans).map(planMonthly);
@@ -8503,22 +8751,34 @@ function planFacts() {
 }
 
 /* ---- the list ---- */
-function planEntry({ logo, name, note = "", cost, value = null, fee = null, scale = 0, todo = "" }) {
+function planEntry({ logo, name, note = "", cost, value = null, fee = null, scale = 0, todo = "", detail = "", ratio = "", tone = "" }) {
   const at = n => (scale > 0 ? Math.min(100, n / scale * 100) : 0).toFixed(2);
   const bar = scale > 0 && (value !== null || fee > 0)
     ? `<span class="bar"><i style="width:${at(value || 0)}%"></i>${fee > 0 ? `<u style="left:${Math.min(99.6, at(fee))}%"></u>` : ""}</span>` : "";
-  const inside = `<span class="entry-top">${logo}<b>${esc(name)}</b>${note ? `<small>${esc(note)}</small>` : ""}${cost}</span>${bar}`;
+  const meta = detail || ratio ? `<span class="plan-meta"><span>${esc(detail)}</span>${ratio ? `<span class="plan-return ${tone}">${esc(ratio)}</span>` : ""}</span>` : "";
+  const inside = `<span class="entry-top">${logo}<b>${esc(name)}</b>${note ? `<small>${esc(note)}</small>` : ""}${cost}</span>${meta}${bar}`;
   return todo ? `<button type="button" class="entry" data-do="${esc(todo)}" aria-haspopup="dialog">${inside}</button>` : `<div class="entry is-plain">${inside}</div>`;
+}
+
+function recurringPrice(plans) {
+  const monthly = plans.map(planMonthly);
+  return monthly.length && monthly.every(n => n !== null && n > 0) ? monthly.reduce((sum, n) => sum + n, 0) : null;
 }
 
 function planSourceEntry(source, scale) {
   const { key, plans, value, partial, cost, compared, recorded } = source;
-  const amount = !compared ? recorded ? "Not comparable" : "No usage" : value === null ? "Unpriced" : planMoney(value) + (partial ? "+" : "");
+  const amount = !compared ? key === "custom" ? "Check provider" : recorded ? "Not comparable" : "No usage" : value === null ? "Unpriced" : planMoney(value) + (partial ? "+" : "");
   const under = compared && cost > 0 && value !== null && !partial && value < cost;
   const paused = plans.filter(p => pauseTest.ids.has(planId(p))).length;
-  return planEntry({ logo: sizedLogo(planLogoKey(plans[0]), 18), name: plans.map(s => s.name).join(" + "), note: paused ? paused < plans.length ? "Part paused" : "Paused" : "",
+  const monthly = recurringPrice(plans);
+  const price = plans.length === 1 ? planPrice(plans[0]) : monthly === null ? "" : planDollars(monthly) + "/mo";
+  const detail = [price, plans.length > 1 && `${plans.length} plans · shared usage`,
+    source.earlier && "Includes history", paused && (paused < plans.length ? "Part paused" : "Paused")].filter(Boolean).join(" · ");
+  const ratio = compared && cost > 0 && value !== null ? fmtMultiple(value / cost) + (partial ? "+" : "") : "";
+  return planEntry({ logo: sizedLogo(planLogoKey(plans[0]), 25), name: plans.map(s => s.name).join(" + "),
+    detail, ratio, tone: under ? "below" : value >= cost ? "above" : "",
     cost: `<span class="cost${under ? " is-under" : ""}${compared && value !== null ? "" : " is-unpriced"}">${esc(amount)}${cost > 0 ? ` <small>/ ${esc(planMoney(cost))}</small>` : ""}</span>`,
-    value: compared ? value : null, fee: cost, scale, todo: "plan:" + key });
+    value: compared ? value : null, fee: cost, scale: compared && value !== null ? scale : 0, todo: "plan:" + key });
 }
 
 /* Without a price list, the plans the sources name themselves. A tool whose plan nobody named is still listed. */
@@ -8548,7 +8808,11 @@ function renderPlans() {
   const empty = document.getElementById("plansEmpty");
   const save = document.getElementById("savePlan");
   const notes = document.getElementById("planNotes");
+  const history = document.getElementById("planHistoryNote");
+  const simulate = document.getElementById("simulateBtn");
   if (!facts) {
+    history.hidden = simulate.hidden = true;
+    document.getElementById("planMetrics").hidden = true;
     const failed = planBook.failed === planPeriodNow();
     document.getElementById("planSummary").hidden = document.getElementById("planKey").hidden = save.hidden = notes.hidden = true;
     putHtml(list, "");
@@ -8561,6 +8825,12 @@ function renderPlans() {
   const shown = sources.filter(s => !idle.includes(s)).sort((a, b) => (b.value ?? -1) - (a.value ?? -1));
   const scale = Math.max(0, ...shown.map(s => Math.max(s.value || 0, s.cost || 0)));
   const rows = shown.map(s => planSourceEntry(s, scale));
+  // An ended plan can still have fees and usage inside the selected period.
+  for (const [key, period] of Object.entries(!pending && planAccount(data) && data.plans?.bySource || {})) {
+    if (sources.some(s => s.key === key)) continue;
+    rows.push(planEntry({ logo: sizedLogo(key, 18), name: diagDisplayName(key), note: "Earlier fees",
+      cost: `<span class="cost">${esc(planValueText({ compared: period.events, value: period.valueUsd, partial: !period.complete }))} <small>/ ${esc(planMoney(period.accruedUsd))}</small></span>` }));
+  }
   for (const s of subs) {
     if (pending || !(Number(s.amountUsd) > 0)) rows.push(planEntry({ logo: sizedLogo(planLogoKey(s), 18), name: s.name, cost: `<span class="cost is-unpriced">${esc(planPrice(s))}</span>` }));
   }
@@ -8572,16 +8842,22 @@ function renderPlans() {
   empty.hidden = any;
   if (!any) putHtml(empty, pending ? "Refresh usage to see the updated plans." : data.scope === "unavailable" ? "Plan usage is unavailable."
     : canManage ? "Add what your subscriptions cost to compare them with your usage." : "No plan details available for this selection.");
-  document.getElementById("planKey").hidden = !shown.some(s => s.cost > 0);
-  document.getElementById("simulateBtn").hidden = !facts.paid.length;
+  document.getElementById("planKey").hidden = pending || !rows.length || !data.plans?.accruedUsd;
+  simulate.hidden = !facts.paid.length;
+  const ended = data.plans?.endedPlans;
+  history.hidden = pending || !canManage || !planAccount(data) || !(ended?.count > 0 && ended?.accruedUsd > 0);
+  if (!history.hidden) {
+    const label = `${ended.count} ended ${ended.count === 1 ? "plan" : "plans"}`;
+    putHtml(history, `${icon("clock", 15)}<span>Fees include <b>${esc(fmtMoney(ended.accruedUsd))}</b> from ${esc(label)}</span>${icon("right", 14)}`);
+  }
 
   const paused = facts.paid.filter(p => pauseTest.ids.has(planId(p)));
   const saving = paused.reduce((n, p) => n + (planMonthly(p) || 0), 0);
-  save.hidden = !facts.paid.length;
-  document.getElementById("saveTitle").textContent = paused.length ? `Preview · ${planDollars(saving)} less per month` : spare ? `Save ${planDollars(spare)} a month` : "Review plan costs";
+  save.hidden = !facts.paid.length || (!paused.length && !idle.length);
+  document.getElementById("saveTitle").textContent = paused.length ? `Preview · ${planDollars(saving)} less per month` : spare ? `Review ${planDollars(spare)}/mo` : "Review plan costs";
   const unused = idle.reduce((n, s) => n + s.plans.length, 0);
   document.getElementById("saveNote").textContent = paused.length ? "See which tools would be unavailable"
-    : spare ? `${unused} unused ${unused === 1 ? "plan" : "plans"} ${planSpanWords(data)}` : "Try pausing a subscription";
+    : spare ? `No usage recorded for ${unused} ${unused === 1 ? "plan" : "plans"} ${planSpanWords(data)}` : "Try pausing a subscription";
   putHtml(notes, idle.flatMap(s => s.plans.map(p =>
     `<button type="button" class="text-btn" data-do="plan:${esc(s.key)}" aria-haspopup="dialog">${sizedLogo(planLogoKey(p), 15)}${esc(p.name)} · ${esc(planPrice(p))}</button>`)).join("") +
     (paused.length ? '<button type="button" class="link-btn" data-do="undo-pause">Undo preview</button>' : ""));
@@ -8600,14 +8876,19 @@ function planSpanWords(data) {
   return "since " + new Date(from).toLocaleDateString("en-US", { month: "long", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
 }
 
-function paintPlanSummary({ data, pending }, any) {
+function paintPlanSummary({ data, pending, paid }, any) {
   const plans = data.plans;
   const accrued = finiteOrNull(plans?.accruedUsd);
   const total = plans?.reference || data.total;
-  const visible = data.scope !== "unavailable" && !!total && (any || accrued > 0);
+  const visible = data.scope !== "unavailable" && !!total && (pending || any || accrued > 0);
   document.getElementById("planSummary").hidden = !visible;
+  const metrics = document.getElementById("planMetrics");
+  metrics.hidden = true;
   if (!visible) return;
   const account = planAccount(data);
+  const scope = account ? "All computers" : data.scope === "local-fallback" ? "Local copy" : "This computer";
+  const period = { today: "Today", week: "Last 7 days", month: "This month", all: "All time" }[data.period];
+  document.getElementById("planScope").textContent = [scope, period, data.hubCached && "Saved copy"].filter(Boolean).join(" · ");
   const value = finiteOrNull(total.valueUsd);
   const partial = total.complete === false || plans?.basis === "lower_bound";
   const multiple = account && accrued > 0 && value !== null && total.events !== 0 ? finiteOrNull(plans?.multiple) : null;
@@ -8636,7 +8917,17 @@ function paintPlanSummary({ data, pending }, any) {
   const head = document.getElementById("planSay");
   head.classList.toggle("is-words", !unit);
   putHtml(head, esc(say) + (unit ? `<em> ${unit}</em>` : ""));
-  putHtml(document.getElementById("planLine"), esc(line));
+  const caption = document.getElementById("planLine");
+  metrics.hidden = pending || !account || !(accrued > 0);
+  caption.hidden = !metrics.hidden && multiple !== null;
+  caption.textContent = line;
+  if (!metrics.hidden) {
+    const monthly = Array.isArray(data.subscriptions) ? recurringPrice(paid) : null;
+    const priceKnown = total.events !== 0 && value !== null;
+    document.getElementById("planValue").textContent = priceKnown ? amount : total.events > 0 ? "Unpriced" : "—";
+    document.getElementById("planFees").textContent = fmtMoney(accrued);
+    document.getElementById("planRecurring").textContent = monthly === null ? "—" : planDollars(monthly);
+  }
 }
 
 document.getElementById("planPeriods").addEventListener("click", event => {
@@ -8649,7 +8940,7 @@ document.getElementById("planPeriods").addEventListener("click", event => {
 });
 
 /* ---- one plan ---- */
-const planValueText = ({ compared, value, partial }) => !compared ? "No usage" : value === null ? "Unpriced" : fmtMoney(value) + (partial ? "+" : "");
+const planValueText = ({ compared, value, partial, recorded, key }) => !compared ? key === "custom" ? "Check provider" : recorded ? "Not comparable" : "No usage" : value === null ? "Unpriced" : fmtMoney(value) + (partial ? "+" : "");
 
 function planView(key) {
   const facts = planFacts();
@@ -8659,7 +8950,8 @@ function planView(key) {
   const idle = facts.idle.includes(source);
   const { lead, gap, cover } = leadInfo();
   const covers = gap && cover && plans.some(p => planTool(p, plans, facts.providers) === cover.key);
-  const note = idle ? `Nothing was recorded ${planSpanWords(facts.data)}. Check ${plans.length > 1 ? "they are" : "it is"} connected before you pause.`
+  const note = key === "custom" ? "Check the provider under Settings → Plans. Choose Correct to link an existing entry to its usage."
+    : idle ? `Nothing was recorded ${planSpanWords(facts.data)}. Check ${plans.length > 1 ? "they are" : "it is"} connected before you pause.`
     : plans.length > 1 ? "These plans share one source. The logs cannot tell them apart, so they are compared together."
     : covers ? `If ${lead.label} runs out, you could use this plan instead.`
     : value === null || !(cost > 0) ? "There is not enough to compare in this period."
@@ -8669,7 +8961,8 @@ function planView(key) {
   return { title: plans.map(p => p.name).join(" + "), sub: `${period} · ${planAccount(facts.data) ? "All computers" : "This computer"}`, logo: sizedLogo(planLogoKey(plans[0]), 27),
     body: `${source.compared && value !== null && cost > 0 ? `<div class="answer"><div><strong>${fmtMultiple(value / cost)}${partial ? "+" : ""}</strong> <span>plan cost</span></div></div>` : ""}
     ${versusHtml([{ name: "API value", value: source.compared ? value : null, text: planValueText(source) }, { name: "Cost so far", value: cost, text: cost > 0 ? fmtMoney(cost) : "—", kind: "is-before" }])}
-    <p>${esc(note)}</p>${plans.map((p, i) => plansAreEditable() && i === plans.length - 1
+    <p>${esc(note)}</p>${source.earlier ? "<p>Includes earlier prices or ended plans for this provider. The current price is shown below.</p>" : ""}
+    ${plans.map((p, i) => plansAreEditable() && i === plans.length - 1
       ? `<div class="datum"><span>${esc(plans.length > 1 ? p.name : "Full price")}</span><strong>${esc(planPrice(p))}</strong><button type="button" class="text-btn" data-do="settings:plans" aria-label="Edit price">${icon("edit", 13)}Edit</button></div>`
       : datum(plans.length > 1 ? p.name : "Full price", planPrice(p))).join("")}${cardActions(cardAction("other-price:" + key, "Try another price", "quiet") + cardAction("simulate", "What if I pause it?", "quiet"))}` };
 }
@@ -8682,7 +8975,8 @@ function planBasisView() {
   const facts = planFacts();
   const partial = facts?.data.plans?.basis === "lower_bound" || facts?.data.plans?.reference?.complete === false;
   return { title: "How plan costs work", body: `<h3>API value</h3><p>What the usage recorded on each plan would cost at public API prices. It is an estimate, not a bill.</p>
-    <h3>Plan cost</h3><p>Each price is spread over the days the plan was paid, so a shorter period only counts its share. The mark on each bar shows it.</p>
+    <h3>Period fees</h3><p>Each price is spread over the days it applied, including earlier prices and ended plans. The line on each bar marks these fees. All bars use the same scale.</p>
+    <h3>Monthly rate</h3><p>Today’s active fees, with quarterly and yearly prices averaged by month. This stays the same when you change periods.</p>
     ${partial ? "<h3>The plus sign</h3><p>Part of the usage has no known price, so the real value is higher.</p>" : ""}
     ${facts?.sources.some(s => s.plans.length > 1) ? "<h3>Plans on one source</h3><p>The logs cannot tell two plans on the same source apart, so they are compared together.</p>" : ""}
     ${cardActions(cardAction("close", "Done"))}` };
@@ -8691,7 +8985,7 @@ function planBasisView() {
 /* ---- what pausing would do. Nothing here changes a subscription. ---- */
 /* The tool a plan pays for, or "" when several accounts could be meant. */
 function planTool(plan, siblings, providers) {
-  const found = matchProviders(plan.toolKey, providers);
+  const found = matchProviders(planUsageKey(plan), providers);
   if (found.length < 2) return found[0] ? String(found[0].key) : "";
   const named = found.filter(p => p.plan && plan.name.toLowerCase().includes(String(p.plan).toLowerCase()));
   if (named.length === 1) return String(named[0].key);
@@ -8747,7 +9041,7 @@ function openPauseTest() {
   const idle = new Set(facts.idle.flatMap(s => s.plans).map(planId));
   const cover = leadInfo().cover?.key;
   const rows = facts.sources.flatMap(s => s.plans.map(p => {
-    const tag = idle.has(planId(p)) ? "Unused" : cover && planTool(p, s.plans, facts.providers) === cover ? "Backup" : "";
+    const tag = idle.has(planId(p)) ? "No recorded usage" : cover && planTool(p, s.plans, facts.providers) === cover ? "Backup" : "";
     return `<label class="pay-line"><input type="checkbox" name="pause" value="${esc(planId(p))}"${pauseTest.draft.has(planId(p)) ? " checked" : ""}>${sizedLogo(planLogoKey(p), 19)}<span>${esc(p.name)}${tag ? `<small>${tag}</small>` : ""}</span><b>${esc(planPrice(p))}</b></label>`;
   })).join("");
   showCard({ title: "Try pausing plans", body: `<div class="effects" id="pauseEffects" aria-live="polite"></div><div class="savings-list" id="pauseList">${rows}</div>
@@ -11357,7 +11651,7 @@ function comparePrice(source, price) {
   const fees = source.plans.map(planMonthly);
   const monthly = fees.every(fee => fee > 0) ? fees.reduce((a, b) => a + b, 0) : null;
   // An older hub only sends a cost for the whole source, which can include earlier prices.
-  const known = monthly !== null && source.cost > 0 && source.plans.every(p => finiteOrNull(p.comparison?.accruedUsd) !== null);
+  const known = !source.earlier && monthly !== null && source.cost > 0 && source.plans.every(p => finiteOrNull(p.comparison?.accruedUsd) !== null);
   const months = known ? source.cost / monthly : null;
   return { cost: months === null || price === null ? null : price * months,
     breakEven: months === null || source.value === null ? null : source.value / months };
@@ -11372,7 +11666,8 @@ function priceDoubts(source, { data, days }) {
   if (!compared) return [...doubts, "No usage was recorded in this period."];
   if (value === null) doubts.push("This usage has no known price.");
   else if (partial && plans.some(p => !p.comparison?.complete)) doubts.push("Part of this usage has no known price, so its real value is higher.");
-  if (comparePrice(source, 0).cost === null) doubts.push("The price or cost of this plan is not known.");
+  if (source.earlier) doubts.push("This period includes earlier prices or plans. Choose a period with just the current price.");
+  else if (comparePrice(source, 0).cost === null) doubts.push("The price or cost of this plan is not known.");
   if (plans.length > 1) doubts.push("These plans share one source, and the records do not say which plan paid.");
   // sv-SE writes a date as 2026-12-07, like the plan's own dates.
   const day = iso => new Date(iso).toLocaleDateString("sv-SE", data.timezone ? { timeZone: data.timezone } : {});
@@ -11456,13 +11751,13 @@ function openOtherPrice(key) {
 
 /* ---- tools in use whose plan has no price ----
    What Settings can save a plan for, as planSourceKey names it. Pay-as-you-go providers have no plan to price. */
-const PLAN_TOOLS = ["codex", "claude-code", "grok", "opencode", "opencode-go", "antigravity", "muse"];
+const PLAN_TOOLS = ["codex", "claude-code", "grok", "opencode", "opencode-go", "antigravity", "muse", "copilot"];
 
 function unsavedPlans({ data, pending }) {
   // A report without a plan list says nothing about what is saved.
-  if (pending || !planAccount(data) || !Array.isArray(data.subscriptions)) return [];
-  const tools = (data.tools || []).filter(t => !t.organization).map(t => ({ ...t, key: planSourceKey(t.key), brand: t.key }));
-  return PLAN_TOOLS.filter(key => !data.subscriptions.some(s => planSourceKey(s.toolKey) === key) && !(data.plans?.accruedByTool?.[key] > 0))
+  if (pending || !planAccount(data) || data.hubCached || data.warning || !Array.isArray(data.subscriptions)) return [];
+  const tools = (data.tools || []).filter(t => !t.organization).map(t => ({ ...t, brand: t.key }));
+  return PLAN_TOOLS.filter(key => !data.subscriptions.some(s => planUsageKey(s) === key || s.providerHint === key) && !(data.plans?.accruedByTool?.[key] > 0))
     .map(key => matchProviders(key, tools)).map(rows => ({ brand: rows[0]?.brand, name: rows.map(t => t.name).join(" + "),
       value: rows.reduce((n, t) => n + (finiteOrNull(t.valueUsd) || 0), 0), partial: rows.some(t => t.complete === false) }))
     .filter(row => row.value > 0).sort((a, b) => b.value - a.value);
@@ -13456,6 +13751,7 @@ async function loadPlanSettings() {
   settings.loading = true;
   settings.error = "";
   renderOpenPlanSettings();
+  if (state.settingsOpen && state.settingsTab === "plans") loadPlanReport();
   try {
     const response = await window.pywebview.api.get_plan_settings();
     if (!response?.ok) throw new Error(response?.error || "Could not load plans.");
@@ -13466,58 +13762,141 @@ async function loadPlanSettings() {
   } finally {
     settings.loading = false;
     renderOpenPlanSettings();
+    if (settings.showEnded) {
+      settings.showEnded = false;
+      const ended = document.getElementById("endedPlans");
+      if (ended && state.settingsOpen && state.settingsTab === "plans") {
+        ended.open = true;
+        ended.querySelector("summary")?.focus({ preventScroll: true });
+        ended.scrollIntoView({ block: "start" });
+      }
+    }
   }
 }
 
-function planField(label, control) {
-  return `<label class="editor-field"><span class="editor-label">${label}</span>${control}</label>`;
+const TRACKER_NOTE = "These changes only affect myBurnRate. They never change or cancel a vendor subscription.";
+const BULK_ACTIONS = { end: "End tracking", exclude: "Exclude mistakes", restore: "Restore to totals" };
+const planProvider = key => key === "custom" ? "Custom" : DIAG_SOURCE_DISPLAY_NAMES[key] || key;
+const termPrice = t => planPrice({ amountUsd: Number(t.amount_usd), cadence: t.cadence });
+const termLabel = t => `${t.name} · ${termPrice(t)} · ${planProvider(t.tool_key)}`;
+const displayedTerm = p => p.terms.find(t => t.status === "active") || p.terms.find(t => t.status === "scheduled")
+  || p.terms.filter(t => !p.end_date || t.start_date <= p.end_date).at(-1) || p.terms.at(-1);
+
+function planNameSuggestion(term) {
+  const tier = /^((?:codex|chatgpt) pro \$?)(\d+)(\s.*)?$/i.exec(term.name);
+  const amount = Number(term.amount_usd);
+  if (!tier || term.cadence !== "monthly" || !(amount > 0) || !Number.isInteger(amount) || Number(tier[2]) === amount) return "";
+  return tier[1] + amount + (tier[3] || "");
+}
+
+function planNameHint(values) {
+  const name = planNameSuggestion(values);
+  return name ? `The amount in the name differs from the price. <button type="button" class="link-btn" id="usePlanName">Use ${esc(name)}</button>` : "";
+}
+
+function planField(label, name, control) {
+  return `<div class="editor-field"><label class="editor-label" for="plan-${name}">${label}</label>${control}</div>`;
 }
 
 function planEditorHtml(editor, data, busy) {
-  const { operation, values, preview } = editor;
-  const text = (name, attributes = "") => `<input class="text-input" name="${name}" value="${esc(values[name] || "")}" ${attributes} ${busy ? "disabled" : ""}>`;
-  const select = (name, options, label) => buildCpSelectHtml({
-    name,
-    value: values[name] || "",
-    disabled: busy,
-    options: options.map(value => ({
-      value,
-      label: label(value),
-      iconHtml: name === "tool_key" ? logoHtml(value, "cp-select-ico", false) : "",
-    })),
-  });
+  const { operation, values, preview, term, change, selected } = editor;
+  const disable = busy ? "disabled" : "";
+  const text = (label, name, attributes = "") => planField(label, name,
+    `<input class="text-input" id="plan-${name}" name="${name}" value="${esc(values[name] ?? "")}" ${attributes} ${disable}>`);
+  const select = (label, name, options, required = true) => planField(label, name,
+    `<select class="text-input" id="plan-${name}" name="${name}" ${required ? "required" : ""} ${disable}>${options.map(([value, title]) =>
+      `<option value="${esc(value)}" ${value === values[name] ? "selected" : ""}>${esc(title)}</option>`).join("")}</select>`);
+  const bulk = operation === "bulk";
+  const schedule = operation === "schedule";
+  const title = bulk ? BULK_ACTIONS[change] : { add: "Add plan", schedule: "Change name or price", end: "End tracking", correct: "Correct a saved term" }[operation];
   let fields = "";
-  if (preview) {
-    fields = `<div class="source-meta">${esc(preview.from)} to ${esc(preview.through)}<br>Accrued cost $${esc(preview.before_usd)} → $${esc(preview.after_usd)}</div>`;
-  } else {
-    if (operation === "add" || operation === "correct") {
-      fields += planField("Plan name", text("name", 'required maxlength="80"'));
-      fields += planField("Provider", select("tool_key", data.tools, key => diagDisplayName(key) || key));
-    }
-    if (operation !== "end") {
-      fields += planField("Price in USD", text("amount_usd", 'type="number" required min="0" max="1000000" step="0.01"'));
-      fields += planField("Billing interval", select("cadence", data.cadences, key => ({ monthly: "Monthly", quarterly: "Quarterly", annual: "Annual" })[key] || key));
-    }
-    if (operation === "schedule") fields += planField("New price starts", text("effective_date", `type="date" required min="${esc(data.today)}"`));
-    if (operation === "add" || operation === "correct") fields += planField("First active day", text("start_date", 'type="date" required'));
-    if (operation !== "schedule") fields += planField(operation === "end" ? "Last active day" : "Last active day (optional)", text("end_date", `type="date" ${operation === "end" ? "required" : ""}`));
-    if (operation === "end") fields += '<div class="editor-hint">Choose today to move the plan to history now. Its cost accrues through the last active day.</div>';
+  let save = title;
+  if (bulk) {
+    fields += `<ul class="plan-review">${selected.map(p => `<li>#${Number(p.id)} · ${esc(termLabel(displayedTerm(p)))}<br>${esc(p.terms[0].start_date)}${p.end_date ? " through " + esc(p.end_date) : " onward"} · ${p.terms.length} ${p.terms.length === 1 ? "term" : "terms"}</li>`).join("")}</ul>`;
+    const effect = change === "exclude" ? "Exclude only entries that never belonged in totals. This removes all their fees and keeps their history for review and restore."
+      : change === "restore" ? "All original dates will count again, including any overlap with other plans."
+      : "Fees count through the last active day. Earlier costs stay in your history.";
+    fields += `<div class="editor-hint">${esc(effect)}</div>`;
+    save = preview ? `Confirm for ${selected.length}` : "Preview changes";
   }
-  const title = { add: "Add plan", schedule: "Change price", end: "End plan", correct: "Correct term" }[operation];
-  const save = preview ? "Confirm correction" : (operation === "correct" ? "Preview correction" : title);
-  return `<div class="wf-card"><form class="plan-settings-row" id="planEditor">
-    <div class="source-name">${title}${editor.name ? ` · ${esc(editor.name)}` : ""}</div>${fields}
+  if (preview) {
+    if (bulk && change === "end") fields += `<b>Last active day · ${esc(values.end_date)}</b>`;
+    if (!bulk) {
+      const next = { ...values, tool_key: values.tool_key || term.tool_key };
+      fields += `<div class="source-meta"><b>Was</b> · ${esc(termLabel(term))}<br>From ${esc(term.start_date)} through ${esc(editor.endShown || "ongoing")}</div>
+        <div class="source-meta"><b>Will be</b> · ${esc(termLabel(next))}<br>From ${esc(values.start_date)} through ${esc(values.end_date || "ongoing")}</div>`;
+      if (editor.endShown && !values.end_date && term === editor.plan.terms.at(-1)) fields += '<b>This reopens the plan.</b>';
+      save = "Confirm correction";
+    }
+    const money = amount => planDollars(Number(amount));
+    fields += `<div class="source-meta">${esc(preview.from)} to ${esc(preview.through)}<br>Accrued cost ${money(preview.before_usd)} → ${money(preview.after_usd)}</div>
+      <div class="editor-hint">Preview covers only the calendar days shown.</div>`;
+  } else {
+    if (operation === "add" && data.presets?.length) {
+      fields += select("Start with a preset (optional)", "preset", [["", "Enter my own"], ...data.presets.map(p =>
+        [p.key, `${p.name} · ${p.amount_usd > 0 ? termPrice(p) : "enter price"}`])], false);
+    }
+    if (operation === "correct") {
+      fields += '<div class="editor-hint">Fix an error for this date range, including past fees. For a new rate, use Change name or price.</div>';
+      save = "Preview correction";
+    }
+    if (operation === "add" || operation === "correct" || (schedule && data.maintenance)) {
+      fields += text("Plan name", "name", 'required maxlength="80"');
+      if (operation === "add") fields += '<div class="editor-hint">Use distinct names for separate accounts, such as Pro (Work) and Pro (Personal). Check the price against your bill.</div>';
+    }
+    if (operation === "add" || operation === "correct") {
+      const tools = data.tools.map(key => [key, planProvider(key)]);
+      if (values.tool_key && !data.tools.includes(values.tool_key)) tools.unshift([values.tool_key, values.tool_key + " (saved)"]);
+      fields += select("Match usage from", "tool_key", [["", "Choose a provider"], ...tools]);
+    }
+    if (!bulk && operation !== "end") {
+      fields += text("Price per billing interval (USD)", "amount_usd", 'type="number" inputmode="decimal" required min="0" max="1000000" step="0.01"');
+      fields += select("Billing interval", "cadence", data.cadences.map(key => [key, ({ monthly: "Monthly", quarterly: "Quarterly", annual: "Annual" })[key] || key]));
+      if (!schedule || data.maintenance) fields += `<div class="editor-hint" role="status" id="planNameHint">${planNameHint(values)}</div>`;
+    }
+    if (schedule) {
+      const last = [term.end_date, editor.plan.end_date].filter(Boolean).sort()[0];
+      fields += text("Change starts on", "effective_date", `type="date" required min="${esc(editor.earliest)}" ${last ? 'max="' + esc(last) + '"' : ""}`);
+      fields += `<div class="editor-hint">Earlier days keep ${esc(termLabel(term))}. To fix the first day of this term or a past date, use Correct.</div>`;
+    } else if (operation === "end" || change === "end") {
+      const targets = selected || [editor.plan];
+      const first = targets.map(p => p.terms[0].start_date).sort().at(-1);
+      const last = targets.map(p => p.end_date).filter(Boolean).sort()[0];
+      fields += text("Last active day", "end_date", `type="date" required min="${esc(first)}" ${bulk && last ? 'max="' + esc(last) + '"' : ""}`);
+      fields += '<div class="editor-hint">Choose today to move the plan to history now. Its cost accrues through the last active day.</div>';
+    } else if (!bulk) {
+      fields += text("First active day", "start_date", 'type="date" required');
+      fields += text("Last active day (optional)", "end_date", 'type="date"');
+    }
+    if (editor.duplicate) {
+      fields += `<div class="plan-caution" role="alert">Possible duplicate of #${Number(editor.duplicate)}. Both fees will count. Give separate profiles distinct names or cancel and review the existing plan.</div>`;
+      save = "Save separate plan";
+    }
+  }
+  return `<div class="wf-card plan-editor-card"><form class="plan-settings-row" id="planEditor" aria-labelledby="planEditorTitle">
+    <div class="source-name" id="planEditorTitle">${esc(title)}${editor.name ? " · " + esc(editor.name) : ""}</div>
+    ${fields}<div class="editor-hint">${TRACKER_NOTE}</div>
     <div class="editor-actions">
-      <button class="btn-secondary" id="cancelPlanEditBtn" type="button" ${busy ? "disabled" : ""}>${preview ? "Back" : "Cancel"}</button>
-      <button class="btn-primary" type="submit" ${busy ? "disabled" : ""}>${busy ? "Saving…" : save}</button>
+      <button class="btn-secondary" id="cancelPlanEditBtn" type="button" ${disable}>${preview ? "Back" : "Cancel"}</button>
+      <button class="btn-primary" type="submit" ${disable}>${busy ? "Working…" : esc(save)}</button>
     </div></form></div>`;
 }
 
+function applyPlanPreset(key) {
+  const { data, editor } = state.planSettings;
+  if (editor?.operation !== "add") return;
+  const preset = data.presets.find(p => p.key === key);
+  rememberPlanDraft();
+  Object.assign(editor.values, { preset: key, tool_key: preset?.tool_key || "", name: preset?.name || "",
+    amount_usd: preset?.amount_usd || "", cadence: preset?.cadence || "monthly" });
+  editor.duplicate = null;
+  renderOpenPlanSettings();
+}
+
 function planSettingsBadges(data) {
-  const report = state.report;
+  const report = planReport();
   const badges = new Map();
-  if (!report || state.machine !== "all" || usageScopeChanging ||
-      ["local-fallback", "unavailable"].includes(report.scope) || report.plans?.pending) return badges;
+  if (!report || !planAccount(report) || usageScopeChanging || report.hubCached || report.plans?.pending) return badges;
   const terms = data.plans.flatMap(plan => plan.terms.filter(t => t.status === "active" && Number(t.amount_usd) > 0));
   const subs = Array.isArray(report.subscriptions) ? report.subscriptions.filter(s => s?.name)
     : terms.map(t => ({ name: t.name, toolKey: t.tool_key, amountUsd: Number(t.amount_usd), cadence: t.cadence }));
@@ -13526,9 +13905,10 @@ function planSettingsBadges(data) {
   for (const term of terms) {
     // The settings and usage reads can straddle a price change. Never show
     // the old term's value against the new price while waiting for usage.
-    const sub = subs.find(s => s.toolKey === term.tool_key && s.name === term.name &&
+    const sub = subs.find(s => (s.termId == null || s.termId === term.id) && s.toolKey === term.tool_key && s.name === term.name &&
       Number(s.amountUsd) === Number(term.amount_usd) && s.cadence === term.cadence);
-    if (sub) badges.set(String(term.id), planBadge(sources.find(s => s.plans.includes(sub)), sub));
+    const source = sub && sources.find(s => s.plans.includes(sub));
+    if (source) badges.set(String(term.id), planBadge(source, sub));
   }
   return badges;
 }
@@ -13547,39 +13927,107 @@ function refreshPlanBadges() {
   }
 }
 
+function planWarnings(plan, term) {
+  const notes = [];
+  if (plan.duplicate_ids?.length) notes.push("Possible duplicate of " + plan.duplicate_ids.map(id => "#" + Number(id)).join(", ") + ". Check overlapping dates before excluding either entry.");
+  if (term.suggested_key) notes.push(`Name suggests ${planProvider(term.suggested_key)}. Check the saved provider.`);
+  if (planNameSuggestion(term)) notes.push("The amount in the name differs from the monthly fee. Check the name and price.");
+  return notes.length ? `<div class="plan-caution">${esc(notes.join(" "))}</div>` : "";
+}
+
 function planSettingsHtml() {
   const { data, loading, saving, editor, error } = state.planSettings;
   if (state.demo || !apiHas("get_plan_settings")) return '<div class="setting-note">Plan editing is unavailable here.</div>';
   const status = error ? `<div class="setting-note err" role="alert">${esc(error)}</div>` : "";
   if (loading) return '<div class="setting-note" role="status">Loading plans…</div>';
   if (!data) return `${status}<div class="settings-foot"><button class="btn-secondary" id="reloadPlansBtn" type="button">Reload plans</button></div>`;
-  const rows = [];
-  const endedRows = [];
+  if (editor) return status + planEditorHtml(editor, data, saving);
+  const rows = [], endedRows = [], excludedRows = [];
   const badges = planSettingsBadges(data);
+  const flagged = data.plans.filter(p => p.duplicate_ids?.length).length;
   for (const plan of data.plans) {
-    const current = plan.terms.find(term => term.status === "active");
-    const term = current || plan.terms.find(item => item.status === "scheduled") || plan.terms.at(-1);
-    const action = (op, label, item = term) => `<button class="btn-secondary" type="button" data-plan-action="${op}" data-plan-id="${Number(plan.id)}" data-term-id="${Number(item.id)}">${label}</button>`;
-    const price = item => planPrice({ amountUsd: Number(item.amount_usd) || null, cadence: item.cadence });
-    const where = term.status === "ended" ? endedRows : rows;
-    const lastDay = plan.end_date || (term.status === "ended" ? term.end_date : null);
-    const statusText = lastDay ? `${term.status} · last active ${lastDay}` : term.status;
-    const badgeAttr = current ? ` data-plan-badge="${Number(term.id)}"` : "";
-    where.push(`<div class="plan-settings-row">
-      <div class="plan-settings-head"${badgeAttr}><div class="source-name">${esc(term.name)}</div>${badges.get(String(term.id)) || ""}</div>
-      <div class="source-meta">${esc(price(term))} · ${esc(statusText)}</div>
-      <div class="editor-actions">${current ? action("schedule", "Change price") : ""}${term.status !== "ended" ? action("end", "End plan") : ""}</div>
-      <details><summary>History</summary>${plan.terms.map(item => `<div class="editor-actions">
-        <span class="source-meta">${esc(item.start_date)} · ${esc(price(item))}</span>${action("correct", "Correct", item)}</div>`).join("")}</details>
+    const term = displayedTerm(plan);
+    const id = Number(plan.id);
+    const action = (op, label, item = term) => `<button class="btn-secondary" type="button" data-plan-action="${op}" data-plan-id="${id}" data-term-id="${Number(item.id)}" aria-label="${label} · ${esc(item.name)} · ${esc(item.start_date)} · #${id}">${label}</button>`;
+    const where = plan.excluded ? excludedRows : term.status === "ended" ? endedRows : rows;
+    const lastDay = [term.end_date, plan.end_date].filter(Boolean).sort()[0];
+    const link = term.usage_key && term.tool_key !== term.usage_key ? `${planProvider(term.tool_key)} → ${planProvider(term.usage_key)}` : planProvider(term.tool_key);
+    const badgeAttr = term.status === "active" ? ` data-plan-badge="${Number(term.id)}"` : "";
+    const canSchedule = term.status === "active" && (!term.end_date || term.end_date > data.today || term.start_date < data.today);
+    const label = data.maintenance ? `<input id="pickPlan${id}" type="checkbox" name="pickPlan" value="${id}"><label for="pickPlan${id}" class="source-name">${sizedLogo(term.usage_key || term.tool_key, 23)}<span>${esc(term.name)} <small>#${id}</small></span></label>`
+      : `<div class="source-name">${esc(term.name)}</div>`;
+    where.push(`<div class="plan-settings-row" data-plan-row="${id}" data-duplicate="${!!plan.duplicate_ids?.length}">
+      <div class="plan-settings-head"><div class="plan-picker">${label}</div><strong>${esc(termPrice(term))}</strong></div>
+      <div class="plan-settings-facts"${badgeAttr}><span>${esc(link)}</span>${plan.imported ? '<span class="plan-origin">Imported</span>' : ""}${badges.get(String(term.id)) || ""}</div>
+      <div class="source-meta"><span class="plan-state">${esc(term.status)}</span> · ${esc(term.start_date)}${lastDay ? " through " + esc(lastDay) : " onward"}</div>
+      ${plan.excluded ? "" : planWarnings(plan, term)}
+      <div class="editor-actions">${canSchedule ? action("schedule", data.maintenance ? "Change name or price" : "Change price") : ""}${where === rows ? action("end", "End tracking") : ""}${!plan.excluded && (planNameSuggestion(term) || term.suggested_key) ? action("correct", "Correct entry") : ""}</div>
+      <details><summary>History${plan.excluded ? "" : " & corrections"}</summary>${plan.terms.map(item => {
+        const end = [item.end_date, plan.end_date].filter(Boolean).sort()[0];
+        const dates = end && item.start_date > end ? "Outside active dates · " + item.start_date : item.start_date + (end ? " through " + end : " onward");
+        return `<div class="editor-actions"><span class="source-meta">${esc(termLabel(item))}<br>${esc(dates)}</span>${plan.excluded ? "" : action("correct", "Correct", item)}</div>`;
+      }).join("")}</details>
     </div>`);
   }
-  return `${status}${editor ? planEditorHtml(editor, data, saving) : `
-    <div class="wf-card"><div class="card-header">
+  const selection = data.maintenance && data.plans.length ? `<div class="plan-selection">
+    <div class="editor-actions"><span id="planCount" role="status">Select entries to edit together</span>
+    ${flagged ? `<button type="button" class="link-btn" aria-pressed="false" id="filterDuplicates">Review overlaps (${flagged})</button>` : ""}</div>
+    <div class="editor-actions" id="planActions" hidden>
+      ${Object.entries(BULK_ACTIONS).map(([change, label]) => `<button type="button" class="btn-secondary" data-bulk="${change}">${label}</button>`).join("")}
+      <button type="button" class="link-btn" id="clearPlanSelection">Clear</button>
+    </div></div>` : "";
+  return `${status}<div class="card-header plan-manager-title">
       <span class="card-title">${data.authority === "local" ? "Plans on this computer" : "Plans on your sync server"}</span>
-      <button class="btn-secondary" id="addPlanBtn" type="button" data-plan-action="add">Add plan</button>
-    </div>${rows.join("") || '<div class="plan-settings-row source-meta">No active or scheduled plans.</div>'}</div>
-    ${endedRows.length ? `<details class="wf-card plan-settings-row" id="endedPlans"><summary>Ended plans</summary>${endedRows.join("")}</details>` : ""}
-    <div class="settings-foot"><button class="btn-secondary" id="reloadPlansBtn" type="button">Reload plans</button></div>`}`;
+      <button class="btn-secondary" id="addPlanBtn" type="button" data-plan-action="add">Add plan</button></div>
+    <p class="setting-note plan-manager-help">${TRACKER_NOTE}${!data.maintenance && data.authority !== "local" ? " Update the sync server to edit several entries together or schedule name changes." : ""}</p>${selection}
+    <div class="wf-card plan-records">${rows.join("") || '<div class="plan-settings-row source-meta">No active or scheduled plans.</div>'}</div>
+    ${endedRows.length ? `<details class="wf-card plan-settings-row" id="endedPlans"><summary>Ended plans (${endedRows.length})</summary><p class="editor-hint">Fees through the last active day still count. Exclude an entry only if it was a mistake.</p>${endedRows.join("")}</details>` : ""}
+    ${excludedRows.length ? `<details class="wf-card plan-settings-row" id="excludedPlans"><summary>Excluded from totals (${excludedRows.length})</summary>${excludedRows.join("")}</details>` : ""}
+    <div class="settings-foot"><button class="btn-secondary" id="reloadPlansBtn" type="button">Reload plans</button></div>`;
+}
+
+function selectedPlans() {
+  const ids = new Set(Array.from(document.querySelectorAll('#sheetBody [name="pickPlan"]:checked'), el => Number(el.value)));
+  return state.planSettings.data.plans.filter(p => ids.has(p.id));
+}
+
+function updatePlanSelection(clear = false) {
+  if (clear) document.querySelectorAll('#sheetBody [name="pickPlan"]:checked').forEach(el => { el.checked = false; });
+  const selected = selectedPlans();
+  const anyExcluded = selected.some(p => p.excluded);
+  const mixed = anyExcluded && !selected.every(p => p.excluded);
+  const count = selected.length;
+  document.getElementById("planCount").textContent = mixed ? "Select excluded entries separately" : count > 100 ? "Select up to 100 at once"
+    : count ? `${count} selected` : "Select entries to edit together";
+  document.getElementById("planActions").hidden = !count;
+  document.querySelectorAll("#planActions [data-bulk]").forEach(btn => {
+    btn.hidden = mixed || count > 100 || (btn.dataset.bulk === "restore") !== anyExcluded ||
+      (btn.dataset.bulk === "end" && selected.some(p => displayedTerm(p).status === "ended"));
+  });
+}
+
+function filterPlanDuplicates(button) {
+  const filter = button.getAttribute("aria-pressed") !== "true";
+  updatePlanSelection(true);
+  button.setAttribute("aria-pressed", String(filter));
+  button.textContent = filter ? "Show all plans" : "Review overlaps";
+  for (const row of document.querySelectorAll("#sheetBody [data-plan-row]")) row.hidden = filter && row.dataset.duplicate !== "true";
+  for (const group of document.querySelectorAll("#endedPlans,#excludedPlans")) {
+    group.hidden = filter && !group.querySelector('[data-duplicate="true"]');
+    group.open = filter && !group.hidden;
+  }
+}
+
+function editPlanSelection(change) {
+  const settings = state.planSettings;
+  const selected = selectedPlans();
+  if (!selected.length || settings.saving || !settings.data.maintenance) return;
+  settings.error = "";
+  const first = selected.map(p => p.terms[0].start_date).sort().at(-1);
+  settings.editor = { operation: "bulk", change, selected, authority: settings.data.authority,
+    values: { end_date: first > settings.data.today ? first : settings.data.today } };
+  renderOpenPlanSettings();
+  document.querySelector('#planEditor input, #planEditor [type="submit"]')?.focus();
 }
 
 function editPlan(operation, planId, termId) {
@@ -13591,20 +14039,19 @@ function editPlan(operation, planId, termId) {
   const today = settings.data.today;
   let effectiveDate = today;
   if (operation === "schedule" && term.start_date === today) {
-    const nextDay = new Date(`${today}T00:00:00Z`);
-    nextDay.setUTCDate(nextDay.getUTCDate() + 1);
-    effectiveDate = nextDay.toISOString().slice(0, 10);
+    const [year, month, day] = today.split("-").map(Number);
+    effectiveDate = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
   }
   // "End plan" keeps the last active day on the plan and leaves the last term's own date empty.
   const planEnd = operation === "correct" && term === plan.terms.at(-1) && plan.end_date >= term.start_date ? plan.end_date : "";
   const values = {
-    name: term?.name || "", tool_key: term?.tool_key || settings.data.tools[0],
+    name: term?.name || "", tool_key: term?.tool_key || (settings.data.maintenance ? "" : settings.data.tools[0]),
     amount_usd: term?.amount_usd || "", cadence: term?.cadence || "monthly",
     start_date: term?.start_date || today, effective_date: effectiveDate,
-    end_date: operation === "end" ? (term.start_date > today ? term.start_date : today) : (term?.end_date || planEnd),
+    end_date: operation === "end" ? (term.start_date > today ? term.start_date : today) : ([term?.end_date, planEnd].filter(Boolean).sort()[0] || ""),
   };
   settings.error = "";
-  settings.editor = { operation, values, plan, term, name: term?.name, authority: settings.data.authority, endShown: values.end_date };
+  settings.editor = { operation, values, plan, term, name: term?.name, authority: settings.data.authority, endShown: values.end_date, earliest: effectiveDate };
   renderOpenPlanSettings();
   document.getElementById("planEditor").querySelector("input")?.focus();
 }
@@ -13616,19 +14063,25 @@ function cancelPlanEdit() {
   else settings.editor = null;
   settings.error = "";
   renderOpenPlanSettings();
-  (document.querySelector("#planEditor input") || document.getElementById("addPlanBtn"))?.focus();
+  (document.querySelector('#planEditor input, #planEditor [type="submit"]') || document.getElementById("addPlanBtn"))?.focus();
 }
 
 // A committed edit invalidates the preceding comparison even if both
 // follow-up reads fail. Only a fresh usage report can restore the amounts.
-function markPlanReportPending(subscriptions = []) {
+function markPlanReportPending() {
+  const subscriptions = [];
+  planBook.request++;
+  planBook.loading = "";
+  if (planBook.report) Object.assign(planBook, { at: 0, report: { ...planBook.report, subscriptions, plans: { pending: true } } });
   if (!state.report || state.machine !== "all" ||
-      ["local-fallback", "unavailable"].includes(state.report.scope)) return;
+      ["local-fallback", "unavailable"].includes(state.report.scope)) {
+    renderPlans();
+    return;
+  }
   if (state.h9Summary) state.h9Summary = { ...state.h9Summary, subscriptions };
   state.report = { ...state.report, subscriptions, plans: { pending: true } };
   document.getElementById("metricPlans").textContent = "—";
   document.getElementById("metricPlansNote").textContent = "refresh needed";
-  if (planBook.report) Object.assign(planBook, { at: 0, report: { ...planBook.report, subscriptions, plans: { pending: true } } });
   renderPlans();
 }
 
@@ -13641,14 +14094,40 @@ async function submitPlanEdit(form) {
   const { name, tool_key, amount_usd, cadence, start_date, end_date, effective_date } = values;
   const body = { operation };
   if (plan) Object.assign(body, { plan_id: plan.id, expected_version: plan.version });
-  if (operation === "schedule") Object.assign(body, { effective_date, values: { amount_usd, cadence } });
+  if (operation === "bulk") {
+    body.change = editor.change;
+    body.targets = editor.selected.map(p => ({ plan_id: p.id, expected_version: p.version }));
+    if (editor.change === "end") body.end_date = end_date;
+  }
+  else if (operation === "schedule") {
+    Object.assign(body, { effective_date, values: { amount_usd, cadence } });
+    if (settings.data.maintenance) {
+      body.values.name = name;
+      body.term_id = term.id;
+    }
+  }
   else if (operation === "end") body.end_date = end_date;
   else body.values = { name, tool_key, amount_usd, cadence, start_date, end_date: end_date || null };
-  if (operation === "correct") {
-    Object.assign(body, { term_id: term.id, preview: !preview });
+  if (operation === "correct" || operation === "bulk") {
+    if (operation === "correct") body.term_id = term.id;
+    body.preview = !preview;
     if (preview) Object.assign(body, { confirmed: true, preview_token: preview.preview_token });
   }
   const fingerprint = JSON.stringify(body);
+  if (operation === "add" && editor.reviewed !== fingerprint) {
+    const label = n => n.trim().replace(/\s+/g, " ").toLowerCase();
+    const duplicate = settings.data.plans.find(p => !p.excluded && (!p.end_date || p.end_date >= start_date) &&
+      p.terms.some(t => label(t.name) === label(name) && (planSourceKey(t.usage_key || t.tool_key) === planSourceKey(tool_key) ||
+        t.tool_key === "custom" || tool_key === "custom") && t.cadence === cadence && Number(t.amount_usd) === Number(amount_usd) &&
+        (!t.end_date || t.end_date >= start_date) && (!end_date || t.start_date <= end_date)));
+    if (duplicate) {
+      editor.duplicate = duplicate.id;
+      editor.reviewed = fingerprint;
+      renderOpenPlanSettings();
+      document.querySelector("#planEditor [name=name]")?.focus();
+      return;
+    }
+  }
   if (editor.request?.fingerprint !== fingerprint) {
     editor.request = { fingerprint, id: "desktop-plan-" + crypto.getRandomValues(new Uint32Array(4)).join("-") };
   }
@@ -13671,18 +14150,25 @@ async function submitPlanEdit(form) {
     renderOpenPlanSettings();
   }
   if (saved) {
-    showToast(operation === "end" ? "Last active day saved" : "Plan saved");
+    showToast(operation === "bulk" ? `${body.targets.length} tracker entries updated` : operation === "end" ? "Last active day saved" : "Plan saved");
     clearClientViewCaches();
     markPlanReportPending();
-    invalidatePlanSuggestion(tool_key);
+    if (editor.selected) editor.selected.forEach(p => invalidatePlanSuggestion(displayedTerm(p).usage_key));
+    else invalidatePlanSuggestion(tool_key);
     checkSuggestedPlan(true);
     loadUsage(false);
+    loadPlanReport(true);
     await loadPlanSettings();
     if (settings.data && state.report?.plans?.pending) {
       const subscriptions = settings.data.plans.flatMap(plan => plan.terms
         .filter(item => item.status === "active")
         .map(item => ({ toolKey: item.tool_key, name: item.name, amountUsd: Number(item.amount_usd) || null, cadence: item.cadence })));
-      markPlanReportPending(subscriptions);
+      // Only fill the pending main view. The independent Plans period may
+      // already have refreshed, or still have a fresh request in flight.
+      state.report = { ...state.report, subscriptions };
+      if (state.h9Summary) state.h9Summary = { ...state.h9Summary, subscriptions };
+      if (planBook.report?.plans?.pending) planBook.report = { ...planBook.report, subscriptions };
+      renderPlans();
     }
     if (state.settingsOpen && state.settingsTab === "plans") document.getElementById("addPlanBtn")?.focus();
   } else if (editor.preview && body.preview) {
@@ -17835,6 +18321,10 @@ document.getElementById("scopeBackdrop").addEventListener("click", () => closeSc
 document.getElementById("refreshBtn").addEventListener("click", () => loadUsage(true));
 document.getElementById("settingsBtn").addEventListener("click", () => openSettings("sources"));
 document.getElementById("managePlansBtn").addEventListener("click", (event) => openSettings("plans", event.currentTarget));
+document.getElementById("planHistoryNote").addEventListener("click", event => {
+  state.planSettings.showEnded = !state.planSettings.editor;
+  openSettings("plans", event.currentTarget);
+});
 document.getElementById("settingsDoneBtn").addEventListener("click", () => closeSettings(true));
 document.querySelectorAll(".sheet-tab").forEach(btn => {
   btn.addEventListener("click", () => setSettingsTab(btn.dataset.tab));
@@ -17844,7 +18334,27 @@ document.getElementById("sheetBody").addEventListener("click", (event) => {
   if (!button || state.settingsTab !== "plans") return;
   if (button.id === "reloadPlansBtn") loadPlanSettings();
   else if (button.id === "cancelPlanEditBtn") cancelPlanEdit();
+  else if (button.id === "usePlanName") {
+    const values = state.planSettings.editor.values;
+    const name = planNameSuggestion(values);
+    if (name) {
+      values.name = document.getElementById("plan-name").value = name;
+      document.getElementById("planNameHint").replaceChildren();
+      document.getElementById("plan-name").focus();
+    }
+  }
+  else if (button.id === "filterDuplicates") filterPlanDuplicates(button);
+  else if (button.id === "clearPlanSelection") updatePlanSelection(true);
+  else if (button.dataset.bulk) editPlanSelection(button.dataset.bulk);
   else if (button.dataset.planAction) editPlan(button.dataset.planAction, Number(button.dataset.planId), Number(button.dataset.termId));
+});
+document.getElementById("sheetBody").addEventListener("change", event => {
+  if (event.target.name === "pickPlan") updatePlanSelection();
+  if (event.target.id === "plan-preset") applyPlanPreset(event.target.value);
+  const hint = document.getElementById("planNameHint");
+  if (hint && event.target.form?.id === "planEditor" && ["name", "amount_usd", "cadence"].includes(event.target.name)) {
+    putHtml(hint, planNameHint(state.planSettings.editor.values));
+  }
 });
 document.getElementById("sheetBody").addEventListener("input", (event) => {
   const editor = state.planSettings.editor;
@@ -19112,7 +19622,7 @@ function renderH9Detail(data) {
   document.getElementById("h9DetailName").textContent = data.name || "—";
   const provider = data.selectedTool || data.providerKey || data.key;
   const subs = state.report?.subscriptions;
-  const names = (subs || []).filter(s => matchProviders(s.toolKey, [{ key: provider }]).length)
+  const names = (subs || []).filter(s => matchProviders(planUsageKey(s), [{ key: provider }]).length)
     .map(s => s.name).filter(Boolean);
   const account = state.machine === "all" && state.report?.scope !== "local-fallback";
   document.getElementById("h9DetailPlan").textContent = !account || !Array.isArray(subs)

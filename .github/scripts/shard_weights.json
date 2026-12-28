@@ -156,6 +156,7 @@
   "tests_spend/test_perf_optimizations.py": 6.85,
   "tests_spend/test_performance_phase3.py": 9.09,
   "tests_spend/test_plan_facts.py": 0.39,
+  "tests_spend/test_plan_maintenance.py": 1.48,
   "tests_spend/test_plan_management.py": 15.11,
   "tests_spend/test_plan_price.py": 4.0,
   "tests_spend/test_plans_pricing_equivalence.py": 12.21,

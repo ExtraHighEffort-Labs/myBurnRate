@@ -88,6 +88,10 @@ document.getElementById("scopeBackdrop").addEventListener("click", () => closeSc
 document.getElementById("refreshBtn").addEventListener("click", () => loadUsage(true));
 document.getElementById("settingsBtn").addEventListener("click", () => openSettings("sources"));
 document.getElementById("managePlansBtn").addEventListener("click", (event) => openSettings("plans", event.currentTarget));
+document.getElementById("planHistoryNote").addEventListener("click", event => {
+  state.planSettings.showEnded = !state.planSettings.editor;
+  openSettings("plans", event.currentTarget);
+});
 document.getElementById("settingsDoneBtn").addEventListener("click", () => closeSettings(true));
 document.querySelectorAll(".sheet-tab").forEach(btn => {
   btn.addEventListener("click", () => setSettingsTab(btn.dataset.tab));
@@ -97,7 +101,27 @@ document.getElementById("sheetBody").addEventListener("click", (event) => {
   if (!button || state.settingsTab !== "plans") return;
   if (button.id === "reloadPlansBtn") loadPlanSettings();
   else if (button.id === "cancelPlanEditBtn") cancelPlanEdit();
+  else if (button.id === "usePlanName") {
+    const values = state.planSettings.editor.values;
+    const name = planNameSuggestion(values);
+    if (name) {
+      values.name = document.getElementById("plan-name").value = name;
+      document.getElementById("planNameHint").replaceChildren();
+      document.getElementById("plan-name").focus();
+    }
+  }
+  else if (button.id === "filterDuplicates") filterPlanDuplicates(button);
+  else if (button.id === "clearPlanSelection") updatePlanSelection(true);
+  else if (button.dataset.bulk) editPlanSelection(button.dataset.bulk);
   else if (button.dataset.planAction) editPlan(button.dataset.planAction, Number(button.dataset.planId), Number(button.dataset.termId));
+});
+document.getElementById("sheetBody").addEventListener("change", event => {
+  if (event.target.name === "pickPlan") updatePlanSelection();
+  if (event.target.id === "plan-preset") applyPlanPreset(event.target.value);
+  const hint = document.getElementById("planNameHint");
+  if (hint && event.target.form?.id === "planEditor" && ["name", "amount_usd", "cadence"].includes(event.target.name)) {
+    putHtml(hint, planNameHint(state.planSettings.editor.values));
+  }
 });
 document.getElementById("sheetBody").addEventListener("input", (event) => {
   const editor = state.planSettings.editor;

@@ -734,7 +734,7 @@ def test_a_plan_without_usage_is_listed_as_unused(tmp_path):
     assert early["save"] == "Review plan costs: Try pausing a subscription"
 
     late = _plans_card(tmp_path, "all", {**report, "activeFrom": "2026-11-01T12:00:00Z"}, [])
-    assert late["save"] == "Save $20 a month: 1 unused plan since November 1"
+    assert late["save"] == "Review $20/mo: No usage recorded for 1 plan since November 1"
 
 
 def test_a_plan_is_not_called_unused_when_something_shows_it_in_use(tmp_path):

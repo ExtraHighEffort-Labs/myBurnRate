@@ -1074,6 +1074,15 @@ class NativeClient:
                 raise DesktopError("The tracker returned an invalid tool result.")
             if any(not isinstance(model, dict) for model in tool["models"]):
                 raise DesktopError("The tracker returned an invalid model result.")
+        # Older servers counted a Custom plan under "custom". Flag a possible
+        # link without inventing a usage comparison for dates we do not have.
+        if isinstance(data.get("subscriptions"), list):
+            from spend_app.plan_identity import named_tool
+
+            for sub in data["subscriptions"]:
+                if (isinstance(sub, dict) and sub.get("toolKey") == "custom"
+                        and not sub.get("usageKey") and isinstance(sub.get("name"), str)):
+                    sub["providerHint"] = named_tool(sub["name"])
         return data
 
     def _run_dir(self) -> Path:

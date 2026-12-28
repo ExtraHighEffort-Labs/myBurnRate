@@ -13,9 +13,12 @@ from spend_app.plan_service import (
     PlanConflict,
     PlanError,
     TERM_FIELDS as _TERM_FIELDS,
+    _exclusions,
     _validate_overlap,
+    exclusion_cutoff,
     iso_date,
     list_plans,
+    set_excluded,
     validate_term,
 )
 
@@ -56,7 +59,7 @@ def export_history(connection, today, *, native_only=False):
         for row in connection.execute("SELECT * FROM subscription_transfer_links")
     }
     plans = []
-    for plan in list_plans(connection, today)["plans"]:
+    for plan in list_plans(connection, today, review=False)["plans"]:
         plan_id = plan["id"]
         link = links.get(plan_id)
         if native_only and link is not None:
@@ -66,7 +69,15 @@ def export_history(connection, today, *, native_only=False):
                 "origin": link["origin"] if link else store,
                 "sourceId": link["source_id"] if link else plan_id,
                 "version": plan["version"],
-                "end_date": plan["end_date"],
+                **(
+                    {
+                        "excluded": True,
+                        "end_date": exclusion_cutoff(plan["terms"][0]["start_date"]),
+                        "saved_end": plan["end_date"],
+                    }
+                    if plan["excluded"]
+                    else {"end_date": plan["end_date"]}
+                ),
                 "terms": [
                     {field: term[field] for field in _TERM_FIELDS}
                     for term in plan["terms"]
@@ -168,7 +179,10 @@ def _read_history(history, *, from_hub):
         if identity in seen or (not from_hub and origin != sender):
             raise PlanError("Invalid subscription history origin.")
         seen.add(identity)
-        end_date = plan.get("end_date")
+        excluded = plan.get("excluded", False)
+        if type(excluded) is not bool:
+            raise PlanError("Invalid subscription exclusion.")
+        end_date = plan.get("saved_end", plan.get("end_date")) if excluded else plan.get("end_date")
         iso_date(end_date, optional=True)
         terms = plan.get("terms")
         if not isinstance(terms, list) or not terms:
@@ -185,7 +199,7 @@ def _read_history(history, *, from_hub):
             # would silently drop effective dates when replacing an older copy.
             logging.getLogger(__name__).warning("Skipped an invalid hub plan during sync.")
             continue
-        decoded.append((identity, version, end_date, validated))
+        decoded.append((identity, version, end_date, validated, excluded))
     return sender, decoded
 
 
@@ -301,7 +315,8 @@ def import_history(
             "The subscription history source changed. Reconnect to the hub."
         )
     changed = 0
-    for (origin, source_id), revision, end_date, terms in plans:
+    excluded_locally = _exclusions(connection)
+    for (origin, source_id), revision, end_date, terms, excluded in plans:
         link = connection.execute(
             """
             SELECT l.*,p.version FROM subscription_transfer_links l
@@ -313,19 +328,45 @@ def import_history(
         if link is not None:
             if legacy and not _same_plan(connection, link["plan_id"], end_date, terms):
                 revision = link["hub_revision"] + 1
+            # A pre-upgrade client could already have received the empty
+            # interval for this revision without the reversible metadata.
+            # Only complete that exact copy from the same authoritative hub.
+            missing_exclusion = (
+                excluded
+                and revision == link["hub_revision"]
+                and link["plan_id"] not in excluded_locally
+                and _same_plan(
+                    connection, link["plan_id"], exclusion_cutoff(terms[0]["start_date"]), terms
+                )
+            )
             if (
                 from_hub
                 and sender == link["hub_store"]
-                and revision > link["hub_revision"]
+                and (revision > link["hub_revision"] or missing_exclusion)
                 and link["version"] == link["local_revision"]
             ):
                 plan_id = link["plan_id"]
                 local_revision = link["version"] + 1
+                bounds = connection.execute(
+                    "SELECT MIN(date),MAX(date) FROM subscription_daily_costs WHERE subscription_id IN "
+                    "(SELECT id FROM subscriptions WHERE plan_id=?)",
+                    (plan_id,),
+                ).fetchone()
                 _replace_terms(connection, plan_id, terms)
                 connection.execute(
                     "UPDATE subscription_plans SET version=?,end_date=? WHERE id=?",
                     (local_revision, end_date, plan_id),
                 )
+                set_excluded(connection, plan_id, excluded, from_history=True)
+                if bounds[0] and not excluded:
+                    from spend_app.subscriptions import materialize_subscription_days
+
+                    materialize_subscription_days(
+                        connection,
+                        start=iso_date(bounds[0]),
+                        end=iso_date(bounds[1]),
+                        plan_id=plan_id,
+                    )
                 connection.execute(
                     "UPDATE subscription_transfer_links SET hub_revision=?,local_revision=? WHERE plan_id=?",
                     (revision, local_revision, plan_id),
@@ -347,6 +388,7 @@ def import_history(
                     "UPDATE subscription_transfer_links SET origin=?,hub_store=?,hub_revision=? WHERE plan_id=?",
                     (origin, sender, revision, prior["plan_id"]),
                 )
+                set_excluded(connection, prior["plan_id"], excluded)
                 continue
         if origin == local_store:
             if not from_hub:
@@ -357,7 +399,7 @@ def import_history(
             ).fetchone()
             if (
                 local is None
-                or local["end_date"] != end_date
+                or local["end_date"] != (exclusion_cutoff(terms[0]["start_date"]) if excluded else end_date)
                 or _stored_terms(connection, source_id) != terms
             ):
                 continue
@@ -369,6 +411,8 @@ def import_history(
             local_revision = 1
             _replace_terms(connection, plan_id, terms)
             changed += 1
+        if excluded:
+            set_excluded(connection, plan_id, True)
         connection.execute(
             """INSERT INTO subscription_transfer_links
                (origin,source_id,plan_id,hub_store,hub_revision,local_revision) VALUES(?,?,?,?,?,?)""",

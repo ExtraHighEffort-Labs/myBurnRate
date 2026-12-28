@@ -148,7 +148,7 @@ def _ledger(connection, start, end, zone, machine):
                 and term["start_date"] < stop
                 and (not term["end_date"] or first <= term["end_date"])
             ):
-                tools[aggregate._subscription_tool_key(term["tool_key"])] = 0
+                tools.setdefault(aggregate.plan_usage_key(term), 0)
     amounts = []
     partial = False
     for row in aggregate._load_cost_buckets(connection, start, end, machine):

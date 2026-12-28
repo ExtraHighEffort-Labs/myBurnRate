@@ -27,7 +27,7 @@ name: Install check
     inputs:
       update_from:
         description: Released versions that should update themselves to the latest release
-        default: '["v0.6.41", "v0.6.42", "v0.6.43", "v0.6.44", "v0.6.45"]'
+        default: '["v0.6.41", "v0.6.42", "v0.6.43", "v0.6.44", "v0.6.45", "v0.6.47"]'
 
 concurrency:
   group: install-check-${{ github.ref }}
@@ -93,6 +93,7 @@ jobs:
           - { name: "new installation (Server 2025)", os: windows-2025, args: "" }
           - { name: "new installation (Server 2022)", os: windows-2022, args: "" }
           - { name: "upgrade from 0.6.45", os: windows-2022, old: v0.6.45 }
+          - { name: "upgrade from 0.6.47", os: windows-2022, old: v0.6.47 }
           - { name: "upgrade from 0.6.44", os: windows-2025, old: v0.6.44 }
           - { name: "upgrade from 0.6.43", os: windows-2022, old: v0.6.43 }
           - { name: "upgrade from 0.6.42", os: windows-2025, old: v0.6.42 }
@@ -158,7 +159,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        old: ${{ fromJSON(inputs.update_from || '["v0.6.41", "v0.6.42", "v0.6.43", "v0.6.44", "v0.6.45"]') }}
+        old: ${{ fromJSON(inputs.update_from || '["v0.6.41", "v0.6.42", "v0.6.43", "v0.6.44", "v0.6.45", "v0.6.47"]') }}
     runs-on: windows-2025
     timeout-minutes: 15
     defaults:

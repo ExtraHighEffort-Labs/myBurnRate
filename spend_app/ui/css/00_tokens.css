@@ -5,6 +5,12 @@
   color-scheme: light;
   /* What the lines and marks mean: have or used, empty, a run-out. */
   --fuel: #346ddd;
+  --plan-base: #142943;
+  --plan-sheen: #264d86;
+  --plan-trace: #8fd9fa;
+  --plan-muted: #d2e4ff;
+  --plan-bright: #ffffff;
+  --plan-indent: 34px;
   --rail: #d9e2f0;
   /* A gap lies over the line, so it must cover it: never see-through. */
   --gap: var(--rail);
@@ -108,6 +114,11 @@
 html[data-theme="dark"] {
   color-scheme: dark;
   --fuel: #80b3ff;
+  --plan-base: #142238;
+  --plan-sheen: #203f70;
+  --plan-trace: #7ad5ff;
+  --plan-muted: #cbdffd;
+  --plan-bright: #f6fbff;
   --rail: #344258;
   --ember: #ff9560;
   --line: #2a3342;

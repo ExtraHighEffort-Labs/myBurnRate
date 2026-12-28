@@ -100,25 +100,38 @@ To use only the prices in the app, set `BURNRATE_NO_PRICE_FEED=1`. [How to set i
 
 **Plans** puts the API value beside what your plans cost over the same days.
 
+The summary shows **API value** for usage during paid dates, **Period fees** for the selected span and **Monthly rate** for plans that are active today. A plan that ended inside the period can still contribute fees. Select the ended-plan amount to review that history. **Manage** opens the plan editor, **Renewals** opens the calendar and **Simulate** previews a pause without changing any plans.
+
 `3.2× plan cost` means the usage would have cost 3.2 times the plan's price at API rates. It is not profit, and it is not money you saved. A `+` means some usage has no price, so the real number is higher.
 
 - A plan's cost is spread evenly over the days of its month, quarter or year. Halfway through the month, half the fee is counted.
-- Two plans that use the same source are compared together. OpenCode and ZCode share one source.
+- **All computers** includes each computer's synced usage. A saved fee counts once across computers. The Plans period can differ from the Spend period. A single computer's report has no account-wide plan comparison.
+- OpenCode and ZCode share one source. OpenCode Go is separate. Different profiles can have separate fees. Where the records cannot identify the paying subscription, Plans groups their usage by provider. Each event counts once on a covered day, even if two plans overlap.
+- A period can include earlier prices and ended plans. The group total includes their fees and eligible usage. An earlier fee can appear even after the plan leaves the active list.
 - Usage outside the dates of any plan is not compared with a plan.
 - Reports from OpenAI Admin and Anthropic Admin are left out.
 - OpenRouter and DeepSeek are prepaid. They have no monthly fee, so they are not compared.
 
 ### Add or change a plan
 
-Open **Settings → Plans**. The app suggests plans it recognizes. A price counts only after you confirm it.
+Open **Settings → Plans**. The heading tells you whether you are editing this computer or your sync server. **Nothing here changes a subscription or cancels billing at the vendor.** A pause preview is temporary.
 
-- **Change price** is for a new price from a date on. Earlier days keep the old one.
-- **Correct**, under **History**, fixes a mistake in the past. You see the effect before you save.
-- **End plan** stops counting it after the last active day. The plan moves to **Ended plans**. To reopen it, choose **Correct** and clear the last active day.
+1. Choose **Add plan**. A preset fills in editable fields. Check the price per month, quarter or year against your bill, choose the first active day and give separate accounts distinct names such as *Pro (Personal)* and *Pro (Work)*.
+2. Check **Match usage from**. A saved provider takes priority. For older **Custom** entries, an unambiguous name such as *Antigravity Ultra 200* or *Muse Code* can link the report to usage. Settings shows the link without changing the stored entry. If the provider is wrong or unclear, use **History & corrections → Correct**. A missing subscription price is different from an unknown API price.
+3. For a new tier, choose **Change name or price** and set the first day of the change. Earlier days keep both their name and price. For example, changing *Codex Pro 200* to *Codex Pro 500* from the 15th leaves the old entry through the 14th.
+4. If the $500 term already exists with the wrong name, use **Correct** on that term. Leave its price and dates alone, fix the name, review the before and after amounts and confirm. The tracker never renames a tier just because its price changed.
 
-Nothing here cancels or changes the subscription at the provider.
+### Clean up plans
 
-With the [Python package](install.md#linux) you can do the same from the command line. The plan and price are examples.
+**Review overlaps** shows entries with matching names, provider, price and billing interval on overlapping dates. **Imported** marks a plan transferred from another store. Both originals and transfers can be genuine. Nothing is merged automatically. Check the entry numbers, accounts and dates before selecting rows. For bulk changes, select up to 100 entries, preview the effect and confirm. If another computer changes an entry, reload the plans and review the selection again.
+
+- **End tracking** keeps the cost through the inclusive last active day. Ending today moves the plan into **Ended plans** immediately. To reopen it, correct the last active day.
+- **Exclude mistakes** is for entries that should never have counted, including duplicates already ended. It takes the entire entry out of totals for all dates. If only part of a term was wrong, correct its dates instead.
+- **Excluded from totals** keeps the original terms. Select entries and choose **Restore to totals** to count them again.
+
+For a synced account, use an updated desktop and sync server for bulk actions and dated name changes. A disconnected computer cannot change the server's plans. Older versions may show excluded plans as ended before their first day. Update before editing them to see their original dates and restore controls.
+
+With the [Python package](install.md#linux) you can add and list plans from the command line. The plan and price are examples.
 
 ```powershell
 burnrate subscription add --tool-key claude-code --name "Claude Code" --amount-usd 20 --cadence monthly --start-date 2026-09-01

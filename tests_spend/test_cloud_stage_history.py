@@ -53,3 +53,17 @@ def test_stage_still_requires_history_tables(hub, tmp_path):
         db.execute("DROP TABLE balance_samples")
     with pytest.raises(ValueError, match="Missing history table balance_samples"):
         stage(hub, tmp_path / "staged")
+
+
+def test_stage_preserves_excluded_fees(hub, tmp_path):
+    from spend_app.plan_service import create_plan, effective_terms, set_excluded
+    from tests_spend.test_plan_management import values
+
+    with connect(hub) as db:
+        plan = create_plan(db, values())
+        set_excluded(db, plan, True)
+    target = tmp_path / "staged"
+    assert stage(hub, target)["rows"]["subscription_exclusions"] == 1
+    with connect(target / "spend.db") as db:
+        assert not effective_terms(db)
+        assert db.execute("SELECT count(*) FROM subscriptions").fetchone()[0] == 1

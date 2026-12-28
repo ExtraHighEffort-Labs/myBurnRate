@@ -109,6 +109,105 @@ def _stored(settings):
         return list_plans(conn, date(2026, 11, 1))["plans"]
 
 
+def test_setup_completion_creates_one_server_plan_and_relogin_never_doubles_it(
+    clients, monkeypatch
+):
+    hs, _, ss, spoke = clients
+    _sign_in(spoke)
+    monkeypatch.setattr(
+        "spend_app.setup_wizard.maybe_run_configured_spoke_sync", lambda *a, **kw: None
+    )
+    body = {"role": "spoke", "customPlans": [{"name": "Muse Code", "amount_usd": 15}]}
+    for _ in range(2):
+        response = spoke.post("/api/setup/complete", headers=UI, json=body)
+        assert response.status_code == 200, response.text
+    assert len(_stored(hs)) == 1
+    _sign_in(spoke)
+    assert len(_stored(ss)) == len(_stored(hs)) == 1
+    assert _stored(hs)[0]["terms"][0]["usage_key"] == "muse"
+
+
+def test_bulk_exclusion_follows_owner_and_survives_relogin(clients, monkeypatch):
+    hs, _, ss, spoke = clients
+    _add(ss, "Muse Code", amount=15)
+    _add(hs, "Muse Code", amount=15)
+    _sign_in(spoke)
+    settings = spoke.get("/api/subscriptions?manage=true").json()
+    assert settings["authority"].startswith("hub-")
+    first, second = settings["plans"]
+    assert not first["imported"] and second["imported"]
+    assert second["duplicate_ids"] == [first["id"]]
+    url = "/api/subscriptions?authority=" + settings["authority"]
+    headers = {**UI, "Host": "localhost", "Origin": "http://localhost"}
+    body = {
+        "operation": "bulk",
+        "change": "exclude",
+        "request_id": "spoke-bulk",
+        "targets": [{"plan_id": second["id"], "expected_version": second["version"]}],
+    }
+    preview = spoke.post(url, headers=headers, json={**body, "preview": True})
+    assert preview.status_code == 200, preview.text
+    assert not any(p["excluded"] for p in _stored(hs))
+    save = {**body, "confirmed": True, "preview_token": preview.json()["preview_token"]}
+    for _ in range(2):
+        result = spoke.post(url, headers=headers, json=save)
+        assert result.status_code == 200, result.text
+        assert result.json()["changed"] == [{"id": second["id"], "version": 2}]
+    assert _stored(hs)[1]["excluded"]
+    assert not any(p["excluded"] for p in _stored(ss))
+    monkeypatch.setattr(
+        "spend_app.setup_wizard._build_harness_list", lambda settings: []
+    )
+    monkeypatch.setattr(
+        "spend_app.setup_wizard.lane_rows",
+        lambda *args: {"lanes": [{"key": "muse", "meter": {"state": "ok"}}]},
+    )
+    assert len(spoke.get("/api/setup/check").json()["plans"]["active"]) == 1
+    _sign_in(spoke)
+    for account in (hs, ss):
+        assert len(_stored(account)) == 2
+        assert sum(p["excluded"] for p in _stored(account)) == 1
+        with connect(account.database_path) as db:
+            assert len(effective_terms(db)) == 1
+
+
+@pytest.mark.parametrize("end", [None, "2026-02-28"])
+def test_spoke_upgrades_an_already_received_exclusion_at_same_revision(clients, end):
+    from spend_app.subscription_transfer import export_history, import_history
+
+    hs, _, ss, _ = clients
+    plan_id = _add(hs, "Duplicate", end=end)
+    today = date(2026, 3, 1)
+    with connect(hs.database_path) as db:
+        db.execute("BEGIN IMMEDIATE")
+        req = {
+            "operation": "bulk",
+            "change": "exclude",
+            "request_id": "exclude-copy",
+            "targets": [{"plan_id": plan_id, "expected_version": 1}],
+        }
+        preview = apply_mutation(db, {**req, "preview": True}, today)
+        apply_mutation(
+            db, {**req, "confirmed": True, "preview_token": preview["preview_token"]}, today
+        )
+        history = export_history(db, today)
+    # The previous version only understood the cutoff date.
+    old = {**history, "plans": [
+        {k: v for k, v in p.items() if k not in {"excluded", "saved_end"}}
+        for p in history["plans"]
+    ]}
+    initialize(ss.database_path)
+    with connect(ss.database_path) as db:
+        db.execute("BEGIN IMMEDIATE")
+        assert import_history(db, old, from_hub=True) == 1
+        assert not effective_terms(db)
+        assert import_history(db, history, from_hub=True) == 1
+        (copy,) = list_plans(db, today)["plans"]
+        assert copy["excluded"] and copy["end_date"] == end
+        assert not effective_terms(db)
+        assert import_history(db, history, from_hub=True) == 0
+
+
 def test_sign_in_transfers_dated_terms_once_and_keeps_hub_changes(clients):
     hs, _, ss, spoke = clients
     hub_id = _add(hs, "Shared label", amount=25)

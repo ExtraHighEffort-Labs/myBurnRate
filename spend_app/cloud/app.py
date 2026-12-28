@@ -1117,14 +1117,14 @@ def create_cloud_app(
                         return res
                     preset_keys = [str(k) for k in (body.get("presetKeys") or []) if k]
                     custom_plans = body.get("customPlans") if isinstance(body.get("customPlans"), list) else []
-                    _apply_subscription_presets_and_custom(
+                    added = _apply_subscription_presets_and_custom(
                         conn,
                         base_settings.timezone,
                         preset_keys,
                         custom_plans,
                     )
                     aggregate_mod.reset_memo()
-                    return {**list_plans(conn, today), "timezone": base_settings.timezone}
+                    return {**list_plans(conn, today), "timezone": base_settings.timezone, "addedPlans": added}
 
         try:
             res = await run_in_threadpool(_apply)

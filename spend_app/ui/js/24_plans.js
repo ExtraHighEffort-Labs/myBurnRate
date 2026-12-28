@@ -22,20 +22,22 @@ function planMoney(amount) {
 }
 
 function planSourceKey(toolKey) {
-  // Keep the group names in sync with plans_value_groups.py.
+  // Older servers only send raw keys. New reports supply usageKey on both sides.
   const key = String(toolKey || "").trim().toLowerCase();
+  if (key.startsWith("zcode-")) return "opencode";
+  for (const family of ["opencode-go", "claude-code", "codex", "grok", "antigravity", "muse", "copilot"]) {
+    if (key.startsWith(family + "-")) return family;
+  }
   return key === "zcode" ? "opencode" : key === "cursor" ? "grok" : key;
 }
+
+const planUsageKey = sub => planSourceKey(sub.usageKey || sub.toolKey);
 
 function matchProviders(toolKey, providers) {
   const tk = planSourceKey(toolKey);
   if (!tk || !Array.isArray(providers)) return [];
   // OpenCode Go is a separate subscription from OpenCode / ZCode.
-  return providers.filter(p => {
-    const pk = String(p.key || "").toLowerCase();
-    if (tk === "opencode") return pk === "opencode" || pk === "zcode";
-    return pk === tk || pk.startsWith(tk + "-");
-  });
+  return providers.filter(p => p.key !== "cursor" && planSourceKey(p.usageKey || p.key) === tk);
 }
 
 /* The ledger includes actual start/end dates and price changes. A legacy
@@ -60,13 +62,18 @@ function planSources(data, subs, providers) {
     ? data.tools.filter(t => !t.organization) : providers;
   const groups = new Map();
   for (const sub of paid) {
-    const key = planSourceKey(sub.toolKey);
+    const key = planUsageKey(sub);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(sub);
   }
   return Array.from(groups, ([key, plans]) => {
     const rows = matchProviders(key, history);
-    const recorded = rows.some(p => p.tokens > 0 || p.creditEvents > 0 || p.valueUsd > 0);
+    const recorded = rows.some(p => p.events > 0 || p.tokens > 0 || p.creditEvents > 0 || p.valueUsd > 0);
+    const period = data?.plans?.bySource?.[key];
+    if (period) {
+      return { key, plans, recorded, compared: period.events > 0, value: finiteOrNull(period.valueUsd),
+        partial: !period.complete, cost: finiteOrNull(period.accruedUsd), earlier: period.terms > plans.length };
+    }
     const compared = plans.map(s => s.comparison).filter(Boolean);
     if (compared.length === plans.length) {
       const values = compared.filter(c => c.events).map(c => finiteOrNull(c.valueUsd));
@@ -93,9 +100,13 @@ function planLimitInUse(key, providers) {
 /* The small comparison beside each plan in Settings. */
 function planBadge(source, plan) {
   if (source.plans.length > 1) return '<span class="plan-roi-badge">Shared usage</span>';
-  const { value, partial, cost } = source;
+  // Settings labels a particular term, even when Plans also includes older prices.
+  const term = plan.comparison;
+  const value = term ? finiteOrNull(term.valueUsd) : source.value;
+  const partial = term ? !term.complete : source.partial;
+  const cost = term ? finiteOrNull(term.accruedUsd) : source.cost;
   if (!(cost > 0)) return "";
-  const missing = plan.comparison && !source.compared;
+  const missing = term && !term.events;
   const label = missing ? "No comparable usage" : value === null ? "—"
     : value > 0 ? `${fmtMultiple(value / cost)}${partial ? "+" : ""} · ${fmtMoney(value)}` : "0×";
   const tone = missing || value === null ? "" : value >= cost ? " is-good" : " is-warn";
@@ -110,14 +121,14 @@ function planMonthly(sub) {
   return known ?? (amount !== null && PLAN_MONTHS[sub.cadence] ? amount / PLAN_MONTHS[sub.cadence] : null);
 }
 
-const planLogoKey = sub => /z\.?ai|glm/i.test(sub.name) ? "zcode" : sub.toolKey;
-const planId = sub => [sub.toolKey, sub.name, sub.amountUsd].join("|");
+const planLogoKey = sub => /z\.?ai|glm/i.test(sub.name) ? "zcode" : planUsageKey(sub);
+const planId = sub => sub.planId != null ? "plan-" + sub.planId : [sub.toolKey, sub.name, sub.amountUsd].join("|");
 const plansAreEditable = () => !state.demo && apiHas("get_plan_settings");
 
 /* ---- the report behind this view ----
    Plans keep a period of their own, always for every computer, so a one-day Spend view never judges a monthly fee. */
 const PLAN_FRESH_MS = 60000;
-const planBook = { period: "", at: 0, report: null, loading: "", failed: "" };
+const planBook = { period: "", at: 0, report: null, loading: "", failed: "", request: 0 };
 const pauseTest = { ids: new Set(), draft: new Set() };
 const planPeriodNow = () => apiHas("fetch_plans") ? state.planPeriod : state.period;
 
@@ -130,18 +141,21 @@ function planReport() {
 }
 
 function dropPlanReport() {
-  Object.assign(planBook, { period: "", at: 0, report: null, failed: "" });
+  planBook.request++;
+  Object.assign(planBook, { period: "", at: 0, report: null, loading: "", failed: "" });
 }
 
 async function loadPlanReport(force = false) {
   const period = planPeriodNow();
   if (!state.report || !apiHas("fetch_plans") || planBook.loading === period || planReport() === state.report ||
       (!force && planBook.period === period && Date.now() - planBook.at < PLAN_FRESH_MS)) return;
+  const request = ++planBook.request;
   planBook.loading = period;
   planBook.failed = "";
   renderPlans();
   let res = null;
   try { res = await window.pywebview.api.fetch_plans(period); } catch { res = null; }
+  if (request !== planBook.request) return;
   if (planBook.loading === period) planBook.loading = "";
   // An answer for another account never replaces this one's.
   if (res?.ok && res.report && (res.viewEpoch ?? null) === usageViewEpoch) Object.assign(planBook, { period, at: Date.now(), report: res.report });
@@ -161,7 +175,8 @@ function planFacts() {
   const pending = !!data.plans?.pending;
   const sources = pending ? [] : planSources(data, subs, providers);
   // "Unused" is a claim about money, so it needs every computer, a source BURNRATE can count and no sign of use.
-  const idle = !planAccount(data) ? [] : sources.filter(s => s.plans.every(p => p.comparison && p.toolKey !== "cursor") &&
+  const idle = !planAccount(data) || data.hubCached || data.warning ? [] : sources.filter(s =>
+    PLAN_TOOLS.includes(s.key) && s.plans.every(p => p.comparison && p.toolKey !== "cursor") &&
     !s.compared && !s.recorded && !planLimitInUse(s.key, providers));
   const days = (Date.parse(data.generatedAt) - Date.parse(data.activeFrom)) / HZ_DAY;
   const spare = idle.flatMap(s => s.plans).map(planMonthly);
@@ -171,22 +186,34 @@ function planFacts() {
 }
 
 /* ---- the list ---- */
-function planEntry({ logo, name, note = "", cost, value = null, fee = null, scale = 0, todo = "" }) {
+function planEntry({ logo, name, note = "", cost, value = null, fee = null, scale = 0, todo = "", detail = "", ratio = "", tone = "" }) {
   const at = n => (scale > 0 ? Math.min(100, n / scale * 100) : 0).toFixed(2);
   const bar = scale > 0 && (value !== null || fee > 0)
     ? `<span class="bar"><i style="width:${at(value || 0)}%"></i>${fee > 0 ? `<u style="left:${Math.min(99.6, at(fee))}%"></u>` : ""}</span>` : "";
-  const inside = `<span class="entry-top">${logo}<b>${esc(name)}</b>${note ? `<small>${esc(note)}</small>` : ""}${cost}</span>${bar}`;
+  const meta = detail || ratio ? `<span class="plan-meta"><span>${esc(detail)}</span>${ratio ? `<span class="plan-return ${tone}">${esc(ratio)}</span>` : ""}</span>` : "";
+  const inside = `<span class="entry-top">${logo}<b>${esc(name)}</b>${note ? `<small>${esc(note)}</small>` : ""}${cost}</span>${meta}${bar}`;
   return todo ? `<button type="button" class="entry" data-do="${esc(todo)}" aria-haspopup="dialog">${inside}</button>` : `<div class="entry is-plain">${inside}</div>`;
+}
+
+function recurringPrice(plans) {
+  const monthly = plans.map(planMonthly);
+  return monthly.length && monthly.every(n => n !== null && n > 0) ? monthly.reduce((sum, n) => sum + n, 0) : null;
 }
 
 function planSourceEntry(source, scale) {
   const { key, plans, value, partial, cost, compared, recorded } = source;
-  const amount = !compared ? recorded ? "Not comparable" : "No usage" : value === null ? "Unpriced" : planMoney(value) + (partial ? "+" : "");
+  const amount = !compared ? key === "custom" ? "Check provider" : recorded ? "Not comparable" : "No usage" : value === null ? "Unpriced" : planMoney(value) + (partial ? "+" : "");
   const under = compared && cost > 0 && value !== null && !partial && value < cost;
   const paused = plans.filter(p => pauseTest.ids.has(planId(p))).length;
-  return planEntry({ logo: sizedLogo(planLogoKey(plans[0]), 18), name: plans.map(s => s.name).join(" + "), note: paused ? paused < plans.length ? "Part paused" : "Paused" : "",
+  const monthly = recurringPrice(plans);
+  const price = plans.length === 1 ? planPrice(plans[0]) : monthly === null ? "" : planDollars(monthly) + "/mo";
+  const detail = [price, plans.length > 1 && `${plans.length} plans · shared usage`,
+    source.earlier && "Includes history", paused && (paused < plans.length ? "Part paused" : "Paused")].filter(Boolean).join(" · ");
+  const ratio = compared && cost > 0 && value !== null ? fmtMultiple(value / cost) + (partial ? "+" : "") : "";
+  return planEntry({ logo: sizedLogo(planLogoKey(plans[0]), 25), name: plans.map(s => s.name).join(" + "),
+    detail, ratio, tone: under ? "below" : value >= cost ? "above" : "",
     cost: `<span class="cost${under ? " is-under" : ""}${compared && value !== null ? "" : " is-unpriced"}">${esc(amount)}${cost > 0 ? ` <small>/ ${esc(planMoney(cost))}</small>` : ""}</span>`,
-    value: compared ? value : null, fee: cost, scale, todo: "plan:" + key });
+    value: compared ? value : null, fee: cost, scale: compared && value !== null ? scale : 0, todo: "plan:" + key });
 }
 
 /* Without a price list, the plans the sources name themselves. A tool whose plan nobody named is still listed. */
@@ -216,7 +243,11 @@ function renderPlans() {
   const empty = document.getElementById("plansEmpty");
   const save = document.getElementById("savePlan");
   const notes = document.getElementById("planNotes");
+  const history = document.getElementById("planHistoryNote");
+  const simulate = document.getElementById("simulateBtn");
   if (!facts) {
+    history.hidden = simulate.hidden = true;
+    document.getElementById("planMetrics").hidden = true;
     const failed = planBook.failed === planPeriodNow();
     document.getElementById("planSummary").hidden = document.getElementById("planKey").hidden = save.hidden = notes.hidden = true;
     putHtml(list, "");
@@ -229,6 +260,12 @@ function renderPlans() {
   const shown = sources.filter(s => !idle.includes(s)).sort((a, b) => (b.value ?? -1) - (a.value ?? -1));
   const scale = Math.max(0, ...shown.map(s => Math.max(s.value || 0, s.cost || 0)));
   const rows = shown.map(s => planSourceEntry(s, scale));
+  // An ended plan can still have fees and usage inside the selected period.
+  for (const [key, period] of Object.entries(!pending && planAccount(data) && data.plans?.bySource || {})) {
+    if (sources.some(s => s.key === key)) continue;
+    rows.push(planEntry({ logo: sizedLogo(key, 18), name: diagDisplayName(key), note: "Earlier fees",
+      cost: `<span class="cost">${esc(planValueText({ compared: period.events, value: period.valueUsd, partial: !period.complete }))} <small>/ ${esc(planMoney(period.accruedUsd))}</small></span>` }));
+  }
   for (const s of subs) {
     if (pending || !(Number(s.amountUsd) > 0)) rows.push(planEntry({ logo: sizedLogo(planLogoKey(s), 18), name: s.name, cost: `<span class="cost is-unpriced">${esc(planPrice(s))}</span>` }));
   }
@@ -240,16 +277,22 @@ function renderPlans() {
   empty.hidden = any;
   if (!any) putHtml(empty, pending ? "Refresh usage to see the updated plans." : data.scope === "unavailable" ? "Plan usage is unavailable."
     : canManage ? "Add what your subscriptions cost to compare them with your usage." : "No plan details available for this selection.");
-  document.getElementById("planKey").hidden = !shown.some(s => s.cost > 0);
-  document.getElementById("simulateBtn").hidden = !facts.paid.length;
+  document.getElementById("planKey").hidden = pending || !rows.length || !data.plans?.accruedUsd;
+  simulate.hidden = !facts.paid.length;
+  const ended = data.plans?.endedPlans;
+  history.hidden = pending || !canManage || !planAccount(data) || !(ended?.count > 0 && ended?.accruedUsd > 0);
+  if (!history.hidden) {
+    const label = `${ended.count} ended ${ended.count === 1 ? "plan" : "plans"}`;
+    putHtml(history, `${icon("clock", 15)}<span>Fees include <b>${esc(fmtMoney(ended.accruedUsd))}</b> from ${esc(label)}</span>${icon("right", 14)}`);
+  }
 
   const paused = facts.paid.filter(p => pauseTest.ids.has(planId(p)));
   const saving = paused.reduce((n, p) => n + (planMonthly(p) || 0), 0);
-  save.hidden = !facts.paid.length;
-  document.getElementById("saveTitle").textContent = paused.length ? `Preview · ${planDollars(saving)} less per month` : spare ? `Save ${planDollars(spare)} a month` : "Review plan costs";
+  save.hidden = !facts.paid.length || (!paused.length && !idle.length);
+  document.getElementById("saveTitle").textContent = paused.length ? `Preview · ${planDollars(saving)} less per month` : spare ? `Review ${planDollars(spare)}/mo` : "Review plan costs";
   const unused = idle.reduce((n, s) => n + s.plans.length, 0);
   document.getElementById("saveNote").textContent = paused.length ? "See which tools would be unavailable"
-    : spare ? `${unused} unused ${unused === 1 ? "plan" : "plans"} ${planSpanWords(data)}` : "Try pausing a subscription";
+    : spare ? `No usage recorded for ${unused} ${unused === 1 ? "plan" : "plans"} ${planSpanWords(data)}` : "Try pausing a subscription";
   putHtml(notes, idle.flatMap(s => s.plans.map(p =>
     `<button type="button" class="text-btn" data-do="plan:${esc(s.key)}" aria-haspopup="dialog">${sizedLogo(planLogoKey(p), 15)}${esc(p.name)} · ${esc(planPrice(p))}</button>`)).join("") +
     (paused.length ? '<button type="button" class="link-btn" data-do="undo-pause">Undo preview</button>' : ""));
@@ -268,14 +311,19 @@ function planSpanWords(data) {
   return "since " + new Date(from).toLocaleDateString("en-US", { month: "long", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
 }
 
-function paintPlanSummary({ data, pending }, any) {
+function paintPlanSummary({ data, pending, paid }, any) {
   const plans = data.plans;
   const accrued = finiteOrNull(plans?.accruedUsd);
   const total = plans?.reference || data.total;
-  const visible = data.scope !== "unavailable" && !!total && (any || accrued > 0);
+  const visible = data.scope !== "unavailable" && !!total && (pending || any || accrued > 0);
   document.getElementById("planSummary").hidden = !visible;
+  const metrics = document.getElementById("planMetrics");
+  metrics.hidden = true;
   if (!visible) return;
   const account = planAccount(data);
+  const scope = account ? "All computers" : data.scope === "local-fallback" ? "Local copy" : "This computer";
+  const period = { today: "Today", week: "Last 7 days", month: "This month", all: "All time" }[data.period];
+  document.getElementById("planScope").textContent = [scope, period, data.hubCached && "Saved copy"].filter(Boolean).join(" · ");
   const value = finiteOrNull(total.valueUsd);
   const partial = total.complete === false || plans?.basis === "lower_bound";
   const multiple = account && accrued > 0 && value !== null && total.events !== 0 ? finiteOrNull(plans?.multiple) : null;
@@ -304,7 +352,17 @@ function paintPlanSummary({ data, pending }, any) {
   const head = document.getElementById("planSay");
   head.classList.toggle("is-words", !unit);
   putHtml(head, esc(say) + (unit ? `<em> ${unit}</em>` : ""));
-  putHtml(document.getElementById("planLine"), esc(line));
+  const caption = document.getElementById("planLine");
+  metrics.hidden = pending || !account || !(accrued > 0);
+  caption.hidden = !metrics.hidden && multiple !== null;
+  caption.textContent = line;
+  if (!metrics.hidden) {
+    const monthly = Array.isArray(data.subscriptions) ? recurringPrice(paid) : null;
+    const priceKnown = total.events !== 0 && value !== null;
+    document.getElementById("planValue").textContent = priceKnown ? amount : total.events > 0 ? "Unpriced" : "—";
+    document.getElementById("planFees").textContent = fmtMoney(accrued);
+    document.getElementById("planRecurring").textContent = monthly === null ? "—" : planDollars(monthly);
+  }
 }
 
 document.getElementById("planPeriods").addEventListener("click", event => {
@@ -317,7 +375,7 @@ document.getElementById("planPeriods").addEventListener("click", event => {
 });
 
 /* ---- one plan ---- */
-const planValueText = ({ compared, value, partial }) => !compared ? "No usage" : value === null ? "Unpriced" : fmtMoney(value) + (partial ? "+" : "");
+const planValueText = ({ compared, value, partial, recorded, key }) => !compared ? key === "custom" ? "Check provider" : recorded ? "Not comparable" : "No usage" : value === null ? "Unpriced" : fmtMoney(value) + (partial ? "+" : "");
 
 function planView(key) {
   const facts = planFacts();
@@ -327,7 +385,8 @@ function planView(key) {
   const idle = facts.idle.includes(source);
   const { lead, gap, cover } = leadInfo();
   const covers = gap && cover && plans.some(p => planTool(p, plans, facts.providers) === cover.key);
-  const note = idle ? `Nothing was recorded ${planSpanWords(facts.data)}. Check ${plans.length > 1 ? "they are" : "it is"} connected before you pause.`
+  const note = key === "custom" ? "Check the provider under Settings → Plans. Choose Correct to link an existing entry to its usage."
+    : idle ? `Nothing was recorded ${planSpanWords(facts.data)}. Check ${plans.length > 1 ? "they are" : "it is"} connected before you pause.`
     : plans.length > 1 ? "These plans share one source. The logs cannot tell them apart, so they are compared together."
     : covers ? `If ${lead.label} runs out, you could use this plan instead.`
     : value === null || !(cost > 0) ? "There is not enough to compare in this period."
@@ -337,7 +396,8 @@ function planView(key) {
   return { title: plans.map(p => p.name).join(" + "), sub: `${period} · ${planAccount(facts.data) ? "All computers" : "This computer"}`, logo: sizedLogo(planLogoKey(plans[0]), 27),
     body: `${source.compared && value !== null && cost > 0 ? `<div class="answer"><div><strong>${fmtMultiple(value / cost)}${partial ? "+" : ""}</strong> <span>plan cost</span></div></div>` : ""}
     ${versusHtml([{ name: "API value", value: source.compared ? value : null, text: planValueText(source) }, { name: "Cost so far", value: cost, text: cost > 0 ? fmtMoney(cost) : "—", kind: "is-before" }])}
-    <p>${esc(note)}</p>${plans.map((p, i) => plansAreEditable() && i === plans.length - 1
+    <p>${esc(note)}</p>${source.earlier ? "<p>Includes earlier prices or ended plans for this provider. The current price is shown below.</p>" : ""}
+    ${plans.map((p, i) => plansAreEditable() && i === plans.length - 1
       ? `<div class="datum"><span>${esc(plans.length > 1 ? p.name : "Full price")}</span><strong>${esc(planPrice(p))}</strong><button type="button" class="text-btn" data-do="settings:plans" aria-label="Edit price">${icon("edit", 13)}Edit</button></div>`
       : datum(plans.length > 1 ? p.name : "Full price", planPrice(p))).join("")}${cardActions(cardAction("other-price:" + key, "Try another price", "quiet") + cardAction("simulate", "What if I pause it?", "quiet"))}` };
 }
@@ -350,7 +410,8 @@ function planBasisView() {
   const facts = planFacts();
   const partial = facts?.data.plans?.basis === "lower_bound" || facts?.data.plans?.reference?.complete === false;
   return { title: "How plan costs work", body: `<h3>API value</h3><p>What the usage recorded on each plan would cost at public API prices. It is an estimate, not a bill.</p>
-    <h3>Plan cost</h3><p>Each price is spread over the days the plan was paid, so a shorter period only counts its share. The mark on each bar shows it.</p>
+    <h3>Period fees</h3><p>Each price is spread over the days it applied, including earlier prices and ended plans. The line on each bar marks these fees. All bars use the same scale.</p>
+    <h3>Monthly rate</h3><p>Today’s active fees, with quarterly and yearly prices averaged by month. This stays the same when you change periods.</p>
     ${partial ? "<h3>The plus sign</h3><p>Part of the usage has no known price, so the real value is higher.</p>" : ""}
     ${facts?.sources.some(s => s.plans.length > 1) ? "<h3>Plans on one source</h3><p>The logs cannot tell two plans on the same source apart, so they are compared together.</p>" : ""}
     ${cardActions(cardAction("close", "Done"))}` };
@@ -359,7 +420,7 @@ function planBasisView() {
 /* ---- what pausing would do. Nothing here changes a subscription. ---- */
 /* The tool a plan pays for, or "" when several accounts could be meant. */
 function planTool(plan, siblings, providers) {
-  const found = matchProviders(plan.toolKey, providers);
+  const found = matchProviders(planUsageKey(plan), providers);
   if (found.length < 2) return found[0] ? String(found[0].key) : "";
   const named = found.filter(p => p.plan && plan.name.toLowerCase().includes(String(p.plan).toLowerCase()));
   if (named.length === 1) return String(named[0].key);
@@ -415,7 +476,7 @@ function openPauseTest() {
   const idle = new Set(facts.idle.flatMap(s => s.plans).map(planId));
   const cover = leadInfo().cover?.key;
   const rows = facts.sources.flatMap(s => s.plans.map(p => {
-    const tag = idle.has(planId(p)) ? "Unused" : cover && planTool(p, s.plans, facts.providers) === cover ? "Backup" : "";
+    const tag = idle.has(planId(p)) ? "No recorded usage" : cover && planTool(p, s.plans, facts.providers) === cover ? "Backup" : "";
     return `<label class="pay-line"><input type="checkbox" name="pause" value="${esc(planId(p))}"${pauseTest.draft.has(planId(p)) ? " checked" : ""}>${sizedLogo(planLogoKey(p), 19)}<span>${esc(p.name)}${tag ? `<small>${tag}</small>` : ""}</span><b>${esc(planPrice(p))}</b></label>`;
   })).join("");
   showCard({ title: "Try pausing plans", body: `<div class="effects" id="pauseEffects" aria-live="polite"></div><div class="savings-list" id="pauseList">${rows}</div>
