@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import runpy
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
-from spend_app import native_links
+from spend_app import __version__, native_links
 from spend_app import native_update as nu
 from tests_spend import test_native_update as fixtures
 
@@ -48,6 +54,7 @@ def release(folder, owner, version):
         (LABS, "0.6.43", "0.6.44"),
         (LABS, "0.6.44", "0.6.45"),
         (LABS, "0.6.45", "0.6.46"),
+        (LABS, "0.6.45", "0.6.47"),
     ],
 )
 def test_verified_handoff(tmp_path, monkeypatch, wheel, owner, current, version):
@@ -206,3 +213,56 @@ def test_organization_trust_is_path_and_host_scoped(bad):
     with pytest.raises(nu.UpdateError):
         nu.validate_redirect(bad)
     assert not native_links.is_allowed_external_url(bad)
+
+
+def test_draft_gathers_only_release_files_with_native_sources_present(tmp_path):
+    """Exercise the actual publish step with synthetic signed downloads."""
+    workflow = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["publish"]["steps"]
+    destinations = {
+        step["with"]["name"]: step["with"]["path"]
+        for step in steps
+        if step.get("uses", "").startswith("actions/download-artifact@")
+    }
+    assert set(destinations) == {"release-wheel", "native-windows"}
+    checkout = tmp_path / "checkout"
+    (checkout / "native/desktop/src").mkdir(parents=True)
+    (checkout / "native/desktop/src/lib.rs").touch()
+    for name in ("assets/icons/icon.ico", "scripts/install-native.ps1", "packaging/make_latest_json.py"):
+        (checkout / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / name, checkout / name)
+
+    version = __version__
+    signed = tmp_path / "signed"
+    release(signed, LABS, version)
+    (signed / f"burnrate-{version}.tar.gz").write_bytes(b"synthetic source distribution")
+    for asset in signed.iterdir():
+        kind = "native-windows" if ".exe" in asset.name else "release-wheel"
+        target = (checkout / destinations[kind]).resolve()
+        assert target.is_relative_to(checkout)
+        target.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(asset, target / asset.name)
+
+    gather = next(step["run"] for step in steps if step.get("name") == "Gather files")
+    if os.name == "nt":
+        git = shutil.which("git")
+        bash = Path(git).parents[1] / "bin/bash.exe" if git else None
+    else:
+        bash = shutil.which("bash")
+    if not bash or not Path(bash).is_file():
+        pytest.skip("The release step requires Bash")
+    env = dict(os.environ, TAG="v" + version, VERSION=version, GITHUB_REPOSITORY=LABS)
+    env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env["PATH"]
+    subprocess.run([str(bash), "-eo", "pipefail", "-c", gather], cwd=checkout, env=env, check=True, timeout=30)
+    folder = checkout / "release"
+    wanted = {file.name for file in signed.iterdir()} | {
+        "install-native.ps1", "icon.ico", "native-latest.json"
+    }
+    assert {file.name for file in folder.iterdir()} == wanted | {"SHA256SUMS"}
+    sums = (folder / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
+    assert len(sums) == len(wanted)
+    hashes = {name: hashlib.sha256((folder / name).read_bytes()).hexdigest() for name in wanted}
+    assert {name: digest for digest, name in (line.split() for line in sums)} == hashes
+    feed = json.loads((folder / "native-latest.json").read_text(encoding="utf-8"))
+    assert feed["platforms"][nu.PLATFORM_KEY]["sha256"] == hashes[nu.installer_name(version)]
+    assert feed["wheel"]["sha256"] == hashes[nu.wheel_name(version)]

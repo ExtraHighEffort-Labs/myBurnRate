@@ -245,10 +245,10 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: native-windows
-          path: native
+          # Download alongside the wheel, outside the native/ source tree.
+          path: release
       - name: Gather files
         run: |
-          cp native/* release/
           cp assets/icons/icon.ico release/
           cp scripts/install-native.ps1 release/
           python packaging/make_latest_json.py --native --require-wheel --tag "$TAG" --repo "$GITHUB_REPOSITORY" --dir release
