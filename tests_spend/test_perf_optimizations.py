@@ -152,9 +152,7 @@ def test_opencode_watermark_fast_path_reads_only_changed_sessions(tmp_path, monk
     assert r2["sessionsSkippedUnchanged"] == 1
 
 
-def test_traycer_unchanged_replay_and_native_duplicate_invalidation(tmp_path):
-    pricing = PricingEngine.load(ROOT / "pricing")
-    facts_db = tmp_path / "app-assets.db"
+def _make_traycer_db(facts_db: Path) -> None:
     fcon = sqlite3.connect(facts_db)
     fcon.execute(
         """
@@ -173,6 +171,11 @@ def test_traycer_unchanged_replay_and_native_duplicate_invalidation(tmp_path):
     fcon.commit()
     fcon.close()
 
+
+def test_traycer_unchanged_replay_and_native_duplicate_invalidation(tmp_path):
+    pricing = PricingEngine.load(ROOT / "pricing")
+    facts_db = tmp_path / "app-assets.db"
+    _make_traycer_db(facts_db)
     spend_db = tmp_path / "spend.db"
     unchanged.reset_state()
     r1 = traycer_local.ingest(database_path=spend_db, pricing=pricing, database_glob=str(facts_db))
@@ -203,6 +206,40 @@ def test_traycer_unchanged_replay_and_native_duplicate_invalidation(tmp_path):
     with connect(spend_db) as con:
         sources = [r[0] for r in con.execute("SELECT source FROM usage_events WHERE session_id='native-sess-1'")]
     assert sources == ["claude_local"]
+
+
+def test_traycer_edit_during_first_read_is_not_cached_as_already_ingested(tmp_path, monkeypatch):
+    pricing = PricingEngine.load(ROOT / "pricing")
+    facts_db = tmp_path / "app-assets.db"
+    _make_traycer_db(facts_db)
+    spend_db = tmp_path / "spend.db"
+    read = traycer_local._fetch_raw_facts
+
+    def append_after_read(path):
+        facts = read(path)
+        # Simulate the provider appending a second usage fact after our snapshot.
+        provider = sqlite3.connect(facts_db)
+        try:
+            provider.execute(
+                "INSERT INTO usage_analytics_facts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("f2", 1_795_500_001_000, "chat2", "claude", "claude-sonnet-4-6",
+                 "measured", 500, 100, 0, 40, 0, 0.0, "estimated", "native-sess-2"),
+            )
+            provider.commit()
+        finally:
+            provider.close()
+        return facts
+
+    def collect():
+        return traycer_local.ingest(database_path=spend_db, pricing=pricing, database_glob=str(facts_db))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(traycer_local, "_fetch_raw_facts", append_after_read)
+        assert collect()["eventsWritten"] == 1
+    assert collect()["eventsWritten"] == 1
+    assert collect()["unchanged"] is True
+    with connect(spend_db) as con:
+        assert tuple(con.execute("SELECT count(*), sum(output_tokens) FROM usage_events").fetchone()) == (2, 190)
 
 
 def test_latest_quota_rows_handles_large_history_identically(tmp_path):
