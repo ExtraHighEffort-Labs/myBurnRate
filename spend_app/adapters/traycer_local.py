@@ -677,13 +677,15 @@ def ingest(
     if db_files:
         try:
             overlap_token = _traycer_native_overlap_token(database_path)
+            # Even the first pass needs the pre-read input signature. The
+            # spend database may only come into existence during persist_rows.
+            cache_key = unchanged.key(database_path, Path(database_glob), SOURCE)
+            current = (
+                unchanged.signature(db_files, pricing),
+                grok_covered_from.isoformat() if grok_covered_from is not None else None,
+                overlap_token,
+            )
             if overlap_token is not None and not overlap_token[0]:
-                cache_key = unchanged.key(database_path, Path(database_glob), SOURCE)
-                current = (
-                    unchanged.signature(db_files, pricing),
-                    grok_covered_from.isoformat() if grok_covered_from is not None else None,
-                    overlap_token,
-                )
                 replayed = unchanged.replay(database_path, SOURCE, cache_key, current)
                 if replayed is not None:
                     return replayed
@@ -848,14 +850,10 @@ def ingest(
         try:
             overlap_after = _traycer_native_overlap_token(database_path)
             if overlap_after is not None and not overlap_after[0]:
-                remember_key = cache_key or unchanged.key(database_path, Path(database_glob), SOURCE)
-                # Keep the pre-read signature so concurrent writes remain visible.
-                remember_sig = (
-                    current[0],
-                    grok_covered_from.isoformat() if grok_covered_from is not None else None,
-                    overlap_after,
-                )
-                unchanged.remember(database_path, SOURCE, remember_key, remember_sig, output)
+                # Pair the inputs we actually scanned with the reconciled
+                # overlap state. A concurrent provider edit must trigger a read.
+                remember_sig = (current[0], current[1], overlap_after)
+                unchanged.remember(database_path, SOURCE, cache_key, remember_sig, output)
         except Exception:
             pass
     return output

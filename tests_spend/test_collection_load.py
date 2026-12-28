@@ -382,30 +382,26 @@ def test_reply_finished_while_the_file_is_being_read_is_not_lost(tmp_path: Path,
 
     finished = []
 
-    class Racing:
-        def __init__(self, handle):
-            self._handle = handle
+    def racing_lines(handle):
+        while line := handle.readline():
+            yield line
+            if not line.endswith(b"\n") and not finished:
+                finished.append(True)
+                _write(path, late[90:], "a")
 
-        def __enter__(self):
-            return self
+    # The initial pass reuses the descriptor opened for fingerprinting.
+    # Interleave the write at the same read boundary for both kinds of pass.
+    real = claude_local._stream_jsonl_into
+    passes = []
 
-        def __exit__(self, *_exc):
-            self._handle.close()
+    def racing_stream(handle, stem, health, tail=None):
+        passes.append(tail is not None)
+        return real(racing_lines(handle), stem, health, tail)
 
-        def __getattr__(self, name):
-            return getattr(self._handle, name)
-
-        def __iter__(self):
-            while line := self._handle.readline():
-                yield line
-                if not line.endswith(b"\n") and not finished:
-                    finished.append(True)
-                    _write(path, late[90:], "a")
-
-    real = claude_local.open_binary_read_only
     with monkeypatch.context() as patch:
-        patch.setattr(claude_local, "open_binary_read_only", lambda file: Racing(real(file)))
+        patch.setattr(claude_local, "_stream_jsonl_into", racing_stream)
         one_pass()
+    assert passes[0] is continuing
     assert finished
     _write(path, _reply("long", 4), "a")
     one_pass()

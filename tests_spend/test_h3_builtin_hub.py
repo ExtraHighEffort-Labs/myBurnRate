@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import importlib
 import importlib.util
 import io
@@ -256,12 +257,23 @@ def test_build_native_writes_and_cleans_build_config_on_success_and_error(
 
     seen_during_pyinstaller: list[str] = []
 
+    renderer = fake_build_dir / "renderer" / "release" / "burnrate_webview.dll"
+    renderer_bytes = b"synthetic WebView2 renderer"
+
     def fake_run_ok(cmd, check=False, **kwargs):
-        if "PyInstaller" in cmd:
+        if cmd[0] == "cargo":
+            assert "--locked" in cmd
+            assert Path(cmd[cmd.index("--target-dir") + 1]) == fake_build_dir / "renderer"
+            renderer.parent.mkdir(parents=True, exist_ok=True)
+            renderer.write_bytes(renderer_bytes)
+        elif "PyInstaller" in cmd:
             assert fake_generated.is_file()
             seen_during_pyinstaller.append(fake_generated.read_text(encoding="utf-8"))
             bundle_dir = fake_build_dir / "native" / "BURNRATE"
-            bundle_dir.mkdir(parents=True, exist_ok=True)
+            internal = bundle_dir / "_internal"
+            (internal / "spend_app").mkdir(parents=True, exist_ok=True)
+            (internal / "spend_app" / "desktop_rpc.js").touch()
+            (internal / renderer.name).write_bytes(renderer.read_bytes())
             (bundle_dir / "BURNRATE.exe").write_bytes(b"stub")
         return subprocess.CompletedProcess(cmd, 0, stdout="deadbeef\n", stderr="")
 
@@ -269,10 +281,25 @@ def test_build_native_writes_and_cleans_build_config_on_success_and_error(
     rc = build_native.main([])
     assert rc == 0
     assert len(seen_during_pyinstaller) == 1
+    digest = hashlib.sha256(renderer_bytes).hexdigest()
+    assert f"WEBVIEW_SHA256 = '{digest}'" in seen_during_pyinstaller[0]
     assert written == [fake_build_dir / "native" / "BURNRATE" / "THIRD_PARTY_LICENSES.txt"]
     assert "BUILTIN_HUB_URL = 'https://nativehub.example:8449'" in seen_during_pyinstaller[0]
     assert not fake_generated.exists()
     assert not checkout_build_config.exists()
+
+    # A mismatched renderer must stop the build and remove the generated pin.
+    def changed_renderer(cmd, **kwargs):
+        result = fake_run_ok(cmd, **kwargs)
+        if "PyInstaller" in cmd:
+            (fake_build_dir / "native" / "BURNRATE" / "_internal" / renderer.name).write_bytes(b"other")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(subprocess, "run", changed_renderer)
+        with pytest.raises(SystemExit, match="does not match its build pin"):
+            build_native.main([])
+    assert not fake_generated.exists()
 
     # A bundled package without a licence text stops the build before anything is packaged.
     def no_text(*_args):
@@ -291,7 +318,7 @@ def test_build_native_writes_and_cleans_build_config_on_success_and_error(
         if "PyInstaller" in cmd:
             seen_before_fail.append(fake_generated.is_file())
             raise subprocess.CalledProcessError(1, cmd)
-        return subprocess.CompletedProcess(cmd, 0, stdout="deadbeef\n", stderr="")
+        return fake_run_ok(cmd, check=check, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", fake_run_fail)
     with pytest.raises(subprocess.CalledProcessError):
