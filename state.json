@@ -52,38 +52,46 @@
    ]
   }
  },
- "published": "a1aa3d7117dce362",
- "published_at": "2026-12-28T02:58:50Z",
+ "published": "54e35474a4706f8a",
+ "published_at": "2026-12-28T11:12:28Z",
  "schema": 1,
  "sources": {
   "anthropic": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-28T02:58:50Z"
+   "read_at": "2026-12-28T11:12:28Z"
   },
   "deepseek": {
    "listed": 2,
    "pending": {},
-   "read_at": "2026-12-28T02:58:50Z"
+   "read_at": "2026-12-28T11:12:28Z"
   },
   "google": {
    "listed": 11,
    "pending": {},
-   "read_at": "2026-12-28T02:58:50Z"
+   "read_at": "2026-12-28T11:12:28Z"
   },
   "openai": {
    "listed": 44,
    "pending": {},
-   "read_at": "2026-12-28T02:58:50Z"
+   "read_at": "2026-12-28T11:12:28Z"
   },
   "opencode-go": {
    "listed": 34,
    "pending": {},
-   "read_at": "2026-12-28T02:58:50Z"
+   "read_at": "2026-12-28T11:12:28Z"
   },
   "openrouter": {
    "listed": 313,
    "pending": {
+    "openrouter:cognitivecomputations/dolphin-mistral-24b-venice-edition": {
+     "changes": {
+      "cached_input_per_mtok": "0.2",
+      "input_per_mtok": "0.2",
+      "output_per_mtok": "0.9"
+     },
+     "since": "2026-12-28T11:12:28Z"
+    },
     "openrouter:deepseek/deepseek-chat-v3-0324": {
      "changes": {
       "cached_input_per_mtok": "0.25"
@@ -113,6 +121,14 @@
      },
      "since": "2026-12-28T02:58:50Z"
     },
+    "openrouter:deepseek/deepseek-v4.1-flash-1017": {
+     "changes": {
+      "cached_input_per_mtok": "0.0111",
+      "input_per_mtok": "0.04",
+      "output_per_mtok": "0.3"
+     },
+     "since": "2026-12-28T11:12:28Z"
+    },
     "openrouter:deepseek/deepseek-v4.1-flash-1214": {
      "changes": {
       "cached_input_per_mtok": "0.018",
@@ -123,19 +139,27 @@
     },
     "openrouter:google/gemma-4-26b-a4b-it": {
      "changes": {
-      "cached_input_per_mtok": "0.028125",
-      "input_per_mtok": "0.05625",
-      "output_per_mtok": "0.16875"
+      "cached_input_per_mtok": "0.0375",
+      "input_per_mtok": "0.075",
+      "output_per_mtok": "0.225"
      },
-     "since": "2026-12-28T02:58:50Z"
+     "since": "2026-12-28T11:12:28Z"
     },
     "openrouter:google/gemma-4-31b-it": {
      "changes": {
-      "cached_input_per_mtok": "0.031",
-      "input_per_mtok": "0.063",
-      "output_per_mtok": "0.106"
+      "cached_input_per_mtok": "0.042",
+      "input_per_mtok": "0.085",
+      "output_per_mtok": "0.142"
      },
-     "since": "2026-12-28T02:58:50Z"
+     "since": "2026-12-28T11:12:28Z"
+    },
+    "openrouter:inclusionai/ling-3.1-flash": {
+     "changes": {
+      "cached_input_per_mtok": "0.08",
+      "input_per_mtok": "0.4",
+      "output_per_mtok": "1.2"
+     },
+     "since": "2026-12-28T11:12:28Z"
     },
     "openrouter:juice/juice-1": {
      "changes": {
@@ -292,17 +316,17 @@
      "since": "2026-12-28T02:58:50Z"
     }
    },
-   "read_at": "2026-12-28T02:58:50Z"
+   "read_at": "2026-12-28T11:12:28Z"
   },
   "xai": {
    "listed": 7,
    "pending": {},
-   "read_at": "2026-12-28T02:58:50Z"
+   "read_at": "2026-12-28T11:12:28Z"
   },
   "zai": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-28T02:58:50Z"
+   "read_at": "2026-12-28T11:12:28Z"
   }
  },
  "watched": {
