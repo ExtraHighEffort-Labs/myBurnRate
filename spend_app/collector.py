@@ -149,16 +149,9 @@ def _trim_process_memory() -> None:
         except Exception:
             pass
     elif os.name == "nt":
-        try:
-            import ctypes
+        from spend_app.platform_paths import trim_windows_working_set
 
-            k32 = ctypes.windll.kernel32
-            k32.GetCurrentProcess.restype = ctypes.c_void_p
-            k32.SetProcessWorkingSetSize.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t]
-            k32.SetProcessWorkingSetSize.restype = ctypes.c_int
-            k32.SetProcessWorkingSetSize(k32.GetCurrentProcess(), ctypes.c_size_t(-1), ctypes.c_size_t(-1))
-        except Exception:
-            pass
+        trim_windows_working_set()
 
 
 _WORKER_TRIM_PASS_INTERVAL = 20

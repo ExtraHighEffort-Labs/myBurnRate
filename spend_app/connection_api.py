@@ -5,8 +5,8 @@ import os
 import sqlite3
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from starlette.requests import Request
+from starlette.responses import JSONResponse
 
 from spend_app import profile_detect, profile_store
 from spend_app.connections import Conflict, Service
@@ -200,6 +200,8 @@ async def payload(request):
 
 
 def connection_router(settings, *, request_collection=None):
+    from fastapi import APIRouter
+
     router = APIRouter()
     service = Service(settings)
 

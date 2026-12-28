@@ -6,34 +6,27 @@ import os
 import sqlite3
 import sys
 from datetime import UTC, date, datetime, timedelta
-from importlib.resources import files
 from pathlib import Path
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from spend_app import __version__
-from spend_app.adapters.anthropic_admin import ingest as ingest_anthropic_admin
-from spend_app.adapters.codex_local import ingest as ingest_codex_local
-from spend_app.adapters.claude_local import ingest as ingest_claude_local
-from spend_app.adapters.opencode_local import ingest as ingest_opencode_local
-from spend_app.adapters.openai_admin import ingest as ingest_openai_admin
-from spend_app.adapters.traycer_local import ingest as ingest_traycer_local
 from spend_app.config import Settings, load_settings
-from spend_app.db import connect, full_integrity_ok, initialize
-from spend_app.exposure import trusted_proxies, validate_bind_host
-from spend_app.price_feed import load_pricing
 from spend_app.pricing import PricingEngine
-from spend_app.subscriptions import add_subscription, materialize_subscription_days
 
 
-BACKFILL_SOURCES = (
-    "codex-local",
-    "claude-local",
-    "traycer-local",
-    "opencode-local",
-    "openai-admin",
-    "anthropic-admin",
-)
+_LOCAL_BACKFILLS = {
+    "codex-local": "session_glob",
+    "claude-local": "session_glob",
+    "traycer-local": "database_glob",
+    "opencode-local": "source_database",
+}
+_ADMIN_BACKFILLS = {
+    "openai-admin": "openai_admin_key",
+    "anthropic-admin": "anthropic_admin_key",
+}
+BACKFILL_SOURCES = (*_LOCAL_BACKFILLS, *_ADMIN_BACKFILLS)
+_INGEST_ALIASES = {source: "ingest_" + source.replace("-", "_") for source in BACKFILL_SOURCES}
 
 DEFAULT_SERVE_HOST = "127.0.0.1"
 DEFAULT_SERVE_PORT = 17331
@@ -50,6 +43,21 @@ _RUNTIME_IMPORTS = (
     "starlette",
 )
 _DESKTOP_ASSETS = ("wealthfront_ui.html", "tab_ui.html")
+
+
+def __getattr__(name: str):
+    """Keep the public ingest aliases without loading adapters on desktop startup."""
+    if name in _INGEST_ALIASES.values():
+        from spend_app import providers
+
+        return getattr(providers, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def load_pricing(settings: Settings) -> PricingEngine:
+    from spend_app import price_feed
+
+    return price_feed.load_pricing(settings)
 
 
 def _parse_utc(value: str | None, default: datetime) -> datetime:
@@ -79,18 +87,15 @@ def _backfill_direct(args, settings: Settings) -> dict | None:
     """Run the collector that ``backfill --source`` names; None for an unknown source.
 
     A local source reads a folder or glob. An admin source reads its API key and
-    the ``--start``/``--end`` window. The ingest names are read when this runs,
-    not kept in a module-level table, so a test can still replace
-    ``cli.ingest_<name>``.
+    the ``--start``/``--end`` window. Resolve only the selected alias, keeping
+    ``cli.ingest_<name>`` replaceable at call time.
     """
-    local = {
-        "codex-local": (ingest_codex_local, "session_glob"),
-        "claude-local": (ingest_claude_local, "session_glob"),
-        "traycer-local": (ingest_traycer_local, "database_glob"),
-        "opencode-local": (ingest_opencode_local, "source_database"),
-    }.get(args.source)
-    if local is not None:
-        ingest, keyword = local
+    alias = _INGEST_ALIASES.get(args.source)
+    if alias is None:
+        return None
+    ingest = getattr(sys.modules[__name__], alias)
+    keyword = _LOCAL_BACKFILLS.get(args.source)
+    if keyword is not None:
         pricing = load_pricing(settings)
         location = _local_path(args.source, args.session_glob, settings)
         if keyword == "source_database":
@@ -100,13 +105,7 @@ def _backfill_direct(args, settings: Settings) -> dict | None:
             pricing=pricing,
             **{keyword: location},
         )
-    admin = {
-        "openai-admin": (ingest_openai_admin, "openai_admin_key"),
-        "anthropic-admin": (ingest_anthropic_admin, "anthropic_admin_key"),
-    }.get(args.source)
-    if admin is None:
-        return None
-    ingest, key_attribute = admin
+    key_attribute = _ADMIN_BACKFILLS[args.source]
     end = _parse_utc(args.end, datetime.now(UTC))
     start = _parse_utc(args.start, end - timedelta(hours=2))
     return ingest(
@@ -132,6 +131,8 @@ def _display_path(path: Path) -> str:
 
 
 def _cmd_init(settings: Settings) -> int:
+    from spend_app.db import initialize
+
     data_root = settings.database_path.parent
     data_root.mkdir(parents=True, exist_ok=True)
     initialize(settings.database_path)
@@ -182,6 +183,8 @@ def _check_database(database_path: Path) -> dict[str, str]:
             "status": "fail",
             "detail": "not initialized; run burnrate init",
         }
+    from spend_app.db import full_integrity_ok
+
     try:
         uri_path = quote(database_path.resolve().as_posix(), safe="/:.")
         connection = sqlite3.connect(f"file:{uri_path}?mode=ro", uri=True)
@@ -215,6 +218,13 @@ def _check_pricing(pricing_path: Path) -> dict[str, str]:
     }
 
 
+def files(package: str):
+    """Resolve resources on demand for the desktop asset check."""
+    from importlib.resources import files as package_files
+
+    return package_files(package)
+
+
 def _check_desktop_assets() -> dict[str, str]:
     try:
         root = files("spend_app")
@@ -227,6 +237,8 @@ def _check_desktop_assets() -> dict[str, str]:
 
 
 def _check_bind() -> dict[str, str]:
+    from spend_app.exposure import validate_bind_host
+
     try:
         validate_bind_host(DEFAULT_SERVE_HOST)
     except ValueError as exc:
@@ -272,6 +284,8 @@ def _resolve_sync_token(token_file: str | None = None) -> str:
 
 
 def _cmd_serve(host: str, port: int) -> int:
+    from spend_app.exposure import trusted_proxies, validate_bind_host
+
     try:
         host = validate_bind_host(host)
         proxies = trusted_proxies()
@@ -309,7 +323,10 @@ def _cmd_serve(host: str, port: int) -> int:
                     port_path = service.write_port(port)
                     pid_path = service.write_pid()
             print(f"myBurnRate listening on http://{host}:{port}/", flush=True)
-            config = uvicorn.Config("spend_app.api:app", **uvicorn_kwargs)
+            if service._on_demand_enabled(host, service.DEFAULT_APP):
+                config = uvicorn.Config("spend_app.api:create_local_service", factory=True, **uvicorn_kwargs)
+            else:
+                config = uvicorn.Config("spend_app.api:app", **uvicorn_kwargs)
             try:
                 uvicorn.Server(config).run(sockets=sockets)
             except KeyboardInterrupt:
@@ -619,6 +636,9 @@ def _main() -> int:
             print(json.dumps(result, indent=2))
             return 2 if result["status"] == "failed" else 0
     if args.command == "subscription":
+        from spend_app.db import connect, initialize
+        from spend_app.subscriptions import add_subscription, materialize_subscription_days
+
         initialize(settings.database_path)
         with connect(settings.database_path) as connection:
             if args.subscription_command == "apply":
@@ -729,6 +749,7 @@ def _main() -> int:
         print(json.dumps(outcome, indent=2))
         return 0
     if args.command == "machines":
+        from spend_app.db import connect, initialize
         from spend_app.sync import list_machines, revoke_machine
 
         if args.machines_command == "delete-data":
@@ -769,6 +790,7 @@ def _main() -> int:
         return 0
     if args.command == "sync":
         import time as _time
+
         from spend_app.config import resolve_hub_url
         from spend_app.redact import redact
         from spend_app.sync import sync_once

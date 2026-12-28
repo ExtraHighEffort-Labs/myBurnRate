@@ -11,13 +11,15 @@ from contextlib import ExitStack, asynccontextmanager
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import JSONResponse
+from starlette.applications import Starlette
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.gzip import GZipMiddleware
+from starlette.requests import Request
+from starlette.responses import JSONResponse
 
 from spend_app import __version__, schema_handoff
 from spend_app.bounded_reads import BoundedReadExecutor, ReadCapacityExceeded
@@ -28,6 +30,10 @@ from spend_app.native_launch import locked_binary
 
 
 from spend_app.db import UserFacingError  # re-exported
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+
 GZIP_MINIMUM_SIZE = 1024
 # How long a paired Spoke's HUD may show its last Hub copy while renewing it.
 HUD_HUB_STALE_SECONDS = 300
@@ -178,10 +184,10 @@ from spend_app.aggregate import (
     record_summary_request,
 )
 from spend_app.config import Settings, demo_mode, load_settings
-from spend_app.db import initialize
-from spend_app.price_feed import load_pricing
-from spend_app.pricing import PricingEngine
+from spend_app.db import connect
 from spend_app.limits import snapshot_limits
+from spend_app.local_collector import LocalCollector
+from spend_app.pricing import PricingEngine
 from spend_app.scheduler import HistoryDemand, create_scheduler
 from spend_app.spend_changes import changes_report
 from spend_app.spend_runs import MAX_EXPORT, MAX_RUNS, parse_bounds, runs_report
@@ -203,6 +209,26 @@ def security_header_map(*, include_no_store: bool = False) -> dict[str, str]:
     return headers
 
 
+def boundary_error(
+    status: int,
+    message: str,
+    *,
+    retry_after: str | None = None,
+    code: str | None = None,
+    include_message: bool = False,
+) -> JSONResponse:
+    """Boundary rejections still carry the security headers."""
+    headers = security_header_map(include_no_store=True)
+    if retry_after is not None:
+        headers["Retry-After"] = retry_after
+    payload = (
+        error_payload(code, include_message=include_message)
+        if code is not None
+        else {"error": message}
+    )
+    return JSONResponse(payload, status_code=status, headers=headers)
+
+
 async def apply_security_headers(request, call_next):
     """HTTP middleware shared by the local and cloud apps: security headers, no-store on /api/."""
     response = await call_next(request)
@@ -217,11 +243,15 @@ async def not_found_handler(request: Request, exc: StarletteHTTPException):
     """A missing page gets the coded 404; every other HTTP error keeps FastAPI's default."""
     if exc.status_code == 404 and not request.url.path.startswith("/api/"):
         return error_response("REQ-404", status_code=404, include_message=True)
+    from fastapi.exception_handlers import http_exception_handler
+
     return await http_exception_handler(request, exc)
 
 
 def resolve_spend_window(window: str) -> str:
     if window not in SPEND_WINDOWS:
+        from fastapi import HTTPException
+
         raise HTTPException(status_code=400, detail="unsupported spend window")
     return canonicalize_window(window)
 
@@ -236,12 +266,27 @@ def hub_info_response(**extra: str) -> JSONResponse:
     )
 
 
+def _new_dashboard(lifespan=None) -> FastAPI:
+    from fastapi import FastAPI
+
+    return FastAPI(
+        title="BURNRATE", version=__version__, lifespan=lifespan,
+        docs_url=None, redoc_url=None, openapi_url=None,
+    )
+
+
+def create_local_service() -> Starlette:
+    """Uvicorn factory for the local desktop service only."""
+    return create_app(on_demand=True)
+
+
 def create_app(
     settings: Settings | None = None,
     *,
     enable_scheduler: bool = True,
     now: datetime | None = None,
-) -> FastAPI:
+    on_demand: bool = False,
+) -> Starlette:
     from spend_app.cloud import cloud_server_enabled
 
     if cloud_server_enabled():
@@ -250,22 +295,15 @@ def create_app(
         return create_cloud_app(settings=settings, now=now)
 
     settings = settings or load_settings()
+    from spend_app.connection_api import central_server
     from spend_app.exposure import TrustedProxyHeadersMiddleware, trusted_proxies
 
     trusted_proxies()
-    initialize(settings.database_path)
-    from spend_app.setup_checks import mark_new_installation
-    from spend_app.sync import migrate_legacy_spoke_secrets
-
-    mark_new_installation(settings.database_path)
-
-    migrate_legacy_spoke_secrets(settings.database_path)
-    from spend_app.db import connect
-    from spend_app.setup_wizard import deprecated_account_env_warnings
-
-    for warning in deprecated_account_env_warnings():
-        logging.getLogger("burnrate.setup").warning(warning)
-    pricing = load_pricing(settings)
+    _central = central_server()
+    on_demand = on_demand and not _central and not demo_mode()
+    collector = LocalCollector(settings, HistoryDemand(), create_scheduler if enable_scheduler else None)
+    scheduler = collector.scheduler
+    pricing = collector.pricing
     bounded_reads = BoundedReadExecutor(
         max_workers=1, max_queued=BOUNDED_READ_QUEUE, max_wait=BOUNDED_READ_WAIT_SECONDS
     )
@@ -274,80 +312,16 @@ def create_app(
         try:
             return await bounded_reads.run(function, *args)
         except ReadCapacityExceeded:
-            raise HTTPException(status_code=503, detail="Spend data is temporarily busy; retry shortly.",
+            raise StarletteHTTPException(status_code=503, detail="Spend data is temporarily busy; retry shortly.",
                                 headers={"Retry-After": "1"}) from None
 
-    history_demand = HistoryDemand()
-    scheduler = create_scheduler(settings, pricing, history_active=history_demand.active) if enable_scheduler else None
-
-    def request_collection():
-        if history_demand.touch() and scheduler:
-            from spend_app.freshness import collection_resumed
-
-            collection_resumed()
-            for job_id in ("local-ingest", "provider-admin"):
-                try:
-                    scheduler.modify_job(job_id, next_run_time=datetime.now(UTC))
-                except Exception:
-                    # A handoff removes the jobs; a viewer asking then must not 500.
-                    pass
-
-    def force_collection() -> None:
-        """A user asked for a refresh: every source runs on the next pass, which starts now."""
-        if scheduler is None:
-            return
-        cadence = getattr(scheduler, "cadence", None)
-        if cadence is not None:
-            cadence.request_refresh()
-        try:
-            scheduler.modify_job("local-ingest", next_run_time=datetime.now(UTC))
-        except Exception:
-            pass
-
-    def collect_now():
-        # The setup wizard's "check again": run the next collection pass and
-        # quota poll now instead of waiting for their interval.
-        if scheduler is None:
-            return
-        from spend_app.freshness import collection_resumed
-
-        cadence = getattr(scheduler, "cadence", None)
-        if cadence is not None:
-            cadence.request_refresh()  # a check again reads every source, however idle
-        history_demand.touch()
-        collection_resumed()
-        for job_id in ("local-ingest", "quota-poll"):
-            try:
-                scheduler.modify_job(job_id, next_run_time=datetime.now(UTC))
-            except Exception:
-                pass
-
-    def request_history(request: Request):
-        # Dashboard views opt in explicitly. The HUD's separate usage read
-        # also keeps collection active, without building dashboard summaries.
-        if request.headers.get("x-burnrate-view") == "dashboard":
-            request_collection()
-    from spend_app.diagnostics import source_reports
-
-    def source_guidance():
-        presence = {}
-        with connect(settings.database_path) as connection:
-            return source_reports(connection, current_now(), presence, settings=settings, pricing=pricing)
     resource_stack = ExitStack()
 
     def current_now() -> datetime:
         return (now or datetime.now(UTC)).astimezone(UTC)
 
-    def slot_now() -> datetime:
-        # Live requests describe the data as of the latest completed ingest
-        # cycle, so every viewer and the pre-warm job share one clock until
-        # the next cycle; an injected clock (tests) is passed through untouched.
-        if now is not None:
-            return current_now()
-        return data_clock(settings.database_path, settings.local_ingest_interval_seconds)
-
     @asynccontextmanager
-    async def lifespan(_app: FastAPI):
+    async def lifespan(_app: Starlette):
         if scheduler:
             scheduler.start()
         try:
@@ -389,6 +363,8 @@ def create_app(
                                 pass
             finally:
                 try:
+                    if on_demand:
+                        await dashboard.close()
                     await _run_daemon_with_timeout(bounded_reads.close, timeout=3.0)
                 except TimeoutError:
                     logging.getLogger("burnrate.api").warning(
@@ -401,53 +377,18 @@ def create_app(
                 finally:
                     resource_stack.close()
 
-    app = FastAPI(title="BURNRATE", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.history_demand = history_demand
+    app = Starlette(lifespan=lifespan) if on_demand else _new_dashboard(lifespan)
+    app.state.collector = collector
+    app.state.history_demand = collector.history_demand
     app.state.scheduler = scheduler
     app.state.collector_worker = getattr(scheduler, "collector_worker", None)
-    from spend_app.connections import Store
-    Store(settings.database_path).bootstrap()
-    from spend_app.connection_api import central_server, connection_router
-    _central = central_server()
-    app.include_router(connection_router(settings, request_collection=force_collection))
-    from spend_app.product_api import product_router
-    app.include_router(product_router(settings, pricing=pricing))
-    from spend_app.attention_api import attention_router
-    app.include_router(attention_router(settings, pricing))
-    from spend_app.capacity_forecast import forecast_router
-    app.include_router(forecast_router(settings))
-    from spend_app.sync import sync_router
-    app.include_router(sync_router(settings, pricing))
-    from spend_app.auth_api import auth_router
-    app.include_router(auth_router(settings, central=_central))
     from spend_app.redact import install_log_redaction
     install_log_redaction()
-    from spend_app.setup_wizard import setup_router
-    app.include_router(setup_router(settings, pricing, collect_now=collect_now))
     app.state._resource_stack = resource_stack
     # Compress JSON payloads for clients that accept it.
     app.add_middleware(GZipMiddleware, minimum_size=GZIP_MINIMUM_SIZE)
 
-    app.middleware("http")(apply_security_headers)
-
-    def boundary_error(
-        status: int,
-        message: str,
-        *,
-        retry_after: str | None = None,
-        code: str | None = None,
-        include_message: bool = False,
-    ) -> JSONResponse:
-        """Boundary rejections still carry the security headers."""
-        headers = security_header_map(include_no_store=True)
-        if retry_after is not None:
-            headers["Retry-After"] = retry_after
-        payload = (
-            error_payload(code, include_message=include_message)
-            if code is not None
-            else {"error": message}
-        )
-        return JSONResponse(payload, status_code=status, headers=headers)
+    app.add_middleware(BaseHTTPMiddleware, dispatch=apply_security_headers)
 
     def database_upgraded_response() -> JSONResponse:
         """The one answer an older process gives once a newer version owns the database."""
@@ -470,7 +411,6 @@ def create_app(
         local_subject = "local-install-" + digest(_local_key)
         remove_hub_credentials(settings.database_path)
 
-    @app.middleware("http")
     async def access_boundary(request, call_next):
         if request.url.path.startswith("/api/") and schema_handoff.is_upgraded(
             settings.database_path
@@ -603,21 +543,205 @@ def create_app(
         response = await call_next(request)
         return await recorded(response, routed=True)
 
-    app.exception_handler(StarletteHTTPException)(not_found_handler)
+    app.add_middleware(BaseHTTPMiddleware, dispatch=access_boundary)
+    app.add_middleware(TrustedProxyHeadersMiddleware)
 
-    @app.exception_handler(schema_handoff.DatabaseUpgradedError)
     async def database_upgraded_handler(_request, exc: schema_handoff.DatabaseUpgradedError):
         # The request that first met the newer schema: record the one WARNING and
         # answer with the stable code instead of an unhandled 500 traceback.
         schema_handoff.record(exc, settings.database_path)
         return database_upgraded_response()
 
-    @app.exception_handler(ValueError)
     async def value_error_handler(_request, exc: ValueError):
         if isinstance(exc, UserFacingError):
             return JSONResponse(status_code=400, content={"error": str(exc)})
         logging.getLogger("burnrate.api").exception("Unhandled ValueError in request handler")
         return JSONResponse(status_code=400, content={"error": "invalid_request"})
+
+    def _spoke_fallback_scope(machine: str) -> tuple[str, dict, str | None]:
+        from spend_app.setup_wizard import read_setup_state
+        with connect(settings.database_path) as connection:
+            setup = read_setup_state(connection)
+        if setup.get("role") != "spoke" or not setup.get("spokeConfig", {}).get("enabled"):
+            return machine, {}, None
+        own_id = str(setup.get("account", {}).get("machineId") or "")
+        # Hub 'local' denotes the hub computer. The only safe fallback is
+        # this spoke's own unprefixed history, omitting any old hub imports.
+        if machine == "all" or (own_id and machine == own_id):
+            return "local", {
+                "scope": "local-fallback",
+                "warning": "Showing this computer's usage only. To see all computers, sign in again in Settings, or check your sync server.",
+            }, own_id
+        return "_unavailable", {
+            "scope": "unavailable",
+            "warning": "This computer's usage is unavailable until your sync server is back.",
+        }, own_id
+
+    def _spend_hud_live_sync(machine: str) -> dict:
+        from spend_app.hud_data import live_snapshot
+
+        local_machine, scope, _own = _spoke_fallback_scope(machine)
+        report = live_snapshot(settings, now=current_now(), machine=local_machine)
+        if scope.get("scope") == "unavailable":
+            report.update(status="unavailable", capacity=[], activity=[])
+        return {**report, **scope}
+
+
+    async def spend_hud_live(machine: str = "all") -> dict:
+        from spend_app.sync import fetch_from_configured_hub
+
+        # The HUD polls every few seconds: serve the last Hub copy at once
+        # and renew it in the background rather than wait on the network.
+        hub = await asyncio.to_thread(
+            fetch_from_configured_hub,
+            settings,
+            "/api/spend/hud",
+            {"machine": machine},
+            stale_seconds=HUD_HUB_STALE_SECONDS,
+        )
+        if hub is not None:
+            # An older hub still sends Antigravity's unavailable windows;
+            # drop them here too so this spoke's HUD never draws them.
+            # The field this adds (quotaNote) is optional for older readers.
+            if isinstance(hub.get("capacity"), list):
+                from spend_app.hud_data import apply_antigravity_hud_quota
+
+                hub = {**hub, "capacity": apply_antigravity_hud_quota(hub["capacity"])}
+            scoped = {"scope": "all-computers" if machine == "all" else "computer", **hub}
+            return _stamp_hub_age(scoped, now=current_now())
+        return await _run_bounded_read(_spend_hud_live_sync, machine)
+
+    async def hub_info(request: Request) -> JSONResponse:
+        return hub_info_response()
+
+    async def healthz(request: Request, supervisor: bool = False) -> dict:
+        if not supervisor:
+            return {"status": "ok"}
+        if not request.state.principal.permits("hub.read"):
+            # Liveness stays public. Process and ingest detail is owner-only.
+            raise StarletteHTTPException(status_code=401, detail="Authentication required for supervisor health")
+        from spend_app.freshness import heartbeat
+
+        return {"status": "ok", "application": "burnrate", "pid": os.getpid(),
+                "protocolVersion": HUB_PROTOCOL_VERSION,
+                "collectorEnabled": scheduler is not None,
+                "ingest": heartbeat(current_now(), cadence_seconds=settings.local_ingest_interval_seconds)
+                if scheduler is not None else None}
+
+    def register_errors(target, http_error=not_found_handler):
+        target.add_exception_handler(StarletteHTTPException, http_error)
+        target.add_exception_handler(schema_handoff.DatabaseUpgradedError, database_upgraded_handler)
+        target.add_exception_handler(ValueError, value_error_handler)
+
+    def register_dashboard(target):
+        register_errors(target)
+        target.get("/api/hub/info")(hub_info)
+        target.get("/healthz")(healthz)
+        target.get("/api/spend/hud")(spend_hud_live)
+        _add_dashboard_routes(target, collector, current_now, now, _central, _run_bounded_read,
+                              _spoke_fallback_scope)
+
+    if not on_demand:
+        register_dashboard(app)
+        return app
+
+    from spend_app.on_demand import OnDemandAPI
+
+    def build_dashboard():
+        # No new listener, database bootstrap, credential creation, or scheduler.
+        target = _new_dashboard()
+        target.state = app.state
+        register_dashboard(target)
+        return target
+
+    async def resident(request):
+        # These exact GETs run behind the same access boundary. Leave other
+        # methods, queries and their validation to the full application.
+        path = request.scope["path"]
+        query = request.scope["query_string"]
+        if path == "/healthz" and query in (b"", b"supervisor=1", b"supervisor=0"):
+            supervisor = query == b"supervisor=1"
+            data = await healthz(request, supervisor)
+            if supervisor and request.headers.get("x-burnrate-view") == "dashboard":
+                dashboard.prepare()
+            return JSONResponse(data)
+        if path == "/api/hub/info" and not query:
+            return await hub_info(request)
+        if path == "/api/spend/hud" and query in (b"", b"machine=all"):
+            return JSONResponse(await spend_hud_live("all"))
+        if path == "/api/setup/notifications" and not query:
+            from spend_app.setup_wizard import notification_settings
+
+            return await asyncio.to_thread(notification_settings, settings)
+        return None
+
+    async def resident_error(_request, exc):
+        # The resident endpoints raise only JSON 401 or 503 responses. Even
+        # a refused supervisor check must not import the dashboard.
+        return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
+
+    register_errors(app, resident_error)
+
+    def discard_cache():
+        from spend_app.aggregate import evict_database_memo
+        from spend_app.plans_value_store import evict_plans_value_cache
+
+        evict_database_memo(settings.database_path)
+        evict_plans_value_cache(settings.database_path)
+
+    dashboard = OnDemandAPI(build_dashboard, resident, discard_cache=discard_cache)
+    app.state.dashboard = dashboard
+    if scheduler is not None:
+        scheduler.dashboard_ready = dashboard.ready
+    app.router.default = dashboard
+    return app
+
+
+def _add_dashboard_routes(app, collector, current_now, now, _central, _run_bounded_read,
+                          _spoke_fallback_scope):
+    from fastapi import HTTPException, Query
+
+    settings, pricing = collector.settings, collector.pricing
+    scheduler = collector.scheduler
+    request_collection = collector.request_collection
+    force_collection = collector.force_collection
+    collect_now = collector.collect_now
+
+    def request_history(request: Request):
+        # Dashboard views opt in explicitly. The HUD's separate usage read
+        # also keeps collection active, without building dashboard summaries.
+        if request.headers.get("x-burnrate-view") == "dashboard":
+            request_collection()
+
+    def source_guidance():
+        from spend_app.diagnostics import source_reports
+
+        presence = {}
+        with connect(settings.database_path) as connection:
+            return source_reports(connection, current_now(), presence, settings=settings, pricing=pricing)
+
+    def slot_now() -> datetime:
+        # Live requests describe the data as of the latest completed ingest
+        # cycle, so every viewer and the pre-warm job share one clock until
+        # the next cycle; an injected clock (tests) is passed through untouched.
+        if now is not None:
+            return current_now()
+        return data_clock(settings.database_path, settings.local_ingest_interval_seconds)
+
+    from spend_app.connection_api import connection_router
+    app.include_router(connection_router(settings, request_collection=force_collection))
+    from spend_app.product_api import product_router
+    app.include_router(product_router(settings, pricing=pricing))
+    from spend_app.attention_api import attention_router
+    app.include_router(attention_router(settings, pricing))
+    from spend_app.capacity_forecast import forecast_router
+    app.include_router(forecast_router(settings))
+    from spend_app.sync import sync_router
+    app.include_router(sync_router(settings, pricing))
+    from spend_app.auth_api import auth_router
+    app.include_router(auth_router(settings, central=_central))
+    from spend_app.setup_wizard import setup_router
+    app.include_router(setup_router(settings, pricing, collect_now=collect_now))
 
     def _spend_summary_sync(
         resolved: str,
@@ -915,25 +1039,6 @@ def create_app(
         return report(settings, history_active=collecting if scheduler else True,
                       include_history=view != "hud" or collecting)
 
-    def _spoke_fallback_scope(machine: str) -> tuple[str, dict, str | None]:
-        from spend_app.setup_wizard import read_setup_state
-        with connect(settings.database_path) as connection:
-            setup = read_setup_state(connection)
-        if setup.get("role") != "spoke" or not setup.get("spokeConfig", {}).get("enabled"):
-            return machine, {}, None
-        own_id = str(setup.get("account", {}).get("machineId") or "")
-        # Hub 'local' denotes the hub computer. The only safe fallback is
-        # this spoke's own unprefixed history, omitting any old hub imports.
-        if machine == "all" or (own_id and machine == own_id):
-            return "local", {
-                "scope": "local-fallback",
-                "warning": "Showing this computer's usage only. To see all computers, sign in again in Settings, or check your sync server.",
-            }, own_id
-        return "_unavailable", {
-            "scope": "unavailable",
-            "warning": "This computer's usage is unavailable until your sync server is back.",
-        }, own_id
-
     def _empty_analytics_series(report: dict) -> dict:
         # The all-time start comes from this database's history. It cannot
         # describe a different computer while that computer is unavailable.
@@ -941,41 +1046,6 @@ def create_app(
         if window["key"] == "all":
             window["from"] = window["to"]
         return {**report, "window": window, "series": []}
-
-    def _spend_hud_live_sync(machine: str = Query(default="all")) -> dict:
-        from spend_app.hud_data import live_snapshot
-
-        local_machine, scope, _own = _spoke_fallback_scope(machine)
-        report = live_snapshot(settings, now=current_now(), machine=local_machine)
-        if scope.get("scope") == "unavailable":
-            report.update(status="unavailable", capacity=[], activity=[])
-        return {**report, **scope}
-
-
-    @app.get("/api/spend/hud")
-    async def spend_hud_live(machine: str = Query(default="all")) -> dict:
-        from spend_app.sync import fetch_from_configured_hub
-
-        # The HUD polls every few seconds: serve the last Hub copy at once
-        # and renew it in the background rather than wait on the network.
-        hub = await asyncio.to_thread(
-            fetch_from_configured_hub,
-            settings,
-            "/api/spend/hud",
-            {"machine": machine},
-            stale_seconds=HUD_HUB_STALE_SECONDS,
-        )
-        if hub is not None:
-            # An older hub still sends Antigravity's unavailable windows;
-            # drop them here too so this spoke's HUD never draws them.
-            # The field this adds (quotaNote) is optional for older readers.
-            if isinstance(hub.get("capacity"), list):
-                from spend_app.hud_data import apply_antigravity_hud_quota
-
-                hub = {**hub, "capacity": apply_antigravity_hud_quota(hub["capacity"])}
-            scoped = {"scope": "all-computers" if machine == "all" else "computer", **hub}
-            return _stamp_hub_age(scoped, now=current_now())
-        return await _run_bounded_read(_spend_hud_live_sync, machine)
 
     def _spend_hud_usage_sync(machine: str = Query(default="all")) -> dict:
         from spend_app.hud_data import recorded_usage
@@ -1147,7 +1217,7 @@ def create_app(
                 headers={"Cache-Control": "no-store"},
             )
         repriced_count = price_feed.apply_pricing(
-            settings, pricing, fresh_pricing, collector_worker=getattr(app.state, "collector_worker", None)
+            settings, pricing, fresh_pricing, collector_worker=getattr(request.app.state, "collector_worker", None)
         )
 
         audit_report = pricing_audit.audit(
@@ -1202,25 +1272,6 @@ def create_app(
             ],
         }
 
-    @app.get("/api/hub/info")
-    async def hub_info(request: Request) -> JSONResponse:
-        return hub_info_response()
-
-    @app.get("/healthz")
-    async def healthz(request: Request, supervisor: bool = False) -> dict:
-        if not supervisor:
-            return {"status": "ok"}
-        if not request.state.principal.permits("hub.read"):
-            # Liveness stays public. Process and ingest detail is owner-only.
-            raise HTTPException(status_code=401, detail="Authentication required for supervisor health")
-        from spend_app.freshness import heartbeat
-
-        return {"status": "ok", "application": "burnrate", "pid": os.getpid(),
-                "protocolVersion": HUB_PROTOCOL_VERSION,
-                "collectorEnabled": scheduler is not None,
-                "ingest": heartbeat(current_now(), cadence_seconds=settings.local_ingest_interval_seconds)
-                if scheduler is not None else None}
-
     @app.post("/api/hud/native")
     async def launch_native_hud(request: Request) -> dict:
         import subprocess
@@ -1272,11 +1323,8 @@ def create_app(
                 return {"ok": False, "reason": "launch_failed"}
         return {"ok": False, "reason": "not_found"}
 
-    app.add_middleware(TrustedProxyHeadersMiddleware)
-    return app
 
-
-_DEFAULT_APP: FastAPI | None = None
+_DEFAULT_APP: Starlette | None = None
 
 
 def __getattr__(name: str):

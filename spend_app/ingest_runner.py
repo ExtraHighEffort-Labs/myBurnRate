@@ -24,6 +24,27 @@ def usage_writes(result: dict) -> int:
     ))
 
 
+def usage_summary(result: dict) -> dict:
+    """Carry explicit input evidence to the scheduler, preserving the health status."""
+    summary = {"written": usage_writes(result), "status": result.get("status")}
+    # An unpriced row can be fully read. A malformed, incomplete or
+    # inaccessible input, a repair or a failed pass cannot certify a skip.
+    replayed = result.get("unchanged") is True
+    cached_files = result.get("filesSkippedUnchanged") and result.get("files") == 0
+    blocked = any(result.get(key) for key in (
+        "issues", "quarantined", "coverageGapsWritten", "unclassifiedEvents",
+        "historicalRepairPending", "repricedEvents", "reason",
+    ))
+    priced_or_missing_rate = summary["status"] == "success" or (
+        summary["status"] == "partial" and replayed and result.get("unpricedModels")
+    )
+    if blocked:
+        summary["inputsUnchanged"] = False
+    elif not summary["written"] and (replayed or cached_files) and priced_or_missing_rate:
+        summary["inputsUnchanged"] = True
+    return summary
+
+
 def _default_resolve_ingest(spec):
     """Resolve a provider's ingest callable, honoring already-loaded scheduler aliases."""
     alias = getattr(spec, "scheduler_alias", None)
@@ -67,12 +88,10 @@ def run_ingest_specs(
                 from spend_app.connections import execute
 
                 result = execute(settings, pricing, spec, ingest, window)
-                written = usage_writes(result) if isinstance(result, dict) else 0
-                if results is not None and isinstance(result, dict):
-                    results[spec.key] = {
-                        "written": written,
-                        "status": result.get("status"),
-                    }
+                summary = usage_summary(result) if isinstance(result, dict) else None
+                written = summary["written"] if summary else 0
+                if results is not None and summary:
+                    results[spec.key] = summary
                 if side_effects and written > 0 and on_source_written is not None:
                     try:
                         on_source_written(spec.key, settings, pricing)

@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import sqlite3
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -12,9 +13,11 @@ from typing import Callable, Iterable
 from spend_app.adapters.local_common import MAX_TOKENS
 from spend_app.db import (
     EXACT_USAGE_SOURCES,
+    USAGE_INSERT_BATCH,
     ProviderCostBucket,
     UnpricedUsageEvent,
     UsageEvent,
+    collection_writer,
     connect,
     initialize,
     record_coverage_gap,
@@ -22,6 +25,7 @@ from spend_app.db import (
     storable_text,
     sync_model_prices,
     upsert_cost_bucket,
+    upsert_usage_batch,
     upsert_usage_event,
     upsert_unpriced_event,
     utc_now,
@@ -49,10 +53,16 @@ INCOMPLETE_TELEMETRY_ISSUE = (
     "Token components are incomplete; cache rate is unavailable for this event."
 )
 UNKNOWN_REQUEST_TIER_ISSUE = "Reporting bucket does not determine a request pricing tier."
+_IDENTITY_JSON = json.JSONEncoder(separators=(",", ":"), sort_keys=True, default=str)
 
 
 def stable_id(prefix: str, *parts: object) -> str:
-    canonical = json.dumps(parts, separators=(",", ":"), sort_keys=True, default=str)
+    # Alias and identity keys overwhelmingly have one string part. Keep
+    # exactly the encoder's ASCII escaping, including lone surrogates.
+    if len(parts) == 1 and type(parts[0]) is str:
+        canonical = "[" + json.encoder.encode_basestring_ascii(parts[0]) + "]"
+    else:
+        canonical = _IDENTITY_JSON.encode(parts)
     digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     return f"{prefix}:{digest}"
 
@@ -127,9 +137,20 @@ def failed_result(*, database_path: Path, source: str, reason: str) -> dict:
     )
 
 
-def _terminal_result(*, database_path: Path, source: str, status: str, reason: str) -> dict:
+@contextmanager
+def ingest_connection(database_path: Path):
+    """Use a fresh verified writer, falling back to full setup on any cache miss."""
+    with collection_writer(database_path) as writer:
+        if writer is not None:
+            yield writer
+            return
     initialize(database_path)
     with connect(database_path) as connection:
+        yield connection
+
+
+def _terminal_result(*, database_path: Path, source: str, status: str, reason: str) -> dict:
+    with ingest_connection(database_path) as connection:
         run = IngestRun.start(connection, source)
         run.finish(status=status, error=reason)
     return {
@@ -604,7 +625,6 @@ def persist_rows(
     transaction after the rows are written, so derived state — such as a
     delta baseline — can never commit without its rows or vice versa.
     """
-    initialize(database_path)
     # One immutable pricing snapshot for the whole call (a refresh may replace the live engine at any
     # moment): rows are priced, and promotion scans and is certified, under the same calendar.
     pricing = snapshot_pricing(pricing)
@@ -619,9 +639,18 @@ def persist_rows(
     quarantined = 0
     unknown_request_tier = False
     status = "success"
-    with connect(database_path) as connection:
+    with ingest_connection(database_path) as connection:
         # The default 2 MB page cache cannot hold the index pages a batch touches in a big history.
         connection.execute("PRAGMA cache_size=-65536")
+        # SQLite may spill transient statement journals on each indexed insert.
+        # Only keep scratch in memory on small stores and ordinary batches:
+        # pricing sweeps and adapter callbacks can also use temporary tables.
+        # This fresh connection still writes the durable database in WAL mode.
+        if 0 < len(usage_rows) <= 5_000 and isinstance(connection, sqlite3.Connection):
+            pages = connection.execute("PRAGMA page_count").fetchone()[0]
+            size = connection.execute("PRAGMA page_size").fetchone()[0]
+            if pages * size <= 64 * 1024 * 1024:
+                connection.execute("PRAGMA temp_store=MEMORY")
         sync_model_prices(connection, pricing)
         run = IngestRun.start(connection, source)
         try:
@@ -636,12 +665,21 @@ def persist_rows(
                 usage_rows = _preserve_existing_tool_keys(connection, usage_rows)
             issues = tuple(issues)
             usage_rows = tuple(map(_storable, usage_rows))
+            pending: list[UsageEvent] = []
+
+            def flush_priced() -> None:
+                nonlocal priced_written
+                if pending:
+                    priced_written += upsert_usage_batch(connection, pending)
+                    pending.clear()
+
             for row in usage_rows:
                 if max(row.input_tokens, row.cached_input_tokens, row.cache_write_tokens, row.output_tokens,
                        row.unclassified_tokens) > MAX_TOKENS:
                     quarantined += 1
                     continue
                 if not row.telemetry_complete or row.unclassified_tokens:
+                    flush_priced()
                     try:
                         pricing.resolve(row.model_key, row.occurred_at)
                     except UnpricedModelError:
@@ -691,6 +729,7 @@ def persist_rows(
                     )
                     price = pricing.resolve(row.model_key, row.occurred_at)
                 except UncertainAggregatePriceError:
+                    flush_priced()
                     unknown_request_tier = True
                     if upsert_unpriced_event(connection, _unpriced_from_row(row)):
                         coverage_written += 1
@@ -705,6 +744,7 @@ def persist_rows(
                     )
                     continue
                 except UnpricedModelError:
+                    flush_priced()
                     unpriced.add(row.model_key)
                     record_pricing_gap(
                         connection,
@@ -717,6 +757,7 @@ def persist_rows(
                         unpriced_written += 1
                     continue
                 except ValueError as exc:
+                    flush_priced()
                     quarantined += 1
                     record_coverage_gap(
                         connection,
@@ -728,8 +769,7 @@ def persist_rows(
                         issue=str(exc),
                     )
                     continue
-                if upsert_usage_event(
-                    connection,
+                pending.append(
                     UsageEvent(
                         source=row.source,
                         tool_key=row.tool_key,
@@ -754,8 +794,9 @@ def persist_rows(
                         grok_turn_elapsed_ms=row.grok_turn_elapsed_ms,
                         credit_usage=row.credit_usage,
                     ),
-                ):
-                    priced_written += 1
+                )
+                if len(pending) >= USAGE_INSERT_BATCH or row.source in ORGANIZATION_SOURCES:
+                    flush_priced()
                 if row.source == "claude_local":
                     connection.execute(
                         "DELETE FROM coverage_gap_events WHERE raw_id=? AND issue=?",
@@ -766,6 +807,7 @@ def persist_rows(
                         "DELETE FROM coverage_gap_events WHERE raw_id=? AND issue=?",
                         (row.raw_id, UNKNOWN_REQUEST_TIER_ISSUE),
                     )
+            flush_priced()
             for row in cost_rows:
                 if upsert_cost_bucket(
                     connection,

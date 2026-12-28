@@ -42,6 +42,13 @@ def low_memory_enabled(environ: MutableMapping[str, str] | None = None) -> bool:
     return raw not in {"0", "false", "no", "off"}
 
 
+def unload_in_tray(environ: MutableMapping[str, str] | None = None) -> bool:
+    """Follow the low-memory setting unless a tray policy was specified."""
+    env = os.environ if environ is None else environ
+    policy = env.get("BURNRATE_TRAY_UNLOAD")
+    return low_memory_enabled(env) if policy is None else policy == "1"
+
+
 def _arg_key(token: str) -> str:
     return token.split("=", 1)[0].strip().lower()
 

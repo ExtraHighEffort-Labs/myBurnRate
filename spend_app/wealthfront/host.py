@@ -64,6 +64,7 @@ def _win32_user32():
     """Return a private ``user32`` WinDLL handle with explicit 64-bit HWND prototypes."""
     return win32_user32(
         "FindWindowW",
+        "PostMessageW",
         "GetClassNameW",
         "ShowWindow",
         "IsWindowVisible",
@@ -80,6 +81,7 @@ def _win32_kernel32():
     """Return a private ``kernel32`` WinDLL handle with explicit 64-bit HANDLE prototypes."""
     import ctypes
     from ctypes import wintypes
+
     from spend_app.wealthfront import _win32_dll
 
     kernel32, is_private = _win32_dll("kernel32")
@@ -157,6 +159,12 @@ def _focus_existing_window(title: str) -> bool:
         if hwnd:
             cls = ctypes.create_unicode_buffer(128)
             user32.GetClassNameW(hwnd, cls, len(cls))
+            from spend_app.win32_webview import ACTIVATE, WINDOW_CLASS_PREFIX
+
+            if cls.value.startswith(WINDOW_CLASS_PREFIX):
+                # Asking the controller also restores a parked renderer. A
+                # bare SW_SHOW here would leave the user with an empty HWND.
+                return bool(user32.PostMessageW(hwnd, ACTIVATE, 0, 0))
             if not cls.value.startswith(OWN_WINDOW_CLASSES):
                 return False  # a folder window, or its taskbar preview, that happens to have our title
             tab_hwnd = user32.FindWindowW(None, _wf_attr("TAB_WINDOW_TITLE", TAB_WINDOW_TITLE))
@@ -206,6 +214,8 @@ class WindowHost:
         self.tray: TrayController | None = None
         self.watcher: QuotaWatcher | None = None
         self.quitting = False
+        self.unloaded = False
+        self._settings_after_load = None
         self._saved_geometry = saved_geometry
         self._plan: native_geometry.RestorePlan | None = None
         self._tray_enabled = tray_enabled
@@ -285,7 +295,52 @@ class WindowHost:
 
     # -- show / hide / quit ------------------------------------------------
 
+    def unload_if_hidden(self) -> None:
+        if self.quitting or not self.tray_ready() or not self.surfaces:
+            return
+        # Minimized is distinct from actually hidden. Don't park a visible tab,
+        # an active dialog, or a request still updating the current view.
+        if self.is_visible() or self.surfaces.tab.visible or self.window.native.Visible:
+            return
+        if self.bridge._ui_busy or self.bridge._mutations:
+            return
+        if not self.bridge._refresh_idle.is_set():
+            self.surfaces.schedule_unload()
+            return
+        from spend_app.tray_lifecycle import release_view
+
+        # The tab can be reopened and parked again while the main control
+        # remains unloaded. Reclaim only after a new disposal.
+        tab_released = release_view(self.surfaces.tab)
+        main_released = release_view(self)
+        if self.unloaded and (main_released or tab_released):
+            # pythonnet delegates span two heaps. Collect after disposing the
+            # controls, outside the UI thread, before another cold restore.
+            import gc
+
+            from spend_app.platform_paths import trim_windows_working_set
+
+            gc.collect()
+            if not getattr(self.window, "is_win32", False):
+                from System import GC
+
+                GC.Collect()
+            # One request per completed unload. Never trim an active window
+            # or make the service drop pages on every scheduled poll.
+            if not self.quitting and not self.window.native.Visible and not self.surfaces.tab.visible:
+                trim_windows_working_set()
+
     def show(self) -> None:
+        if self.unloaded:
+            from spend_app.tray_lifecycle import restore_view
+
+            # Reuse the loaded document. Page boot reads the current theme,
+            # preferences and provider data through the bridge.
+            restore_view(self)
+            if not self.unloaded and not self.bridge.demo:
+                self.bridge._begin_service_start(restoring=True)
+            if self.glass.active:
+                self.set_glass(True)
         if self.memory_manager is not None:
             try:
                 self.memory_manager.resume(getattr(self.window, "native", None))
@@ -303,6 +358,8 @@ class WindowHost:
         self.opacity.wake()
 
     def hide(self) -> None:
+        if self.unloaded:
+            return
         self.tracker.flush()  # last chance: a hidden window is never saved
         native = getattr(self.window, "native", None)
         if self.memory_manager is not None:
@@ -389,6 +446,8 @@ class WindowHost:
             self.surfaces.show_tab()
             return
         self.hide()
+        if self.surfaces is not None and hasattr(self.surfaces, "schedule_unload"):
+            self.surfaces.schedule_unload()
         self._show_tray_hint()
 
     def apply_taskbar_visibility(self, show_in_taskbar: bool) -> None:
@@ -525,7 +584,7 @@ class WindowHost:
 
     def _on_webview_crash(self, kind: str) -> None:
         """Reload main WebView2 HTML and re-apply glass chrome after ProcessFailed."""
-        if self.quitting:
+        if self.quitting or self.unloaded:
             return
         LOGGER.warning("Main WebView2 process failed (%s); reloading UI", kind)
         try:
@@ -651,6 +710,10 @@ class WindowHost:
         self.bridge.call_page("refresh")
 
     def open_settings(self, tab: str | None = None) -> None:
+        if self.unloaded:
+            self._settings_after_load = (tab,)
+            self.open_full()
+            return
         self.open_full()
         self.bridge.call_page("openSettings", tab)
 
@@ -662,11 +725,12 @@ class WindowHost:
             return
 
         def recolour() -> None:
-            import System.Drawing  # type: ignore[import-not-found]
-
-            # Glass needs the form black; the theme colour comes back with glass off.
             if self.glass.active:
                 return
+            if getattr(native, "is_win32", False):
+                native.set_background(_wf_attr("background_for", background_for)(dark))
+                return
+            import System.Drawing  # type: ignore[import-not-found]
             native.BackColor = System.Drawing.ColorTranslator.FromHtml(
                 _wf_attr("background_for", background_for)(dark)
             )
@@ -710,7 +774,7 @@ class WindowHost:
         if self._tray_enabled:
             self._create_tray(native)
         self._install_form_hooks(native)
-        if self.hotkey is not None:
+        if self.hotkey is not None and not getattr(self.bridge, "_smoke_test", False):
             try:
                 self.hotkey.attach(native)
             except Exception:
@@ -728,23 +792,40 @@ class WindowHost:
 
     def _create_tray(self, native) -> None:
         tooltip = "myBurnRate" + (" · Sample data" if self.bridge.demo else "")
-        tray = _wf_attr("TrayController", TrayController)(
-            native,
+        direct = getattr(native, "is_win32", False) is True
+        if direct:
+            from spend_app.win32_tray import TrayController as controller
+
+            owner = native.tray_window()
+        else:
+            controller = _wf_attr("TrayController", TrayController)
+            owner = native
+        tray = controller(
+            owner,
             self._icon_path,
             on_toggle=self.toggle,
             on_show=self.open_full,
             on_tab=self.show_tab,
-            on_refresh=self.refresh_page,
+            on_refresh=lambda: self.open_full() if self.unloaded else self.refresh_page(),
             on_settings=self.open_settings,
             on_quit=self.quit,
             tooltip=tooltip,
         )
+        if direct:
+            owner.tray = tray
         if tray.create():
             LOGGER.info("Notification-area icon created")
             self.tray = tray
             self.bridge._set_tray_available(True)
 
     def _install_form_hooks(self, native) -> None:
+        if getattr(native, "is_win32", False) is True:
+            native.on_close = self.close
+            native.on_activate = self.open_full
+            native.on_wake = self._on_power_resume
+            native.on_system = self._on_system_change
+            native.on_failure = self.crash_guard.native_failure
+            return
         import System.Windows.Forms as WinForms  # type: ignore[import-not-found]
 
         # WinForms reports a WM_CLOSE sent by another process (the taskbar's
@@ -788,7 +869,7 @@ class WindowHost:
                 self.set_glass(True)
             # The page was served as glass; tell it what the window really is.
             self.push_glass()
-        if self._alerts_enabled and self.tray_ready() and self.watcher is None:
+        if self._alerts_enabled and self.tray is not None and self.watcher is None:
             self.watcher = _wf_attr("QuotaWatcher", QuotaWatcher)(
                 self.bridge._fetch_alert_providers,
                 self._store,
@@ -807,7 +888,7 @@ class WindowHost:
                 notify=self._notify_update,
             )
             self.updater.start()
-        if self.power_resume is not None:
+        if self.power_resume is not None and not getattr(self.window, 'is_win32', False):
             try:
                 self.power_resume.start()
             except Exception:
@@ -964,7 +1045,11 @@ def configure_desktop_logging(logs_dir: Path | None = None) -> Path | None:
     import logging.handlers
 
     from spend_app.config import default_logs_path
-    from spend_app.redact import HubUrlRedactingFilter, RedactingFormatter, install_log_redaction
+    from spend_app.redact import (
+        HubUrlRedactingFilter,
+        RedactingFormatter,
+        install_log_redaction,
+    )
 
     try:
         directory = Path(logs_dir) if logs_dir is not None else default_logs_path()
@@ -1012,8 +1097,9 @@ def run_webview(
 ) -> int:
     """Run the window. ``preferences`` is the one switch for persistence: demo
     passes ``None`` (nothing saved); a test may pass a temporary file."""
-    import webview
+    from spend_app.win32_webview import backend
 
+    webview = backend()
     webview.settings["ALLOW_FILE_URLS"] = False
 
     # Builds before 0.6.43 called their window BURNRATE.
@@ -1022,7 +1108,8 @@ def run_webview(
         return 0
     if not demo and not smoke_test:
         _wf_attr("configure_desktop_logging", configure_desktop_logging)()
-    if not webview2_runtime.available():
+    direct = getattr(webview, "native_host", False) is True
+    if not (webview2_runtime.installed_version() if direct else webview2_runtime.available()):
         LOGGER.warning("Microsoft Edge WebView2 is missing or too old; the full window cannot open")
         raise webview2_runtime.WebView2Missing("Microsoft Edge WebView2 is missing or too old.")
 
@@ -1032,6 +1119,9 @@ def run_webview(
     bridge = bridge_cls(
         client, preferences=preferences, demo=demo, smoke_test=smoke_test
     )
+    resume_action = os.environ.pop("BURNRATE_RESUME_ACTION", "")
+    if resume_action in {"full", "tab", "settings", "refresh"} and not smoke_test:
+        bridge._remember_surface("tab" if resume_action == "tab" else "full")
     store = _wf_attr("store_for", store_for)(preferences)
     html = _wf_attr("load_ui_html", load_ui_html)(
         bridge.theme, glass=_wf_attr("glass_for_first_paint", glass_for_first_paint)(bridge)
@@ -1052,27 +1142,31 @@ def run_webview(
             _wf_attr("resolve_dark", resolve_dark)(bridge.theme)
         ),
     )
-    # The tab: a second frameless, always-on-top window, created hidden and
-    # shown only by "Shrink to tab" (or a launch that remembers the tab).
+    # A restored tab starts with the dashboard. Full launches defer its renderer.
     tab_bridge = _wf_attr("TabBridge", TabBridge)(bridge, bridge._tab_model)
-    tab_window_obj = webview.create_window(
-        _wf_attr("TAB_WINDOW_TITLE", TAB_WINDOW_TITLE),
-        html=_wf_attr("load_tab_html", load_tab_html)(bridge.theme),
-        js_api=tab_bridge,
-        width=272,
-        height=TAB_HEIGHT,
-        min_size=(120, TAB_HEIGHT),
-        resizable=False,
-        frameless=True,
-        easy_drag=False,
-        on_top=True,
-        hidden=True,
-        # No DWM frame: the tab cuts its own rounded shape with a window region.
-        shadow=False,
-        background_color=TAB_DARK_BACKGROUND
-        if _wf_attr("resolve_dark", resolve_dark)(bridge.theme)
-        else TAB_LIGHT_BACKGROUND,
-    )
+
+    def create_tab():
+        return webview.create_window(
+            _wf_attr("TAB_WINDOW_TITLE", TAB_WINDOW_TITLE),
+            html=_wf_attr("load_tab_html", load_tab_html)(bridge.theme),
+            js_api=tab_bridge,
+            width=272,
+            height=TAB_HEIGHT,
+            min_size=(120, TAB_HEIGHT),
+            resizable=False,
+            frameless=True,
+            easy_drag=False,
+            on_top=True,
+            hidden=True,
+            # No DWM frame: the tab cuts its own rounded shape with a window region.
+            shadow=False,
+            background_color=TAB_DARK_BACKGROUND
+            if _wf_attr("resolve_dark", resolve_dark)(bridge.theme)
+            else TAB_LIGHT_BACKGROUND,
+        )
+
+    # A normal launch has no second renderer until the user asks for the tab.
+    tab_window_obj = create_tab() if smoke_test or bridge.surface == "tab" or sys.platform != "win32" else None
 
     hwnd_box = [0]
     bridge._attach(window, lambda: hwnd_box[0])
@@ -1118,6 +1212,8 @@ def run_webview(
     )
     tab_host.on_shown = lambda: opacity_ctl.wake(2.5, fade_target)
     host.surfaces = surfaces
+    if sys.platform == "win32" and not smoke_test and native_memory.unload_in_tray():
+        surfaces.enable_unload()
     bridge._attach_surfaces(surfaces)
     tab_bridge._attach_controller(surfaces)
     saved_tab = store.read().get(TAB_PREFERENCE_KEY) if persist else None
@@ -1169,12 +1265,21 @@ def run_webview(
         opacity_ctl.stop()
 
     def on_loaded():
+        nonlocal resume_action
         if not hwnd_box[0]:
             hwnd_box[0] = _wf_attr("_apply_win11_chrome", _apply_win11_chrome)(
                 window, _wf_attr("_find_icon", _find_icon)(), _wf_attr("resolve_dark", resolve_dark)(bridge.theme)
             )
         if not smoke_test:
             opacity_ctl.start()
+            action, resume_action = resume_action, ""
+            pending, host._settings_after_load = host._settings_after_load, None
+            if pending:
+                bridge.call_page("openSettings", *pending)
+            elif action == "settings":
+                host.open_settings()
+            elif action == "refresh":
+                host.refresh_page()
             return
 
         def verify():
@@ -1228,8 +1333,29 @@ def run_webview(
         _wf_attr("threading", threading).Thread(target=verify, daemon=True).start()
 
     window.events.before_show += host.on_before_show
-    tab_window_obj.events.before_show += on_tab_before_show
-    tab_window_obj.events.moved += on_tab_moved
+    if tab_window_obj is not None:
+        tab_window_obj.events.before_show += on_tab_before_show
+        tab_window_obj.events.moved += on_tab_moved
+    else:
+        def ensure_tab():
+            # Called by the serialized surface worker. After start, create_window
+            # synchronously builds the hidden form before returning to us.
+            child = create_tab()
+            if child is None:
+                raise RuntimeError("Tab creation was cancelled")
+            tab_host.attach_window(child)
+            child.events.moved += on_tab_moved
+            native = child.native
+            if direct:
+                native.app.call(on_tab_before_show)
+            elif native is not None:
+                from System import Action
+
+                native.Invoke(Action(on_tab_before_show))
+            else:
+                on_tab_before_show()
+
+        tab_host.create_on_demand = ensure_tab
     window.events.shown += on_shown
     window.events.loaded += on_loaded
     window.events.closed += on_closed
@@ -1253,6 +1379,8 @@ def run_webview(
     gui_backend = "edgechromium" if sys.platform == "win32" else None
     if sys.platform == "win32":
         native_memory.configure_webview2_browser_args()
+        if not demo and not smoke_test:
+            bridge._begin_service_start()
     try:
         webview.start(
             gui=gui_backend,

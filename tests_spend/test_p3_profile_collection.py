@@ -1490,3 +1490,94 @@ def test_saved_profile_retarget_requires_reapproval(
     with spend_db.connect(settings.database_path) as conn:
         mixed_rows = [tuple(r) for r in conn.execute("SELECT session_id, tool_key FROM usage_events")]
     assert mixed_rows == [("other-session", other_key)], (mixed_res, mixed_rows)
+
+
+@pytest.mark.parametrize("source", ["claude_local", "codex_local"])
+def test_new_plain_files_share_one_confined_open_and_unchanged_files_skip_it(
+    source, tmp_path, monkeypatch, pricing_engine
+):
+    root = tmp_path / "northwind"
+    if source == "claude_local":
+        path = _write_claude_transcript(
+            root / "a.jsonl", session_id="northwind", message_id="one"
+        )
+        adapter = claude_local
+    else:
+        path = _write_codex_rollout(root / "a.jsonl", session_id="northwind")
+        adapter = codex_local
+    original = path.read_text(encoding="utf-8").replace("\n", "\r\n").encode("utf-8")
+    path.write_bytes(original)
+    opened = []
+    real = connection_paths.readonly_fd
+
+    def count_open(target):
+        if Path(target) == path:
+            opened.append(True)
+        return real(target)
+
+    monkeypatch.setattr(connection_paths, "readonly_fd", count_open)
+    with connection_paths.approved(root):
+        for expected in (1, 0):
+            result = adapter.ingest(
+                database_path=tmp_path / "events.db",
+                pricing=pricing_engine,
+                session_glob=str(root / "*.jsonl"),
+            )
+            assert result["quarantined"] == 0
+            assert result["usageRowsChanged"] == expected
+            assert result["eventsSeen"] == 1
+            assert len(opened) == 1
+    assert path.read_bytes() == original
+
+
+def test_antigravity_replay_rechecks_middle_edits_pricing_deletes_and_read_failures(
+    tmp_path, pricing_engine, monkeypatch
+):
+    import os
+
+    from spend_app.adapters import antigravity_cache
+
+    database = tmp_path / "cache.db"
+    spend_db.initialize(database)
+    root = tmp_path / "northwind"
+    path = _write_antigravity_cache(
+        root / "one.jsonl", session_id="one", response_id="stable"
+    )
+    pad = b"{}\n" * 1700
+    original = pad + path.read_bytes() + pad
+    path.write_bytes(original)
+
+    def run(pricing=pricing_engine):
+        with connection_paths.approved(root):
+            return antigravity_cache.ingest(
+                database_path=database, pricing=pricing, import_path=root
+            )
+
+    assert run()["usageRowsChanged"] == 1
+    assert run()["unchanged"]
+    stamp = path.stat()
+    revised = original.replace(b'"output": 20', b'"output": 21')
+    assert revised != original and len(revised) == len(original)
+    path.write_bytes(revised)
+    os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    assert run()["usageRowsChanged"] == 1
+    assert run()["unchanged"]
+    with spend_db.connect(database) as conn:
+        assert conn.execute("SELECT output_tokens FROM usage_events").fetchone()[0] == 21
+        conn.execute("DELETE FROM usage_events")
+    assert run()["usageRowsChanged"] == 1
+    assert run()["unchanged"]
+    unpriced = run(PricingEngine([]))
+    assert unpriced["status"] == "partial"
+    assert unpriced["unpricedEventsWritten"] == 1
+    assert run()["usageRowsChanged"] == 1
+    with monkeypatch.context() as patch:
+        def missing(_):
+            raise PermissionError
+
+        patch.setattr(antigravity_cache, "confined", missing)
+        failed = run()
+        assert failed["status"] == "partial"
+        assert failed["issues"] == ["antigravity_cache_unreadable"]
+    assert run()["status"] == "success"
+    assert path.read_bytes() == revised

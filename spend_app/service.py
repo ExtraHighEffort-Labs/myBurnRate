@@ -537,6 +537,18 @@ def _is_real_uvicorn_run(uvicorn_mod) -> bool:
     return real_run is not None and getattr(uvicorn_mod, "run", None) is real_run
 
 
+def _on_demand_enabled(host: str, app: str) -> bool:
+    """Keep custom ASGI targets and network-facing deployments unchanged."""
+    return (
+        sys.platform == "win32"
+        and app == DEFAULT_APP
+        and is_loopback(host)
+        and os.getenv("BURNRATE_CENTRAL_SERVER", "").strip().lower() not in {"1", "true", "yes"}
+        and os.getenv("BURNRATE_CLOUD_SERVER", "").strip().lower() not in {"1", "true", "yes"}
+        and os.getenv("BURNRATE_ON_DEMAND_API", "1").strip().lower() in {"1", "true", "yes"}
+    )
+
+
 def serve(
     host: str = DEFAULT_HOST,
     port: int = DEFAULT_PORT,
@@ -677,6 +689,9 @@ def serve(
             timeout_graceful_shutdown=25,
         )
         if use_prebound:
+            if _on_demand_enabled(host, app):
+                app = "spend_app.api:create_local_service"
+                uvicorn_kwargs["factory"] = True
             config = uvicorn.Config(app, **uvicorn_kwargs)
             server = uvicorn.Server(config)
             # A newer version has upgraded the database: stop answering and leave with

@@ -130,7 +130,6 @@ def _fact_tuple_to_observation(raw: tuple):
         session = f"traycer:{chat_id}"
     reported = cost if str(provenance or "") == "providerReported" else 0
     from spend_app.adapters.event_identity import Observation
-    from dataclasses import replace
 
     row = UsageRow(
         source=SOURCE,
@@ -150,8 +149,7 @@ def _fact_tuple_to_observation(raw: tuple):
         unclassified_tokens=0,
         telemetry_complete=str(completeness or "") == "measured",
     )
-    logical = stable_id("traycer-fact", str(fact_id))
-    return Observation(replace(row, raw_id=logical), (row.raw_id,), timestamp_ms, "traycer-facts")
+    return Observation(row, (row.raw_id,), timestamp_ms, "traycer-facts")
 
 
 def _fetch_raw_facts(path: Path) -> list[tuple] | None:
@@ -679,13 +677,15 @@ def ingest(
     if db_files:
         try:
             overlap_token = _traycer_native_overlap_token(database_path)
+            # Even the first pass needs the pre-read input signature. The
+            # spend database may only come into existence during persist_rows.
+            cache_key = unchanged.key(database_path, Path(database_glob), SOURCE)
+            current = (
+                unchanged.signature(db_files, pricing),
+                grok_covered_from.isoformat() if grok_covered_from is not None else None,
+                overlap_token,
+            )
             if overlap_token is not None and not overlap_token[0]:
-                cache_key = unchanged.key(database_path, Path(database_glob), SOURCE)
-                current = (
-                    unchanged.signature(db_files, pricing),
-                    grok_covered_from.isoformat() if grok_covered_from is not None else None,
-                    overlap_token,
-                )
                 replayed = unchanged.replay(database_path, SOURCE, cache_key, current)
                 if replayed is not None:
                     return replayed
@@ -730,6 +730,27 @@ def ingest(
             if raw_facts is not None:
                 facts_key = (str(db_path_obj.resolve()), str(path.resolve()))
                 cached_entry = _FACTS_COMMITTED.get(facts_key)
+                # A Grok cutoff change cannot affect an identical, purely
+                # OpenRouter ledger. Replay the complete outcome (including
+                # price gaps) instead of recording an empty successful batch.
+                if cached_entry is not None and current is not None and len(db_files) == 1:
+                    old, prior, count = cached_entry
+                    if (
+                        old[:2] == fact_context[:2]
+                        and old[2] != fact_context[2]
+                        and old[3] == fact_context[3]
+                        and count == len(raw_facts)
+                        and all(
+                            str(raw[3] or "").strip().lower() == "openrouter"
+                            and raw[5] == "measured"
+                            and prior.get(str(raw[0] or "")) == raw
+                            for raw in raw_facts
+                        )
+                    ):
+                        previous = (current[0], old[2], current[2])
+                        replayed = unchanged.replay(database_path, SOURCE, cache_key, previous)
+                        if replayed is not None:
+                            return replayed
                 prev_map = (
                     cached_entry[1]
                     if cached_entry is not None and cached_entry[0] == fact_context
@@ -825,17 +846,14 @@ def ingest(
                 _FACTS_COMMITTED.move_to_end(facts_key)
                 while len(_FACTS_COMMITTED) > _MAX_FACTS_COMMITTED_DBS:
                     _FACTS_COMMITTED.popitem(last=False)
-    if db_files and not output["issues"]:
+    if current is not None and not output["issues"]:
         try:
             overlap_after = _traycer_native_overlap_token(database_path)
             if overlap_after is not None and not overlap_after[0]:
-                remember_key = cache_key or unchanged.key(database_path, Path(database_glob), SOURCE)
-                remember_sig = (
-                    unchanged.signature(db_files, pricing),
-                    grok_covered_from.isoformat() if grok_covered_from is not None else None,
-                    overlap_after,
-                )
-                unchanged.remember(database_path, SOURCE, remember_key, remember_sig, output)
+                # Pair the inputs we actually scanned with the reconciled
+                # overlap state. A concurrent provider edit must trigger a read.
+                remember_sig = (current[0], current[1], overlap_after)
+                unchanged.remember(database_path, SOURCE, cache_key, remember_sig, output)
         except Exception:
             pass
     return output

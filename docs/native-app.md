@@ -241,7 +241,7 @@ The installed app has no `burnrate` command. `BURNRATE.exe` takes the same optio
 
 ## Build the portable app and installer
 
-For contributors, on Windows, from the source code:
+Build on Windows with Python 3.12, the Rust x64 MSVC toolchain and Visual Studio C++ build tools. The build uses the versions pinned in `native/desktop/Cargo.lock`. The installer and portable app use the Rust WebView2 renderer and a Win32 tray. The Python package keeps its existing desktop backend.
 
 ```powershell
 python -m pip install pyinstaller==6.22.3

@@ -42,6 +42,8 @@ def run_on_ui(native, work: Callable[[], None]) -> bool:
             return False
         if hasattr(native, "IsHandleCreated") and not native.IsHandleCreated:
             return False
+        if getattr(native, "is_win32", False) is True:
+            return native.invoke_async(work)
         if getattr(native, "InvokeRequired", False):
             from System import Func, Type  # type: ignore[import-not-found]
 

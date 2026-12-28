@@ -26,6 +26,7 @@ Live-session rule:
 from __future__ import annotations
 
 from collections import Counter, OrderedDict
+from contextlib import nullcontext
 import hashlib
 from itertools import islice
 import os
@@ -317,10 +318,10 @@ def parse_file(path: Path) -> tuple[dict, list[Observation]]:
     return session, events
 
 
-def parse_file_with_health(path: Path) -> tuple[dict, list[Observation], SourceHealth]:
+def parse_file_with_health(path: Path, *, stream=None) -> tuple[dict, list[Observation], SourceHealth]:
     from spend_app.adapters.claude_records import reduce_records
     health = SourceHealth()
-    records = read_jsonl_records(path, "claude", health)
+    records = read_jsonl_records(path, "claude", health, stream=stream)
     parsed_lines = health.parsed
     session, observations = reduce_records(records, health, path.stem)
     # The reducer's accepted-observation accounting is separate from JSON lines.
@@ -419,7 +420,7 @@ def _stream_jsonl_into(raw_handle, stem: str, health: SourceHealth, tail: dict |
         last_ended_nl = raw_line.endswith(b"\n")
         line_num += 1
         record, _ = parse_jsonl_record(
-            raw_line.decode("utf-8", errors="replace"),
+            raw_line,
             line_number=line_num,
             location="claude",
             health=health,
@@ -457,7 +458,7 @@ def _end_hash(handle, offset: int) -> str:
     return hashlib.blake2b(handle.read(offset - start), digest_size=16).hexdigest()
 
 
-def _parse_for_ingest(path: Path, stat, tail: dict | None, *, reasons=None) -> tuple[dict, list[Observation], int, int, bool, int, dict | None]:
+def _parse_for_ingest(path: Path, stat, tail: dict | None, *, reasons=None, raw_input=None) -> tuple[dict, list[Observation], int, int, bool, int, dict | None]:
     """Parse a transcript, reading only newly appended bytes when safe.
 
     Returns ``(session, changed_events, total_events, total_unusable, is_partial, raw_usage_lines, next_tail)``.
@@ -467,7 +468,9 @@ def _parse_for_ingest(path: Path, stat, tail: dict | None, *, reasons=None) -> t
     if parse_file_with_health is not _DEFAULT_PARSE_FILE_WITH_HEALTH or (
         tail is None and stat.st_size < _TAIL_MIN_BYTES
     ):
-        session, events, health = parse_file_with_health(path)
+        session, events, health = (
+            parse_file_with_health(path) if raw_input is None else parse_file_with_health(path, stream=raw_input)
+        )
         unusable = health.quarantined + health.skipped
         if reasons is not None:
             reasons.update(health.reason_counts)
@@ -544,7 +547,7 @@ def _parse_for_ingest(path: Path, stat, tail: dict | None, *, reasons=None) -> t
     # Full parse path: stream one JSONL record at a time into the reducer so
     # 100–600 MB transcripts never accumulate full prompt/tool dicts in RAM.
     health = SourceHealth()
-    with open_binary_read_only(path) as raw_handle:
+    with open_binary_read_only(path) if raw_input is None else nullcontext(raw_input) as raw_handle:
         stream = _stream_jsonl_into(raw_handle, path.stem, health)
         end_hash = _end_hash(raw_handle, stream.offset)
     health.parsed = stream.parsed_lines
@@ -592,7 +595,7 @@ def _ingest(*, database_path: Path, pricing: PricingEngine, session_glob: str) -
     from spend_app.adapters.event_identity import reconcile
     from spend_app.adapters.usage_repair import read_meta, write_meta
     from spend_app.claude_session_lanes import PRIMARY_KEY, remember, session_id_for_path, session_lanes
-    from spend_app.connection_paths import cache_identity, file_signature
+    from spend_app.connection_paths import cache_identity
     from spend_app.db import TOOL_KEY_OVERRIDES
 
     initialize(database_path)
@@ -757,10 +760,28 @@ def _ingest(*, database_path: Path, pricing: PricingEngine, session_glob: str) -
             cached_count = _FILE_COUNTS.get(cache_key, 0)
             cached_quarantined = _FILE_QUARANTINED.get(cache_key, 0)
             cached_tail = _TAIL_STATE.get(cache_key)
+        if file_cache.known_malformed(cache_key, stat):
+            issues.append("claude_file_malformed")
+            continue
+        signature = None
         try:
-            signature = cached if file_cache.unchanged(cached, stat) else file_signature(path or Path(file_name), stat)
+            if file_cache.unchanged(cached, stat):
+                signature = cached
+            else:
+                path = path or Path(file_name)
+                # Tail verification can retry with a full read on the original path.
+                reuse = cached_tail is None and parse_file_with_health is _DEFAULT_PARSE_FILE_WITH_HEALTH
+                with file_cache.changed_input(path, stat, reuse) as (signature, stream):
+                    if cached != signature:
+                        reasons = Counter()
+                        parsed = _parse_for_ingest(path, stat, cached_tail, reasons=reasons, raw_input=stream)
         except OSError:
             issues.append("claude_file_unavailable")
+            continue
+        except Exception as exc:  # noqa: BLE001 -- keep malformed files isolated
+            if signature is not None:
+                file_cache.note_malformed(cache_key, signature, SOURCE, exc)
+            issues.append("claude_file_malformed")
             continue
         if cached == signature:
             skipped_files += 1
@@ -769,22 +790,7 @@ def _ingest(*, database_path: Path, pricing: PricingEngine, session_glob: str) -
                 quarantined += cached_quarantined
                 standing[cache_key] = cached_quarantined
             continue
-        path = path or Path(file_name)
-        if file_cache.known_malformed(cache_key, stat):
-            issues.append("claude_file_malformed")
-            continue
-        try:
-            reasons = Counter()
-            session, events, total_events, unusable, _partial_history, raw_usage_lines, next_tail = _parse_for_ingest(
-                path, stat, cached_tail, reasons=reasons
-            )
-        except OSError:
-            issues.append("claude_file_unavailable")
-            continue
-        except Exception as exc:  # noqa: BLE001 -- one malformed file must not stop the others
-            file_cache.note_malformed(cache_key, signature, SOURCE, exc)
-            issues.append("claude_file_malformed")
-            continue
+        session, events, total_events, unusable, _partial_history, raw_usage_lines, next_tail = parsed
         if unusable > cached_quarantined:
             # Only records this file never had before are this pass's problem.
             # Records it always had stay in the standing tally (diagnostics).

@@ -8,12 +8,8 @@ import hashlib
 from pathlib import Path
 import re
 
-import yaml
-
 
 MILLION = Decimal("1000000")
-# The C parser reads the same safe subset several times faster; every start loads the cards.
-_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 _EXACTNESS_VALUES = ("exact", "derived")
 _SOURCE_POLICY_VALUES = ("official", "owner-asserted")
@@ -402,8 +398,11 @@ class PricingEngine:
 
     @classmethod
     def load(cls, directory: Path) -> "PricingEngine":
+        import yaml
+
+        loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
         return cls.from_documents(
-            (path, yaml.load(path.read_text(encoding="utf-8"), Loader=_YAML_LOADER) or {})
+            (path, yaml.load(path.read_text(encoding="utf-8"), Loader=loader) or {})
             for path in sorted(Path(directory).glob("*.yaml"))
         )
 

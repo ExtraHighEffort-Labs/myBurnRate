@@ -420,6 +420,9 @@ def apply_before_show(native, plan: RestorePlan | None) -> None:
     """
     if plan is None:
         return
+    if getattr(native, "is_win32", False) is True:
+        native.place(plan.width, plan.height, plan.position)
+        return
     import System.Drawing  # type: ignore[import-not-found]
 
     native.Size = System.Drawing.Size(plan.width, plan.height)

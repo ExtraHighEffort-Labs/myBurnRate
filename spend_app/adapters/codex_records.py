@@ -168,6 +168,8 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
     pending_complete, pending_known = state.pending_complete, state.pending_known
     pending_reasoning = state.pending_reasoning
     latest_time, epoch = state.latest_time, state.epoch
+    # The session is fixed during replay. Only a counter reset changes this scope.
+    counter_scope = None
     legacy_index = state.legacy_index
     replies, compacted, unrecorded = state.replies, state.compacted, state.unrecorded
     at_timestamp = state.at_timestamp.copy()
@@ -358,6 +360,7 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
                 # Otherwise retain the established counter, never append a guess.
                 if restarted:
                     epoch = stable_id(session["id"], turn, outer.get("timestamp"), "reset")
+                    counter_scope = None
                     base = {"values": (0, 0, 0, 0), "known": (True, True, True, True), "total": 0, "complete": True, "reasoning": 0}
                     delta_total = cumulative["total"]
                 else:
@@ -432,7 +435,9 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
             selected = {**selected, "complete": False}
         unknown = max(0, selected["total"]-values[0]-values[2]-values[3]) if not selected["complete"] else 0
         row = UsageRow(source="codex_local", tool_key="codex", model_key=at_turn_speed(model), occurred_at=when, session_id=session["id"], project=session["project"], input_tokens=values[0], cached_input_tokens=values[1], cache_write_tokens=values[2], cache_write_1h_tokens=0, output_tokens=values[3], reasoning_tokens=selected["reasoning"], cost_usd=None, raw_id=key, telemetry_complete=selected["complete"], unclassified_tokens=unknown)
-        components = (("counter_scope", stable_id(session["id"], epoch)), ("counter_start", base["total"]), ("counter_end", cumulative["total"]), ("counter_reset", epoch != "initial")) if form == "cumulative_delta" else ()
+        if counter_scope is None and (form == "cumulative_delta" or (cumulative is None and previous is not None)):
+            counter_scope = stable_id(session["id"], epoch)
+        components = (("counter_scope", counter_scope), ("counter_start", base["total"]), ("counter_end", cumulative["total"]), ("counter_reset", epoch != "initial")) if form == "cumulative_delta" else ()
         if counter_alias:
             components += (("request_equivalent_counter", counter_alias),)
         if key in state.seen:
@@ -450,7 +455,7 @@ def reduce_records(records, health, fallback_session, *, checkpoint=None):
                 # Retaining it in the counter ledger also lets a full replay
                 # refine an older, inflated interval when upgrading parsers.
                 start = previous["total"] + pending_total
-                components = (("counter_scope", stable_id(session["id"], epoch)),
+                components = (("counter_scope", counter_scope),
                               ("counter_start", start), ("counter_end", start + selected["total"]),
                               ("counter_reset", epoch != "initial"))
         if earlier and old_values == values and old_total == selected["total"]:

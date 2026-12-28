@@ -28,7 +28,7 @@ from spend_app.connection_paths import (
     label_from_slug,
     slug_from_name,
 )
-from spend_app.db import connect
+from spend_app.db import connect, settings_reader
 from spend_app.organization import ORGANIZATION_SOURCES
 from spend_app.provider_directory import source_note
 from spend_app.providers import (
@@ -102,7 +102,7 @@ class Store:
             Path(self.path).stat()
         except FileNotFoundError:
             return empty_state()
-        with closing(sqlite3.connect(Path(self.path).absolute().as_uri() + "?mode=ro", uri=True)) as db:
+        with settings_reader(Path(self.path)) as db:
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_meta'").fetchone():
                 return empty_state()
             return profile_store.with_bindings_view(profile_store.load(db))
@@ -1519,9 +1519,12 @@ class Service:
         # Delete every Vault ref queued by an explicit disconnect or key rotation.
         # Any ref queued here has already been retired from connections.v1 inside
         # Store.transaction(); transient vault failures remain queued for retry.
-        cleanup_refs = self.store.read().get("cleanup", [])
+        state = self.store.read()
+        cleanup_refs = state.get("cleanup", [])
         if not cleanup_refs:
-            return
+            # The caller still holds the settings lock. A cleanup attempt,
+            # however, may have changed the store and needs a fresh read.
+            return state
         for ref in cleanup_refs:
             try:
                 self.vault.delete(ref)
@@ -1534,10 +1537,12 @@ class Service:
         record_completion(self.store, source, revision, result, profile=profile)
 
 
-def managed_job(settings, pricing, spec, window=None, profile="default"):
+def managed_job(settings, pricing, spec, window=None, profile="default", *, service=None, state=None):
     """Resolve at execution time, not when the scheduler was constructed."""
-    service = Service(settings)
-    state = service.store.read()
+    if service is None:
+        service = Service(settings)
+    if state is None:
+        state = service.store.read()
     binding = _profile_record(state, spec.key, profile)
     if binding and not binding["enabled"]:
         return service, binding, None
@@ -1603,9 +1608,15 @@ def execute(settings, pricing, spec, ingest, window=None, profile="default"):
         try:
             with lock_for(settings.database_path):
                 service = Service(settings)
-                service.cleanup()
-                binding = _profile_record(service.store.read(), spec.key, profile)
-                service, binding, kwargs = managed_job(settings, pricing, spec, window, profile=profile)
+                state = service.cleanup()
+                if state is None:
+                    state = service.store.read()
+                # The location, revision, approved patterns and ingest arguments
+                # must all come from the same per-job snapshot.
+                binding = _profile_record(state, spec.key, profile)
+                service, binding, kwargs = managed_job(
+                    settings, pricing, spec, window, profile=profile, service=service, state=state
+                )
                 if kwargs is None:
                     return {"status": "skipped", "eventsSeen": 0}
                 root = binding["location"] if binding and spec.connection.shape != "api" else None

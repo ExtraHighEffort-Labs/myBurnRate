@@ -13,8 +13,9 @@ import time
 import uuid
 from contextlib import contextmanager, closing, nullcontext
 from contextvars import ContextVar
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from datetime import UTC, datetime, timedelta
+from operator import attrgetter
 from pathlib import Path
 from typing import Iterator
 
@@ -141,7 +142,10 @@ def _sweep_tracking_token(connection: sqlite3.Connection) -> str | None:
     parts = []
     for _kind, name, sql in SWEEP_TRACKING:
         entry = stored.get(name)
-        if entry is None or _normalized_sql(entry[1]) != _normalized_sql(sql):
+        # Identical text is the normal case and needs no normalizing.
+        if entry is None:
+            return None
+        if (not BATCH_RECONCILIATION or entry[1] != sql) and _normalized_sql(entry[1]) != _normalized_sql(sql):
             return None
         parts.append(f"{name}:{entry[0]}")
     return f"{cookie};" + ",".join(parts)
@@ -514,8 +518,7 @@ def _is_symlink_or_surrogate(path: Path) -> bool:
     return connection_paths.is_name_surrogate(path)
 
 
-@contextmanager
-def connect(path: Path) -> Iterator[sqlite3.Connection]:
+def _open_database(path: Path, *, idle_close: bool = False) -> sqlite3.Connection:
     is_memory = str(path) == ":memory:"
     db_path = Path(path)
     first = False
@@ -543,7 +546,10 @@ def connect(path: Path) -> Iterator[sqlite3.Connection]:
             connection = sqlite3.connect(path, timeout=30)
         else:
             uri = db_path.absolute().as_uri() + "?mode=rw"
-            connection = sqlite3.connect(uri, uri=True, timeout=30)
+            if idle_close:
+                connection = sqlite3.connect(uri, uri=True, timeout=30, check_same_thread=False)
+            else:
+                connection = sqlite3.connect(uri, uri=True, timeout=30)
         if os.name != "nt" and not is_memory:
             try:
                 os.chmod(path, 0o600)
@@ -559,12 +565,21 @@ def connect(path: Path) -> Iterator[sqlite3.Connection]:
         connection.execute("PRAGMA synchronous=NORMAL")
         connection.execute("PRAGMA foreign_keys=ON")
         connection.execute("PRAGMA cache_size=-2000")
-        try:
-            yield connection
-            connection.commit()
-        except Exception:
-            connection.rollback()
-            raise
+        return connection
+    except BaseException:
+        connection.close()
+        raise
+
+
+@contextmanager
+def connect(path: Path) -> Iterator[sqlite3.Connection]:
+    connection = _open_database(path)
+    try:
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
     finally:
         connection.close()
 
@@ -2757,16 +2772,17 @@ _USAGE_KEYS_COMPACT_DONE: set[str] = set()
 
 def split_usage_key(key: str) -> tuple[int, str, bytes] | None:
     """``usage.alias.v1:<source>:<sha256 hex>`` -> (kind, source, digest), else None."""
-    for prefix, kind in USAGE_KEY_PREFIXES.items():
-        if key.startswith(prefix):
-            source, _, digest = key[len(prefix):].partition(":")
-            if len(digest) == 64:
-                try:
-                    return kind, source, bytes.fromhex(digest)
-                except ValueError:
-                    pass
-            return kind, source, digest.encode("utf-8")
-    return None
+    head, separator, body = key.partition(":")
+    kind = USAGE_KEY_PREFIXES.get(head + separator)
+    if kind is None:
+        return None
+    source, _, digest = body.partition(":")
+    if len(digest) == 64:
+        try:
+            return kind, source, bytes.fromhex(digest)
+        except ValueError:
+            pass
+    return kind, source, digest.encode("utf-8")
 
 
 def encode_usage_value(value) -> bytes:
@@ -3463,6 +3479,77 @@ def schema_is_behind(path: Path, *, require_stored: bool = False) -> bool:
 
 
 _PASS_SCHEMAS: ContextVar[dict | None] = ContextVar("collection_pass_schemas", default=None)
+_PASS_HANDLES: ContextVar[_PassHandles | None] = ContextVar("collection_handles", default=None)
+_HANDLE_IDLE_SECONDS = 0.2
+
+
+class _PassHandles:
+    """One writer and one read-only settings handle, only between nearby batches.
+
+    The collector thread alone runs queries. On serialized SQLite a timer
+    may close idle handles before they obstruct a Windows restore. A handle
+    in use is absent from the slot. No provider store uses these slots.
+    """
+
+    def __init__(self):
+        self.owner = threading.get_ident()
+        self.lock = threading.Lock()
+        self.idle = {}
+        self.timer = None
+
+    def take(self, key, *, reader=False):
+        with self.lock:
+            parked = self.idle.pop(reader, None)
+        if parked is not None:
+            if key == parked[0]:
+                return parked[1]
+            parked[1].close()
+        return None
+
+    def park(self, key, connection, *, reader=False):
+        with self.lock:
+            if reader in self.idle:
+                return False
+            if self.timer is None:
+                timer = threading.Timer(_HANDLE_IDLE_SECONDS, self._expire)
+                timer.daemon = True
+                try:
+                    timer.start()
+                except RuntimeError:
+                    return False
+                self.timer = timer
+            self.idle[reader] = key, connection
+        return True
+
+    def _expire(self):
+        with self.lock:
+            self._discard()
+            self.timer = None
+
+    def _discard(self):
+        for reader in (True, False):
+            parked = self.idle.pop(reader, None)
+            if parked is not None:
+                parked[1].close()
+
+    def discard(self):
+        with self.lock:
+            self._discard()
+
+    def close(self):
+        with self.lock:
+            timer = self.timer
+            if timer is not None:
+                timer.cancel()
+            self.owner = None
+            self._discard()
+        if timer is not None:
+            timer.join()
+
+
+def _pass_handles():
+    slot = _PASS_HANDLES.get()
+    return slot if slot is not None and slot.owner == threading.get_ident() else None
 
 
 # A long-running service repeats the full start-up check at least this often.
@@ -3500,10 +3587,28 @@ def collection_schemas():
         yield
         return
     token = _PASS_SCHEMAS.set({})
+    slot = _PassHandles() if sqlite3.threadsafety == 3 else None
+    handles_token = _PASS_HANDLES.set(slot)
     try:
         yield
     finally:
+        _PASS_HANDLES.reset(handles_token)
         _PASS_SCHEMAS.reset(token)
+        if slot is not None:
+            slot.close()
+
+
+def _schema_stamp(connection: sqlite3.Connection, info: os.stat_result):
+    if not info.st_ino or not schema_is_current(connection):
+        return None
+    cookie = connection.execute("PRAGMA schema_version").fetchone()[0]
+    keys = (*_INITIALIZE_ONCE_MARKERS, SETUP_META_KEY)
+    markers = tuple(
+        row[0] for row in connection.execute(
+            f"SELECT key FROM app_meta WHERE key IN ({','.join('?' for _ in keys)}) ORDER BY key", keys
+        )
+    )
+    return info.st_dev, info.st_ino, cookie, markers
 
 
 def _collection_schema_stamp(path: Path):
@@ -3518,20 +3623,164 @@ def _collection_schema_stamp(path: Path):
         info = path.stat()
         if not info.st_ino:
             return None
-        with connect_readonly(path) as connection:
+        with collection_reader(path, fallback=connect_readonly) as connection:
             connection.execute("BEGIN")
-            if not schema_is_current(connection):
-                return None
-            cookie = connection.execute("PRAGMA schema_version").fetchone()[0]
-            keys = (*_INITIALIZE_ONCE_MARKERS, SETUP_META_KEY)
-            markers = tuple(
-                row[0] for row in connection.execute(
-                    f"SELECT key FROM app_meta WHERE key IN ({','.join('?' for _ in keys)}) ORDER BY key", keys
-                )
-            )
-            return info.st_dev, info.st_ino, cookie, markers
+            try:
+                return _schema_stamp(connection, info)
+            finally:
+                connection.rollback()
     except (OSError, sqlite3.Error):
         return None
+
+
+def _eligible_receipt(path: Path):
+    receipts = _PASS_SCHEMAS.get()
+    if not receipts or str(path) == ":memory:" or _is_symlink_or_surrogate(path):
+        return None
+    resolved = str(path.resolve())
+    receipt = receipts.get(resolved)
+    if receipt is None or db_recovery.pending(path) or _file_identity(path) != receipt[:2]:
+        return None
+    with _RECOVERY_CHECKED_LOCK:
+        if resolved not in _RECOVERY_CHECKED or _OPEN_FILES.get(resolved) != receipt[:2]:
+            return None
+    return resolved, receipt
+
+
+@contextmanager
+def settings_reader(path: Path):
+    """A fresh view of the app's profile settings, never a cached binding."""
+    slot = _pass_handles()
+    key = _eligible_receipt(path) if slot is not None else None
+    connection = None
+    if slot is not None:
+        connection = slot.take(key, reader=True)
+    try:
+        if connection is not None and _file_identity(path) != key[1][:2]:
+            connection.close()
+            connection = None
+            key = None
+        if connection is None:
+            uri = path.absolute().as_uri() + "?mode=ro"
+            if key is None:
+                connection = sqlite3.connect(uri, uri=True)
+            else:
+                connection = sqlite3.connect(uri, uri=True, check_same_thread=False)
+                connection.execute("PRAGMA query_only=ON")
+        yield connection
+        if key is not None and not connection.in_transaction and slot.park(key, connection, reader=True):
+            connection = None
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+@contextmanager
+def collection_reader(path: Path, *, fallback=connect):
+    """Borrow an idle settings handle for a short SELECT in this pass only.
+
+    An absent reader uses the caller's previous open path. A caller that
+    would need a write transaction on a miss can request fallback=None and
+    keep that transaction separate. Never use the cached writer for a read.
+    """
+    path = Path(path)
+    slot = _pass_handles()
+    key = _eligible_receipt(path) if slot is not None else None
+    reader = slot.take(key, reader=True) if key is not None else None
+    if reader is not None:
+        try:
+            schema_handoff.refuse_writes(path)
+            with _recovery_lock(path):
+                current = not db_recovery.pending(path) and _file_identity(path) == key[1][:2]
+            if current and not reader.in_transaction:
+                # Every call sees a new SQLite snapshot. No borrowed cursor
+                # or unfinished transaction may escape to the next caller.
+                previous_factory = reader.row_factory
+                reader.row_factory = sqlite3.Row
+                yield reader
+                reader.row_factory = previous_factory
+                if not reader.in_transaction and slot.park(key, reader, reader=True):
+                    reader = None
+                return
+        finally:
+            if reader is not None:
+                reader.close()
+    if fallback is None:
+        yield None
+    else:
+        with fallback(path) as connection:
+            yield connection
+
+
+def _reset_writer(connection: sqlite3.Connection, changes: int) -> bool:
+    """Do not let temporary state or the large ingest cache escape a batch."""
+    try:
+        if (
+            connection.in_transaction
+            or connection.row_factory is not sqlite3.Row
+            or connection.isolation_level != ""
+            or connection.execute("PRAGMA foreign_keys").fetchone()[0] != 1
+            or connection.execute("PRAGMA query_only").fetchone()[0]
+            or connection.execute("SELECT 1 FROM sqlite_temp_master LIMIT 1").fetchone()
+            or any(row[1] not in {"main", "temp"} for row in connection.execute("PRAGMA database_list"))
+        ):
+            return False
+        connection.execute("PRAGMA temp_store=DEFAULT")
+        connection.execute("PRAGMA cache_size=-2000")
+        if changes >= 128:
+            # Includes trigger writes. Even a small append can touch a large
+            # index, and lowering cache_size alone leaves those pages resident.
+            connection.execute("PRAGMA shrink_memory")
+        return True
+    except sqlite3.Error:
+        # A failed optimization must never change a completed run's outcome.
+        return False
+
+
+@contextmanager
+def collection_writer(path: Path) -> Iterator[sqlite3.Connection | None]:
+    """Check the pass receipt again on the writer. Failures require normal setup."""
+    slot = _pass_handles()
+    if slot is None:
+        yield None
+        return
+    path = Path(path)
+    key = _eligible_receipt(path)
+    connection = slot.take(key)
+    if key is None:
+        yield None
+        return
+
+    _, receipt = key
+    try:
+        try:
+            schema_handoff.refuse_writes(path)
+            if connection is None:
+                connection = _open_database(path, idle_close=True)
+            with _recovery_lock(path):
+                info = path.stat()
+                if db_recovery.pending(path) or (info.st_dev, info.st_ino) != receipt[:2]:
+                    raise sqlite3.OperationalError("Collection database changed")
+            # End the read snapshot before setting temp_store and starting
+            # the independent transaction for this batch.
+            connection.execute("BEGIN")
+            current = _schema_stamp(connection, info)
+            connection.rollback()
+        except (sqlite3.Error, OSError):
+            current = None
+        if current == receipt:
+            before = connection.total_changes
+            yield connection
+            connection.commit()
+            if _reset_writer(connection, connection.total_changes - before) and slot.park(key, connection):
+                connection = None
+            return
+    finally:
+        # Closing also rolls back any failed batch. Don't keep the handle
+        # open while the caller retries setup or performs recovery.
+        if connection is not None:
+            connection.close()
+    yield None
 
 
 def initialize(path: Path) -> None:
@@ -3558,6 +3807,10 @@ def initialize(path: Path) -> None:
         if stamp is not None and stamp == receipts.get(resolved):
             return
         receipts.pop(resolved, None)
+
+    slot = _pass_handles()
+    if slot is not None:
+        slot.discard()  # release parked files before any migration or restore
 
     # The first initialize of a process holds the file's start-up lock from the corruption probe to
     # the end of the schema work (see spend_app.db_lock): another process then sees the file only
@@ -3765,10 +4018,76 @@ def backfill_event_epochs(connection: sqlite3.Connection, *, batch_size: int = 5
     return updated
 
 
+# Keep these small even on SQLite builds with a 999-variable limit.
+USAGE_INSERT_BATCH = 32
+BATCH_RECONCILIATION = True
+_USAGE_COLUMNS = tuple(field.name for field in fields(UsageEvent))
+_USAGE_VALUES = attrgetter(*_USAGE_COLUMNS)
+_USAGE_PLACEHOLDERS = "(" + ",".join("?" for _ in range(len(_USAGE_COLUMNS) + 1)) + ")"
+
+
 def _upsert_event_row(
-    connection: sqlite3.Connection, event: UsageEvent | UnpricedUsageEvent, *, target: str, opposite: str
-) -> bool:
-    values = asdict(event)
+    connection: sqlite3.Connection,
+    event: UsageEvent | UnpricedUsageEvent | list[UsageEvent],
+    *,
+    target: str,
+    opposite: str,
+) -> bool | int:
+    if isinstance(event, list):
+        if target != "usage_events" or opposite != "unpriced_usage_events":
+            raise ValueError("Only priced usage rows support batching")
+        events = event
+        count = len(events)
+        if (1 < count <= USAGE_INSERT_BATCH and connection.in_transaction
+                and count * (len(_USAGE_COLUMNS) + 1) <= connection.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER)):
+            ids = tuple(row.raw_id for row in events)
+            if all(type(raw_id) is str for raw_id in ids) and len(set(ids)) == count:
+                marks = ",".join("?" for _ in ids)
+                columns = (*_USAGE_COLUMNS, "occurred_epoch_us")
+                key = columns.index("raw_id")
+                stored = {
+                    row[key]: row
+                    for row in connection.execute(
+                        f"SELECT {','.join(columns)} FROM {target} WHERE raw_id IN ({marks})", ids
+                    )
+                }
+                twins = {
+                    row[0]
+                    for row in connection.execute(
+                        f"SELECT raw_id FROM {opposite} WHERE raw_id IN ({marks})", ids
+                    )
+                }
+
+                def values_of(row):
+                    return (*_USAGE_VALUES(row), _event_epoch(row.occurred_at))
+
+                # An identical row writes nothing, unless an older store still
+                # holds a staged copy that the scalar path must remove.
+                events = [
+                    row for row in events
+                    if row.raw_id in twins
+                    or row.raw_id not in stored
+                    or not _same_content(stored[row.raw_id], dict(zip(columns, values_of(row))))
+                ]
+                if not events:
+                    return 0
+                # Any correction or move keeps the whole remainder sequential,
+                # so generated IDs and the journal keep their order.
+                if not any(row.raw_id in stored or row.raw_id in twins for row in events):
+                    params = []
+                    for row in events:
+                        params.extend(values_of(row))
+                    connection.execute(
+                        f"INSERT INTO {target}({','.join(columns)}) VALUES "
+                        + ",".join([_USAGE_PLACEHOLDERS] * len(events)),
+                        params,
+                    )
+                    return len(events)
+        return sum(upsert_usage_event(connection, row) for row in events)
+
+    # Both event dataclasses contain only scalar SQLite values. Leave the
+    # frozen input untouched and avoid deep-copying every field on replays.
+    values = vars(event).copy() if type(event) in (UsageEvent, UnpricedUsageEvent) else asdict(event)
     values["occurred_epoch_us"] = _event_epoch(event.occurred_at)
     columns = tuple(values)
     existing = connection.execute(
@@ -3792,7 +4111,20 @@ def _upsert_event_row(
 
 
 def upsert_usage_event(connection: sqlite3.Connection, event: UsageEvent) -> bool:
-    return _upsert_event_row(connection, event, target="usage_events", opposite="unpriced_usage_events")
+    return bool(_upsert_event_row(connection, event, target="usage_events", opposite="unpriced_usage_events"))
+
+
+def upsert_usage_batch(connection: sqlite3.Connection, events: list[UsageEvent]) -> int:
+    """Insert consecutive new events in one SQLite statement under the run's writer lock.
+
+    A fresh identity needs neither the per-row content check nor the opposite-table
+    delete. Identical replays without a staged copy are checked together and skipped.
+    Keep the original sequential behavior for corrections, moves and duplicate IDs.
+    The caller flushes before any intervening journal change.
+    """
+    return _upsert_event_row(
+        connection, events, target="usage_events", opposite="unpriced_usage_events"
+    )
 
 
 def upsert_cost_bucket(connection: sqlite3.Connection, bucket: ProviderCostBucket) -> bool:
@@ -3825,7 +4157,7 @@ def upsert_cost_bucket(connection: sqlite3.Connection, bucket: ProviderCostBucke
 
 
 def upsert_unpriced_event(connection: sqlite3.Connection, event: UnpricedUsageEvent) -> bool:
-    return _upsert_event_row(connection, event, target="unpriced_usage_events", opposite="usage_events")
+    return bool(_upsert_event_row(connection, event, target="unpriced_usage_events", opposite="usage_events"))
 
 
 def upsert_quota(
@@ -4076,37 +4408,17 @@ def write_opencode_progress(
 
 
 def sync_model_prices(connection: sqlite3.Connection, prices: object) -> int:
-    written = 0
-    for price in getattr(prices, "prices", ()):  # PricingEngine without a circular import.
-        connection.execute(
-            """
-            INSERT INTO model_prices(
-                model_key, input_per_mtok, cached_input_per_mtok, cache_write_per_mtok,
-                cache_write_1h_per_mtok, output_per_mtok, long_context_threshold, long_input_multiplier,
-                long_output_multiplier, effective_from, effective_to, source_url
-            ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(model_key, effective_from) DO UPDATE SET
-                input_per_mtok=excluded.input_per_mtok,
-                cached_input_per_mtok=excluded.cached_input_per_mtok,
-                cache_write_per_mtok=excluded.cache_write_per_mtok,
-                cache_write_1h_per_mtok=excluded.cache_write_1h_per_mtok,
-                output_per_mtok=excluded.output_per_mtok,
-                long_context_threshold=excluded.long_context_threshold,
-                long_input_multiplier=excluded.long_input_multiplier,
-                long_output_multiplier=excluded.long_output_multiplier,
-                effective_to=excluded.effective_to,
-                source_url=excluded.source_url
-            WHERE input_per_mtok IS NOT excluded.input_per_mtok
-               OR cached_input_per_mtok IS NOT excluded.cached_input_per_mtok
-               OR cache_write_per_mtok IS NOT excluded.cache_write_per_mtok
-               OR cache_write_1h_per_mtok IS NOT excluded.cache_write_1h_per_mtok
-               OR output_per_mtok IS NOT excluded.output_per_mtok
-               OR long_context_threshold IS NOT excluded.long_context_threshold
-               OR long_input_multiplier IS NOT excluded.long_input_multiplier
-               OR long_output_multiplier IS NOT excluded.long_output_multiplier
-               OR effective_to IS NOT excluded.effective_to
-               OR source_url IS NOT excluded.source_url
-            """,
+    # Only cache conversion of an immutable pricing snapshot. A restore, a
+    # correction or a failed transaction can invalidate any assumed DB state,
+    # so always compare against this connection's model_prices.
+    cards = getattr(prices, "prices", ())
+    if not cards:
+        return 0
+    cached = getattr(prices, "_model_price_params", None)
+    if cached is not None and cached[0] is cards:
+        rows = cached[1]
+    else:
+        rows = tuple(
             (
                 price.model_key,
                 float(price.input_per_mtok),
@@ -4120,7 +4432,63 @@ def sync_model_prices(connection: sqlite3.Connection, prices: object) -> int:
                 price.effective_from.isoformat(),
                 price.effective_to.isoformat() if price.effective_to else None,
                 price.source_url,
-            ),
+            )
+            for price in cards
         )
-        written += 1
-    return written
+        if getattr(prices, "_is_snapshot_view", False) and isinstance(cards, tuple):
+            prices._model_price_params = (cards, rows)
+    if (BATCH_RECONCILIATION and isinstance(connection, sqlite3.Connection)
+            and connection.isolation_level is not None):
+        # Take the write lock first, as the upserts below do, so no other
+        # writer can change a price between this comparison and the run.
+        if not connection.in_transaction:
+            connection.execute("BEGIN IMMEDIATE")
+        reader = connection.cursor()
+        reader.row_factory = None
+        try:
+            stored = set(reader.execute(
+                "SELECT model_key, input_per_mtok, cached_input_per_mtok, cache_write_per_mtok, "
+                "cache_write_1h_per_mtok, output_per_mtok, long_context_threshold, long_input_multiplier, "
+                "long_output_multiplier, effective_from, effective_to, source_url FROM model_prices LIMIT ?",
+                (2 * len(rows) + 64,),
+            ))
+        except sqlite3.OperationalError:
+            # A damaged text value can fail decoding in Python. Leave repair
+            # and database errors to the original SQLite upsert below.
+            stored = set()
+        finally:
+            reader.close()
+        if stored.issuperset(rows):
+            return len(rows)
+    connection.executemany(
+        """
+        INSERT INTO model_prices(
+            model_key, input_per_mtok, cached_input_per_mtok, cache_write_per_mtok,
+            cache_write_1h_per_mtok, output_per_mtok, long_context_threshold, long_input_multiplier,
+            long_output_multiplier, effective_from, effective_to, source_url
+        ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(model_key, effective_from) DO UPDATE SET
+            input_per_mtok=excluded.input_per_mtok,
+            cached_input_per_mtok=excluded.cached_input_per_mtok,
+            cache_write_per_mtok=excluded.cache_write_per_mtok,
+            cache_write_1h_per_mtok=excluded.cache_write_1h_per_mtok,
+            output_per_mtok=excluded.output_per_mtok,
+            long_context_threshold=excluded.long_context_threshold,
+            long_input_multiplier=excluded.long_input_multiplier,
+            long_output_multiplier=excluded.long_output_multiplier,
+            effective_to=excluded.effective_to,
+            source_url=excluded.source_url
+        WHERE input_per_mtok IS NOT excluded.input_per_mtok
+           OR cached_input_per_mtok IS NOT excluded.cached_input_per_mtok
+           OR cache_write_per_mtok IS NOT excluded.cache_write_per_mtok
+           OR cache_write_1h_per_mtok IS NOT excluded.cache_write_1h_per_mtok
+           OR output_per_mtok IS NOT excluded.output_per_mtok
+           OR long_context_threshold IS NOT excluded.long_context_threshold
+           OR long_input_multiplier IS NOT excluded.long_input_multiplier
+           OR long_output_multiplier IS NOT excluded.long_output_multiplier
+           OR effective_to IS NOT excluded.effective_to
+           OR source_url IS NOT excluded.source_url
+        """,
+        rows,
+    )
+    return len(rows)

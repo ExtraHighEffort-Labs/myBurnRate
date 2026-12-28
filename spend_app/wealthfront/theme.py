@@ -170,6 +170,9 @@ def _apply_win11_chrome(window, icon_path: Path | None, dark: bool = False) -> i
             if icon_path is not None and icon_path.is_file():
 
                 def set_icon() -> None:
+                    if getattr(native, "is_win32", False) is True:
+                        native.set_icon(icon_path)
+                        return
                     import System.Drawing  # type: ignore[import-not-found]
 
                     native.Icon = System.Drawing.Icon(str(icon_path))

@@ -9,6 +9,13 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+## [0.6.46] - 2026-12-28
+
+### Changed
+
+- The Windows installer and portable app use a native WebView2 renderer and Win32 tray. The compact tab loads when needed. After both windows stay hidden in the tray for 30 seconds, the app can release WebView2 while collection continues.
+- The Windows background service loads dashboard routes on demand. The collector skips more unchanged files and batches database writes and reconciliation without changing the database format.
+
 ## [0.6.45] - 2026-12-27
 
 ### Added

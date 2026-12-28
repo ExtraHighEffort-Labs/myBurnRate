@@ -23,9 +23,13 @@ from dataclasses import fields
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from anyio import CancelScope
-from fastapi import APIRouter, HTTPException, Query, Request
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
+from starlette.responses import JSONResponse, StreamingResponse
+
 from spend_app.cloud_views import MinuteCopies, SNAPSHOT_PATH, view_for
 from spend_app.error_codes import (
     HUB_PROTOCOL_VERSION,
@@ -35,9 +39,6 @@ from spend_app.error_codes import (
     map_http_error,
     map_transport_error,
 )
-from fastapi.responses import JSONResponse, StreamingResponse
-from starlette.concurrency import run_in_threadpool
-
 from spend_app.adapters.usage_repair import delete_event as _delete_usage_event
 from spend_app.connection_secrets import read_vault_secret as _vault_get_secret
 from spend_app.db import (
@@ -97,6 +98,10 @@ _PUSHED_TOKEN_FIELDS = (
     "input_tokens", "cached_input_tokens", "cache_write_tokens", "cache_write_1h_tokens", "output_tokens",
 )
 _USAGE_EVENT_FIELDS = {field.name for event in (UsageEvent, UnpricedUsageEvent) for field in fields(event)}
+
+
+if TYPE_CHECKING:
+    from fastapi import APIRouter
 
 
 class _RequestWindow:
@@ -3302,6 +3307,8 @@ def _resolve_stream_machines(settings) -> list[dict]:
 
 
 def sync_router(settings, pricing: PricingEngine) -> APIRouter:
+    from fastapi import APIRouter, HTTPException, Query
+
     from spend_app.exposure import resolve_client_ip
     from spend_app.setup_wizard import RequestTooLargeError, _bounded_json
 

@@ -226,3 +226,34 @@ def test_fuzz_round_trip_seeded_100k_values():
         value = _rand_value(rng, depth=4)
         decoded = decode(encode(value))
         assert strict_eq(decoded, value), f"index {index}: {value!r} != {decoded!r}"
+
+
+@pytest.mark.parametrize(
+    "part",
+    ["", "northwind", "é\n", "Ω\t🚙", "\0", '"\\', "\ud800", "a" * 513],
+)
+def test_string_id_matches_canonical_json(part):
+    import hashlib
+
+    from spend_app.adapters.common import stable_id
+
+    expected = json.dumps((part,), sort_keys=True, separators=(",", ":"), default=str)
+    digest = hashlib.sha256(expected.encode("utf-8")).hexdigest()
+    assert stable_id("northwind", part) == "northwind:" + digest
+
+
+def test_alias_encoding_preserves_v2_bytes_and_varint_boundaries():
+    from spend_app import usage_codec
+
+    for index, head in enumerate(usage_codec.TOKEN_HEADS):
+        expected = bytes([0, 0, 6, index]) + bytes.fromhex(HEX64)
+        assert encode(head + HEX64) == expected
+        assert decode(expected) == head + HEX64
+    for value, raw in [
+        (63, b"\x7e"),
+        (-64, b"\x7f"),
+        (64, b"\x80\x01"),
+        (-8192, b"\xff\x7f"),
+        (8192, b"\x80\x80\x01"),
+    ]:
+        assert encode(value) == b"\x00\x00\x03" + raw

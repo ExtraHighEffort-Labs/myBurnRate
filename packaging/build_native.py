@@ -2,7 +2,7 @@
 
     python packaging/build_native.py [--require-installer] [--require-signature]
 
-Requires PyInstaller and Tcl/Tk. Outputs, in packaging/build/:
+Requires PyInstaller, Tcl/Tk and Rust for x64 MSVC. Outputs, in packaging/build/:
 
 * native/BURNRATE/                       the PyInstaller bundle (BURNRATE.exe + _internal), with
                                          LICENSE, NOTICE and THIRD_PARTY_LICENSES.txt
@@ -17,6 +17,7 @@ docs/code-signing.md). With nothing configured the build is unsigned and says so
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import re
 import shutil
@@ -88,6 +89,21 @@ def build_installer(makensis: str, bundle: Path, version: str, output: Path) -> 
         raise SystemExit(f"makensis did not produce {output}")
 
 
+def build_renderer() -> str:
+    """Build the in-process WebView2 adapter with the committed dependency graph."""
+    crate = ROOT / "native" / "desktop"
+    target = BUILD / "renderer"
+    subprocess.run(
+        ["cargo", "build", "--release", "--locked", "--target-dir", str(target)],
+        cwd=crate, check=True,
+    )
+    dll = target / "release" / "burnrate_webview.dll"
+    if not dll.is_file() or dll.is_symlink():
+        raise SystemExit("The Windows renderer was not produced.")
+    with dll.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -135,6 +151,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         BUILD.mkdir(parents=True, exist_ok=True)
+        renderer_hash = build_renderer()
+        with GENERATED_BUILD_CONFIG.open("a", encoding="utf-8") as config:
+            config.write(f"WEBVIEW_SHA256 = {renderer_hash!r}\n")
         (BUILD / "BUILD_COMMIT").write_text(commit(), encoding="utf-8")
         subprocess.run(
             [
@@ -151,7 +170,15 @@ def main(argv: list[str] | None = None) -> int:
             check=True,
         )
         bundle = BUILD / "native" / "BURNRATE"
-        shutil.copy2(ICON_PATH, bundle / "_internal" / "burnrate.ico")
+        internal = bundle / "_internal"
+        with (internal / "burnrate_webview.dll").open("rb") as file:
+            if hashlib.file_digest(file, "sha256").hexdigest() != renderer_hash:
+                raise SystemExit("The packaged renderer does not match its build pin.")
+        if not (internal / "spend_app" / "desktop_rpc.js").is_file():
+            raise SystemExit("The packaged desktop bridge is missing.")
+        if any((internal / name).exists() for name in ("webview", "clr_loader", "pythonnet")):
+            raise SystemExit("Unexpected managed renderer in the native build.")
+        shutil.copy2(ICON_PATH, internal / "burnrate.ico")
         for name in ("LICENSE", "NOTICE"):
             shutil.copy2(ROOT / name, bundle / name)
         try:

@@ -39,8 +39,10 @@ UPSTREAM = {
 PACKAGE_TEXTS = {"proxy-tools": ("proxy-tools-license.txt", "BSD-2-Clause")}
 
 WEBVIEW2 = "Microsoft Edge WebView2 SDK"
+RENDERER = "myBurnRate WebView2 adapter"
 # Every DLL in the bundle must be named here. None: the package that ships it covers it.
 NATIVE_LIBRARIES = (
+    (r"burnrate_webview\.dll", RENDERER),
     (r"python3\d*\.dll", "Python"),
     # Microsoft Distributable Code. Its terms are part of Python's LICENSE.txt.
     (r"(vcruntime140(_1)?|msvcp140(_\w+)?|ucrtbase|api-ms-win-[\w-]+)\.dll", "Python"),
@@ -224,6 +226,16 @@ def collect(work: Path, *, site_dirs: list[Path] | None = None, base: Path | Non
         dist = owners.get(path)
         if path.suffix.lower() == ".dll":
             library = next((part for pattern, part in NATIVE_LIBRARIES if re.fullmatch(pattern, path.name, re.I)), "")
+            if library == RENDERER:
+                notices = own / "native" / "desktop" / "NOTICE"
+                if not notices.is_file() or not notices.read_text(encoding="utf-8").strip():
+                    raise LicenseError("Native renderer notices are missing")
+                parts[library] = Component(
+                    library, "", "Apache-2.0 and included third-party notices",
+                    "https://github.com/ExtraHighEffort-Labs/myBurnRate", "",
+                    [("native/desktop/NOTICE", notices.read_text(encoding="utf-8"))],
+                )
+                library = WEBVIEW2  # The Microsoft loader is statically linked.
             if library == WEBVIEW2:
                 parts[library] = Component(
                     library, "", "BSD-3-Clause", "https://www.nuget.org/packages/Microsoft.Web.WebView2",

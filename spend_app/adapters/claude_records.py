@@ -224,7 +224,8 @@ def reduce_records_into(records, health, fallback_session, *, observations: dict
         request_envelopes = ()
         if isinstance(envelope, str) and envelope and isinstance(legacy_message, str):
             scope = stable_id("claude-envelope-v2", sid, legacy_message, envelope)
-            fallback = stable_id("claude-message", provider, message_id or "request", legacy_message)
+            # Without a request ID the message key already is the fallback.
+            fallback = stable_id("claude-message", provider, message_id or "request", legacy_message) if request_id else key
             provider_evidence = stable_id("claude-provider", reported_provider) if reported_provider else None
             request_envelopes = ((scope, provider_evidence, fallback, key if request_id else None),)
         total = count(usage.get("total_tokens"))

@@ -1301,6 +1301,16 @@ class TabHost:
         self.visible = False
         self.quitting = False
         self._lock = threading.RLock()
+        self.unloaded = False
+        self.create_on_demand = None
+        if window is not None:
+            self.attach_window(window)
+
+    def attach_window(self, window) -> None:
+        if self.quitting:
+            window.destroy()
+            return
+        self.window = window
         events = getattr(window, "events", None)
         loaded_event = getattr(events, "loaded", None) if events is not None else None
         if loaded_event is not None:
@@ -1944,6 +1954,14 @@ class TabHost:
         if self.quitting:
             return
         try:
+            if self.unloaded:
+                from spend_app.tray_lifecycle import restore_view
+
+                restore_view(self)
+            if self.window is None and self.create_on_demand is not None:
+                self.create_on_demand()
+                if self.quitting:
+                    return
             self.memory_manager.resume(getattr(self.window, "native", None))
             self.hide_taskbar_button()
             with self._lock:
@@ -1971,7 +1989,7 @@ class TabHost:
                 raise
 
     def hide(self) -> None:
-        if self.quitting:
+        if self.quitting or self.window is None or self.unloaded:
             return
         self.collapse(instant=True)  # back to the anchor, so the next show is not displaced
         self.tracker.flush()
@@ -2013,6 +2031,8 @@ class TabHost:
         self._anim_gen += 1
         self.dispose()
         self.tracker.disable()
+        if self.window is None:
+            return
         try:
             self.window.destroy()
         except Exception:  # noqa: BLE001
@@ -2055,7 +2075,7 @@ class TabHost:
     def _recover_webview(self, kind: str) -> None:
         """Reload tab HTML and re-push state off the UI thread after a WebView2 crash."""
         with self._lock:
-            if self.quitting or self._recovering:
+            if self.quitting or self.unloaded or self._recovering:
                 return
             self._recovering = True
             dark = self._dark_theme
@@ -2134,6 +2154,12 @@ class TabHost:
         self.drop_dwm_frame()
         self.prepare_layered()
 
+        if getattr(native, "is_win32", False) is True:
+            native.on_close = on_close_request
+            native.on_dpi = self.fit
+            native.on_failure = self.crash_guard.native_failure
+            return
+
         def on_closing(_sender, args) -> None:
             if self.quitting:
                 return
@@ -2191,7 +2217,7 @@ class SurfaceController:
         self.bridge = bridge
         self.store = store
         self._lock = threading.Lock()
-        self._pending: list[str] = []
+        self._pending: list[str | threading.Timer] = []
         self._worker_alive = False
         self._closing = False
         self._idle = threading.Event()
@@ -2199,6 +2225,16 @@ class SurfaceController:
         self._tab_poll_interval = max(0.0, float(tab_poll_interval))
         self._tab_poll_stop: threading.Event | None = None
         self._tab_poll_thread: threading.Thread | None = None
+        self.idle = None
+
+    def enable_unload(self):
+        from spend_app.tray_lifecycle import TrayIdle
+
+        self.idle = TrayIdle(self._request)
+
+    def schedule_unload(self):
+        if self.idle and not self._closing and not self.main.is_visible() and not self.tab.visible:
+            self.idle.arm()
 
     @property
     def surface(self) -> str:
@@ -2238,6 +2274,8 @@ class SurfaceController:
             self._tab_poll_stop = None
         if stop is not None:
             stop.set()
+        if self.idle:
+            self.idle.cancel()
         self.tab.destroy()
 
     def _sync_tab_poller(self) -> None:
@@ -2293,7 +2331,9 @@ class SurfaceController:
 
     # -- the queue --------------------------------------------------------------
 
-    def _request(self, action: str) -> None:
+    def _request(self, action) -> None:
+        if self.idle and isinstance(action, str):
+            self.idle.cancel()
         with self._lock:
             if self._closing:
                 return
@@ -2304,7 +2344,7 @@ class SurfaceController:
             self._worker_alive = True
         threading.Thread(target=self._drain, name="burnrate-surface", daemon=True).start()
 
-    def _next(self) -> str | None:
+    def _next(self) -> str | threading.Timer | None:
         with self._lock:
             if self._closing or not self._pending:
                 self._worker_alive = False
@@ -2327,7 +2367,11 @@ class SurfaceController:
             except Exception:  # noqa: BLE001 -- one bad transition must not stop the rest
                 LOGGER.warning("Surface transition %s failed", action, exc_info=True)
 
-    def _apply(self, action: str) -> None:
+    def _apply(self, action: str | threading.Timer) -> None:
+        if not isinstance(action, str):
+            if self.idle and self.idle.claim(action):
+                self.main.unload_if_hidden()
+            return
         if action == "tab":
             self._to_tab()
         elif action == "full":
@@ -2350,6 +2394,7 @@ class SurfaceController:
             else:
                 self.main.quit()
         self._sync_tab_poller()
+        self.schedule_unload()
         LOGGER.info(
             "Surface %s -> surface=%s main_visible=%s tab_visible=%s",
             action, self.surface, self._safe(self.main.is_visible), self.tab.visible,

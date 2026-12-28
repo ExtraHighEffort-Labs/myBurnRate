@@ -7,7 +7,7 @@ import ssl
 from typing import TYPE_CHECKING, Mapping
 
 if TYPE_CHECKING:
-    from fastapi.responses import JSONResponse
+    from starlette.responses import JSONResponse
 
 HUB_PROTOCOL_VERSION = 2
 
@@ -186,7 +186,7 @@ def error_response(
         except (TypeError, ValueError):
             seconds = 1
         merged_headers["Retry-After"] = str(seconds)
-    from fastapi.responses import JSONResponse
+    from starlette.responses import JSONResponse
 
     return JSONResponse(
         error_payload(resolved, retry_after=retry_after, include_message=include_message),

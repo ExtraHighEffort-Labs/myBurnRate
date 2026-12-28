@@ -315,6 +315,12 @@ class WebViewCrashGuard:
         except Exception:
             LOGGER.debug("CoreWebView2InitializationCompleted handler failed", exc_info=True)
 
+    def native_failure(self, kind: str) -> None:
+        """Share the same retry limit with the native controller."""
+        from types import SimpleNamespace
+
+        self._handle_failed(None, SimpleNamespace(ProcessFailedKind=kind))
+
     def _handle_failed(self, _sender, args) -> None:
         try:
             kind = str(getattr(args, "ProcessFailedKind", "unknown"))
@@ -363,8 +369,12 @@ class WebViewCrashGuard:
 
     def dispose(self) -> None:
         """Idempotently unsubscribe all WebView2 recovery handlers."""
+        self.detach(closing=True)
+
+    def detach(self, *, closing: bool = False) -> None:
+        """Release a parked control without resetting the crash budget."""
         with self._lock:
-            self._disposed = True
+            self._disposed = self._disposed or closing
             core = self._core if self._failed_subscribed else None
             wv = self._webview if self._init_subscribed else None
             native = self._native

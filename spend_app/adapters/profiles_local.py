@@ -23,13 +23,14 @@ from spend_app.ingest_runner import usage_writes
 NAME = "profiles_local"
 
 
-def lanes(database_path) -> list:
+def lanes(database_path, *, state=None) -> list:
     """The extra profiles this step runs, in order. Reading only: nothing is collected."""
-    from spend_app.profile_store import DEFAULT_TOOL_KEYS, enabled_profiles, supports_profiles
+    from spend_app.profile_store import DEFAULT_TOOL_KEYS, enabled_profiles, profiles, supports_profiles
     from spend_app.providers import REGISTRY
 
     found = []
-    for profile in enabled_profiles(database_path):
+    enabled = enabled_profiles(database_path) if state is None else (p for p in profiles(state) if p.enabled)
+    for profile in enabled:
         if profile.key == "default" or not supports_profiles(profile.provider):
             continue
         if not profile.location or not profile.tool_key:

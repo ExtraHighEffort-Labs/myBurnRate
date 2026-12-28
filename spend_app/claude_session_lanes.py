@@ -159,7 +159,7 @@ def session_lanes(database_path: Path | str) -> dict[str, str]:
     Discovery re-scans at most once a minute; remembered attributions are merged in and
     dropped (not deleted) while their lane is not an enabled, distinct-account lane.
     """
-    from spend_app.db import connect
+    from spend_app.db import collection_reader
 
     marker = (str(database_path), str(Path.home()), os.environ.get("CLAUDE_CONFIG_DIR"))
     with _LOCK:
@@ -170,7 +170,7 @@ def session_lanes(database_path: Path | str) -> dict[str, str]:
         with _LOCK:
             _DISCOVERED.update(at=time.monotonic(), key=marker, found=cached[0], lanes=cached[1])
     found, enabled = cached
-    with connect(Path(database_path)) as connection:
+    with collection_reader(Path(database_path)) as connection:
         remembered = read_remembered(connection)
     merged = {sid: lane for sid, lane in remembered.items() if lane in enabled}
     merged.update(found)
