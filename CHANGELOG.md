@@ -9,6 +9,18 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+## [0.6.48] - Unreleased
+
+### Added
+
+- Plans now shows period fees, provider matches and the cost of ended plans. Settings adds editable presets, overlap review and bulk actions with a cost preview. You can exclude mistaken entries from all totals and restore them later. These controls affect only the tracker.
+- A change of name or price can start on a chosen date. Corrections to existing terms show the cost before and after the change.
+
+### Fixed
+
+- Recognizable Custom plans and provider aliases now match their recorded usage, including Antigravity, Muse Code and GitHub Copilot. Reports count shared usage once across profiles and computers and include earlier prices in the selected period.
+- Repeating setup no longer creates an extra copy of the same plan. Plan history transfers preserve exclusions and keep separately named personal and work entries distinct.
+
 ## [0.6.47] - 2026-12-28
 
 ### Fixed
