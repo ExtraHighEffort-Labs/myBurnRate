@@ -64,7 +64,9 @@ def test_setup_names_and_two_computers_match_without_rewriting_data(tmp_path, cu
             create_plan(
                 db,
                 values(
-                    name=name, tool_key="custom" if custom else key, amount_usd=price
+                    name=name,
+                    tool_key="custom" if custom else key,
+                    amount_usd=price,
                 ),
             )
             _priced(
