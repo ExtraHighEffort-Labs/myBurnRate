@@ -141,7 +141,7 @@ The app asks GitHub for `native-latest.json`, first under `ExtraHighEffort-Labs/
 
 ### The window
 
-On Windows, the window is drawn by Microsoft Edge WebView2, a part of Windows. The page inside it is a local file and is blocked from loading anything from the internet. WebView2 itself can send data to Microsoft:
+On Windows, the window is drawn by Microsoft Edge WebView2, a part of Windows. The app loads its bundled page from memory and blocks internet content. The Windows installer and portable app use `https://myburnrate.invalid/` as an internal address. WebView2 gets the page directly from the app on your computer. WebView2 itself can send data to Microsoft:
 
 - **Diagnostic data and crash reports.** You can turn off the optional part in Windows under **Settings → Privacy & security → Diagnostics & feedback**. Required data is still sent.
 - **Microsoft Defender SmartScreen.** It is on in the app's window. It collects information and sends it to Microsoft, as described in the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement).
