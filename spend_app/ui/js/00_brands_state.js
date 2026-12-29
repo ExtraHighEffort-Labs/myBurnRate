@@ -95,11 +95,17 @@ function fmtCredits(val) {
   return formatUnits(n);
 }
 
+// Keep formatters, never report values. A webview can change language without reloading.
+let localFormats = {};
+window.addEventListener?.("languagechange", () => { localFormats = {}; });
+
 function fmtMoney(val) {
   if (val === null || val === undefined) return "Unpriced";
   const n = Number(val);
   if (!Number.isFinite(n) || n < 0) return "Unpriced";
-  return (n > 0 && n < 0.005) ? "<$0.01" : "$" + n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (n > 0 && n < 0.005) return "<$0.01";
+  localFormats.money ??= new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return "$" + localFormats.money.format(n);
 }
 
 function fmtCountdown(iso) {

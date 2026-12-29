@@ -74,13 +74,17 @@ function h9Finite(v) {
   return Number.isFinite(n) ? n : null;
 }
 
+let h9Dollars, h9Cents;
 function h9Usd(v) {
   const n = h9Finite(v);
   if (n == null) return "—";
   if (n > 0 && n < 0.005) return "<$0.01";
-  return n >= 1000
-    ? "$" + Math.round(n).toLocaleString("en-US")
-    : "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (n >= 1000) {
+    h9Dollars ??= new Intl.NumberFormat("en-US");
+    return "$" + h9Dollars.format(Math.round(n));
+  }
+  h9Cents ??= new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return "$" + h9Cents.format(n);
 }
 
 function h9MarkedUsd(v, exact) {
@@ -1020,9 +1024,9 @@ function renderH9Heat(data) {
       if (val != null && val > peakVal) { peakVal = val; peakIdx = idx; }
       const alpha = val == null || val <= 0 ? "0" : (0.14 + Math.sqrt(Math.max(0, val) / max) * 0.86).toFixed(3);
       const cellLabel = `${dayLabel} ${clock(h)}`;
-      const aria = `${cellLabel} ${val == null ? "—" : h9Usd(val) + " reference usage"}`;
+      const aria = esc(`${cellLabel} ${val == null ? "—" : h9Usd(val) + " reference usage"}`);
       const isPeak = total > 0 && h === peakHour;
-      return `<button type="button" class="h9-heat-cell ${isPeak ? "is-peak" : ""}" tabindex="-1" data-h9-heat-idx="${idx}" data-label="${esc(cellLabel)}" data-value="${val == null ? "" : val}" aria-label="${esc(aria)}" title="${esc(aria)}"><span class="h9-heat-fill" style="opacity:${alpha}"></span></button>`;
+      return `<button type="button" class="h9-heat-cell ${isPeak ? "is-peak" : ""}" tabindex="-1" data-h9-heat-idx="${idx}" data-label="${esc(cellLabel)}" data-value="${val == null ? "" : val}" aria-label="${aria}" title="${aria}"><span class="h9-heat-fill" style="opacity:${alpha}"></span></button>`;
     }).join("");
     return `<div class="h9-heat-row"><span class="h9-heat-day">${esc(dayLabel)}</span><div class="h9-heat-cells">${cols}</div></div>`;
   }).join("");
