@@ -8,15 +8,18 @@ from __future__ import annotations
 
 import csv
 import io
+from bisect import bisect_right
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from spend_app import aggregate
+from spend_app.comparison_rates import comparison_change, comparison_rates
 from spend_app.db import connect_readonly
-from spend_app.native_usage import PERIODS, period_start
+from spend_app.native_usage import PERIODS, period_start, series_bucket_count
 from spend_app.organization import ORGANIZATION_SOURCES
-from spend_app.pricing import pricing_digest, snapshot_pricing
+from spend_app.pricing import Price, pricing_digest, snapshot_pricing
 from spend_app.sync import list_machines, row_machine_id, strip_machine_prefix
 from spend_app.timeutil import epoch_micros, iso_utc, parse_utc
 
@@ -26,14 +29,39 @@ MAX_PROJECTS = 40
 _TOKENS = ("input", "cached", "writes", "output", "unclassified")
 
 
+class _Comparison:
+    """One requested target. Keep interval changes by source model, never individual requests."""
+
+    def __init__(self, price: Price, connection, period, start, end, timezone, tool, project):
+        self.price = price
+        self.project = project
+        zone = ZoneInfo(timezone)
+        if tool and period != "today":
+            # Filtering a tool switches the chart to the analytics summary.
+            window = aggregate.resolve_window({"week": "1w", "month": "mtd", "all": "all"}[period],
+                                              now=end, timezone=timezone)
+            window = aggregate._actualize_all_window(connection, window, timezone)
+            self.cuts = [b[0] for b in aggregate._bucket_plan(window, zone)][1:]
+        else:
+            count = series_bucket_count(period, start, end, zone)
+            step = (end - start) / count if count else timedelta(0)
+            self.cuts = [start + (step * i if tool else (end - start) * i / count) for i in range(1, count)]
+        self.changes = defaultdict(lambda: [Decimal(0)] * (len(self.cuts) + 1))
+
+    def record(self, when, key, delta):
+        if delta and (self.project is None or (key[2] or "") == self.project):
+            self.changes[key[1], key[3]][bisect_right(self.cuts, when)] += delta
+
+
 class Tally:
     """Token split and value of any set of events."""
 
-    __slots__ = ("events", "first", "last", "missing", "reported", "tokens", "value")
+    __slots__ = ("delta", "events", "first", "last", "missing", "reported", "tokens", "value")
 
     def __init__(self):
         self.tokens = [0] * len(_TOKENS)
         self.value = Decimal(0)
+        self.delta = Decimal(0)
         self.reported = Decimal(0)  # the part of the value that came with the usage, not from a price
         self.events = self.missing = 0
         self.first = self.last = None
@@ -61,6 +89,10 @@ class Tally:
     def merge(self, other: Tally) -> None:
         self.tokens = [a + b for a, b in zip(self.tokens, other.tokens)]
         self.value += other.value
+        if other.delta is None:
+            self.delta = None
+        elif other.delta and self.delta is not None:
+            self.delta += other.delta
         self.reported += other.reported
         self.events += other.events
         self.missing += other.missing
@@ -79,7 +111,7 @@ class Tally:
         }
 
 
-def _tally(events, into, runs: bool) -> None:
+def _tally(events, into, runs: bool, price=None, timeline=None) -> None:
     for event in events:
         if event.get("source") in ORGANIZATION_SOURCES:
             continue
@@ -87,12 +119,19 @@ def _tally(events, into, runs: bool) -> None:
             (event.get("session_id") or None) if runs else None,
             event["tool_key"],
             event.get("project") or None,
-            aggregate.reporting_model_key(event["model_key"]),
+            # A replay joins to native usage, which keeps each source's raw model key.
+            event["model_key"] if price else aggregate.reporting_model_key(event["model_key"]),
         )
-        into[key].add(event)
+        tally = into[key]
+        tally.add(event)
+        if price and tally.delta is not None:
+            delta = comparison_change(event, price)
+            tally.delta = tally.delta + delta if delta is not None else None
+            if timeline:
+                timeline.record(event["when"], key, delta)
 
 
-def _slice(connection, pricing, start, end, machine, runs):
+def _slice(connection, pricing, start, end, machine, runs, price=None):
     tables = []
     try:
         for staged in (False, True):
@@ -100,28 +139,36 @@ def _slice(connection, pricing, start, end, machine, runs):
             for batch in aggregate._plain_batches(
                 connection, pricing, start, end, machine, staged=staged, projection="detail"
             ):
-                _tally(batch, rows, runs)
+                _tally(batch, rows, runs, price)
             tables.append(dict(rows) or None)
     except aggregate._SharedIdentity:
         return None
     return tables
 
 
-def _measure(connection, pricing, start, end, machine, *, runs: bool = True) -> dict[tuple, Tally]:
+def _measure(connection, pricing, start, end, machine, *, runs: bool = True, comparison=None) -> dict[tuple, Tally]:
     """Usage by run, tool, project and model. Without ``runs`` the first is always None, which stays small over months."""
     rows: dict[tuple, Tally] = defaultdict(Tally)
+    price = comparison.price if comparison else None
+    scope = (pricing_digest(pricing), machine)
+    if price:
+        scope += (price.model_key, price.effective_from)
     slices = aggregate._cached_slices(
-        connection, start, end, name="runs_slice" if runs else "project_slice", scope=(pricing_digest(pricing), machine),
+        connection, start, end, name="runs_slice" if runs else "project_slice", scope=scope,
+        cuts=comparison.cuts if comparison else (),
         weight=lambda tables: 1 if tables is None else 1 + sum(2 * len(table) for table in tables if table),
-        compute=lambda a, b, key: _slice(connection, pricing, a, b, machine, runs),
+        compute=lambda a, b, key: _slice(connection, pricing, a, b, machine, runs, price),
     )
     if slices is None:
         # Cursor and organization copies are reconciled over the whole range at once.
-        _tally(aggregate.usage_projection(connection, pricing, start, end, machine=machine), rows, runs)
+        _tally(aggregate.usage_projection(connection, pricing, start, end, machine=machine), rows, runs, price, comparison)
         return rows
-    for _begin, table in slices:
+    for begin, table in slices:
         for key, tally in table.items():
             rows[key].merge(tally)
+            if comparison:
+                # No cached slice crosses a chart boundary.
+                comparison.record(begin, key, tally.delta)
     return rows
 
 
@@ -144,7 +191,7 @@ def _by_value(entry):
     return -tally.value, -tally.total()
 
 
-def _model_rows(tallies: dict[tuple, Tally], runs: dict | None = None) -> list[dict]:
+def _model_rows(tallies: dict[tuple, Tally], runs: dict | None = None, comparison=None) -> list[dict]:
     return [
         {
             "tool": tool,
@@ -152,6 +199,9 @@ def _model_rows(tallies: dict[tuple, Tally], runs: dict | None = None) -> list[d
             "name": aggregate.display_model(model),
             **tally.public(),
             **({"runs": len(runs[(tool, model)])} if runs is not None else {}),
+            **({"changeUsd": float(tally.delta) if tally.delta is not None else None} if comparison else {}),
+            **({"intervalChanges": [float(v) for v in comparison.changes[tool, model]]}
+               if comparison and runs is not None and tally.delta is not None else {}),
         }
         for (tool, model), tally in sorted(tallies.items(), key=_by_value)
     ]
@@ -194,21 +244,29 @@ def _run_rows(sessions: dict[str, dict[tuple, Tally]], names: dict[str, str], li
 def runs_report(
     settings, pricing, *, now: datetime, period: str = "today", start: datetime | None = None,
     end: datetime | None = None, machine: str = "all", tool: str | None = None, model: str | None = None,
-    project: str | None = None, limit: int = MAX_RUNS, named=(),
+    project: str | None = None, limit: int = MAX_RUNS, named=(), compare: str | None = None,
 ) -> dict:
     """Runs and projects of a period, or of ``start``..``end`` inside it.
 
     ``project`` is a recorded project name; an empty string asks for usage without one.
     ``named`` adds the totals of these projects, also of those too small for the list.
+    ``compare`` adds the change at one current model's rates, pinned to the
+    usage report's end time even if the live clock has since advanced.
     """
     pricing = snapshot_pricing(pricing)
     now = now.astimezone(UTC)
-    since = period_start(period, now, settings.timezone)
+    until = min(now, end.astimezone(UTC)) if end is not None else now
+    since = period_start(period, until if compare else now, settings.timezone)
     if start is not None:
         since = max(since, start.astimezone(UTC))
-    until = min(now, end.astimezone(UTC)) if end is not None else now
+    comparison = None
+    if compare and not any(r["key"] == compare for r in comparison_rates(pricing, now)):
+        return {"runs": [], "comparisonUnavailable": True}
     with connect_readonly(settings.database_path) as connection, aggregate._report_snapshot(connection):
-        rows = _measure(connection, pricing, since, until, machine) if until > since else {}
+        if compare:
+            comparison = _Comparison(pricing.resolve(compare, now), connection, period, since, until,
+                                     settings.timezone, tool, project)
+        rows = _measure(connection, pricing, since, until, machine, comparison=comparison) if until > since else {}
         names = {row["id"]: row["name"] for row in list_machines(connection, now=now)}
         organization = _organization_usage(connection, since, until, machine)
     totals = {name: Tally() for name in named}
@@ -227,13 +285,13 @@ def runs_report(
         # Left out below, so that a caller can say so.
         "organizationUsage": organization,
         **({"named": {name: tally.public() for name, tally in totals.items()}} if named else {}),
-        **summarize(rows, names, tool=tool, model=model, project=project, limit=limit),
+        **summarize(rows, names, tool=tool, model=model, project=project, limit=limit, comparison=comparison),
     }
 
 
 def summarize(
     rows: dict[tuple, Tally], names: dict[str, str], *, tool: str | None = None, model: str | None = None,
-    project: str | None = None, limit: int = MAX_RUNS,
+    project: str | None = None, limit: int = MAX_RUNS, comparison=None,
 ) -> dict:
     """Totals, projects, models and the latest runs of ``(session, tool, project, model)`` tallies."""
     projects: dict[str | None, dict[tuple, Tally]] = defaultdict(lambda: defaultdict(Tally))
@@ -261,24 +319,32 @@ def summarize(
             folders[name].merge(part)
     ranked = sorted(folders.items(), key=_by_value)
     rest = Tally()
+    rest_models = defaultdict(Tally)
     for _name, tally in ranked[MAX_PROJECTS:]:
         rest.merge(tally)
+        if comparison:
+            for key, part in projects[_name].items():
+                rest_models[key].merge(part)
     return {
+        **({"comparison": comparison.price.model_key} if comparison else {}),
         "total": total.public(),
         "runCount": len(sessions),
         "runs": _run_rows(sessions, names, max(1, min(limit, MAX_EXPORT))),
-        "models": _model_rows(models, model_runs),
+        "models": _model_rows(models, model_runs, comparison),
         "tools": [{"key": key, "runs": len(ids)} for key, ids in sorted(tool_runs.items())],
         "projects": [
             {
                 "project": name,
                 "runs": len(project_runs[name]),
                 **tally.public(),
-                "models": _model_rows(projects[name]),
+                "models": _model_rows(projects[name], comparison=comparison),
             }
             for name, tally in ranked[:MAX_PROJECTS]
         ],
-        "otherProjects": {"count": len(ranked) - MAX_PROJECTS, **rest.public()} if len(ranked) > MAX_PROJECTS else None,
+        "otherProjects": {
+            "count": len(ranked) - MAX_PROJECTS, **rest.public(),
+            **({"models": _model_rows(rest_models, comparison=comparison)} if comparison else {}),
+        } if len(ranked) > MAX_PROJECTS else None,
     }
 
 

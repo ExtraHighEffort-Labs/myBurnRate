@@ -258,6 +258,7 @@ def used_model(key: str, value: float | None, **extra) -> dict:
 
 WHAT_IF = """
 state.report = fixture.report;
+state.demo = true;
 state.tool = fixture.tool || "all";
 whatIf.rates = fixture.rates;
 const before = whatIfView();
@@ -266,7 +267,7 @@ const view = whatIfView();
 return {
   before,
   view: view && [view.used, Number(view.value.toFixed(6)), view.left],
-  ratio: whatIfRatio(),
+  chart: replayAmounts([{bucketUsd: 1}]),
   models: view && reportModels().map(m => [m.key, m.was === undefined ? null : m.was, m.value === null ? null : Number(m.value.toFixed(6))]),
 };
 """
@@ -278,13 +279,13 @@ def what_if(tmp_path, *models: dict, **extra) -> dict:
     return run_page(tmp_path, WHAT_IF, fixture={"report": report, "rates": [RATE], **extra})
 
 
-def test_the_same_tokens_are_priced_at_the_picked_models_rates(tmp_path):
+def test_the_sample_tokens_are_priced_at_the_picked_models_rates(tmp_path):
     out = what_if(tmp_path, used_model("a", 6.0), used_model("b", 12.0))
 
     # 1M x $2 + 2M x $0.20 + 0.4M x $2.50 + 0.6M x $10 = $9.40 for each model.
     assert out["before"] is None
     assert out["view"] == [18.0, 18.8, 0]
-    assert out["ratio"] == pytest.approx(18.8 / 18)
+    assert out["chart"] is None  # Demo has no request timing to reprice.
     assert out["models"] == [["a", 6.0, 9.4], ["b", 12.0, 9.4]]
 
 
@@ -349,10 +350,10 @@ def test_the_newest_priced_version_of_each_family_is_compared(tmp_path):
 
     sol, haiku = comparison_rates(pricing, datetime(2026, 12, 7, tzinfo=UTC))
 
-    # Without a write price, those tokens are billed as ordinary input.
+    # An explicit zero for writes is different from the fresh input price.
     assert sol == {
         "key": "gpt-6.10-sol", "name": "GPT-6.10 Sol",
-        "input": 2.0, "cached": 0.2, "write": 2.0, "output": 10.0,
+        "input": 2.0, "cached": 0.2, "write": 0.0, "output": 10.0,
     }
     assert (haiku["name"], haiku["write"]) == ("Haiku 5.5", 2.5)
 
@@ -365,7 +366,7 @@ def test_the_shipped_price_cards_supply_a_model_per_family(tmp_path):
     assert [m["name"].split()[0].split("-")[0] for m in models] == [
         "Sonnet", "GPT", "GLM", "Haiku", "Opus", "GPT", "Gemini", "Grok", "DeepSeek",
     ]
-    assert all(0 < m["cached"] < m["input"] < m["output"] and m["write"] > 0 for m in models)
+    assert all(0 < m["cached"] < m["input"] < m["output"] and m["write"] >= 0 for m in models)
     assert DesktopBridge(DemoClient(), demo=True).get_comparison_rates()["ok"] is True
 
 

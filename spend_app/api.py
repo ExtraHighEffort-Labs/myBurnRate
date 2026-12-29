@@ -916,6 +916,7 @@ def _add_dashboard_routes(app, collector, current_now, now, _central, _run_bound
         tool: str | None = Query(default=None, max_length=200),
         model: str | None = Query(default=None, max_length=200),
         project: str | None = Query(default=None, max_length=1000),
+        compare: str | None = Query(default=None, min_length=1, max_length=200),
         limit: int = Query(default=MAX_RUNS, ge=1, le=MAX_EXPORT),
     ) -> dict:
         from spend_app.sync import fetch_from_configured_hub
@@ -926,6 +927,8 @@ def _add_dashboard_routes(app, collector, current_now, now, _central, _run_bound
             raise HTTPException(status_code=422, detail=str(error)) from None
         request_history(request)
         params = {"period": period, "machine": machine, "limit": limit}
+        if compare:
+            params["compare"] = compare
         for name, value in (("start", start), ("end", end), ("tool", tool), ("model", model), ("project", project)):
             if value is not None:
                 params[name] = value
@@ -941,7 +944,7 @@ def _add_dashboard_routes(app, collector, current_now, now, _central, _run_bound
             local_machine, scope, _own = _spoke_fallback_scope(machine)
             report = runs_report(
                 settings, pricing, now=slot_now(), period=period, start=first, end=last,
-                machine=local_machine, tool=tool, model=model, project=project, limit=limit,
+                machine=local_machine, tool=tool, model=model, project=project, limit=limit, compare=compare,
             )
             return {**report, "machine": machine, **scope}
 

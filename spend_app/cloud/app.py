@@ -684,6 +684,7 @@ def create_cloud_app(
         tool: str | None = Query(default=None, max_length=200),
         model: str | None = Query(default=None, max_length=200),
         project: str | None = Query(default=None, max_length=1000),
+        compare: str | None = Query(default=None, min_length=1, max_length=200),
         limit: int = Query(default=MAX_RUNS, ge=1, le=MAX_EXPORT),
     ) -> dict:
         try:
@@ -694,7 +695,7 @@ def create_cloud_app(
         def _read(us: Settings):
             return runs_report(
                 us, pricing, now=slot_now(), period=period, start=first, end=last,
-                machine=machine, tool=tool, model=model, project=project, limit=limit,
+                machine=machine, tool=tool, model=model, project=project, limit=limit, compare=compare,
             )
 
         return await _read_with_settings(request, _read, bounded=True)

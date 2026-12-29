@@ -180,7 +180,8 @@ function paintHeroFigures(animate = false) {
       line = state.tool !== "all" ? `No ${reportToolName()} usage in this period` : "No usage recorded " + (state.report.period === "all" ? "yet" : "this period");
     } else if (view && usd) {
       lead = "On " + view.rate.name;
-      line = `<s>${esc(heroMoney(view.used))}</s> original`;
+      line = Math.abs(view.value - view.used) < 0.005 ? `${esc(fmtTokens(facts.tokens))} tokens`
+        : `<s>${esc(heroMoney(view.used))}</s> original`;
     } else if (usd) {
       lead = "At API rates";
       line = facts.total.creditEvents && !facts.tokens ? "Credit usage" : esc(`${fmtTokens(facts.tokens)} tokens`);
@@ -226,8 +227,7 @@ function renderChart() {
   wrap._hasValue = hasValue;
   wrap._unit = hasUsd ? "usd" : "tokens";
   const usable = !pending && !flat && !noSeries && measured.length >= 2 && (hasValue || hasTokens);
-  // In a replay each bar moves by the whole period's change, inside an outline of what was really used.
-  const repriced = hasUsd && usable ? whatIfRatio() : null;
+  const repriced = hasUsd && usable ? replayAmounts(measured) : null;
   wrap.tabIndex = usable ? 0 : -1;
   wrap._canOpen = usable && apiHas("fetch_runs");
   wrap.setAttribute("aria-label", usable ?
@@ -270,14 +270,14 @@ function barPath(left, width, top, base, open = false) {
 
 function drawBars(svg, series, hasUsd, w, h, repriced = null) {
   const amounts = series.map(p => Math.max(0, Number((hasUsd ? p.bucketUsd : p.tokens) || 0)));
-  const top = Math.max(...amounts, 0) * Math.max(1, repriced ?? 1);
+  const top = Math.max(...amounts, ...(repriced || []), 0);
   const gap = Math.min(5, Math.max(2, w * 0.01), w / series.length * 0.4);
   const width = (w - gap * (series.length - 1)) / series.length;
   // A small reading still shows.
   const tall = amount => top > 0 && amount > 0 ? Math.max(1.5, amount / top * h) : 0;
   svg.innerHTML = amounts.map((amount, i) => {
     const left = i * (width + gap);
-    const solid = tall(amount * (repriced ?? 1));
+    const solid = tall(repriced?.[i] ?? amount);
     return `<g class="ch-slot">${solid ? `<path class="ch-bar" d="${barPath(left, width, h - solid, h)}"/>` : ""}${
       repriced !== null && amount > 0 ? `<path class="ch-was" d="${barPath(left + 0.5, Math.max(1, width - 1), h - tall(amount) + 0.5, h, true)}"/>` : ""}</g>`;
   }).join("");
@@ -381,7 +381,7 @@ function scrubTo(idx) {
   const used = h9Finite(pt.bucketUsd);
   const amount = wrap._unit === "tokens" ? `${fmtTokens(pt.tokens)} tokens`
     : used === null ? "Unpriced"
-    : wrap._repriced !== null ? "≈" + heroMoney(used * wrap._repriced)
+    : wrap._repriced?.[idx] != null ? "≈" + heroMoney(wrap._repriced[idx]) + (pt.bucketUsdComplete === false ? "+" : "")
     : heroMoney(Math.max(0, used)) + (pt.bucketUsdComplete === false ? "+" : "");
   const tip = document.getElementById("chartTip");
   tip.textContent = `${chartInterval(idx)?.label || pt.label || ""} · ${amount}`;
