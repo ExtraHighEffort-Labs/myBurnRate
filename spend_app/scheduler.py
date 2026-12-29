@@ -19,7 +19,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from spend_app import schema_handoff
 from spend_app.aggregate import aggregate_summary_cached, data_clock, recently_requested_summaries
 from spend_app.config import Settings
-from spend_app.db import connect, connect_readonly, initialize, job_schemas, prune_ingest_runs
+from spend_app.db import UsageCompaction, connect, connect_readonly, initialize, job_schemas, prune_ingest_runs
 from spend_app.freshness import pass_finished, pass_started
 from spend_app.pricing import PricingEngine
 from spend_app.providers import (
@@ -516,23 +516,41 @@ def prune_wait_seconds(database_path, *, now: float | None = None) -> float:
     return PRUNE_INTERVAL_SECONDS - age
 
 
-def run_maintenance_prunes(database_path, *, now: float | None = None) -> None:
+def run_maintenance_prunes(
+    database_path, *, now: float | None = None, _clock: PruneClock | None = None,
+) -> None:
     from spend_app.db import (
         prune_automatic_backups,
         prune_quotas,
         prune_retention_tables,
+        prune_scheduled_usage_changes,
         prune_usage_changes,
     )
 
     with connect(database_path) as connection:
         prune_ingest_runs(connection)
         prune_quotas(connection)
-        prune_usage_changes(connection)
+        if _clock is None:
+            prune_usage_changes(connection)
+        else:
+            # A backup taken just before compaction can have the same last
+            # change. Check the prune written with it in the same transaction.
+            previous = None
+            if _clock._compaction:
+                pruned_at, checkpoint = _clock._compaction
+                row = connection.execute("SELECT value FROM app_meta WHERE key=?", (PRUNE_KEY,)).fetchone()
+                if row and row[0] == pruned_at:
+                    previous = checkpoint
+            compaction = prune_scheduled_usage_changes(connection, Path(database_path), previous)
         prune_retention_tables(connection)
+        stamp = repr(time.time() if now is None else now)
         connection.execute(
             "INSERT INTO app_meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            (PRUNE_KEY, repr(time.time() if now is None else now)),
+            (PRUNE_KEY, stamp),
         )
+    # The connection context commits on exit. Never remember a rolled-back prune.
+    if _clock is not None:
+        _clock._compaction = (stamp, compaction) if compaction else None
     prune_automatic_backups(Path(database_path).parent / "backups")
 
 
@@ -547,6 +565,7 @@ class PruneClock:
     def __init__(self) -> None:
         self.passes = 0
         self.next_check_mono = 0.0
+        self._compaction: tuple[str, UsageCompaction] | None = None
 
     def after_pass(self, database_path, now_mono: float, *, now_wall: float | None = None) -> bool:
         """Call once per finished pass; True when the prunes ran."""
@@ -557,7 +576,7 @@ class PruneClock:
             wait = prune_wait_seconds(database_path, now=now_wall)
             ran = wait <= 0
             if ran:
-                run_maintenance_prunes(database_path, now=now_wall)
+                run_maintenance_prunes(database_path, now=now_wall, _clock=self)
                 wait = PRUNE_INTERVAL_SECONDS
         except Exception:
             self.next_check_mono = now_mono + PRUNE_INTERVAL_SECONDS

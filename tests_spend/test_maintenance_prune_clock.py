@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 
-from spend_app import scheduler
+import pytest
+
+from spend_app import db, scheduler
 from spend_app.db import connect, initialize
 
 
@@ -75,3 +77,151 @@ def test_missing_unreadable_or_future_stored_times_count_as_overdue(tmp_path):
             )
         assert scheduler.prune_wait_seconds(path, now=9_000.0) == 0.0
     assert scheduler.prune_wait_seconds(tmp_path / "missing.db", now=9_000.0) == 0.0
+
+
+def _start_clock(path, *keys):
+    initialize(path)
+    with connect(path) as conn:
+        conn.executemany("INSERT INTO usage_changes(raw_id) VALUES(?)", ((key,) for key in keys))
+    clock = scheduler.PruneClock()
+    assert not clock.after_pass(path, 0, now_wall=0)
+    assert clock.after_pass(path, 301, now_wall=301)
+    return clock
+
+
+def _dump(path):
+    with closing(sqlite3.connect(path)) as conn:
+        return list(conn.iterdump())
+
+
+def test_scheduled_prunes_match_full_prunes_including_acknowledgments_and_retention(tmp_path, monkeypatch):
+    path, reference = tmp_path / "spend.db", tmp_path / "reference.db"
+    clock = _start_clock(path, "a", "a", "b", "c", "d", "e")
+    monkeypatch.setattr(db, "USAGE_MARKS_RETAINED", 2)
+    for i, (tail, cursor) in enumerate([
+        (("new", "b", "b", "new", "c"), "bad"),
+        ((), '{"change_seq": 5}'),
+        (("b", "a", "a", "again"), '{"change_seq": 8}'),
+        (("e", "next"), '{"change_seq": 15}'),
+        (("b",) * 4100, '{"change_seq": 16}'),
+    ], start=2):
+        with connect(path) as conn:
+            conn.executemany("INSERT INTO usage_changes(raw_id) VALUES(?)", ((key,) for key in tail))
+            conn.executemany("INSERT OR REPLACE INTO app_meta(key,value) VALUES(?,?)", [
+                ("sync.cursor.v1:one", cursor), ("sync.cursor.v1:two", '{"change_seq": 12}'),
+            ])
+            conn.execute("INSERT OR REPLACE INTO sync_usage_receipts VALUES('machine', x'01', 1)")
+            conn.execute("INSERT OR REPLACE INTO sync_usage_conflicts VALUES('machine', x'02', 'a', '{}', 1)")
+        # Clone after the random marks have been assigned. Compare all rows,
+        # including the retained checkpoints and the maintenance timestamp.
+        with closing(sqlite3.connect(path)) as src, closing(sqlite3.connect(reference)) as dst:
+            src.backup(dst)
+        scheduler.run_maintenance_prunes(reference, now=i * 301)
+        assert clock.after_pass(path, i * 301, now_wall=i * 301)
+        assert _dump(path) == _dump(reference)
+
+
+def test_idle_and_small_appends_do_bounded_work_even_with_stale_statistics(tmp_path, monkeypatch):
+    path = tmp_path / "spend.db"
+    initialize(path)
+    with connect(path) as conn:
+        conn.execute("INSERT INTO usage_changes(raw_id) VALUES('a')")
+        conn.execute("ANALYZE idx_usage_change_marks_raw")
+    clock = _start_clock(path, *(str(i) for i in range(10_000)))
+
+    @contextmanager
+    def bounded_writer(database):
+        with connect(database) as conn:
+            # A single scan of the old rows would exceed this budget.
+            conn.set_progress_handler(lambda: 1, 20_000)
+            yield conn
+
+    monkeypatch.setattr(scheduler, "connect", bounded_writer)
+    assert clock.after_pass(path, 602, now_wall=602)
+    _add_superseded_changes(path, "new", 1)
+    assert clock.after_pass(path, 903, now_wall=903)
+    _add_superseded_changes(path, "a", 3)
+    assert clock.after_pass(path, 1204, now_wall=1204)
+    assert _journal_rows(path) == 10_002
+    with connect(path) as conn:
+        assert [r[0] for r in conn.execute("SELECT seq FROM usage_changes WHERE raw_id='a'")] == [10_005]
+
+
+def test_restore_before_compaction_with_the_same_final_mark(tmp_path):
+    path = tmp_path / "spend.db"
+    clock = _start_clock(path, "a", "b")
+    _add_superseded_changes(path, "a", 2)
+    before = path.read_bytes()  # all connections closed, including the last WAL writer
+    assert clock.after_pass(path, 602, now_wall=602)
+    assert _journal_rows(path) == 2
+    path.write_bytes(before)  # same file, schema and final mark, with duplicates
+    assert _journal_rows(path) == 4
+    assert clock.after_pass(path, 903, now_wall=903)
+    assert _journal_rows(path) == 2
+
+
+def test_reused_positions_on_a_restored_branch_require_a_full_prune(tmp_path):
+    path = tmp_path / "spend.db"
+    clock = _start_clock(path, "a", "b")
+    branch = path.read_bytes()
+    _add_superseded_changes(path, "c", 2)
+    assert clock.after_pass(path, 602, now_wall=602)
+    path.write_bytes(branch)
+    _add_superseded_changes(path, "b", 2)
+    with connect(path) as conn:
+        conn.execute("UPDATE app_meta SET value='602' WHERE key=?", (scheduler.PRUNE_KEY,))
+    assert clock.after_pass(path, 903, now_wall=903)
+    assert _journal_rows(path) == 2
+
+
+@pytest.mark.parametrize("damage", [
+    "DROP INDEX idx_usage_change_marks_raw",
+    "DROP TRIGGER journal_usage_changes_checkpoint",
+    "DELETE FROM usage_change_marks WHERE seq=2",
+    "DELETE FROM usage_change_marks WHERE seq=3",
+])
+def test_incomplete_change_tracking_falls_back_to_the_journal(tmp_path, damage):
+    path = tmp_path / "spend.db"
+    clock = _start_clock(path, "a", "b")
+    _add_superseded_changes(path, "a", 2)
+    with connect(path) as conn:
+        conn.execute(damage)
+    assert clock.after_pass(path, 602, now_wall=602)
+    with connect(path) as conn:
+        assert dict(conn.execute("SELECT seq,raw_id FROM usage_changes")) == {2: "b", 4: "a"}
+
+
+def test_a_stale_mark_cannot_delete_an_unrelated_journal_row(tmp_path):
+    path = tmp_path / "spend.db"
+    clock = _start_clock(path, "a", "b", "c")
+    with connect(path) as conn:
+        conn.execute("UPDATE usage_change_marks SET raw_id='a' WHERE seq=2")
+    _add_superseded_changes(path, "a", 1)
+    assert clock.after_pass(path, 602, now_wall=602)
+    with connect(path) as conn:
+        assert dict(conn.execute("SELECT seq,raw_id FROM usage_changes")) == {2: "b", 3: "c", 4: "a"}
+
+
+@pytest.mark.parametrize("failure", ["rollback", "disconnect"])
+def test_failed_maintenance_never_advances_the_checkpoint(tmp_path, monkeypatch, failure):
+    path = tmp_path / "spend.db"
+    clock = _start_clock(path, "a", "b")
+    _add_superseded_changes(path, "a", 2)
+    before = _dump(path)
+
+    @contextmanager
+    def fail_before_commit(database):
+        with connect(database) as conn:
+            yield conn
+            if failure == "disconnect":
+                conn.close()
+            else:
+                raise RuntimeError("simulated rollback")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(scheduler, "connect", fail_before_commit)
+        with pytest.raises(sqlite3.ProgrammingError if failure == "disconnect" else RuntimeError):
+            clock.after_pass(path, 602, now_wall=602)
+    assert _dump(path) == before
+    assert clock.after_pass(path, 903, now_wall=903)
+    assert _journal_rows(path) == 2

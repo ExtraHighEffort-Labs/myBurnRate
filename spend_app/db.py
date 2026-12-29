@@ -2177,6 +2177,100 @@ def _compact_usage_changes(connection: sqlite3.Connection) -> int:
     return int(cur_dedup.rowcount or 0)
 
 
+@dataclass(frozen=True)
+class UsageCompaction:
+    """Evidence for one scheduler's last committed, duplicate-free prefix."""
+
+    file: tuple[int, int]
+    schema: int
+    seq: int
+    mark: str
+
+
+# As in the unchanged-source check, bound the number of index probes on a
+# normal pass. A large backfill gets one full compaction instead.
+_COMPACT_TAIL_LIMIT = 4096
+
+
+def _usage_compaction_plan(
+    connection: sqlite3.Connection, path: Path, previous: UsageCompaction | None,
+) -> tuple[UsageCompaction | None, int | None]:
+    """Return the next checkpoint and the reusable prefix, if either can be verified."""
+    from spend_app.sync_continuity import _valid_mark, journal_mark
+
+    try:
+        identity = _file_identity(path)
+    except OSError:
+        identity = None
+    if not identity or not identity[1] or not connection.in_transaction:
+        return None, None
+    objects = connection.execute(
+        "SELECT COUNT(*) FROM sqlite_master WHERE "
+        "(type='table' AND name IN ('usage_changes','usage_change_marks')) OR "
+        "(type='trigger' AND name='journal_usage_changes_checkpoint' AND tbl_name='usage_changes') OR "
+        "(type='index' AND name='idx_usage_change_marks_raw' AND tbl_name='usage_change_marks')"
+    ).fetchone()[0]
+    if objects != 4:
+        return None, None
+
+    schema = connection.execute("PRAGMA schema_version").fetchone()[0]
+    top = connection.execute("SELECT MAX(seq) FROM usage_changes").fetchone()[0]
+    mark = journal_mark(connection, top) if top else None
+    if not _valid_mark(mark):
+        return None, None
+
+    # A restore can reuse sequence numbers. The random checkpoint at the
+    # previous boundary must still belong to this history under the writer lock.
+    since = None
+    if (
+        previous and previous.file == identity and previous.schema == schema
+        and 0 <= top - previous.seq <= _COMPACT_TAIL_LIMIT
+        and journal_mark(connection, previous.seq) == previous.mark
+    ):
+        since = previous.seq
+
+    # Check each new row by primary key. A LEFT JOIN can scan every mark
+    # per change when ANALYZE last saw a nearly empty journal. Acknowledgements
+    # only remove marks behind the prefix of changes they also discard.
+    if since != top and connection.execute(
+        "SELECT 1 FROM usage_changes AS c "
+        "WHERE c.seq>=COALESCE(?,(SELECT MIN(seq) FROM usage_changes)) "
+        "AND c.raw_id IS NOT (SELECT raw_id FROM usage_change_marks WHERE seq=c.seq) LIMIT 1",
+        (since,),
+    ).fetchone():
+        return None, None
+    return UsageCompaction(identity, schema, top, mark), since
+
+
+def prune_scheduled_usage_changes(
+    connection: sqlite3.Connection, path: Path, previous: UsageCompaction | None,
+) -> UsageCompaction | None:
+    """Only appends and deletions can follow a compacted prefix in this journal."""
+    checkpoint, since = _usage_compaction_plan(connection, path, previous)
+    prune_usage_changes(connection, compact=since is None)
+    if checkpoint and since is not None and checkpoint.seq > since:
+        # Each newly appended row supersedes just its previous live occurrence.
+        # Marks outlive compacted rows, so only delete a matching journal row.
+        connection.execute(
+            """
+            DELETE FROM usage_changes WHERE seq IN (
+                SELECT (
+                    SELECT older.seq
+                    FROM usage_change_marks AS m INDEXED BY idx_usage_change_marks_raw
+                    CROSS JOIN usage_changes AS older ON older.seq=m.seq
+                    WHERE m.raw_id=newer.raw_id AND m.seq<newer.seq
+                      AND m.seq>=(SELECT MIN(seq) FROM usage_changes)
+                      AND older.raw_id=newer.raw_id
+                    ORDER BY m.seq DESC LIMIT 1
+                )
+                FROM usage_changes AS newer WHERE newer.seq>?
+            )
+            """,
+            (since,),
+        )
+    return checkpoint
+
+
 _USAGE_CACHE_HOUR_US = 3_600_000_000
 
 
