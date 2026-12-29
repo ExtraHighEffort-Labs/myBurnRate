@@ -1,0 +1,158 @@
+import json
+import sqlite3
+from collections import OrderedDict
+from contextlib import closing
+
+import pytest
+
+from spend_app.adapters import traycer_local as traycer
+
+
+@pytest.fixture
+def parsed(monkeypatch):
+    calls = []
+    original = traycer.parse_projection
+
+    def count(**kwargs):
+        calls.append(kwargs["chat_id"])
+        return original(**kwargs)
+
+    monkeypatch.setattr(traycer, "_PROJECTION_CACHE", OrderedDict())
+    monkeypatch.setattr(traycer, "parse_projection", count)
+    return calls
+
+
+def projection(*outputs):
+    return json.dumps({
+        "settings": {"harnessId": "grok", "model": "grok-4.6"},
+        "events": [
+            {"body": {"timestamp": 1_788_300_000_000 + i, "metadata": {
+                "usage": {"inputTokens": 10, "outputTokens": n, "totalTokens": 10 + n}
+            }}}
+            for i, n in enumerate(outputs)
+        ],
+    })
+
+
+def write_chats(path, count, offset=0):
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("CREATE TABLE chat_projection("
+                           "chat_id TEXT PRIMARY KEY, through_seq INTEGER, projection_json TEXT)")
+        connection.executemany("INSERT INTO chat_projection VALUES(?, 1, ?)",
+                               ((str(i), projection(i + offset + 1)) for i in range(count)))
+        connection.commit()
+
+
+@pytest.mark.parametrize("count", [63, 64, 65, 96, 512])
+def test_sequential_scans_keep_every_available_hit_in_original_order(tmp_path, parsed, count):
+    path = tmp_path / "chat.db"
+    write_chats(path, count)
+    expected = {str(i): [i + 1] for i in range(count)}
+    cold = traycer.parse_database(path, observations=True)
+    assert parsed == list(expected)
+    assert len(traycer._PROJECTION_CACHE) == min(count, 64)
+    overflow = max(0, count - 64)
+    parsed.clear()
+    assert traycer.parse_database(path) == [item.row for item in cold]
+    assert len(parsed) == overflow
+
+    for position in (count - 1, count - 1, 0, count // 2):
+        chat = str(position)
+        expected[chat].append(7)
+        with closing(sqlite3.connect(path)) as connection:
+            connection.execute("UPDATE chat_projection SET through_seq=through_seq+1, "
+                               "projection_json=? WHERE chat_id=?", (projection(*expected[chat]), chat))
+            connection.commit()
+        parsed.clear()
+        resident = {key[1] for key in traycer._PROJECTION_CACHE}
+        rows = traycer.parse_database(path, observations=True)
+        assert parsed == [key for key in expected if key == chat or key not in resident]
+        assert len(traycer._PROJECTION_CACHE) == min(count, 64)
+        assert [(o.row.session_id, o.row.output_tokens) for o in rows] == [
+            (f"traycer:{key}", value) for key, outputs in expected.items() for value in outputs
+        ]
+
+
+def test_shared_capacity_isolates_stores_and_forgets_deleted_chats(tmp_path, parsed):
+    first, second = tmp_path / "a.db", tmp_path / "b.db"
+    write_chats(first, 40)
+    write_chats(second, 40, offset=100)
+    a = traycer.parse_database(first)
+    b = traycer.parse_database(second)
+    assert (a[-1].output_tokens, b[-1].output_tokens) == (40, 140)
+    for _ in range(2):
+        parsed.clear()
+        assert traycer.parse_database(first) == a
+        assert traycer.parse_database(second) == b
+        assert len(parsed) == 16
+        assert len(traycer._PROJECTION_CACHE) == 64
+
+    with closing(sqlite3.connect(first)) as connection:
+        connection.execute("DELETE FROM chat_projection WHERE chat_id='39'")
+        connection.commit()
+        assert traycer.parse_database(first) == a[:-1]
+        connection.execute("INSERT INTO chat_projection VALUES('39', 1, ?)", (projection(999),))
+        connection.commit()
+    assert traycer.parse_database(first)[-1].output_tokens == 999
+    assert traycer.parse_database(second) == b
+
+
+def test_cache_is_scoped_to_destination_and_never_writes_the_source(tmp_path, parsed):
+    source = tmp_path / "chat.db"
+    write_chats(source, 1)
+    before = source.read_bytes(), source.stat().st_mtime_ns
+    first, second = tmp_path / "first.db", tmp_path / "second.db"
+    rows = traycer.parse_database(source, database_path=first)
+    assert traycer.parse_database(source, database_path=second) == rows
+    observations = traycer.parse_database(source, database_path=first, observations=True)
+    assert [observation.row for observation in observations] == rows
+    assert parsed == ["0", "0"]
+    assert (source.read_bytes(), source.stat().st_mtime_ns) == before
+    replacement = tmp_path / "replacement.db"
+    write_chats(replacement, 1, offset=10)
+    replacement.replace(source)
+    assert traycer.parse_database(source, database_path=first)[0].output_tokens == 11
+
+
+def test_missing_markers_and_invalid_projections_retry_without_losing_neighbors(tmp_path, parsed):
+    path = tmp_path / "chat.db"
+    write_chats(path, 4)
+    assert len(traycer.parse_database(path)) == 4
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("UPDATE chat_projection SET through_seq=NULL WHERE chat_id='0'")
+        connection.execute("UPDATE chat_projection SET through_seq=2, projection_json='{' WHERE chat_id='1'")
+        connection.execute("UPDATE chat_projection SET through_seq=2, projection_json=NULL WHERE chat_id='2'")
+        connection.commit()
+        for _ in range(2):
+            parsed.clear()
+            issues = []
+            rows = traycer.parse_database(path, issues=issues)
+            assert parsed == ["0", "1"]
+            assert issues == ["invalid_traycer_projection"]
+            assert [row.output_tokens for row in rows] == [1, 4]
+        # An unavailable or malformed revision must not resurrect the previous body on rollback.
+        connection.execute("UPDATE chat_projection SET through_seq=1, projection_json=? WHERE chat_id!='3'",
+                           (projection(7),))
+        connection.commit()
+    issues = []
+    assert [row.output_tokens for row in traycer.parse_database(path, issues=issues)] == [7, 7, 7, 4]
+    assert not issues
+
+
+@pytest.mark.parametrize("version_column", ["updated_at INTEGER,", ""])
+def test_older_projection_schemas(tmp_path, parsed, version_column):
+    path = tmp_path / "chat.db"
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute(f"CREATE TABLE chat_projection(chat_id TEXT, {version_column} projection_json TEXT)")
+        connection.execute("INSERT INTO chat_projection(chat_id, projection_json) VALUES('a', ?)", (projection(1),))
+        if version_column:
+            connection.execute("UPDATE chat_projection SET updated_at=1")
+        connection.commit()
+        first = traycer.parse_database(path)
+        assert traycer.parse_database(path) == first
+        assert len(parsed) == (1 if version_column else 2)
+        connection.execute("UPDATE chat_projection SET projection_json=?", (projection(2),))
+        if version_column:
+            connection.execute("UPDATE chat_projection SET updated_at=2")
+        connection.commit()
+    assert traycer.parse_database(path)[0].output_tokens == 2

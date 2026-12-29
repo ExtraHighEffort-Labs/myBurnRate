@@ -613,7 +613,6 @@ def parse_database(path: Path, *, database_path=None, observations=False, issues
     if facts is not None:
         return facts if observations else [item.row for item in facts]
     connection = sqlite_read_only(path)
-    seen: set[tuple[str, str]] = set()
     try:
         stat = path.stat()
         cache_prefix = (cache_identity(database_path or path, path, "traycer-identity-v1"),
@@ -621,12 +620,14 @@ def parse_database(path: Path, *, database_path=None, observations=False, issues
         index = projection_index(connection)
         if index is None:
             raise ValueError("incompatible_traycer_schema")
+        # Protect unread hits from earlier misses in the same scan. Only
+        # track resident keys, so even a long history needs at most 64.
+        pending = {key for key in _PROJECTION_CACHE if key[0] == cache_prefix}
         for chat_id, version in index:
             key = (cache_prefix, chat_id)
-            seen.add(key)
-            cached = _PROJECTION_CACHE.get(key) if version is not None else None
-            if cached is not None and cached[0] == version:
-                _PROJECTION_CACHE.pop(key, None)
+            pending.discard(key)
+            cached = _PROJECTION_CACHE.pop(key, None)
+            if version is not None and cached is not None and cached[0] == version:
                 _PROJECTION_CACHE[key] = cached
                 rows.extend(cached[1])
                 continue
@@ -647,13 +648,16 @@ def parse_database(path: Path, *, database_path=None, observations=False, issues
                 continue
             rows.extend(parsed)
             if version is not None:
-                _PROJECTION_CACHE.pop(key, None)
+                if len(_PROJECTION_CACHE) >= MAX_PROJECTION_CACHE_ENTRIES:
+                    oldest = next(iter(_PROJECTION_CACHE))
+                    if oldest in pending:
+                        continue
+                    _PROJECTION_CACHE.pop(oldest, None)
                 _PROJECTION_CACHE[key] = (version, tuple(parsed))
-                while len(_PROJECTION_CACHE) > MAX_PROJECTION_CACHE_ENTRIES:
-                    _PROJECTION_CACHE.pop(next(iter(_PROJECTION_CACHE)), None)
     finally:
         connection.close()
-    for key in [key for key in _PROJECTION_CACHE if key[0] == cache_prefix and key not in seen]:
+    # Keys left after a complete scan belong to deleted chats.
+    for key in pending:
         _PROJECTION_CACHE.pop(key, None)
     return rows if observations else [o.row for o in rows]
 
