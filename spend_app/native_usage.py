@@ -363,6 +363,25 @@ def _minute_chunks(connection, scope, start, end, compute):
     return entry.chunks if entry else None
 
 
+def series_bucket_count(period: str, span_start: datetime, now: datetime, zone: ZoneInfo) -> int:
+    """The usage chart and the model comparison must use identical intervals."""
+    total_seconds = (now - span_start).total_seconds()
+    if total_seconds <= 0:
+        return 0
+    if period == "today":
+        hours = max(4, int(total_seconds // 3600) + 1)
+        return min(24, hours)
+    if period == "week":
+        return 14
+    if period == "month":
+        days = max(
+            2,
+            (now.astimezone(zone).date() - span_start.astimezone(zone).date()).days + 1,
+        )
+        return min(31, max(7, days))
+    return 20
+
+
 def _build_series_from_arrays(
     chunks: list[tuple[array, array, array]],
     *,
@@ -383,24 +402,11 @@ def _build_series_from_arrays(
         span_start = min(earliest, now - timedelta(days=1))
     else:
         span_start = start
-    total_seconds = (now - span_start).total_seconds()
-    if total_seconds <= 0:
-        return []
-    if period == "today":
-        hours = max(4, int(total_seconds // 3600) + 1)
-        bucket_count = min(24, hours)
-    elif period == "week":
-        bucket_count = 14
-    elif period == "month":
-        days = max(
-            2,
-            (now.astimezone(zone).date() - span_start.astimezone(zone).date()).days + 1,
-        )
-        bucket_count = min(31, max(7, days))
-    else:
-        bucket_count = 20
 
-    step = total_seconds / bucket_count
+    bucket_count = series_bucket_count(period, span_start, now, zone)
+    if not bucket_count:
+        return []
+    step = (now - span_start).total_seconds() / bucket_count
     span_start_ts = span_start.timestamp()
     bucket_usd = [0.0] * bucket_count
     bucket_tok = [0] * bucket_count

@@ -79,7 +79,9 @@ Fixing one does not clear the others. The card covers recorded usage only, so it
 - An older sync server does not separate a missing price from incomplete token counts. The card then says **without a value**.
 - Figures from your sync server use its prices. **Refresh pricing** on this computer may not change them.
 
-**What if one model did it all?** prices the same tokens at another model's rates. Another model might need more or fewer tokens for the same work, so treat it as a rough comparison.
+**What if one model did it all?** estimates the API value of each request at the selected model's current rates. Requests already on that model keep their original value. For each switch, Spend keeps uncached input, cache reads, cache writes and output separate and checks the request's prompt length before adding up costs. Reasoning counts once, as part of output.
+
+Choose **Customize** to switch one model or a share of its usage. A 50% preview applies half of each request's price difference. The chart shows each interval's change. Models with incomplete prices or token counts keep their original values. If your sync server cannot price individual requests, Spend keeps the original figures on screen. A different model may use more or fewer tokens in practice.
 
 ### What changed
 

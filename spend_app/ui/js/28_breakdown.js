@@ -17,7 +17,8 @@ function usageRow(m, toolKey, toolName) {
   return { key: String(m.key || ""), name: m.name || m.key || "Unknown model", toolKey, toolName: toolName || toolKey, tokens, used, complete,
     loose: h9Finite(m.unclassified) || 0, counts: split.every(n => n !== null) ? split : null, credits: h9Finite(m.credits),
     cachePct: prompt > 0 ? split[1] / prompt * 100 : null, runs: h9Finite(m.runs), mark: complete ? "" : "+",
-    split: used !== null && complete && tokens > 0 && !(m.unclassified > 0) && split.every(n => n !== null) ? split : null };
+    split: used !== null && complete && m.telemetryComplete !== false && tokens > 0 &&
+      !(m.unclassified > 0) && split.every(n => n !== null) ? split : null };
 }
 
 /* Older hubs only send models with the longer analysis. */
@@ -53,11 +54,13 @@ function pricedGroup(total, rows, view) {
   const used = h9Finite(total.valueUsd);
   const change = view ? rows.reduce((n, row) => n + (row.used === null ? 0 : replayed(row, view) - row.used), 0) : 0;
   const moved = used !== null && Math.abs(change) >= 0.005;
-  return { tokens: h9Finite(total.tokens) || 0, used, value: moved ? Math.max(0, used + change) : used, was: moved ? used : undefined,
+  return { tokens: h9Finite(total.tokens) || 0, used, value: used === null ? null : Math.max(0, used + change), was: moved ? used : undefined,
     mark: total.complete === false ? "+" : "", runs: h9Finite(total.runs) };
 }
 
-const projectRows = (p, view) => pricedGroup(p, (p.models || []).map(m => usageRow(m, m.tool)), view);
+const projectRows = (p, view) => pricedGroup(p, (p.models || []).map(m => ({
+  ...usageRow(m, m.tool), projectPart: true, changeUsd: h9Finite(m.changeUsd)
+})), view);
 
 function toolRows() {
   const view = whatIfView();
@@ -132,7 +135,7 @@ function paintGroups(group) {
     markup = rows.map(row => entryHtml(row, high, { lead: sizedLogo(row.key, 19), name: row.name, todo: `entity:tool:${row.key}:` })).join("") ||
       '<p class="entries-empty">No tools in this period.</p>';
   } else {
-    const report = runsReport();
+    const report = view?.report || runsReport();
     if (!report) {
       markup = runsBook.failed === runsKey() ? '<p class="entries-empty">Projects could not be loaded. <button type="button" class="link-btn" data-do="runs-retry">Try again</button></p>'
         : `<p class="entries-empty" role="status">${runsQuery() ? "Loading projects…" : "Projects appear once this range has loaded."}</p>`;
@@ -142,7 +145,7 @@ function paintGroups(group) {
       const rest = report.otherProjects;
       markup = (runsAreLocal(report) ? '<p class="help">Only this computer’s projects. Update your sync server to see every computer.</p>' : "") +
         rows.map(row => entryHtml(row, high, { lead: `<span class="repo">${icon("projects", 17)}</span>`, name: row.project || "No project", todo: "entity:project::" + (row.project || "") })).join("") +
-        (rest ? `<p class="entries-empty">${rest.count} more ${rest.count === 1 ? "project" : "projects"} · ${esc(fmtMoney(rest.valueUsd))}</p>` : "") ||
+        (rest ? `<p class="entries-empty">${rest.count} more ${rest.count === 1 ? "project" : "projects"} · ${esc(fmtMoney(projectRows(rest, view).value))}</p>` : "") ||
         '<p class="entries-empty">No projects recorded in this period.</p>';
       markup += otherTargetsHtml(new Set(rows.map(row => row.project)));
     }
@@ -191,6 +194,7 @@ const runsBelongHere = res => !!res?.ok && Array.isArray(res.report?.runs) && (r
 /* The account changed, or the server came or went: its runs leave the lists, an open card and any answer still on its way. */
 function dropRuns(accountChanged = true) {
   Object.assign(runsBook, { key: "", at: 0, report: null, failed: "" });
+  previews.clear();
   runsList.request++;
   runsList.report = null;
   dropTargets(accountChanged);
@@ -310,7 +314,7 @@ const toolLabel = key => (state.report?.tools || []).find(t => t.key === key)?.n
 function entityView(arg) {
   const [kind, tool, key] = entityParts(arg);
   const view = whatIfView();
-  const runs = runsReport();
+  const runs = view?.report || runsReport();
   let row, counts, title, logo, parts, partsTitle, sub = "";
   const sum = list => list.every(c => c) ? [0, 1, 2, 3].map(i => list.reduce((n, c) => n + c[i], 0)) : null;
   if (kind === "model") {

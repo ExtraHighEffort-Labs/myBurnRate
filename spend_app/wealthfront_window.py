@@ -163,7 +163,7 @@ def _runs_query(query) -> str:
         "machine": str(query.get("machine") or "all").strip() or "all",
     }
     # An empty project is a filter of its own: usage recorded without one.
-    for name in ("start", "end", "tool", "model", "project"):
+    for name in ("start", "end", "tool", "model", "project", "compare"):
         value = query.get(name)
         if isinstance(value, str) and (value or name == "project"):
             params[name] = value
