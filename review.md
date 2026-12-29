@@ -4,7 +4,6 @@ Written by the price feed; it updates itself and closes when nothing is left.
 
 The live feed did not apply these. Set the card in `pricing/*.yaml` from the official page.
 
-- `openrouter:qwen/qwen4-35b-a3b` was not changed: cached input moved from $0.0012 to $0.02
 - `openrouter:deepseek/deepseek-v4.1-flash-1017` was not changed: cached input moved from $0.00294 to $0.0111
 - `openrouter:inclusionai/ling-3.1-flash` was not changed: input moved from $0.075 to $0.4
 - `openrouter:deepseek/deepseek-v4.1-flash` was not changed: cached input moved from $0.002 to $0.018
