@@ -9,6 +9,13 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+## [0.6.49] - Unreleased
+
+### Fixed
+
+- Spend keeps the original value of requests already on the selected model. When switching models, the preview prices each request using its prompt length, cache reads, cache writes and output. Each chart interval now shows its own change.
+- If a sync server cannot price individual requests, Spend keeps the original figures visible and explains why the comparison is unavailable.
+
 ## [0.6.48] - 2026-12-28
 
 ### Added

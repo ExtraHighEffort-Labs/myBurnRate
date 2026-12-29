@@ -56,6 +56,7 @@ def release(folder, owner, version):
         (LABS, "0.6.45", "0.6.46"),
         (LABS, "0.6.45", "0.6.47"),
         (LABS, "0.6.47", "0.6.48"),
+        (LABS, "0.6.48", "0.6.49"),
     ],
 )
 def test_verified_handoff(tmp_path, monkeypatch, wheel, owner, current, version):
