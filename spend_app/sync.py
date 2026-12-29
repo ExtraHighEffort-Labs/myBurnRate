@@ -2866,18 +2866,44 @@ def _overlay_fresher_local_quotas(database_path: Path, capacity: list[dict]) -> 
     active_tools: set[str] = set()
     try:
         with connect_readonly(database_path) as connection:
+            # Start at the first local lane (none on a sync-only store).
+            # Seek the next limit, then the next provider, in idx_quotas_lane_id.
+            # A tuple comparison can rescan the current provider's history.
             raw_quotas = [
                 dict(row)
                 for row in connection.execute(
                     """
+                    WITH RECURSIVE lanes(provider_key, limit_key) AS (
+                        SELECT * FROM (
+                            SELECT provider_key, limit_key FROM quotas
+                            WHERE source NOT LIKE 'sync:%'
+                            ORDER BY provider_key, limit_key LIMIT 1
+                        )
+                        UNION ALL
+                        SELECT q.provider_key, q.limit_key
+                        FROM lanes AS l JOIN quotas AS q ON q.id = COALESCE(
+                            (SELECT id FROM quotas
+                             WHERE provider_key = l.provider_key AND limit_key > l.limit_key
+                             ORDER BY limit_key LIMIT 1),
+                            (SELECT id FROM quotas
+                             WHERE provider_key > l.provider_key
+                             ORDER BY provider_key, limit_key LIMIT 1)
+                        )
+                    )
                     SELECT q.*
-                    FROM quotas q
-                    JOIN (
-                        SELECT provider_key, limit_key, MAX(id) AS max_id
-                        FROM quotas
-                        WHERE source NOT LIKE 'sync:%'
-                        GROUP BY provider_key, limit_key
-                    ) latest ON q.id = latest.max_id
+                    FROM lanes AS l JOIN quotas AS q ON q.id = COALESCE(
+                        -- Probe the newest IDs first. If all eight are synced, the
+                        -- covering index can check the whole lane without fetching
+                        -- every historical row from the table.
+                        (SELECT MAX(id) FROM (
+                            SELECT id, source FROM quotas
+                            WHERE provider_key = l.provider_key AND limit_key = l.limit_key
+                            ORDER BY id DESC LIMIT 8
+                        ) WHERE source NOT LIKE 'sync:%'),
+                        (SELECT MAX(id) FILTER (WHERE source NOT LIKE 'sync:%') FROM quotas
+                         WHERE provider_key = l.provider_key AND limit_key = l.limit_key)
+                    )
+                    ORDER BY l.provider_key, l.limit_key
                     """
                 )
             ]
