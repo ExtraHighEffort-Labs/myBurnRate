@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import math
 from statistics import median
+from typing import NamedTuple
 
+MIN_SAMPLES = 3
 MIN_TRAIN = 10
 MIN_CHECKS = 10
 BASE = "history"
@@ -233,7 +235,34 @@ def _combine(options, loss):
     )
 
 
-def learn(samples, units, base, historical_band, *, quota=False, classified=False):
+def holdouts(samples, historical_band, *, quota, classified, minimum=0):
+    """Use the same completed, available rows for validation and challenger selection."""
+    for i in range(minimum, len(samples)):
+        target = samples[i]
+        start = target[0]
+        prior = [
+            s for s in samples[:i] if s[1] <= start and (len(s) < 6 or s[5] <= start)
+        ]
+        if classified and quota:
+            # Several meter changes from one task are not independent labeled workloads.
+            prior = [s for s in prior if s[6] != target[6]]
+            if len({s[6] for s in prior}) < MIN_SAMPLES:
+                continue
+        if len(prior) < minimum:
+            continue
+        band, _ = historical_band(
+            prior, target[4] if len(target) >= 5 else None, quota=quota, at=start
+        )
+        yield target, prior, band
+
+
+class Fit(NamedTuple):
+    model: dict
+    curves: dict | None = None
+    losses: dict | None = None
+
+
+def fit(samples, folds, *, quota=False):
     """Compare chronological predictions, reserving the latest third for acceptance.
 
     All candidates share the empirical endpoints. Select using earlier checks
@@ -242,27 +271,15 @@ def learn(samples, units, base, historical_band, *, quota=False, classified=Fals
     """
     result = {"method": BASE, "checks": 0, "candidates": []}
     if (
-        not base
-        or len(samples) < MIN_TRAIN + MIN_CHECKS
+        len(samples) < MIN_TRAIN + MIN_CHECKS
         or any(len(s) < 6 or s[2] <= 0 or s[4] <= 0 for s in samples)
     ):
-        return base, result
+        return Fit(result)
     losses = {}
-    for i in range(MIN_TRAIN, len(samples)):
-        target = samples[i]
-        start, size = target[0], target[4]
-        before = [
-            s
-            for s in samples[:i]
-            if s[1] <= start
-            and s[5] <= start
-            and not (classified and quota and s[6] == target[6])
-        ]
-        if len(before) < MIN_TRAIN or (
-            classified and quota and len({s[6] for s in before}) < 3
-        ):
+    for target, before, band in folds:
+        if len(before) < MIN_TRAIN:
             continue
-        band, _ = historical_band(before, size, at=start, quota=quota)
+        size = target[4]
         guesses = _predict(_curves(before, quota), size, band)
         guesses[BASE] = band[1]
         guesses["ensemble"] = _combine(guesses, losses)
@@ -271,13 +288,13 @@ def learn(samples, units, base, historical_band, *, quota=False, classified=Fals
     n = len(losses.get(BASE, []))
     result["checks"] = n
     if n < MIN_CHECKS:
-        return base, result
+        return Fit(result)
     # Coarse, correlated meter changes can make a few lucky guesses look
     # decisive. Reserve at least ten later checks on those series, with
     # at least six earlier checks to choose the candidate.
     hold = max(10 if quota else 4, n // 3)
     if n - hold < 6:
-        return base, result
+        return Fit(result)
     eligible = {k: v for k, v in losses.items() if len(v) == n}
     result["candidates"] = list(eligible)
     winner = min(eligible, key=lambda k: sum(eligible[k][:-hold]))
@@ -290,9 +307,28 @@ def learn(samples, units, base, historical_band, *, quota=False, classified=Fals
         candidateMae=sum(new) / hold,
     )
     if winner == BASE or sum(new) >= 0.95 * sum(prev) or median(new) > median(prev):
-        return base, result
-    guesses = _predict(_curves(samples, quota), units, base)
-    guesses[BASE] = base[1]
-    guesses["ensemble"] = _combine(guesses, losses)
+        return Fit(result)
     result["method"] = winner
-    return [base[0], min(base[2], max(base[0], guesses[winner])), base[2]], result
+    return Fit(result, _curves(samples, quota), losses)
+
+
+def predict(trained, units, base):
+    """Apply the historical winner to this plan's units and current endpoints."""
+    model = {**trained.model, "candidates": list(trained.model["candidates"])}
+    if not trained.curves:
+        return base, model
+    guesses = _predict(trained.curves, units, base)
+    guesses[BASE] = base[1]
+    guesses["ensemble"] = _combine(guesses, trained.losses)
+    center = min(base[2], max(base[0], guesses[model["method"]]))
+    return [base[0], center, base[2]], model
+
+
+def learn(samples, units, base, historical_band, *, quota=False, classified=False):
+    """Fit and score a single case without retaining any replay inputs."""
+    if not base:
+        return base, {"method": BASE, "checks": 0, "candidates": []}
+    folds = holdouts(
+        samples, historical_band, quota=quota, classified=classified, minimum=MIN_TRAIN
+    )
+    return predict(fit(samples, folds, quota=quota), units, base)

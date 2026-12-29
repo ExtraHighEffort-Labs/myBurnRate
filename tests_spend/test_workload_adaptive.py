@@ -1,12 +1,15 @@
 """Synthetic, local-only tests for workload intelligence. No provider files or live accounts."""
 
 import json
+import math
 import random
+from copy import deepcopy
 from datetime import timedelta
 from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 
+from spend_app import workload_forecast as forecast
 from spend_app.db import connect, initialize, upsert_usage_event
 from spend_app.timeutil import epoch_micros, iso_utc
 from spend_app.wealthfront_window import DesktopBridge
@@ -588,3 +591,139 @@ def test_quota_challenger_has_ten_checks_after_selection():
             assert model["method"] == "history" and "holdout" not in model
         else:
             assert model["holdout"] == 10 and model["checks"] == 16
+
+
+def _plan_history():
+    tokens, rates = [], []
+    for i in range(35):
+        start = NOW.timestamp() - (35 - i) * 43200
+        sid = f"session-{i}"
+        units, rate = 2 + i % 5, 1 + i % 5
+        end = start + units * 300
+        tokens.append([start, end, 12000 / units, "high", units, end + 900, sid, ""])
+        mix = [rate * 1000, 100, 0, 81, 19]
+        rates.append([start, end, rate, "", 4, end + 900, sid, "", {"mix": mix}])
+    return {
+        "generatedAt": iso_utc(NOW),
+        "scope": "all-computers",
+        "choices": [
+            {
+                "provider": "grok",
+                "model": "flat",
+                "samples": tokens,
+                "rates": {"weekly": rates},
+            }
+        ],
+        "windows": [
+            {
+                "provider": "grok",
+                "limit": "weekly",
+                "left": 80,
+                "fresh": True,
+                "series": "meter",
+                "reset": iso_utc(NOW + timedelta(days=1)),
+            }
+        ],
+    }
+
+
+def test_changed_plans_reuse_only_training_and_return_independent_results(monkeypatch):
+    report = _plan_history()
+    cache = forecast._cached_training
+    cache.cache_clear()
+    first = estimate(report, CONFIG)
+    window = first["windows"][0]
+    assert first["basis"]["model"]["method"] != "history" and window["mix"]["active"]
+    original = deepcopy(first)
+    first["basis"]["model"]["candidates"].clear()
+    first["backtest"].clear()
+    window["backtest"].clear()
+    window["modelFit"]["candidates"].clear()
+    window["mix"]["fit"]["weights"].clear()
+    assert estimate(report, CONFIG) == original
+    revised = {**CONFIG, "minutes": 15, "agents": 3}
+    with monkeypatch.context() as m:
+        m.setattr(forecast, "_meter_curve", lambda _: pytest.fail("refitted meter"))
+        edited = estimate(deepcopy(report), revised)
+    assert edited["range"] != original["range"]
+    assert edited["windows"][0]["range"] != original["windows"][0]["range"]
+    assert cache.cache_info().misses == 2 and cache.cache_info().hits == 4
+    cache.cache_clear()
+    assert estimate(report, revised) == edited
+    report["generatedAt"] = iso_utc(NOW - timedelta(hours=11))
+    report["choices"][0]["activeContexts"] = 1
+    recent = estimate(report, revised)
+    assert recent["recentSamples"] == 1 and edited["recentSamples"] == 0
+    assert recent["basis"]["context"] == "continuing"
+    assert cache.cache_info().misses == 2
+
+
+def test_training_uses_exact_ordered_evidence_and_anonymous_session_groups(monkeypatch):
+    report = _plan_history()
+    item = report["choices"][0]
+    rows = item["rates"]["weekly"]
+    cache = forecast._cached_training
+    cache.cache_clear()
+
+    def check(expected_misses, labels=None):
+        result = estimate(report, CONFIG, labels=labels)
+        assert cache.cache_info().misses == expected_misses
+        # Compare to fresh training directly on the original, unprojected rows.
+        with monkeypatch.context() as m:
+            m.setattr(forecast, "_training", forecast._train)
+            assert estimate(report, CONFIG, labels=labels) == result
+        return result
+
+    check(2)
+    rows[2][2] = math.nextafter(rows[2][2], math.inf)
+    check(3)
+    rows[5][5] = NOW.timestamp()
+    check(4)
+    rows[4][8]["mix"][4] = None
+    check(5)
+    rows[4], rows[5] = rows[5], rows[4]
+    check(6)
+    labels = {r[6]: "swarm" for r in rows}
+    assert check(7, labels)["windows"][0]["kindMatched"]
+    rows[-1][6] = rows[-2][6]
+    check(8, labels)
+    for row in rows:
+        row[6] = "renamed-" + row[6]
+        labels[row[6]] = "swarm"
+    check(8, labels)
+    labels[rows[0][6]] = "review"
+    check(9, labels)
+    item["samples"][0][3] = "medium"
+    check(10, labels)
+    assert cache.cache_info().currsize <= 8
+
+
+def test_warm_history_rescores_live_limits_suggestions_and_tracked_runs():
+    report = _plan_history()
+    lane = report["windows"][0]
+    pooled = estimate(report, CONFIG)
+    assert pooled["risk"] == "lower"
+    lane["left"] = 3
+    warning = estimate(report, CONFIG)
+    assert warning["risk"] == "high" and warning["suggestion"]
+    for change in ({"left": None}, {"fresh": False}, {"reset": iso_utc(NOW)}):
+        result = estimate({**report, "windows": [{**lane, **change}]}, CONFIG)
+        assert result["risk"] == "unknown" and result["suggestion"] is None
+    assert estimate({**report, "hubCached": True}, CONFIG)["risk"] == "unknown"
+    lane["left"] = 80
+    runs = [
+        {
+            **CONFIG,
+            "end": iso_utc(NOW - timedelta(hours=i)),
+            "rates": {"weekly": 7},
+            "series": {"weekly": "meter"},
+            "actuals": [],
+        }
+        for i in range(3)
+    ]
+    tuned = estimate(report, CONFIG, runs)["windows"][0]
+    assert tuned["tuned"] and tuned["range"] == [7, 7, 7]
+    assert tuned["backtest"]["tested"] == 0
+    runs[0]["rates"]["weekly"] = 9
+    assert estimate(report, CONFIG, runs)["windows"][0]["range"] == [7, 7, 9]
+    assert estimate(report, CONFIG) == pooled
