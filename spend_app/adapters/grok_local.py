@@ -45,7 +45,7 @@ def parse_log(path: Path, state: dict | None = None) -> tuple[list[UsageRow], di
     import hashlib
     stat = path.stat()
     generation = (stat.st_dev, stat.st_ino, getattr(stat, 'st_birthtime_ns', None))
-    records, issues = [], []
+    issues = []
     with confined(path).open("rb") as handle:
         def anchors(offset):
             handle.seek(0)
@@ -58,19 +58,20 @@ def parse_log(path: Path, state: dict | None = None) -> tuple[list[UsageRow], di
                       and state.get('anchors') == anchors(offset))
         offset = offset if append else 0
         handle.seek(offset)
-        while True:
-            line = handle.readline()
-            if not line:
-                break
-            if not line.endswith(b"\n"):
-                break
-            offset += len(line)
-            try:
-                records.append(json.loads(line))
-            except (ValueError, UnicodeError):
-                issues.append("malformed_grok_metadata")
+
+        def records():
+            nonlocal offset
+            while line := handle.readline():
+                if not line.endswith(b"\n"):
+                    break
+                offset += len(line)
+                try:
+                    yield json.loads(line)
+                except (ValueError, UnicodeError):
+                    issues.append("malformed_grok_metadata")
+
+        rows, next_state, parsed_issues = reduce_records(records(), state if append else None)
         prefix = anchors(offset)
-    rows, next_state, parsed_issues = reduce_records(records, state if append else None)
     confirmed = state.get('accepted', 0) if append else 0
     next_state.update(signature=signature, accepted=confirmed + len(rows), confirmed=confirmed,
                       offset=offset, generation=generation, anchors=prefix,

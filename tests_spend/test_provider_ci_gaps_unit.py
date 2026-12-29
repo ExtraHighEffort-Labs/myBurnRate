@@ -191,7 +191,7 @@ def test_codex_contradictory_total_is_unclassified_not_discarded():
 
 
 def test_grok_append_reads_only_new_records_and_rotation_resets(monkeypatch):
-    from spend_app.adapters import grok_local,grok_records
+    from spend_app.adapters import grok_local
     import hashlib
     content=[b'']
     def line(msg, **ctx): return (json.dumps(dict(msg=msg,sid='s',ts='2026-09-01T00:00:00Z',ctx=ctx))+'\n').encode()
@@ -200,19 +200,19 @@ def test_grok_append_reads_only_new_records_and_rotation_resets(monkeypatch):
     monkeypatch.setattr('spend_app.connection_paths.file_signature',lambda p:(hashlib.sha256(content[0]).hexdigest(),))
     monkeypatch.setattr(Path,'stat',lambda p:SimpleNamespace(st_size=len(content[0]),st_dev=1,st_ino=2))
     monkeypatch.setattr(Path,'open',lambda *a,**k:io.BytesIO(content[0]))
-    reducer=grok_records.reduce_records
-    sizes=[]
-    def spy(records,state=None): sizes.append(len(records));return reducer(records,state)
-    monkeypatch.setattr(grok_records,'reduce_records',spy)
+    decode=Mock(wraps=json.loads)
+    monkeypatch.setattr(grok_local.json,'loads',decode)
     first,state=grok_local.parse_log(Path('C:/fake/log.jsonl'))
+    assert decode.call_count==2
     content[0]+=line('shell.turn.inference_done',prompt_tokens=20,cached_prompt_tokens=0,completion_tokens=3,loop_index=2)
     second,state=grok_local.parse_log(Path('C:/fake/log.jsonl'),state)
-    assert sizes==[2,1] and len(first)==len(second)==1
+    assert decode.call_count==3 and len(first)==len(second)==1
     assert second[0].input_tokens==20 and first[0].raw_id!=second[0].raw_id
     unchanged,state=grok_local.parse_log(Path('C:/fake/log.jsonl'),state)
-    assert unchanged==[] and sizes==[2,1]
+    assert unchanged==[] and decode.call_count==3
     content[0]=line('shell.turn.inference_done',prompt_tokens=5,cached_prompt_tokens=0,completion_tokens=1,loop_index=3)
     third,state=grok_local.parse_log(Path('C:/fake/log.jsonl'),state)
+    assert decode.call_count==4
     assert third[0].model_key=='supergrok:unknown' and third[0].input_tokens==5
 
 

@@ -23,15 +23,18 @@ def files(root, budget=100000):
     return source_files(root, patterns, budget)
 
 
-def reduce_updates(records):
+def reduce_updates(records, *, model_hints=None):
     rows, issues, positions = [], [], {}
     for record in records:
         params = record.get("params", {}) if isinstance(record, dict) else {}
         update, meta = params.get("update", {}), params.get("_meta", {})
-        if not isinstance(update, dict) or not isinstance(meta, dict):
+        if not isinstance(update, dict):
             continue
-        usage, sid = update.get("usage"), params.get("sessionId")
-        if not isinstance(usage, dict):
+        sid = params.get("sessionId")
+        if model_hints is not None:
+            _record_model(model_hints, sid, update)
+        usage = update.get("usage")
+        if not isinstance(usage, dict) or not isinstance(meta, dict):
             continue
         stamp = parse_millis(meta.get("agentTimestampMs"))
         if not sid or not stamp:
@@ -71,6 +74,14 @@ def reduce_updates(records):
     return rows, issues
 
 
+def _record_model(models, sid, update):
+    # Selection evidence is independent of turn usage and its timestamp.
+    meta = update.get("_meta") if isinstance(update, dict) else None
+    model = meta.get("modelId") if isinstance(meta, dict) else None
+    if sid and isinstance(model, str) and model.strip():
+        models.setdefault(sid, set()).add("supergrok:" + model.strip().lower())
+
+
 def recorded_models(records):
     """Session id -> the models a session's updates.jsonl names.
 
@@ -81,14 +92,8 @@ def recorded_models(records):
     models = {}
     for record in records:
         params = record.get("params") if isinstance(record, dict) else None
-        if not isinstance(params, dict):
-            continue
-        update = params.get("update")
-        meta = update.get("_meta") if isinstance(update, dict) else None
-        model = meta.get("modelId") if isinstance(meta, dict) else None
-        sid = params.get("sessionId")
-        if sid and isinstance(model, str) and model.strip():
-            models.setdefault(sid, set()).add("supergrok:" + model.strip().lower())
+        if isinstance(params, dict):
+            _record_model(models, params.get("sessionId"), params.get("update"))
     return {sid: frozenset(names) for sid, names in models.items()}
 
 
@@ -245,6 +250,16 @@ def signal_row(payload, sid, observed_at):
                     0, 0, 0, 0, 0, None, None, stable_id("grok-native-total", sid), value, False)
 
 
+def _update_records(stream, issues):
+    for line in stream:
+        if not line.strip():
+            continue
+        try:
+            yield json.loads(line)
+        except ValueError:
+            issues.append("malformed_grok_native_metadata")
+
+
 def _read_file(file, parse_log, issues, models):
     """Rows for one source file, a pure function of its path and content.
 
@@ -261,18 +276,12 @@ def _read_file(file, parse_log, issues, models):
             payload = json.load(stream)
         row = signal_row(payload, file.parent.name, datetime.fromtimestamp(file.stat().st_mtime, UTC))
         return [row] if row is not None else []
-    records = []
+    hints = {}
     with confined(file).open("r", encoding="utf-8", errors="replace") as stream:
-        for line in stream:
-            if not line.strip():
-                continue
-            try:
-                records.append(json.loads(line))
-            except ValueError:
-                issues.append("malformed_grok_native_metadata")
-    parsed, errors = reduce_updates(records)
+        parsed, errors = reduce_updates(_update_records(stream, issues), model_hints=hints)
+    # Only decode issues survive a failed read. Publish the rest after close.
     issues.extend(errors)
-    models.update(recorded_models(records))
+    models.update({sid: frozenset(names) for sid, names in hints.items()})
     return parsed
 
 
