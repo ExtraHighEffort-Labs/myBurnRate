@@ -2562,6 +2562,8 @@ def _capacity_limit_rank(provider_key: str, limit_key: str) -> int:
 # A tool with no real meter reading ever, no usage in this many days and no
 # active plan gets no capacity card: it is almost certainly not installed.
 IN_USE_DAYS = 30
+_PRESENCE_SAMPLE = 32
+_PRESENCE_ALIASES = {tool: _subscription_tool_key(tool) for tool in ("zcode", "cursor")}
 
 
 def providers_in_use(connection, now: datetime) -> set[str]:
@@ -2610,29 +2612,134 @@ def _compute_providers_in_use(connection, now: datetime) -> set[str]:
         end = term.get("plan_end") or term.get("end_date")
         if not end or str(end) >= today:
             plans.add(plan_usage_key(term))
+    keys.update(candidates & plans)
     since = epoch_micros(now - timedelta(days=IN_USE_DAYS))
-    for provider in sorted(candidates - keys):
-        if provider in plans:
-            keys.add(provider)
+    args = (*sorted(ORGANIZATION_SOURCES), since)
+    for table in ("usage_events", "unpriced_usage_events"):
+        if candidates <= keys:
+            break
+        # Apply the organization filter in the projection so it cannot
+        # extend the sample beyond the newest rows in the epoch index.
+        select = (
+            "CASE WHEN source NOT IN (?, ?) THEN tool_key END, "
+            "CASE WHEN source='opencode_local' THEN lower(model_key) LIKE 'opencode:grok%' END "
+            f"FROM {table} WHERE occurred_epoch_us >= ?"
+        )
+        rows = connection.execute(
+            f"SELECT {select} ORDER BY occurred_epoch_us DESC LIMIT ?", (*args, _PRESENCE_SAMPLE)
+        ).fetchall()
+        keys.update(candidates & _provider_keys_for_rows(rows))
+        if len(rows) < _PRESENCE_SAMPLE or candidates <= keys:
             continue
-        tools = [provider, *(tool for tool in ("zcode", "cursor") if _subscription_tool_key(tool) == provider)]
-        for table in ("usage_events", "unpriced_usage_events"):
-            if any(connection.execute(
-                f"SELECT 1 FROM {table} WHERE tool_key=? AND occurred_epoch_us >= ? "
-                "AND source NOT IN (?, ?) LIMIT 1",
-                (tool, since, *sorted(ORGANIZATION_SOURCES)),
-            ).fetchone() for tool in tools):
-                keys.add(provider)
-                break
-            # Grok used through OpenCode keeps the Grok Build card for its
-            # route note (_attach_observed_grok_routes).
-            if provider == "grok" and connection.execute(
-                f"SELECT 1 FROM {table} WHERE source='opencode_local' "
-                "AND lower(model_key) LIKE 'opencode:grok%' AND occurred_epoch_us >= ? LIMIT 1", (since,)
+
+        pending = candidates - keys
+        if table == "usage_events":
+            found, pending = _probe_priced_providers(connection, pending, since)
+            keys.update(found)
+        # Unpriced events have no tool-leading index. Share one time-range
+        # pass for them and for any inconclusive priced probes. A single
+        # tool without aliases can stop at its first hit. Unary + keeps
+        # SQLite from picking the full-history tool index again.
+        if len(pending) == 1 and pending.isdisjoint(_PRESENCE_ALIASES.values()):
+            tool = next(iter(pending))
+            if connection.execute(
+                f"SELECT 1 FROM {table} WHERE occurred_epoch_us >= ? AND +tool_key=? "
+                "AND source NOT IN (?, ?) LIMIT 1", (since, tool, *sorted(ORGANIZATION_SOURCES)),
             ).fetchone():
+                keys.add(tool)
+        elif pending:
+            keys.update(pending & _provider_keys_for_rows(connection.execute(f"SELECT DISTINCT {select}", args)))
+    return keys
+
+
+def _provider_keys_for_rows(rows) -> set[str]:
+    keys = set()
+    for tool, route in rows:
+        if tool is not None:
+            keys.add(tool)
+            if tool in _PRESENCE_ALIASES:
+                keys.add(_PRESENCE_ALIASES[tool])
+        if route:
+            keys.add("grok")
+    return keys
+
+
+def _probe_priced_providers(connection, missing, since) -> tuple[set[str], set[str]]:
+    """Return proven providers and those still needing an exact window check."""
+    # Seek between distinct (tool, model) pairs in idx_usage_events_tool_model.
+    # This can rule out even the OpenCode Grok route without inspecting each
+    # recent row. A long list of models must fall back to exact lookups.
+    models = connection.execute("""
+        WITH RECURSIVE models(tool_key, model_key) AS (
+            SELECT tool_key, model_key FROM (
+                SELECT tool_key, model_key FROM usage_events ORDER BY tool_key, model_key LIMIT 1
+            )
+            UNION ALL
+            SELECT e.tool_key, e.model_key FROM models m JOIN usage_events e ON e.id = COALESCE(
+                (SELECT id FROM usage_events WHERE tool_key=m.tool_key AND model_key>m.model_key
+                 ORDER BY model_key LIMIT 1),
+                (SELECT id FROM usage_events WHERE tool_key>m.tool_key ORDER BY tool_key, model_key LIMIT 1)
+            )
+            LIMIT ?
+        )
+        SELECT tool_key, lower(model_key) LIKE 'opencode:grok%' FROM models
+    """, (_PRESENCE_SAMPLE,)).fetchall()
+    complete = len(models) < _PRESENCE_SAMPLE
+    tools = {tool for tool, _ in models}
+    keys, pending = set(), set()
+    window_sizes = {}
+    for provider in sorted(missing):
+        aliases = [tool for tool, key in _PRESENCE_ALIASES.items() if key == provider]
+        for tool in (provider, *aliases):
+            if complete and tool not in tools:
+                continue
+            present = _probe_tool_history(connection, tool, since, window_sizes)
+            if present:
                 keys.add(provider)
                 break
-    return keys
+            if present is None:
+                pending.add(provider)
+    if "grok" in missing - keys and (not complete or any(route for _, route in models)):
+        if connection.execute(
+            "SELECT 1 FROM usage_events WHERE source='opencode_local' "
+            "AND lower(model_key) LIKE 'opencode:grok%' AND occurred_epoch_us >= ? LIMIT 1", (since,),
+        ).fetchone():
+            keys.add("grok")
+    return keys, pending - keys
+
+
+def _probe_tool_history(connection, tool, since, window_sizes) -> bool | None:
+    """Check a sparse tool without walking years of history or a busy month."""
+    args = (since, *sorted(ORGANIZATION_SOURCES), tool)
+    rows = connection.execute(
+        "SELECT occurred_epoch_us >= ? AND source NOT IN (?, ?) "
+        "FROM usage_events WHERE tool_key=? ORDER BY model_key LIMIT ?",
+        (*args, _PRESENCE_SAMPLE),
+    ).fetchall()
+    if any(row[0] for row in rows):
+        return True
+    if len(rows) < _PRESENCE_SAMPLE:
+        return False
+
+    # Compare ranges in the covering indexes before fetching more events.
+    # Share the time probes across tools. If the time range runs out first,
+    # defer to the single window pass instead of reading the tool's history.
+    limit = _PRESENCE_SAMPLE * 8
+    while connection.execute(
+        "SELECT 1 FROM usage_events WHERE tool_key=? LIMIT 1 OFFSET ?", (tool, limit - 1)
+    ).fetchone():
+        if limit not in window_sizes:
+            window_sizes[limit] = connection.execute(
+                "SELECT 1 FROM usage_events WHERE occurred_epoch_us >= ? LIMIT 1 OFFSET ?",
+                (since, limit - 1),
+            ).fetchone() is not None
+        if not window_sizes[limit]:
+            return None
+        limit *= 8
+    return connection.execute(
+        "SELECT 1 FROM usage_events WHERE +occurred_epoch_us >= ? AND source NOT IN (?, ?) "
+        "AND tool_key=? LIMIT 1", args,
+    ).fetchone() is not None
 
 
 def _name_plans(cards: list[dict], connection, now: datetime) -> None:
