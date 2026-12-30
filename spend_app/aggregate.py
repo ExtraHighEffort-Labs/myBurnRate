@@ -1939,10 +1939,14 @@ def _usage_cache_identity(connection, path, file_id):
         return None
     # The marker alone survives missing triggers. Require the three operations
     # on each table and the three priced-ID links to shadowed staged hours.
+    # Only the rename link may restrict updates to raw_id. A token correction
+    # must fire the primary update trigger even when the ID stays the same.
     tracked = connection.execute(
         "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' "
         "AND tbl_name IN ('usage_events','unpriced_usage_events') "
-        "AND (name IN ('cache_'||tbl_name||'_insert','cache_'||tbl_name||'_update','cache_'||tbl_name||'_delete') "
+        "AND (name IN ('cache_'||tbl_name||'_insert','cache_'||tbl_name||'_delete') "
+        "OR (name='cache_'||tbl_name||'_update' "
+        "AND instr(sql,'CREATE TRIGGER '||name||' AFTER UPDATE ON '||tbl_name||' BEGIN ')=1) "
         "OR (tbl_name='usage_events' AND name IN ('cache_staged_insert','cache_staged_delete','cache_staged_rename'))) "
         "AND instr(sql,'INSERT INTO usage_cache_revisions') "
         "AND instr(sql,'DO UPDATE SET revision=usage_cache_revisions.revision+1')"

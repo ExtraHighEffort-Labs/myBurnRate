@@ -234,14 +234,23 @@ def test_restore_over_the_same_file_with_matching_hour_revisions(settings, scope
 
 
 @pytest.mark.parametrize("table", ["usage_events", "unpriced_usage_events"])
-def test_an_inert_revision_trigger_cannot_hide_personal_corrections(settings, table):
+@pytest.mark.parametrize("fault", ["inert", "raw-id-only"])
+def test_a_damaged_revision_trigger_cannot_hide_personal_corrections(settings, table, fault):
     with connect(settings.database_path) as db:
         if table == "usage_events":
             record(db, "personal", 4)
         else:
             unpriced(db, "personal", 4, session="a")
-        db.execute(f"DROP TRIGGER cache_{table}_update")
-        db.execute(f"CREATE TRIGGER cache_{table}_update AFTER UPDATE ON {table} BEGIN SELECT 1; END")
+        name = f"cache_{table}_update"
+        if fault == "raw-id-only":
+            record(db, BUCKET, 6, source="openai_admin", scope=SCOPE)
+            original = db.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?", (name,)).fetchone()[0]
+            damaged = original.replace("AFTER UPDATE ON ", "AFTER UPDATE OF raw_id ON ", 1)
+            assert damaged != original
+        else:
+            damaged = f"CREATE TRIGGER {name} AFTER UPDATE ON {table} BEGIN SELECT 1; END"
+        db.execute(f"DROP TRIGGER {name}")
+        db.execute(damaged)
 
     def totals():
         return (report(settings, period="today")["total"]["tokens"],
@@ -249,7 +258,7 @@ def test_an_inert_revision_trigger_cannot_hide_personal_corrections(settings, ta
 
     before = totals()
     with connect(settings.database_path) as db:
-        db.execute(f"UPDATE {table} SET output_tokens=output_tokens+23")
+        db.execute(f"UPDATE {table} SET output_tokens=output_tokens+23 WHERE raw_id='personal'")
     assert totals() == tuple(n + 23 for n in before)
 
 
