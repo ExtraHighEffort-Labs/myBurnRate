@@ -13,12 +13,13 @@ from spend_app.db import (
     UnpricedUsageEvent,
     UsageEvent,
     connect,
+    connect_readonly,
     initialize,
     upsert_quota,
     upsert_unpriced_event,
     upsert_usage_event,
 )
-from spend_app.plan_service import apply_mutation
+from spend_app.plan_service import apply_mutation, create_plan, set_excluded
 from spend_app.pricing import PricingEngine
 from spend_app.timeutil import epoch_micros, iso_utc
 from tests_spend.test_api import make_settings
@@ -450,6 +451,95 @@ def test_load_helpers_exclude_admin_and_respect_bounds(db_with_plan: Path):
     assert all(event["source"] not in store.ADMIN_USAGE_SOURCES for event in unpriced)
     assert {event["raw_id"] for event in priced} == {"priced-1"}
     assert epoch_micros(priced[0]["occurred_at"]) >= epoch_micros(start)
+
+
+def test_this_cycle_reads_resets_once_only_for_current_groups(tmp_path, pricing):
+    path = tmp_path / "cycle.db"
+    initialize(path)
+    settings = make_settings(path)
+    with connect(path) as writer:
+        upsert_quota(
+            writer, provider_key="codex", limit_key="weekly", label="Weekly",
+            unit="pct", source="test", polled_at=_stamp(AS_OF),
+            resets_at=_stamp(AS_OF + timedelta(days=3)),
+        )
+
+    with connect_readonly(path) as reader:
+        statements = []
+        reader.set_trace_callback(statements.append)
+
+        def read(expected_reads):
+            statements.clear()
+            report = store.fetch_plans_value_report(reader, settings, pricing, "this_cycle", AS_OF)
+            assert sum("FROM quotas" in sql for sql in statements) == expected_reads
+            assert not reader.in_transaction
+            return report
+
+        empty = read(0)
+        assert empty["groups"] == []
+        assert read(0) is empty
+
+        with connect(path) as writer:
+            create_plan(writer, _plan_values(end_date="2026-09-02"))
+            create_plan(writer, _plan_values(start_date="2026-09-10"))
+            writer.execute(
+                "INSERT INTO ingest_runs(source,started_at,finished_at,status,events_written) "
+                "VALUES('codex_local',?,?,'partial',7)", (_stamp(AS_OF), _stamp(AS_OF)),
+            )
+        inactive = read(0)
+        assert inactive["groups"] == []
+        assert inactive["unassigned"]["usageValueStatus"] == "no_records"
+        assert any(row["eventsWritten"] == 7 for row in inactive["sources"])
+
+        # A zero-cost term still counts on its inclusive last day.
+        with connect(path) as writer:
+            pid = create_plan(writer, _plan_values(amount_usd="0", end_date="2026-09-09"))
+        free = read(1)
+        assert free["groups"][0]["cycleAvailable"] is True
+        assert Decimal(free["groups"][0]["configuredCostUsd"]) == 0
+        assert read(1) is free
+
+        with connect(path) as writer:
+            writer.execute("UPDATE quotas SET resets_at = NULL")
+        missing = read(1)
+        assert missing["groups"][0]["cycleAvailable"] is False
+        assert missing["groups"][0]["usageValueUsd"] is None
+        with connect(path) as writer:
+            set_excluded(writer, pid, True)
+        assert read(0)["groups"] == []
+
+
+def test_this_cycle_uses_one_snapshot_across_a_concurrent_correction(db_with_plan, pricing, monkeypatch):
+    settings = make_settings(db_with_plan)
+    reset = _stamp(AS_OF + timedelta(days=3))
+    corrected = _stamp(AS_OF + timedelta(days=2))
+    with connect(db_with_plan) as writer:
+        upsert_quota(
+            writer, provider_key="codex", limit_key="weekly", label="Weekly",
+            unit="pct", source="test", polled_at=_stamp(AS_OF), resets_at=reset,
+        )
+
+    load = store._stored_resets_by_provider
+
+    def correct_after_read(connection):
+        resets = load(connection)
+        with connect(db_with_plan) as writer:
+            writer.execute("UPDATE quotas SET resets_at = ?", (corrected,))
+            writer.execute("UPDATE subscriptions SET name = 'Revised'")
+            _add_priced(writer, raw_id="new", occurred=AS_OF - timedelta(hours=1))
+        return resets
+
+    def read():
+        return store.get_plans_value(db_with_plan, settings, pricing, "this_cycle", AS_OF)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "_stored_resets_by_provider", correct_after_read)
+        before = read()["groups"][0]
+    assert (before["name"], before["cycleResetsAt"], before["events"]) == ("Codex Plus", reset, 2)
+    current = read()
+    after = current["groups"][0]
+    assert (after["name"], after["cycleResetsAt"], after["events"]) == ("Revised", corrected, 3)
+    assert read() is current
 
 
 def test_this_cycle_uses_a_weekly_reset_and_marks_a_group_without_one(
