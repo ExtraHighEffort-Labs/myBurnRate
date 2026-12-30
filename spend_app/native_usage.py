@@ -17,10 +17,9 @@ from zoneinfo import ZoneInfo
 
 from spend_app import aggregate
 from spend_app.db import (
-    _file_identity,
     connect_readonly,
     has_usage_cache_revisions,
-    usage_cache_links_ready,
+    usage_cache_identity,
     usage_cache_revision,
 )
 from spend_app.organization import ORGANIZATION_SOURCES, admin_row_pricing_args, verified_bucket_id
@@ -304,27 +303,6 @@ def _native_weight(tables):
         return 1
     return sum(len(a[5]) + 24 * (len(a[3]) + sum(map(len, a[4].values()))) + 12 * len(a[9])
                for a in tables if a)
-
-
-def _desktop_cache_identity(connection, path, file_id):
-    """Check the file and revision machinery in this report's read snapshot."""
-    if not file_id or not file_id[1] or file_id != _file_identity(path):
-        return None
-    if not has_usage_cache_revisions(connection) or not usage_cache_links_ready(connection):
-        return None
-    # The installation marker can survive a missing trigger. Neither
-    # table may reuse its rows without all three revision updates.
-    tracked = connection.execute(
-        "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' "
-        "AND tbl_name IN ('usage_events','unpriced_usage_events') "
-        "AND name IN ('cache_'||tbl_name||'_insert','cache_'||tbl_name||'_update','cache_'||tbl_name||'_delete') "
-        "AND instr(sql, 'INSERT INTO usage_cache_revisions')"
-    ).fetchone()[0]
-    if tracked != 6:
-        return None
-    # SQLite backup into an existing database advances the destination's
-    # schema cookie even when the inode and all hour revisions repeat.
-    return (*file_id, connection.execute("PRAGMA schema_version").fetchone()[0])
 
 
 def _edge_rows(connection, start, end):
@@ -615,9 +593,7 @@ def usage_report(
                 # This short period previously read each table's actual
                 # columns. Keep credits even if only one table has upgraded.
                 projection = None
-            scope = (p_digest, machine, projection, settings.timezone)
-            if _snapshot is None:
-                scope += (identity,)
+            scope = (p_digest, machine, projection, settings.timezone, identity)
             slices = aggregate._cached_slices(
                 connection, settled_start, settled_end, name="native_slice", weight=_native_weight,
                 scope=scope,
@@ -627,7 +603,7 @@ def usage_report(
                 for (a, b), bounds in edges.items():
                     if _snapshot is not None and a == settled_end and not b.second and not b.microsecond:
                         chunks = _minute_chunks(
-                            connection, (db_resolved, p_digest, machine, projection, settings.timezone), a, b,
+                            connection, (db_resolved, *scope), a, b,
                             lambda left, right: _native_slice(
                                 connection, left, right, machine, pricing, projection, reference_zone
                             ),
@@ -743,7 +719,6 @@ def usage_report(
 
     # Pin the report fingerprint, edge membership, revisions and priced rows
     # to one read transaction. A replacement file may repeat old revisions.
-    file_id = _file_identity(settings.database_path) if _snapshot is None else None
     source = (
         connect_readonly(settings.database_path) if _snapshot is None
         else aggregate._shared_report_connection(settings.database_path, _snapshot)
@@ -751,15 +726,15 @@ def usage_report(
     with source as connection, aggregate._report_snapshot(connection):
         machines = list_machines(connection, now=now)
         terms = aggregate.effective_terms(connection, include_plan_end=True) if machine == "all" else []
-        identity = _desktop_cache_identity(connection, settings.database_path, file_id) if _snapshot is None else None
-        if _snapshot is not None or identity is not None:
-            fingerprint = aggregate._range_fingerprint(connection, start, now, "all")
+        identity = usage_cache_identity(connection, settings.database_path)
+        if identity is not None:
+            fingerprint = aggregate._range_fingerprint(connection, start, now, "all", identity)
             edges = {
                 (a, b): (a, b) if _snapshot is not None else _edge_rows(connection, a, b)
                 for a, b in ((start, settled_start), (settled_end, now)) if a < b
             }
             if _snapshot is None:
-                fingerprint += (identity, tuple(edges.values()))
+                fingerprint += (tuple(edges.values()),)
             key = (
                 db_resolved, p_digest, period, machine, settings.timezone, iso_utc(start), iso_utc(now), fingerprint,
             )

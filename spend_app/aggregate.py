@@ -367,8 +367,12 @@ def aggregate_summary_cached(
     return {**payload, "machines": machines} if isinstance(payload, dict) else payload
 
 
-def _range_fingerprint(connection, start: datetime, end: datetime, tool: str) -> tuple:
-    buckets = tuple(
+def _range_fingerprint(
+    connection, start: datetime, end: datetime, tool: str, native_identity: tuple | None = None,
+) -> tuple:
+    # Only native usage supplies a validated snapshot identity. It reconciles
+    # organization and Cursor events without reading billed charges.
+    charge_stamp = native_identity or tuple(
         connection.execute(
             "SELECT COUNT(*), MAX(id), MAX(ingested_at), SUM(cost_usd) FROM provider_cost_buckets "
             "WHERE starting_at < ? AND ending_at > ?",
@@ -380,8 +384,8 @@ def _range_fingerprint(connection, start: datetime, end: datetime, tool: str) ->
     )
     plans = tuple(tuple(row) for row in connection.execute("SELECT * FROM subscription_plans ORDER BY id"))
     revisions = usage_cache_revision(connection, start, end)
-    if has_usage_cache_revisions(connection):
-        return ("rev", revisions), buckets, subscriptions, plans
+    if native_identity or has_usage_cache_revisions(connection):
+        return ("rev", revisions), charge_stamp, subscriptions, plans
     tool_sql = "" if tool == "all" else " AND tool_key = ?"
     params = _epoch_params(start, end, tool)
     usage = tuple(
@@ -402,7 +406,7 @@ def _range_fingerprint(connection, start: datetime, end: datetime, tool: str) ->
             params,
         ).fetchone()
     )
-    return usage, unpriced, buckets, subscriptions, plans, revisions
+    return usage, unpriced, charge_stamp, subscriptions, plans, revisions
 WINDOW_ALIASES = {
     "7d": "1w",
     "30d": "1mo",

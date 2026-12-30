@@ -189,6 +189,7 @@
   "tests_spend/test_quota_origin_and_counter_guard_regressions.py": 1.34,
   "tests_spend/test_quota_pollers.py": 8.96,
   "tests_spend/test_ram_optimization.py": 5.03,
+  "tests_spend/test_range_fingerprint.py": 1.34,
   "tests_spend/test_reconcile_batches.py": 0.94,
   "tests_spend/test_recorded_usage_equivalence.py": 20.26,
   "tests_spend/test_release_0625_calls.py": 3.14,
