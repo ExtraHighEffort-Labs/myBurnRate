@@ -1,11 +1,16 @@
 """Synthetic backend regressions for the native usage surface."""
 
+import sqlite3
+from contextlib import closing
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
+from spend_app import aggregate, native_usage
 from spend_app.api import create_app
 from spend_app.db import (
     UnpricedUsageEvent,
@@ -176,12 +181,11 @@ def test_report_counts_token_classes_and_does_not_sum_reported_cost_or_plans(tmp
     assert {item["organization"] for item in report["tools"]} == {False, True}
 
 
-def test_ranges_share_live_hour_until_correction_or_clock_tick(tmp_path, monkeypatch):
-    from spend_app import native_usage
-
+@pytest.mark.parametrize("hour", [5, 18])
+def test_ranges_share_live_hour_across_clock_ticks_until_a_correction(tmp_path, monkeypatch, hour):
     settings = make_settings(tmp_path / "slot.db")
     initialize(settings.database_path)
-    now = datetime(2026, 12, 15, 18, 25, tzinfo=UTC)
+    now = datetime(2026, 12, 15, hour, 25, tzinfo=UTC)
     with connect(settings.database_path) as connection:
         _priced(connection, raw_id="live", occurred_at=now - timedelta(minutes=2))
 
@@ -200,14 +204,249 @@ def test_ranges_share_live_hour_until_correction_or_clock_tick(tmp_path, monkeyp
     with connect(settings.database_path) as connection:
         connection.execute("UPDATE usage_events SET output_tokens=output_tokens+1")
     assert usage_report(settings, PRICING, now=now, period="month")["total"]["output"] == 101
+    for seconds in (15, 65, 182):
+        later = now + timedelta(seconds=seconds)
+        report = usage_report(settings, PRICING, now=later)
+        assert report["total"]["output"] == 101
+        assert report["to"] == report["generatedAt"] == _stamp(later)
+    assert calls == [now, now]
+    aggregate.reset_memo()
+    assert usage_report(settings, PRICING, now=later) == report
+
+
+def test_first_local_hour_shares_only_identical_rows_and_rebuckets_the_chart(tmp_path, monkeypatch):
+    settings = replace(make_settings(tmp_path / "first.db"), timezone="Asia/Kathmandu")
+    initialize(settings.database_path)
+    midnight = datetime(2026, 12, 14, 18, 15, tzinfo=UTC)
+    future = midnight + timedelta(minutes=19, microseconds=1)
+    with connect(settings.database_path) as c:
+        _priced(c, raw_id="yesterday", occurred_at=midnight - timedelta(microseconds=1))
+        _unpriced(c, raw_id="incomplete", occurred_at=midnight)
+        _priced(c, raw_id="today", occurred_at=midnight + timedelta(minutes=4))
+        _unpriced(c, raw_id="future", occurred_at=future, telemetry_complete=True)
+        _priced(c, raw_id="tie", occurred_at=future)
+
+    reads = []
+    original = native_usage._rows
+
+    def counted(*args, **kwargs):
+        for row in original(*args, **kwargs):
+            reads.append(row["occurred_epoch_us"])
+            yield row
+
+    monkeypatch.setattr(native_usage, "_rows", counted)
+    first = usage_report(settings, PRICING, now=midnight + timedelta(minutes=12))
+    assert first["total"]["events"] == len(reads) == 2
+    assert first["total"]["incompleteEvents"] == 1
+    assert first["series"][0]["bucketUsd"] is None
+    same = usage_report(settings, PRICING, now=future)
+    assert same["total"] == first["total"] and len(reads) == 2
+    assert same["series"][0]["tokens"] == first["total"]["tokens"]
+    assert same["series"][0]["bucketUsdComplete"] is False
+    after = future + timedelta(microseconds=1)
+    changed = usage_report(settings, PRICING, now=after)
+    assert changed["total"]["events"] == 4 and len(reads) == 6
+    assert changed["total"]["pendingRateEvents"] == 1
+    assert usage_report(settings, PRICING, now=after, period="week")["total"]["events"] == 5
+    # Clock rollback, then a second partial UTC hour before any full one.
+    assert usage_report(settings, PRICING, now=future - timedelta(seconds=1))["total"] == first["total"]
+    later = midnight + timedelta(minutes=51)
+    assert usage_report(settings, PRICING, now=later)["total"] == changed["total"]
+    aggregate.reset_memo()
+    monkeypatch.setattr(aggregate, "_cached_slices", lambda *a, **kw: None)
+    assert usage_report(settings, PRICING, now=future) == same
+    assert usage_report(settings, PRICING, now=after) == changed
+
+
+def test_moving_week_cutoff_and_implicit_raw_id_conflict(tmp_path):
+    settings = make_settings(tmp_path / "week.db")
+    initialize(settings.database_path)
+    now = datetime(2026, 12, 15, 18, 25, tzinfo=UTC)
+    start = now - timedelta(days=7)
+    with connect(settings.database_path) as c:
+        _unpriced(c, raw_id="leaves", occurred_at=start)
+        _priced(c, raw_id="first", occurred_at=start + timedelta(minutes=2))
+        _priced(c, raw_id="middle", occurred_at=start + timedelta(minutes=3))
+        _priced(c, raw_id="last", occurred_at=start + timedelta(minutes=4))
+        _priced(c, raw_id="outside", occurred_at=start - timedelta(days=1))
+
+    def week(offset):
+        return usage_report(settings, PRICING, now=now + timedelta(microseconds=offset), period="week")
+
+    assert week(0)["total"]["events"] == 4
+    assert week(1)["total"]["events"] == 3
+    # SQLite can remove a conflicting raw_id without firing its DELETE
+    # trigger. Neither timestamp extreme nor the old hour revision changes.
+    with connect(settings.database_path) as c:
+        c.execute("PRAGMA recursive_triggers=OFF")
+        c.execute("UPDATE OR REPLACE usage_events SET raw_id='middle' WHERE raw_id='outside'")
+    assert week(2)["total"]["events"] == 2
+    assert week(1)["total"]["events"] == 2
+
+
+def test_edge_checks_staged_twins_when_a_priced_row_outside_the_range_disappears(tmp_path):
+    settings = make_settings(tmp_path / "twins.db")
+    initialize(settings.database_path)
+    now = datetime(2026, 12, 15, 18, 25, tzinfo=UTC)
+    with connect(settings.database_path) as c:
+        _unpriced(c, raw_id="shadow", occurred_at=now - timedelta(seconds=4))
+        _priced(c, raw_id="outside", occurred_at=now - timedelta(days=2))
+        _priced(c, raw_id="other", occurred_at=now - timedelta(days=3))
+    assert usage_report(settings, PRICING, now=now)["total"]["events"] == 1
+    with connect(settings.database_path) as c:
+        c.execute("UPDATE usage_events SET raw_id='shadow' WHERE raw_id='outside'")
     later = now + timedelta(seconds=15)
-    assert usage_report(settings, PRICING, now=later)["total"]["output"] == 101
-    assert calls == [now, now, later]
+    assert usage_report(settings, PRICING, now=later)["total"]["events"] == 0
+    with connect(settings.database_path) as c:
+        # An implicit deletion on a rowid alias also bypasses the link trigger.
+        c.execute("PRAGMA recursive_triggers=OFF")
+        c.execute("UPDATE OR REPLACE usage_events SET oid=(SELECT id FROM usage_events "
+                  "WHERE raw_id='shadow') WHERE raw_id='other'")
+    assert usage_report(settings, PRICING, now=later + timedelta(minutes=1))["total"]["incompleteEvents"] == 1
+
+
+def test_live_edge_keeps_pricing_machine_and_replaced_database_separate(tmp_path):
+    from spend_app.db import backup_database
+
+    settings = make_settings(tmp_path / "live.db")
+    other = tmp_path / "other.db"
+    now = datetime(2026, 12, 15, 18, 25, tzinfo=UTC)
+    for path, amount in ((settings.database_path, 111), (other, 222)):
+        initialize(path)
+        with connect(path) as c:
+            _priced(c, raw_id="m:other:event", occurred_at=now - timedelta(seconds=1), output=amount)
+    assert usage_report(settings, PRICING, now=now)["total"]["output"] == 111
+    assert usage_report(settings, PRICING, now=now, machine="local")["total"]["events"] == 0
+    assert usage_report(settings, PricingEngine([]), now=now)["total"]["valueUsd"] is None
+    # A restored file may have the same revision and timestamps at the same path.
+    backup_database(other, settings.database_path)
+    assert usage_report(settings, PRICING, now=now + timedelta(seconds=1))["total"]["output"] == 222
+    assert usage_report(settings, PRICING, now=now)["total"]["output"] == 222
+
+
+@pytest.mark.parametrize("hour", [5, 18])
+def test_sqlite_backup_over_the_open_file_invalidates_reports_edges_and_history(tmp_path, hour):
+    settings = make_settings(tmp_path / "current.db")
+    other = tmp_path / "replacement.db"
+    now = datetime(2026, 12, 15, hour, 25, tzinfo=UTC)
+    for path, amount in ((settings.database_path, 111), (other, 222)):
+        initialize(path)
+        with connect(path) as c:
+            _priced(c, raw_id="live", occurred_at=now - timedelta(seconds=1), output=amount)
+            _priced(c, raw_id="settled", occurred_at=now - timedelta(hours=2), output=amount)
+
+    def outputs(seconds):
+        at = now + timedelta(seconds=seconds)
+        return [usage_report(settings, PRICING, now=at, period=p)["total"]["output"] for p in ("today", "week")]
+
+    assert outputs(0) == [111 if hour == 5 else 222, 222]
+    expected = [222 if hour == 5 else 444, 444]
+    # Identical file identity, hour revisions, raw IDs, timestamps and counts.
+    with closing(sqlite3.connect(other)) as src, closing(sqlite3.connect(settings.database_path)) as dst:
+        src.backup(dst)
+        assert outputs(0) == expected
+        assert outputs(15) == expected
+    initialize(settings.database_path)
+    assert outputs(30) == expected
+    aggregate.reset_memo()
+    assert outputs(30) == expected
+
+
+@pytest.mark.parametrize("table", ["usage_events", "unpriced_usage_events"])
+def test_missing_update_trigger_with_marker_does_not_publish_stale_rows(tmp_path, table):
+    settings = make_settings(tmp_path / "missing.db")
+    initialize(settings.database_path)
+    now = datetime(2026, 12, 15, 18, 25, tzinfo=UTC)
+    with connect(settings.database_path) as c:
+        put = _priced if table == "usage_events" else _unpriced
+        put(c, raw_id="live", occurred_at=now - timedelta(minutes=1))
+        put(c, raw_id="history", occurred_at=now - timedelta(hours=2))
+        c.execute(f"DROP TRIGGER cache_{table}_update")
+        assert c.execute("SELECT 1 FROM app_meta WHERE key='cache.usage-revisions.v1'").fetchone()
+    before = usage_report(settings, PRICING, now=now)
+    with connect(settings.database_path) as c:
+        c.execute(f"UPDATE {table} SET output_tokens=output_tokens+37")
+    for seconds in (0, 15):
+        after = usage_report(settings, PRICING, now=now + timedelta(seconds=seconds))
+        assert after["total"]["output"] == before["total"]["output"] + 74
+
+
+def test_broken_revision_tracking_preserves_chart_addition_order(tmp_path):
+    settings = make_settings(tmp_path / "order.db")
+    initialize(settings.database_path)
+    now = datetime(2026, 12, 15, 18, 25, tzinfo=UTC)
+    with connect(settings.database_path) as c:
+        for minute, amount in ((1, .1), (40, .2), (41, .3)):
+            _priced(c, raw_id=str(minute), occurred_at=now - timedelta(days=7) + timedelta(minutes=minute),
+                    source="grok_local", tool="grok", reported_cost=amount)
+    expected = usage_report(settings, PRICING, now=now, period="week")
+    with connect(settings.database_path) as c:
+        c.execute("DROP TRIGGER cache_staged_insert")
+    assert usage_report(settings, PRICING, now=now, period="week") == expected
+
+
+def test_first_hour_retains_credits_during_a_partial_upgrade(tmp_path):
+    settings = make_settings(tmp_path / "partial.db")
+    initialize(settings.database_path)
+    now = datetime(2026, 12, 15, 5, 25, tzinfo=UTC)
+    with connect(settings.database_path) as c:
+        _priced(c, raw_id="q", occurred_at=now - timedelta(seconds=1), source="qoder_local", tool="qoder")
+        c.execute("UPDATE usage_events SET credit_usage=?", ('[true,"1.25","1.5"]',))
+        c.execute("ALTER TABLE unpriced_usage_events DROP COLUMN credit_usage")
+    for seconds in (0, 15):
+        total = usage_report(settings, PRICING, now=now + timedelta(seconds=seconds))["total"]
+        assert (total["credits"], total["billedCredits"]) == (1.5, 1.25)
+
+
+def test_edge_and_report_use_the_same_revision_during_a_write(tmp_path, monkeypatch):
+    settings = make_settings(tmp_path / "concurrent.db")
+    initialize(settings.database_path)
+    now = datetime(2026, 12, 15, 5, 25, tzinfo=UTC)
+    with connect(settings.database_path) as c:
+        _priced(c, raw_id="live", occurred_at=now - timedelta(minutes=2))
+    fingerprint = aggregate._range_fingerprint
+
+    def correct_during_read(connection, *args):
+        before = fingerprint(connection, *args)
+        with connect(settings.database_path) as writer:
+            writer.execute("UPDATE usage_events SET output_tokens=200")
+        return before
+
+    with monkeypatch.context() as patch:
+        patch.setattr(aggregate, "_range_fingerprint", correct_during_read)
+        assert usage_report(settings, PRICING, now=now)["total"]["output"] == 100
+    assert usage_report(settings, PRICING, now=now)["total"]["output"] == 200
+
+
+def test_edge_rebuilds_after_backfill_and_respects_weight_and_legacy_limits(tmp_path, monkeypatch):
+    settings = make_settings(tmp_path / "bounded.db")
+    initialize(settings.database_path)
+    now = datetime(2026, 12, 15, 5, 25, tzinfo=UTC)
+    aggregate.reset_memo()
+    with connect(settings.database_path) as c:
+        _priced(c, raw_id="start", occurred_at=now - timedelta(minutes=4))
+        _priced(c, raw_id="end", occurred_at=now - timedelta(minutes=1))
+    for i in range(15):
+        assert usage_report(settings, PRICING, now=now + timedelta(seconds=i))["total"]["events"] == 2
+    assert len(aggregate._MEMO["native_edge"]) == 1
+    with connect(settings.database_path) as c:
+        _unpriced(c, raw_id="late", occurred_at=now - timedelta(minutes=2))
+    expected = usage_report(settings, PRICING, now=now)
+    assert expected["total"]["events"] == 3
+    aggregate.reset_memo()
+    with monkeypatch.context() as patch:
+        patch.setitem(aggregate._MEMO_BUDGETS, "native_edge", 1)
+        assert usage_report(settings, PRICING, now=now) == expected
+        assert not aggregate._MEMO.get("native_edge")
+    aggregate.reset_memo()
+    with connect(settings.database_path) as c:
+        c.execute("DROP TRIGGER cache_staged_insert")
+    assert usage_report(settings, PRICING, now=now) == expected
+    assert not aggregate._MEMO.get("native_edge")
 
 
 def test_cloud_minute_totals_extend_new_rows_and_repair_changed_history(tmp_path, monkeypatch):
     import json
-    from spend_app import native_usage
     from spend_app.cloud.usage_snapshot import minute_snapshot
 
     settings = make_settings(tmp_path / "minute.db")
@@ -256,7 +495,6 @@ def test_cloud_minute_totals_extend_new_rows_and_repair_changed_history(tmp_path
 
 def test_cloud_first_hour_handles_future_and_late_rows_without_replaying_idle_minutes(tmp_path, monkeypatch):
     import json
-    from spend_app import native_usage
     from spend_app.cloud.usage_snapshot import minute_snapshot
 
     settings = make_settings(tmp_path / "midnight.db")
