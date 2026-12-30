@@ -695,9 +695,10 @@ class Service:
                 prov_candidates = candidates_by_provider.get(spec.key, [])
                 default_cand = next((c for c in prov_candidates if c.is_default), None)
                 has_candidate_digest = any(c.account_digest for c in prov_candidates)
-                # Keep matches local to this provider and listing. Index by discovery
-                # order so duplicate IDs and case-only path aliases stay distinct.
-                candidate_ids: dict[int, set[str]] = {}
+                candidate_plans = {c.plan for c in prov_candidates}
+                same_plan_by_location = (
+                    {c.location: c for c in prov_candidates} if len(candidate_plans) == 1 else {}
+                )
 
                 entries: list[tuple[str, dict, bool, bool]] = []
                 if "default" in prov_profiles and isinstance(prov_profiles["default"], dict):
@@ -731,20 +732,25 @@ class Service:
                     rec_loc = rec.get("location") or ""
 
                     matched_cand = None
-                    if rec_loc:
+                    plan = rec.get("plan")
+                    needs_candidate_digest = has_candidate_digest and not rec.get("accountDigest")
+                    needs_plan = any(p and p != plan for p in candidate_plans)
+                    if rec_loc and (needs_candidate_digest or needs_plan):
                         rec_ids = profile_store._folder_identities(rec_loc, spec.key)
-                        # A match can supply a missing account digest. Recheck those
-                        # paths for grouping, just as we do below for detected folders.
-                        refresh = has_candidate_digest and not rec.get("accountDigest")
-                        for index, cand in enumerate(prov_candidates):
-                            if refresh or index not in candidate_ids:
-                                candidate_ids[index] = (
+                        # If all candidates supply the same plan, one verified overlap
+                        # proves the label even if an earlier alias also matches.
+                        hint = same_plan_by_location.get(rec_loc) if not needs_candidate_digest else None
+                        if hint and rec_ids & profile_store._folder_identities(hint.location, spec.key):
+                            plan = hint.plan
+                        else:
+                            for cand in prov_candidates:
+                                cand_ids = (
                                     profile_store._folder_identities(cand.folder, spec.key)
                                     | profile_store._folder_identities(cand.location, spec.key)
                                 )
-                            if rec_ids & candidate_ids[index]:
-                                matched_cand = cand
-                                break
+                                if rec_ids & cand_ids:
+                                    matched_cand = cand
+                                    break
                     if matched_cand is None and is_virtual and default_cand is not None:
                         matched_cand = default_cand
 
@@ -763,7 +769,7 @@ class Service:
                             or (matched_cand.account_digest if matched_cand else None)
                         )
                     )
-                    plan = (matched_cand.plan if matched_cand else None) or rec.get("plan")
+                    plan = (matched_cand.plan if matched_cand else None) or plan
 
                     if prof_key == "default" and row["externallyManaged"]:
                         prof_state = "externally_managed"
