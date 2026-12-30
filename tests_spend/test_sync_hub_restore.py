@@ -428,6 +428,34 @@ def test_recovery_survives_a_lost_reply(pair, tmp_path, checkpoints_kept):
     assert cursor_matches_head(local, restored)
 
 
+def test_compaction_between_a_lost_acknowledgement_and_retry(pair):
+    from spend_app.scheduler import PruneClock
+
+    local, hub, pricing = pair
+    client = Hub(hub, pricing)
+    add(local, event("a", 100))
+    clock = PruneClock()
+    assert not clock.after_pass(local, 0, now_wall=0)
+    assert clock.after_pass(local, 301, now_wall=301)
+    add(local, event("a", 70), event("b", 20), event("a", 50))
+
+    def lose_reply(_body, _reply):
+        client.before_reply = None
+        raise ConnectionError("lost reply after commit")
+
+    client.before_reply = lose_reply
+    with pytest.raises(ConnectionError):
+        sync(local, pricing, client)
+    assert hub_rows(hub) == {"m:laptop:a": 50, "m:laptop:b": 20}
+    assert clock.after_pass(local, 602, now_wall=602)
+    with connect(local) as db:
+        assert db.execute("SELECT COUNT(*) FROM usage_changes").fetchone()[0] == 2
+        assert db.execute("SELECT COUNT(*) FROM usage_change_marks").fetchone()[0] == 4
+    assert delivered(sync(local, pricing, client))
+    assert hub_rows(hub) == {"m:laptop:a": 50, "m:laptop:b": 20}
+    assert cursor_matches_head(local, hub)
+
+
 def test_refused_sync_is_not_ok_and_keeps_everything_queued(pair, tmp_path):
     local, restored, pricing = rolled_back(pair, tmp_path)
     stuck = StuckHub({**hub_head(restored), "mark": "0" * 32})
