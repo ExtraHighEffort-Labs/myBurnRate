@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import json
+import marshal
 import math
 from collections import defaultdict
-from copy import deepcopy
 from datetime import timedelta
 from functools import lru_cache
-from itertools import pairwise
+from itertools import chain, pairwise
 from statistics import geometric_mean, median
 
 from spend_app import aggregate, workload_learning
@@ -105,12 +104,14 @@ def _meter_curve(samples):
     # Include cohort boundaries. A short run that consumed more than a
     # longer one is uncertainty, not a reason to narrow either interval.
     boundaries = [(a + b) / 2 for a, b in pairwise(knots)]
+    # Break distance ties by latest end time once, preserving input order on ties.
+    latest = sorted(samples, key=lambda s: s[1], reverse=True)
     points = []
-    for units in sorted(knots + boundaries):
-        nearest = sorted(samples, key=lambda s: (abs(s[4] - units), -s[1]))[:size]
+    for i, units in enumerate(sorted(knots + boundaries)):
+        nearest = sorted(latest, key=lambda s: abs(s[4] - units))[:size]
         low, mid, high = _range([s[2] for s in nearest])
-        typical = median(s[4] for s in nearest)
-        if units / 2 <= typical <= units * 2:
+        # Odd points get their center by interpolation below.
+        if i % 2 == 0 and units / 2 <= median(s[4] for s in nearest) <= units * 2:
             mid = min(high, max(low, median(s[2] * s[4] for s in nearest) / units))
         points.append((units, [v * units for v in (low, mid, high)]))
     # Only observed exposures vote on the center. A boundary is useful for
@@ -223,14 +224,22 @@ def _train(samples, quota=False, classified=False, tuned=False):
 
 @lru_cache(maxsize=8)
 def _cached_training(evidence, quota, classified, tuned):
-    return _train(json.loads(evidence), quota, classified, tuned)
+    # Both byte strings are produced here in memory from checked primitives.
+    # Never unmarshal files, network data or bytes supplied by a caller.
+    samples = [
+        [start, end, rate, None, units, available, group, None, {"mix": mix}]
+        for start, end, rate, units, available, group, *mix in marshal.loads(evidence)
+    ]
+    fit, checked, mix, curve = _train(samples, quota, classified, tuned)
+    return marshal.dumps((tuple(fit) if fit else None, checked, mix, curve), 2)
 
 
 def _training(samples, *, quota=False, classified=False, tuned=False):
     """Key on the exact, ordered inputs *after* local label and effort selection.
 
     Retain no report, session IDs or annotations. Only equality between sessions
-    matters for classified meters. JSON preserves integer vs float and signed zero.
+    matters for classified meters. Marshal v2 preserves numeric types and signed
+    zero without encoding object identity. The cache holds only immutable bytes.
     """
     if not 9 <= len(samples) <= MAX_SAMPLES:
         return _train(samples, quota, classified, tuned)
@@ -241,16 +250,14 @@ def _training(samples, *, quota=False, classified=False, tuned=False):
             mix is not None and (not isinstance(mix, (list, tuple)) or len(mix) != 5)
         ):
             return _train(samples, quota, classified, tuned)
-        numbers = (*s[:3], s[4], s[5], *(mix or ()))
-        if any(v is not None and type(v) not in (int, float) for v in numbers):
-            return _train(samples, quota, classified, tuned)
         group = groups.setdefault(s[6], len(groups)) if classified else None
-        rows.append([*s[:3], None, s[4], s[5], group, None, {"mix": mix}])
-    trained, checked, mix, curve = _cached_training(
-        json.dumps(rows), quota, classified, tuned
-    )
-    # Curves and losses stay internal. predict() also gives each caller a fresh model.
-    return trained, checked.copy() if checked else None, deepcopy(mix), curve
+        rows.append((s[0], s[1], s[2], s[4], s[5], group, *(mix or ())))
+    if not set(map(type, chain.from_iterable(rows))) <= {int, float, type(None)}:
+        return _train(samples, quota, classified, tuned)
+    snapshot = _cached_training(marshal.dumps(rows, 2), quota, classified, tuned)
+    fields, checked, mix, curve = marshal.loads(snapshot)
+    trained = workload_learning.Fit(*fields) if fields else None
+    return trained, checked, mix, curve
 
 
 def _applies(window, config):

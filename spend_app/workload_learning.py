@@ -120,15 +120,18 @@ def mix_model(rows, *, coefficients=False):
     # Coordinate descent with a small penalty on non-intercept coefficients.
     weights = [0.0] * (len(scale) + 1)
     errors = [v for _, v in pairs]
+    # The feature columns and their squared norms are fixed across all five passes.
+    columns = [
+        (values, sum(v * v for v in values) + (1 if col else 0))
+        for col, values in enumerate(zip(*x, strict=True))
+    ]
     for _ in range(5):
-        for col, values in enumerate(zip(*x, strict=True)):
+        for col, (values, denominator) in enumerate(columns):
             prev = weights[col]
             numerator = sum(
                 (err + prev * v) * v for v, err in zip(values, errors, strict=True)
             )
-            weights[col] = max(
-                0.0, numerator / (sum(v * v for v in values) + (1 if col else 0))
-            )
+            weights[col] = max(0.0, numerator / denominator)
             errors = [
                 err + (prev - weights[col]) * v
                 for v, err in zip(values, errors, strict=True)
@@ -197,20 +200,21 @@ def _curves(rows, quota):
     sizes = sorted({s[4] for s in rows})
     closest = max(5, int(math.sqrt(len(rows))))
     mix = mix_model(rows) if quota else None
+    typical = mix() if mix else None
+    newest = range(len(rows) - 1, -1, -1)
     curves = {}
     for size in sizes:
         x = math.log(size)
-        neighbors = sorted(range(len(rows)), key=lambda i: (abs(xs[i] - x), -i))[
-            :closest
-        ]
+        # A stable sort leaves equally distant observations in newest-first order.
+        neighbors = sorted(newest, key=lambda i: abs(xs[i] - x))[:closest]
         rates = {
             "weighted": weighted,
             "neighbors": median(rows[i][2] for i in neighbors),
             "quantile": line(x),
             "boosted": trees(x),
         }
-        if mix:
-            rates["mix"] = mix()
+        if typical is not None:
+            rates["mix"] = typical
         for name, rate in rates.items():
             curves.setdefault(name, []).append((size, [size * rate]))
     return {k: list(monotone(v)) for k, v in curves.items()}
@@ -309,7 +313,10 @@ def fit(samples, folds, *, quota=False):
     if winner == BASE or sum(new) >= 0.95 * sum(prev) or median(new) > median(prev):
         return Fit(result)
     result["method"] = winner
-    return Fit(result, _curves(samples, quota), losses)
+    curves = _curves(samples, quota)
+    if winner == "ensemble":
+        return Fit(result, curves, losses)
+    return Fit(result, {winner: curves[winner]})
 
 
 def predict(trained, units, base):
@@ -318,8 +325,9 @@ def predict(trained, units, base):
     if not trained.curves:
         return base, model
     guesses = _predict(trained.curves, units, base)
-    guesses[BASE] = base[1]
-    guesses["ensemble"] = _combine(guesses, trained.losses)
+    if model["method"] == "ensemble":
+        guesses[BASE] = base[1]
+        guesses["ensemble"] = _combine(guesses, trained.losses)
     center = min(base[2], max(base[0], guesses[model["method"]]))
     return [base[0], center, base[2]], model
 

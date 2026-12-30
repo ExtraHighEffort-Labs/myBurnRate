@@ -3,6 +3,7 @@
 import json
 import math
 import random
+from collections.abc import Mapping
 from copy import deepcopy
 from datetime import timedelta
 from urllib.parse import parse_qsl, urlsplit
@@ -658,6 +659,27 @@ def test_changed_plans_reuse_only_training_and_return_independent_results(monkey
     assert cache.cache_info().misses == 2
 
 
+def test_cached_fits_share_no_mutable_state_even_between_internal_callers():
+    item = _plan_history()["choices"][0]
+
+    def read():
+        return (
+            forecast._training(item["samples"]),
+            forecast._training(item["rates"]["weekly"], quota=True),
+        )
+
+    def mutable_ids(value):
+        if isinstance(value, (dict, list)):
+            yield id(value)
+        if isinstance(value, (Mapping, tuple, list)):
+            for child in value.values() if isinstance(value, Mapping) else value:
+                yield from mutable_ids(child)
+
+    first, second = read(), read()
+    assert first[0][0].curves and first[1][2]["active"] and first[1][3]
+    assert set(mutable_ids(first)).isdisjoint(mutable_ids(second))
+
+
 def test_training_uses_exact_ordered_evidence_and_anonymous_session_groups(monkeypatch):
     report = _plan_history()
     item = report["choices"][0]
@@ -695,6 +717,11 @@ def test_training_uses_exact_ordered_evidence_and_anonymous_session_groups(monke
     check(9, labels)
     item["samples"][0][3] = "medium"
     check(10, labels)
+    # Distinguish integer zero, floating zero and its sign in the exact key.
+    rows[1][8]["mix"][2] = 0.0
+    check(11, labels)
+    rows[1][8]["mix"][2] = -0.0
+    check(12, labels)
     assert cache.cache_info().currsize <= 8
 
 
