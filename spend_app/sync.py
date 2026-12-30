@@ -2907,22 +2907,28 @@ def _overlay_fresher_local_quotas(database_path: Path, capacity: list[dict]) -> 
                     """
                 )
             ]
+            if not raw_quotas:
+                return capacity
             try:
                 from spend_app.codex_quota import read_rows as verify_codex_rows
 
                 verified_quotas = verify_codex_rows(connection, rows=raw_quotas)
             except Exception:
                 verified_quotas = raw_quotas
-            if any(reading_age.tracked(row.get("provider_key")) for row in raw_quotas):
-                # Tools used here in the last five minutes: an old local reading on one is flagged.
+            # Recent usage can only change "old" to "old_in_use". Use the
+            # same instant for this check and the age displayed on the card.
+            now_utc = datetime.now(UTC)
+            if any(
+                reading_age.describe(row, now_utc, in_use=False)["state"] == "old"
+                for row in verified_quotas if row.get("observed_at")
+            ):
                 try:
-                    active_tools = active_provider_keys(connection, datetime.now(UTC))
+                    active_tools = active_provider_keys(connection, now_utc)
                 except sqlite3.Error:
                     active_tools = set()
     except Exception:
         return capacity
 
-    now_utc = datetime.now(UTC)
     local_by_key: dict[tuple[str, str], dict] = {}
     for row in verified_quotas:
         if str(row.get("unit") or "") == "unavailable" or row.get("provider_key") == "cursor":
@@ -3033,7 +3039,10 @@ def _overlay_fresher_local_quotas(database_path: Path, capacity: list[dict]) -> 
             card for card in _capacity_from_rows(local_only, now=now_utc, month_to_date={}, active=active_tools)
             if card["providerKey"] in keys
         )
-        local_balances |= keys
+        local_balances.update(
+            row["provider_key"] for row in local_only
+            if balance(row["limit_key"], row.get("used"), row.get("unit"))
+        )
     if local_balances:
         with suppress(Exception), connect_readonly(database_path) as connection:
             apply_balance_runway(merged_cards, connection, now=now_utc, providers=local_balances, local_only=True)

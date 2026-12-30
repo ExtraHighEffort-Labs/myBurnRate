@@ -1240,6 +1240,52 @@ def test_cached_summary_overlays_new_local_rows_even_after_a_failed_get(tmp_path
     display(0, 2, 6)
 
 
+@pytest.mark.parametrize("age, state", [(None, "unknown"), (60, "fresh"), (90_000, "old_in_use")])
+def test_local_only_spoke_limits_read_activity_only_for_old_readings(tmp_path, age, state):
+    from unittest.mock import patch
+
+    from spend_app import db, sync
+
+    database = tmp_path / "spoke.db"
+    initialize(database)
+    now = datetime.now(timezone.utc)
+    with connect(database) as connection:
+        db.upsert_quota(
+            connection, provider_key="claude-code", limit_key="weekly", label="Weekly",
+            unit="pct", pct=73, source="local", polled_at=_iso(now),
+            observed_at=_iso(now - timedelta(seconds=age)) if age else None,
+        )
+
+    with (
+        patch.object(sync, "connect_readonly", wraps=db.connect_readonly) as opened,
+        patch.object(sync, "active_provider_keys", return_value={"claude-code"}) as activity,
+    ):
+        [card] = sync._overlay_fresher_local_quotas(database, [])
+    weekly = next(row for row in card["rows"] if row["limitKey"] == "weekly")
+    assert weekly["readingAge"]["state"] == state
+    opened.assert_called_once_with(database)
+    assert activity.call_count == (1 if state == "old_in_use" else 0)
+
+
+def test_local_only_spoke_balance_keeps_its_runway(tmp_path):
+    from spend_app import db, sync
+
+    database = tmp_path / "spoke.db"
+    initialize(database)
+    now = datetime.now(timezone.utc)
+    with connect(database) as connection:
+        for days_ago, funds in [(5, 50.0), (0, 40.0)]:
+            db.upsert_quota(
+                connection, provider_key="openrouter", limit_key="balance", label="Funds",
+                used=funds, unit="usd", source="local", is_payg=True,
+                polled_at=_iso(now - timedelta(days=days_ago)),
+            )
+    [card] = sync._overlay_fresher_local_quotas(database, [])
+    assert card["fundsRemainingUsd"] == 40
+    assert card["fundsRunway"]["dailyUsd"] == 2
+    assert card["rows"][0]["runway"] == card["fundsRunway"]
+
+
 def test_spoke_overlay_keeps_the_hub_copy_when_local_quotas_cannot_be_read(tmp_path):
     from spend_app.sync import _overlay_fresher_local_quotas
 
