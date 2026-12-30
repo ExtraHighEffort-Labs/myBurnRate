@@ -1140,6 +1140,163 @@ def test_spoke_overlay_skips_a_local_reading_whose_window_already_reset(tmp_path
     assert row["pct"] is None and row["unit"] == "unavailable"
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+def test_spoke_overlay_matches_grouped_local_max_ids(tmp_path, monkeypatch, legacy):
+    from contextlib import contextmanager
+
+    from spend_app import codex_quota, db, sync
+
+    database = tmp_path / "spoke.db"
+    initialize(database)
+    # Polls run backwards. Include shared prefixes, empty keys, a sync-only
+    # lane, and a long run of remote readings above the last local one.
+    lanes = [("", ""), ("a", ""), ("a", "5h"), ("a", "5h:pro"), ("a:5h", "pro"),
+             ("grok", "weekly"), ("muse", "5h"), ("muse", "weekly"), ("z", "月")]
+
+    def readings():
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        for i in range(1500, 0, -1):
+            polled = _iso(start + timedelta(seconds=i))
+            for j, lane in enumerate(lanes):
+                remote = j == 4 or i < j or (j == 6 and i < 1000)
+                source = "sync:pc" if remote else ("local" if i % 2 else "sync")
+                yield (*lane, i % 100, source, polled)
+
+    with connect(database) as connection:
+        if legacy:
+            connection.execute("DROP INDEX idx_quotas_lane_id")
+            connection.execute("ALTER TABLE quotas DROP COLUMN observed_at")
+        connection.executemany(
+            """INSERT INTO quotas(provider_key, limit_key, label, pct, unit, source, polled_at)
+               VALUES(?, ?, 'Quota', ?, 'pct', ?, ?)""", readings(),
+        )
+        expected = [dict(row) for row in connection.execute(
+            """SELECT q.* FROM quotas q JOIN (
+                   SELECT MAX(id) AS max_id FROM quotas WHERE source NOT LIKE 'sync:%'
+                   GROUP BY provider_key, limit_key
+               ) latest ON q.id = latest.max_id ORDER BY provider_key, limit_key"""
+        )]
+
+    statements = []
+    actual = []
+
+    @contextmanager
+    def traced(path):
+        with db.connect_readonly(path) as connection:
+            connection.set_trace_callback(statements.append)
+            if not legacy:
+                # Allow scans of the two lanes with long sync tails, but
+                # fail if the whole 13,500-row history is grouped again.
+                connection.set_progress_handler(lambda: 1, 50_000)
+            yield connection
+
+    def capture(connection, *, rows):
+        actual.extend(rows)
+        return []
+
+    monkeypatch.setattr(sync, "connect_readonly", traced)
+    monkeypatch.setattr(codex_quota, "read_rows", capture)
+    sync._overlay_fresher_local_quotas(database, [])
+    assert actual == expected
+    assert len([sql for sql in statements if "from quotas" in sql.lower()]) == 1
+
+
+def test_cached_summary_overlays_new_local_rows_even_after_a_failed_get(tmp_path, monkeypatch):
+    from spend_app import sync
+
+    path = "/api/spend/summary"
+    payloads = {path: {"n": 1, "capacity": [{"providerKey": "grok", "rows": [
+        {"limitKey": "weekly", "pct": 6, "unit": "pct", "source": "sync:hub"},
+    ]}]}}
+    settings = _spoke_with_fake_hub(tmp_path, monkeypatch, payloads)
+
+    def display(ttl, expected_n, pct, *, fallback=False):
+        data = sync.fetch_from_configured_hub(settings, path, ttl_seconds=ttl)
+        assert data["n"] == expected_n
+        assert bool(data.get("hubCached")) == fallback
+        assert data["capacity"][0]["rows"][0]["pct"] == pct
+
+    def add(pct, source, *, reset=None):
+        with connect(settings.database_path) as connection:
+            connection.execute(
+                """INSERT INTO quotas(provider_key, limit_key, label, pct, unit, source, polled_at, resets_at)
+                   VALUES('grok', 'weekly', 'Quota', ?, ?, ?, ?, ?)""",
+                (pct, "unavailable" if pct is None else "pct", source, _iso(datetime.now(timezone.utc)), reset),
+            )
+
+    display(0, 1, 6)
+    original = payloads.pop(path)  # Any GET now fails, but a cache hit still shows the latest reading.
+    add(74, "sync:laptop")
+    display(60, 1, 6)
+    add(0, "local")
+    add(89, "SYNC:pc")
+    display(60, 1, 0)
+    add(None, "outage")
+    display(60, 1, 6)
+    add(52, "other")
+    display(0, 1, 52, fallback=True)
+    add(77, "reset", reset="2000-01-01T00:00:00Z")
+    payloads[path] = {**original, "n": 2}
+    display(0, 2, 6)
+
+
+@pytest.mark.parametrize("age, state", [(None, "unknown"), (60, "fresh"), (90_000, "old_in_use")])
+def test_local_only_spoke_limits_read_activity_only_for_old_readings(tmp_path, age, state):
+    from unittest.mock import patch
+
+    from spend_app import db, sync
+
+    database = tmp_path / "spoke.db"
+    initialize(database)
+    now = datetime.now(timezone.utc)
+    with connect(database) as connection:
+        db.upsert_quota(
+            connection, provider_key="claude-code", limit_key="weekly", label="Weekly",
+            unit="pct", pct=73, source="local", polled_at=_iso(now),
+            observed_at=_iso(now - timedelta(seconds=age)) if age else None,
+        )
+
+    with (
+        patch.object(sync, "connect_readonly", wraps=db.connect_readonly) as opened,
+        patch.object(sync, "active_provider_keys", return_value={"claude-code"}) as activity,
+    ):
+        [card] = sync._overlay_fresher_local_quotas(database, [])
+    weekly = next(row for row in card["rows"] if row["limitKey"] == "weekly")
+    assert weekly["readingAge"]["state"] == state
+    opened.assert_called_once_with(database)
+    assert activity.call_count == (1 if state == "old_in_use" else 0)
+
+
+def test_local_only_spoke_balance_keeps_its_runway(tmp_path):
+    from spend_app import db, sync
+
+    database = tmp_path / "spoke.db"
+    initialize(database)
+    now = datetime.now(timezone.utc)
+    with connect(database) as connection:
+        for days_ago, funds in [(5, 50.0), (0, 40.0)]:
+            db.upsert_quota(
+                connection, provider_key="openrouter", limit_key="balance", label="Funds",
+                used=funds, unit="usd", source="local", is_payg=True,
+                polled_at=_iso(now - timedelta(days=days_ago)),
+            )
+    [card] = sync._overlay_fresher_local_quotas(database, [])
+    assert card["fundsRemainingUsd"] == 40
+    assert card["fundsRunway"]["dailyUsd"] == 2
+    assert card["rows"][0]["runway"] == card["fundsRunway"]
+
+
+def test_spoke_overlay_keeps_the_hub_copy_when_local_quotas_cannot_be_read(tmp_path):
+    from spend_app.sync import _overlay_fresher_local_quotas
+
+    hub = [{"providerKey": "grok", "rows": [{"limitKey": "weekly", "pct": 6}]}]
+    path = tmp_path / "missing.db"
+    assert _overlay_fresher_local_quotas(path, hub) is hub
+    assert not path.exists()
+    path.touch()  # No quotas table yet.
+    assert _overlay_fresher_local_quotas(path, hub) is hub
+
+
 def test_cached_hub_payload_is_remasked_and_never_mutated() -> None:
     from spend_app.sync import _mask_expired_hub_quotas
 

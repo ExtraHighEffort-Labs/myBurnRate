@@ -2866,37 +2866,69 @@ def _overlay_fresher_local_quotas(database_path: Path, capacity: list[dict]) -> 
     active_tools: set[str] = set()
     try:
         with connect_readonly(database_path) as connection:
+            # Start at the first local lane (none on a sync-only store).
+            # Seek the next limit, then the next provider, in idx_quotas_lane_id.
+            # A tuple comparison can rescan the current provider's history.
             raw_quotas = [
                 dict(row)
                 for row in connection.execute(
                     """
+                    WITH RECURSIVE lanes(provider_key, limit_key) AS (
+                        SELECT * FROM (
+                            SELECT provider_key, limit_key FROM quotas
+                            WHERE source NOT LIKE 'sync:%'
+                            ORDER BY provider_key, limit_key LIMIT 1
+                        )
+                        UNION ALL
+                        SELECT q.provider_key, q.limit_key
+                        FROM lanes AS l JOIN quotas AS q ON q.id = COALESCE(
+                            (SELECT id FROM quotas
+                             WHERE provider_key = l.provider_key AND limit_key > l.limit_key
+                             ORDER BY limit_key LIMIT 1),
+                            (SELECT id FROM quotas
+                             WHERE provider_key > l.provider_key
+                             ORDER BY provider_key, limit_key LIMIT 1)
+                        )
+                    )
                     SELECT q.*
-                    FROM quotas q
-                    JOIN (
-                        SELECT provider_key, limit_key, MAX(id) AS max_id
-                        FROM quotas
-                        WHERE source NOT LIKE 'sync:%'
-                        GROUP BY provider_key, limit_key
-                    ) latest ON q.id = latest.max_id
+                    FROM lanes AS l JOIN quotas AS q ON q.id = COALESCE(
+                        -- Probe the newest IDs first. If all eight are synced, the
+                        -- covering index can check the whole lane without fetching
+                        -- every historical row from the table.
+                        (SELECT MAX(id) FROM (
+                            SELECT id, source FROM quotas
+                            WHERE provider_key = l.provider_key AND limit_key = l.limit_key
+                            ORDER BY id DESC LIMIT 8
+                        ) WHERE source NOT LIKE 'sync:%'),
+                        (SELECT MAX(id) FILTER (WHERE source NOT LIKE 'sync:%') FROM quotas
+                         WHERE provider_key = l.provider_key AND limit_key = l.limit_key)
+                    )
+                    ORDER BY l.provider_key, l.limit_key
                     """
                 )
             ]
+            if not raw_quotas:
+                return capacity
             try:
                 from spend_app.codex_quota import read_rows as verify_codex_rows
 
                 verified_quotas = verify_codex_rows(connection, rows=raw_quotas)
             except Exception:
                 verified_quotas = raw_quotas
-            if any(reading_age.tracked(row.get("provider_key")) for row in raw_quotas):
-                # Tools used here in the last five minutes: an old local reading on one is flagged.
+            # Recent usage can only change "old" to "old_in_use". Use the
+            # same instant for this check and the age displayed on the card.
+            now_utc = datetime.now(UTC)
+            if any(
+                reading_age.describe(row, now_utc, in_use=False)["state"] == "old"
+                for row in verified_quotas if row.get("observed_at")
+            ):
                 try:
-                    active_tools = active_provider_keys(connection, datetime.now(UTC))
+                    active_tools = active_provider_keys(connection, now_utc)
                 except sqlite3.Error:
                     active_tools = set()
     except Exception:
         return capacity
 
-    now_utc = datetime.now(UTC)
     local_by_key: dict[tuple[str, str], dict] = {}
     for row in verified_quotas:
         if str(row.get("unit") or "") == "unavailable" or row.get("provider_key") == "cursor":
@@ -3007,7 +3039,10 @@ def _overlay_fresher_local_quotas(database_path: Path, capacity: list[dict]) -> 
             card for card in _capacity_from_rows(local_only, now=now_utc, month_to_date={}, active=active_tools)
             if card["providerKey"] in keys
         )
-        local_balances |= keys
+        local_balances.update(
+            row["provider_key"] for row in local_only
+            if balance(row["limit_key"], row.get("used"), row.get("unit"))
+        )
     if local_balances:
         with suppress(Exception), connect_readonly(database_path) as connection:
             apply_balance_runway(merged_cards, connection, now=now_utc, providers=local_balances, local_only=True)
