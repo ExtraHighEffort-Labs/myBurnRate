@@ -294,8 +294,19 @@ def _read_file(file, parse_log, issues, models):
         row = signal_row(payload, file.parent.name, datetime.fromtimestamp(file.stat().st_mtime, UTC))
         return [row] if row is not None else []
     hints = {}
+    reduction_error = None
     with confined(file).open("r", encoding="utf-8", errors="replace") as stream:
-        parsed, errors = reduce_updates(_update_records(stream, issues), model_hints=hints)
+        records = _update_records(stream, issues)
+        try:
+            parsed, errors = reduce_updates(records, model_hints=hints)
+        except (AttributeError, TypeError, ValueError, OverflowError) as exc:
+            # Before streaming, a read or close failure discarded this file
+            # before reduction. Finish decoding to preserve that precedence.
+            for _ in records:
+                pass
+            reduction_error = exc
+    if reduction_error is not None:
+        raise reduction_error
     # Only decode issues survive a failed read. Publish the rest after close.
     issues.extend(errors)
     models.update({sid: frozenset(names) for sid, names in hints.items()})

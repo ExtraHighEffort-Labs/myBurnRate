@@ -135,6 +135,56 @@ def test_unified_issues_and_anchors_stop_at_last_complete_line(tmp_path: Path) -
     assert replaced["confirmed"] == 0 and replaced["issues"] == state["issues"]
 
 
+@pytest.mark.parametrize("when", ["decode", "reduce"])
+def test_same_size_rewrite_during_read_cannot_poison_the_next_append(tmp_path, monkeypatch, when):
+    import hashlib
+    from spend_app.adapters import grok_records
+
+    grok_local.reset_state()
+    log = tmp_path / "unified.jsonl"
+    database = tmp_path / "spend.db"
+    pricing = PricingEngine.load(ROOT / "pricing")
+    stamp = "2026-11-24T12:00:00Z"
+
+    def payload(model, output):
+        return (_line(stamp, "model changed", {"model": model}) + "\n"
+                + _turn(stamp, SID, 1, 100, 30, output, 3) + "\n").encode()
+
+    def collect(dest):
+        grok_local.ingest(database_path=dest, pricing=pricing, log_path=log)
+        with connect(dest) as connection:
+            return [tuple(row) for row in connection.execute(
+                "SELECT model_key, output_tokens, computed_cost_usd, raw_id FROM usage_events ORDER BY occurred_at")]
+
+    before, after = payload("grok-4.6", 10), payload("grok-4.7", 90)
+    assert len(before) == len(after)
+    log.write_bytes(before)
+    target, method = (json, "loads") if when == "decode" else (grok_records, "parse_iso_time")
+    original = getattr(target, method)
+
+    def rewrite(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if when == "reduce" or (isinstance(result, dict) and result.get("msg") == "shell.turn.inference_done"):
+            with log.open("r+b") as writer:
+                writer.write(after)
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(target, method, rewrite)
+        assert collect(database)[0][:2] == ("supergrok:grok-4.6", 10)
+    assert log.read_bytes() == after
+    assert next(iter(grok_local._STATE.values()))["anchors"] == hashlib.sha256(before * 2).hexdigest()
+    if when == "reduce":
+        assert collect(database)[0][:2] == ("supergrok:grok-4.7", 90)
+    with log.open("ab") as writer:
+        writer.write((_turn("2026-11-24T12:00:05Z", SID, 2, 100, 30, 7, 3) + "\n").encode())
+    rows = collect(database)
+    assert [row[:2] for row in rows] == [("supergrok:grok-4.7", 90), ("supergrok:grok-4.7", 7)]
+    grok_local.reset_state()
+    assert rows == collect(tmp_path / "cold.db")
+    grok_local.reset_state()
+
+
 def test_interrupted_append_retries_generation_and_late_model_hints(tmp_path: Path, monkeypatch) -> None:
     import io
     from copy import deepcopy
@@ -245,15 +295,9 @@ def test_native_count_uses_first_present_alias_even_if_invalid() -> None:
             row.reasoning_tokens) == (10, 0, 3, 2, 1)
 
 
-@pytest.mark.parametrize("failure", ["read", "close"])
-def test_failed_update_stream_keeps_only_decode_issues_and_retries(tmp_path: Path, monkeypatch, failure) -> None:
+def _interrupt_updates(patch, path, failure):
     from contextlib import contextmanager
     from types import SimpleNamespace
-
-    path = tmp_path / "updates.jsonl"
-    turn = {"params": {"sessionId": "s", "_meta": {"agentTimestampMs": 1_790_000_000_000},
-                       "update": {"usage": {"totalTokens": 10}, "_meta": {"modelId": "grok-a"}}}}
-    _write_log(path, [json.dumps(turn), '{"params":{"update":{"usage":{}}}}', "{"])
 
     @contextmanager
     def interrupted(*args, **kwargs):
@@ -267,14 +311,47 @@ def test_failed_update_stream_keeps_only_decode_issues_and_retries(tmp_path: Pat
             if failure == "close":
                 raise OSError("close failed")
 
+    confined = grok_native.confined
+    patch.setattr(grok_native, "confined", lambda p: SimpleNamespace(open=interrupted) if p == path else confined(p))
+
+
+@pytest.mark.parametrize("failure", ["read", "close"])
+def test_failed_update_stream_keeps_only_decode_issues_and_retries(tmp_path: Path, monkeypatch, failure) -> None:
+    path = tmp_path / "updates.jsonl"
+    turn = {"params": {"sessionId": "s", "_meta": {"agentTimestampMs": 1_790_000_000_000},
+                       "update": {"usage": {"totalTokens": 10}, "_meta": {"modelId": "grok-a"}}}}
+    _write_log(path, [json.dumps(turn), '{"params":{"update":{"usage":{}}}}', "{"])
+
     with monkeypatch.context() as patch:
-        patch.setattr(grok_native, "confined", lambda _: SimpleNamespace(open=interrupted))
+        _interrupt_updates(patch, path, failure)
         assert grok_native.read_source(tmp_path, listed=[path]) == (
             [], ["malformed_grok_native_metadata", "grok_native_source_unavailable"], 1, {},
         )
     rows, issues, _, models = grok_native.read_source(tmp_path, listed=[path])
     assert len(rows) == 1 and models == {"s": frozenset({"supergrok:grok-a"})}
     assert issues == ["malformed_grok_native_metadata", "grok_native_identity_or_time_unavailable"]
+    grok_local.reset_state()
+
+
+@pytest.mark.parametrize("failure", ["read", "close"])
+def test_late_native_failure_after_bad_record_still_persists_sibling(tmp_path, monkeypatch, failure):
+    grok_local.reset_state()
+    root = tmp_path / ".grok"
+    log = root / "logs" / "unified.jsonl"
+    updates = root / "sessions" / "project" / "b" / "updates.jsonl"
+    log.parent.mkdir(parents=True)
+    updates.parent.mkdir(parents=True)
+    stamp = "2026-11-24T12:00:00Z"
+    _write_log(log, [_line(stamp, "model changed", {"model": "grok-4.6"}), _turn(stamp, SID, 1, 100, 30, 10)])
+    _write_log(updates, ['{"params":null}', "{"])
+    database = tmp_path / "spend.db"
+    with monkeypatch.context() as patch:
+        _interrupt_updates(patch, updates, failure)
+        result = grok_local.ingest(database_path=database, pricing=PricingEngine.load(ROOT / "pricing"), log_path=root)
+    assert result["status"] == "partial"
+    assert result["issues"] == ["grok_native_source_unavailable", "malformed_grok_native_metadata"]
+    with connect(database) as connection:
+        assert [tuple(row) for row in connection.execute("SELECT session_id, output_tokens FROM usage_events")] == [(SID, 10)]
     grok_local.reset_state()
 
 
