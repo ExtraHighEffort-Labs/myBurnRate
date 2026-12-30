@@ -97,6 +97,53 @@ def test_shared_capacity_isolates_stores_and_forgets_deleted_chats(tmp_path, par
     assert traycer.parse_database(second) == b
 
 
+@pytest.mark.parametrize("wal", [False, True])
+def test_same_sequence_correction_alongside_an_append(tmp_path, parsed, wal):
+    path = tmp_path / "chat.db"
+    write_chats(path, 65)
+    with closing(sqlite3.connect(path)) as connection:
+        if wal:
+            assert connection.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+        before = traycer.parse_database(path, observations=True)
+        # Change a resident chat without advancing its sequence or changing the body length.
+        connection.execute("UPDATE chat_projection SET projection_json=? WHERE chat_id='32'", (projection(77),))
+        connection.execute("UPDATE chat_projection SET through_seq=2, projection_json=? WHERE chat_id='64'",
+                           (projection(65, 7),))
+        connection.commit()
+        parsed.clear()
+        after = traycer.parse_database(path, observations=True)
+        assert after[32].row.output_tokens == 77
+        assert after[32].row.raw_id == before[32].row.raw_id
+        assert after[32].aliases == before[32].aliases
+        assert after[-1].row.output_tokens == 7
+        assert "32" in parsed and "64" in parsed and len(parsed) <= 3
+        connection.execute("UPDATE chat_projection SET projection_json='{' WHERE chat_id='32'")
+        connection.commit()
+        issues = []
+        rows = traycer.parse_database(path, issues=issues)
+        assert issues == ["invalid_traycer_projection"]
+        assert all(row.session_id != "traycer:32" for row in rows)
+
+
+def test_duplicate_id_and_invalid_marker_do_not_hide_a_replacement(tmp_path, parsed):
+    path = tmp_path / "chat.db"
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("CREATE TABLE chat_projection(chat_id TEXT, through_seq INTEGER, projection_json TEXT)")
+        connection.executemany("INSERT INTO chat_projection VALUES ('a', 1, ?)", [(projection(1),), (projection(2),)])
+        connection.commit()
+        # Preserve the original first-match lookup for each index entry.
+        assert [row.output_tokens for row in traycer.parse_database(path)] == [1, 1]
+        connection.execute("DELETE FROM chat_projection WHERE rowid=1")
+        connection.commit()
+        assert traycer.parse_database(path)[0].output_tokens == 2
+        for marker in ("invalid", -1, 1.5):
+            connection.execute("UPDATE chat_projection SET through_seq=?", (marker,))
+            connection.commit()
+            parsed.clear()
+            assert traycer.parse_database(path) == traycer.parse_database(path)
+            assert parsed == ["a", "a"]
+
+
 def test_cache_is_scoped_to_destination_and_never_writes_the_source(tmp_path, parsed):
     source = tmp_path / "chat.db"
     write_chats(source, 1)

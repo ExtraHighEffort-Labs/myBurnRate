@@ -8,12 +8,14 @@ in ``spend_app.limits`` and are experimental undocumented interfaces.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import sqlite3
 from collections import OrderedDict, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import NamedTuple
 
 from spend_app.adapters.common import UsageRow, persist_rows, stable_id
 from spend_app.adapters.local_common import (
@@ -30,16 +32,19 @@ from spend_app.pricing import PricingEngine
 
 SOURCE = "traycer_local"
 INGESTED_HARNESSES = {"grok", "openrouter"}
-# (resolved chat.db path, chat_id) -> (version, parsed rows). Traycer keeps
-# every projection (hundreds of MB of JSON) in one table; re-reading and
-# re-parsing all of it every 15 seconds cost more than a CPU-second per cycle.
-# A projection only changes when its op-log position (through_seq) advances,
-# so unchanged chats reuse their parsed rows without touching the JSON.
-# through_seq is stored before the JSON column, so listing it is a few
-# milliseconds; updated_at sits after the JSON and would walk every overflow
-# page (about 0.1 s per scan on a 1 GB store).
+
+
+class _Projection(NamedTuple):
+    version: int
+    store: tuple | None
+    digest: tuple[type, bytes]
+    observations: tuple
+
+
+# through_seq sits before the large JSON column. A matching sequence alone
+# cannot distinguish a correction or a recreated chat from an unchanged one.
 MAX_PROJECTION_CACHE_ENTRIES = 64
-_PROJECTION_CACHE: OrderedDict[tuple[object, str], tuple[object, tuple[UsageRow, ...]]] = OrderedDict()
+_PROJECTION_CACHE: OrderedDict[tuple[object, str], _Projection] = OrderedDict()
 _OVERLAP_TOKEN_CACHE: OrderedDict[tuple[str, tuple], tuple] = OrderedDict()
 _MAX_OVERLAP_TOKEN_CACHE_ENTRIES = 16
 # (db_identity, resolved_traycer_db) -> (context_sig, {fact_id: raw_tuple}, committed_seen_count)
@@ -546,6 +551,7 @@ def parse_projection(*, path: Path, chat_id: str, projection_json: str, observat
     if not isinstance(events, list):
         return rows
 
+    resolved = None
     for event_index, event in enumerate(events):
         if not isinstance(event, dict):
             continue
@@ -555,12 +561,13 @@ def parse_projection(*, path: Path, chat_id: str, projection_json: str, observat
         metadata = body.get("metadata")
         if not isinstance(metadata, dict):
             metadata = {}
-        for item in settings_candidates(metadata):
-            settings = item.get("settings")
-            if not isinstance(settings, dict):
-                continue
-            current_harness = settings.get("harnessId") or current_harness
-            current_model = settings.get("model") or current_model
+        if "item" in metadata or "items" in metadata:
+            for item in settings_candidates(metadata):
+                settings = item.get("settings")
+                if not isinstance(settings, dict):
+                    continue
+                current_harness = settings.get("harnessId") or current_harness
+                current_model = settings.get("model") or current_model
 
         usage = metadata.get("usage")
         if current_harness not in INGESTED_HARNESSES or not isinstance(usage, dict):
@@ -570,15 +577,18 @@ def parse_projection(*, path: Path, chat_id: str, projection_json: str, observat
             continue
         tokens = classify_traycer_usage(usage)
         model_key = canonical_model(str(current_harness), str(current_model or "unknown"))
+        if resolved is None:
+            resolved = str(path.resolve())
         raw_id = stable_id(
             "traycer-local",
-            str(path.resolve()),
+            resolved,
             chat_id,
             event_index,
             timestamp_ms,
             current_harness,
             current_model,
         )
+        logical = stable_id("traycer-event", chat_id, current_harness, event.get("id") or event_index, timestamp_ms)
         row = UsageRow(
                 source=SOURCE,
                 tool_key=str(current_harness),
@@ -593,21 +603,19 @@ def parse_projection(*, path: Path, chat_id: str, projection_json: str, observat
                 output_tokens=tokens.output_tokens,
                 reasoning_tokens=None,
                 cost_usd=positive_cost(usage.get("costUsd")),
-                raw_id=raw_id,
+                raw_id=logical,
                 unclassified_tokens=tokens.unclassified_tokens,
                 telemetry_complete=tokens.telemetry_complete,
             )
-        from dataclasses import replace
         from spend_app.adapters.event_identity import Observation
-        logical = stable_id("traycer-event", chat_id, current_harness, event.get("id") or event_index, timestamp_ms)
-        observation = Observation(replace(row, raw_id=logical), (raw_id,), timestamp_ms, "traycer-projection")
+        observation = Observation(row, (raw_id,), timestamp_ms, "traycer-projection")
         rows.append(observation if observations else observation.row)
     return rows
 
 
 def parse_database(path: Path, *, database_path=None, observations=False, issues=None) -> list[UsageRow]:
     rows: list[UsageRow] = []
-    from spend_app.connection_paths import cache_identity
+    from spend_app.connection_paths import cache_identity, file_signature
     issues = issues if issues is not None else []
     facts = parse_facts(path, observations=True)
     if facts is not None:
@@ -617,43 +625,58 @@ def parse_database(path: Path, *, database_path=None, observations=False, issues
         stat = path.stat()
         cache_prefix = (cache_identity(database_path or path, path, "traycer-identity-v1"),
                         (stat.st_dev, stat.st_ino, getattr(stat, "st_birthtime_ns", None)))
+        # A WAL can change without touching the main file. Verify the body
+        # whenever the database changed or we lack a usable file signature.
+        try:
+            store = None if Path(f"{path}-wal").exists() else file_signature(path, stat)
+        except OSError:
+            store = None
         index = projection_index(connection)
         if index is None:
             raise ValueError("incompatible_traycer_schema")
-        # Protect unread hits from earlier misses in the same scan. Only
-        # track resident keys, so even a long history needs at most 64.
         pending = {key for key in _PROJECTION_CACHE if key[0] == cache_prefix}
         for chat_id, version in index:
             key = (cache_prefix, chat_id)
             pending.discard(key)
             cached = _PROJECTION_CACHE.pop(key, None)
-            if version is not None and cached is not None and cached[0] == version:
+            if cached is not None and cached.version != version:
+                cached = None
+            if cached is not None and store is not None and cached.store == store:
                 _PROJECTION_CACHE[key] = cached
-                rows.extend(cached[1])
+                rows.extend(cached.observations)
                 continue
             fetched = connection.execute(
                 "SELECT projection_json FROM chat_projection WHERE chat_id=?", (chat_id,)
             ).fetchone()
             if fetched is None or fetched[0] is None:
                 continue
+            # Keep the first full window. A long scan must not evict its own
+            # unread hits or displace a stable chat for each tail append.
+            body = fetched[0]
+            cacheable = (type(version) is int and version >= 0 and isinstance(body, (str, bytes))
+                         and (len(_PROJECTION_CACHE) < MAX_PROJECTION_CACHE_ENTRIES
+                              or next(iter(_PROJECTION_CACHE))[0] != cache_prefix))
+            if cacheable:
+                digest = (type(body), hashlib.sha256(body.encode() if isinstance(body, str) else body).digest())
+                if cached is not None and cached.digest == digest:
+                    _PROJECTION_CACHE[key] = cached._replace(store=store)
+                    rows.extend(cached.observations)
+                    continue
             try:
                 parsed = parse_projection(
                     path=path,
                     chat_id=chat_id,
-                    projection_json=fetched[0],
+                    projection_json=body,
                     observations=True,
                 )
             except (TypeError, ValueError, AttributeError):
                 issues.append("invalid_traycer_projection")
                 continue
             rows.extend(parsed)
-            if version is not None:
+            if cacheable:
                 if len(_PROJECTION_CACHE) >= MAX_PROJECTION_CACHE_ENTRIES:
-                    oldest = next(iter(_PROJECTION_CACHE))
-                    if oldest in pending:
-                        continue
-                    _PROJECTION_CACHE.pop(oldest, None)
-                _PROJECTION_CACHE[key] = (version, tuple(parsed))
+                    _PROJECTION_CACHE.pop(next(iter(_PROJECTION_CACHE)), None)
+                _PROJECTION_CACHE[key] = _Projection(version, store, digest, tuple(parsed))
     finally:
         connection.close()
     # Keys left after a complete scan belong to deleted chats.
