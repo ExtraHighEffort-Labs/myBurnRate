@@ -1243,6 +1243,213 @@ def test_classification_needs_separate_sessions_even_on_a_long_meter_trace(store
     assert w["kindMatched"] and not w["backtest"]["tested"] and w["risk"] == "unknown"
 
 
+@pytest.mark.parametrize(
+    "section,metric",
+    [
+        ("map", "tokens"),
+        ("map", "usd"),
+        ("planner", "all"),
+        ("efficiency", "all"),
+        ("week", "all"),
+    ],
+)
+def test_scoped_organization_buckets_keep_personal_slices_reusable(
+    store, monkeypatch, section, metric
+):
+    seed(store)
+    at = NOW - timedelta(days=2)
+    with connect(store.database_path) as db:
+        for provider, prefix in (("openai", ""), ("anthropic", "m:east:")):
+            scope = "5" * 64
+            raw = f"{prefix}{provider}-usage:" + "b" * 64 + ":org:" + scope
+            upsert_usage_event(
+                db,
+                event(
+                    at,
+                    raw,
+                    source=provider + "_admin",
+                    organization_scope=scope,
+                    admin_request_count=8,
+                    input_tokens=9_000_000,
+                    project="Billing only",
+                ),
+            )
+        upsert_usage_event(
+            db, event(at, "m:east:turn", project="East", session_id="private-1")
+        )
+        db.commit()
+
+    def read():
+        return report(store, section, metric=metric)
+
+    def check():
+        with monkeypatch.context() as forced:
+            forced.setattr(aggregate, "has_usage_cache_revisions", lambda db: False)
+            expected = read()
+        with monkeypatch.context() as fast:
+            fast.setattr(
+                aggregate,
+                "usage_projection",
+                lambda *a, **kw: pytest.fail("reloaded the whole personal history"),
+            )
+            assert read() == expected
+            assert read() == expected
+        return expected
+
+    before = check()
+    with connect(store.database_path) as db:
+        db.execute(
+            "UPDATE usage_events SET input_tokens=2200, cached_input_tokens=900, "
+            "project='Corrected' WHERE raw_id='turn-0-0'"
+        )
+        db.commit()
+    assert check() != before
+
+
+@pytest.mark.parametrize("cost,computed", [("bad", 1), (None, float("inf"))])
+def test_scoped_billing_preserves_token_map_validation_across_cached_days(
+    store, monkeypatch, cost, computed
+):
+    with connect(store.database_path) as db:
+        upsert_usage_event(db, event(NOW - timedelta(days=4)))
+        db.execute(
+            "UPDATE usage_events SET cost_usd=?, computed_cost_usd=?", (cost, computed)
+        )
+        db.commit()
+
+    def read():
+        return report(store, "map", metric="tokens")
+
+    original = read()
+    with connect(store.database_path) as db:
+        upsert_usage_event(
+            db,
+            event(
+                NOW - timedelta(days=1),
+                "billing",
+                source="openai_admin",
+                organization_scope="a" * 64,
+            ),
+        )
+        db.commit()
+    with monkeypatch.context() as forced:
+        forced.setattr(aggregate, "has_usage_cache_revisions", lambda db: False)
+        expected = read()
+    assert any(c["partial"] for c in expected["cells"])
+    assert read() == expected
+    with connect(store.database_path) as db:
+        db.execute("DELETE FROM usage_events WHERE raw_id='billing'")
+        db.commit()
+    assert read() == original
+
+
+def _scoped_usage(store, output=111):
+    at = NOW - timedelta(days=2)
+    with connect(store.database_path) as db:
+        upsert_usage_event(
+            db,
+            event(
+                at,
+                "billing",
+                source="openai_admin",
+                organization_scope="a" * 64,
+            ),
+        )
+        upsert_usage_event(db, event(at, "first", output_tokens=output))
+        upsert_usage_event(db, event(at + timedelta(minutes=5), "second"))
+
+
+@pytest.mark.parametrize("restore", ["online", "replace"])
+def test_scoped_workloads_follow_restore_with_equal_revisions(
+    store, tmp_path, monkeypatch, restore
+):
+    from spend_app.db import usage_cache_revision
+
+    monkeypatch.setattr(sync, "_default_hub_name", lambda: "Northwind")
+    other = make_settings(tmp_path / "restored.db")
+    initialize(other.database_path)
+    _scoped_usage(store)
+    _scoped_usage(other, output=222)
+
+    def reads(settings, now=NOW):
+        return [
+            report(settings, "map", now, metric="tokens"),
+            report(settings, "map", now, metric="usd"),
+            report(settings, "planner", now),
+            report(settings, "efficiency", now),
+            report(settings, "week", now),
+        ]
+
+    before = reads(store)
+    expected = reads(other)
+    later = NOW + timedelta(seconds=30)
+    expected_later = reads(other, later)
+    assert all(x != y for x, y in zip(before, expected, strict=True))
+    with connect(other.database_path) as src, connect(store.database_path) as dst:
+        start = NOW - timedelta(days=7)
+        assert usage_cache_revision(src, start, NOW) == usage_cache_revision(
+            dst, start, NOW
+        )
+        if restore == "online":
+            src.backup(dst)
+            assert reads(store) == expected
+    if restore == "replace":
+        other.database_path.replace(store.database_path)
+    assert reads(store) == expected
+    assert reads(store, later) == expected_later
+
+
+@pytest.mark.parametrize(
+    "trigger,damage",
+    [
+        ("cache_usage_events_update", "missing"),
+        ("cache_unpriced_usage_events_update", "inert"),
+        ("cache_staged_rename", "missing"),
+        ("cache_usage_events_update", "narrow"),
+        ("cache_unpriced_usage_events_update", "narrow"),
+    ],
+)
+def test_scoped_workloads_require_revision_triggers(store, trigger, damage):
+    _scoped_usage(store)
+    with connect(store.database_path) as db:
+        values = vars(event(NOW - timedelta(days=4), "staged")).copy()
+        for key in ("computed_cost_usd", "is_exact"):
+            values.pop(key)
+        upsert_unpriced_event(
+            db,
+            UnpricedUsageEvent(**values, telemetry_complete=True, unclassified_tokens=0),
+        )
+        table, sql = db.execute(
+            "SELECT tbl_name, sql FROM sqlite_master WHERE type='trigger' AND name=?",
+            (trigger,),
+        ).fetchone()
+        db.execute(f"DROP TRIGGER {trigger}")
+        if damage == "inert":
+            db.execute(
+                f"CREATE TRIGGER {trigger} AFTER UPDATE ON {table} BEGIN SELECT 1; END"
+            )
+        elif damage == "narrow":
+            narrowed = sql.replace("AFTER UPDATE ON ", "AFTER UPDATE OF raw_id ON ")
+            assert narrowed != sql
+            db.execute(narrowed)
+        assert aggregate.has_usage_cache_revisions(db)
+
+    def read():
+        return report(store, "efficiency")
+
+    before = read()
+    with connect(store.database_path) as db:
+        if trigger == "cache_staged_rename":
+            db.execute("UPDATE usage_events SET raw_id='staged' WHERE raw_id='first'")
+        else:
+            db.execute(f"UPDATE {table} SET output_tokens=output_tokens+100")
+    warm = read()
+    aggregate.evict_database_memo(store.database_path)
+    expected = read()
+    assert warm == expected
+    assert expected != before
+
+
 def test_shared_cursor_and_organization_rows_use_canonical_projection(
     store, monkeypatch
 ):
@@ -1322,7 +1529,8 @@ def test_shared_cursor_and_organization_rows_use_canonical_projection(
 
 
 def test_grouped_decimal_value_and_saved_match_even_when_rate_requires_rounding(store):
-    from spend_app.workload_history import Counts, history
+    from spend_app.db import _file_identity
+    from spend_app.workload_history import Counts, cache_generation, history
 
     rate = _engine(
         (
@@ -1334,6 +1542,7 @@ def test_grouped_decimal_value_and_saved_match_even_when_rate_requires_rounding(
         )
     )
     first = NOW - timedelta(days=1)
+    file_id = _file_identity(store.database_path)
     with connect(store.database_path) as db:
         for i in range(10):
             upsert_usage_event(
@@ -1350,7 +1559,13 @@ def test_grouped_decimal_value_and_saved_match_even_when_rate_requires_rounding(
         for row in aggregate.usage_projection(db, rate, first, NOW):
             expected.add(row)
         with aggregate._report_snapshot(db):
-            groups = list(history(db, rate.snapshot_engine(), first, NOW, "all"))
+            generation = cache_generation(db, store.database_path, file_id)
+            assert generation is not None
+            groups = list(
+                history(
+                    db, rate.snapshot_engine(), first, NOW, "all", generation=generation
+                )
+            )
         assert len(groups) == 1
         assert groups[0][1] == expected
 
