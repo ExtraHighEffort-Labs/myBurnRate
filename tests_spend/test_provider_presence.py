@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -61,7 +62,7 @@ def test_many_models_do_not_hide_late_imports_or_in_place_corrections(tmp_path):
     path = tmp_path / "models.db"
     db.initialize(path)
     with db.connect(path) as connection:
-        for index in range(80):
+        for index in range(aggregate._PRESENCE_MODEL_LIMIT + 1):
             add(connection, "usage_events", "codex", NOW, model=f"model-{index}")
         assert aggregate.providers_in_use(connection, NOW) == {"codex"}
         add(connection, "usage_events", "zcode", CUTOFF, source="opencode_local", model="opencode:grok-4")
@@ -131,3 +132,74 @@ def test_small_inactive_tool_does_not_trigger_a_dense_window_scan(tmp_path):
             assert aggregate.providers_in_use(connection, NOW) == {"codex", "grok"}
         finally:
             connection.set_progress_handler(None, 0)
+
+
+def test_unpriced_history_stops_when_the_last_missing_card_is_found(tmp_path):
+    path = tmp_path / "unpriced.db"
+    db.initialize(path)
+    with db.connect(path) as connection:
+        for provider in ("openrouter", "antigravity"):
+            db.upsert_quota(connection, provider_key=provider, limit_key="weekly", label="Test",
+                            unit="pct", polled_at=iso_utc(NOW), source="test")
+        # The two direct tools and both aliases have the same timestamp.
+        # The remaining rows add no evidence after Codex has been found.
+        for tool in ("muse", "claude-code", "zcode", "cursor"):
+            add(connection, "unpriced_usage_events", tool, CUTOFF)
+        add(connection, "unpriced_usage_events", "codex", NOW, count=6000)
+        connection.set_progress_handler(lambda: 1, 20_000)
+        try:
+            assert aggregate.providers_in_use(connection, NOW) == set(aggregate.SUMMARY_CAPACITY_PROVIDERS)
+        finally:
+            connection.set_progress_handler(None, 0)
+
+
+@pytest.mark.parametrize("existing_snapshot", [False, True])
+@pytest.mark.parametrize("original, corrected, before", [
+    ("claude-code-work", "claude-code", "SELECT COUNT(*), MAX(id), MAX(end_date) FROM subscriptions"),
+    ("claude-code-work", "claude-code", "WITH RECURSIVE models("),
+    ("opencode", "zcode", "SELECT 1 FROM usage_events WHERE tool_key="),
+])
+def test_presence_sees_one_snapshot_during_a_correction(tmp_path, existing_snapshot, original, corrected, before):
+    path = tmp_path / "correction.db"
+    db.initialize(path)
+    with db.connect(path) as writer, db.connect_readonly(path) as reader:
+        add(writer, "usage_events", "codex", NOW - timedelta(hours=1), count=32)
+        when = NOW - (timedelta(days=2) if original == "opencode" else timedelta(minutes=10))
+        add(writer, "usage_events", original, when)
+        if original == "claude-code-work":
+            db.upsert_quota(writer, provider_key=original, limit_key="weekly", label="Test",
+                            unit="unavailable", polled_at=iso_utc(NOW), source="test")
+        writer.commit()
+        committed = False
+
+        def correct(sql):
+            nonlocal committed
+            if not committed and sql.lstrip().startswith(before):
+                writer.execute("UPDATE usage_events SET tool_key=? WHERE tool_key=?", (corrected, original))
+                writer.commit()
+                committed = True
+
+        reader.set_trace_callback(correct)
+        with aggregate._report_snapshot(reader) if existing_snapshot else nullcontext():
+            observed = aggregate.providers_in_use(reader, NOW)
+            assert reader.in_transaction == existing_snapshot
+        reader.set_trace_callback(None)
+        assert committed
+        assert observed == {"codex", original}
+        assert aggregate.providers_in_use(reader, NOW) == {"codex", "opencode" if corrected == "zcode" else corrected}
+
+
+def test_presence_does_not_publish_a_rolled_back_write(tmp_path):
+    path = tmp_path / "rollback.db"
+    db.initialize(path)
+    with db.connect(path) as writer:
+        writer.execute("BEGIN")
+        add(writer, "usage_events", "codex", NOW)
+        assert writer.in_transaction
+        assert aggregate.providers_in_use(writer, NOW) == {"codex"}
+        assert writer.in_transaction
+        writer.rollback()
+        # This commit has the same usage revision and clock as the abandoned write.
+        add(writer, "usage_events", "muse", NOW)
+        writer.commit()
+        assert aggregate.providers_in_use(writer, NOW) == {"muse"}
