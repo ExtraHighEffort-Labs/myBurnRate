@@ -8,15 +8,16 @@ No migrations, writes, schedulers, or secret reads.
 from __future__ import annotations
 
 from collections import OrderedDict
+from contextlib import nullcontext
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 import re
 import sqlite3
 import threading
-from typing import Any
+from typing import Any, NamedTuple
 from zoneinfo import ZoneInfo
 
-from spend_app.aggregate import _connection_identity
+from spend_app.aggregate import _connection_identity, _report_snapshot
 from spend_app.db import connect_readonly, usage_cache_revision
 from spend_app.diagnostics import is_stale, safe_reason
 from spend_app.plan_identity import plan_usage_key
@@ -27,6 +28,7 @@ from spend_app.plans_value import (
     assemble_unassigned_summary,
 )
 from spend_app.plans_value_groups import (
+    PlanGroup,
     SUPPORTED_TOOLS,
     assign_events_to_groups,
     build_groups,
@@ -595,7 +597,10 @@ def _flatten_plans_for_groups(connection, today: date) -> list[dict]:
     return flat
 
 
-def _stored_resets_by_provider(connection) -> dict[str, list[tuple[str, str | None]]]:
+_StoredResets = dict[str, list[tuple[str, str | None]]]
+
+
+def _stored_resets_by_provider(connection) -> _StoredResets:
     """Latest stored quota reset per provider and limit. Pay-as-you-go rows are skipped."""
     try:
         rows = _rows(
@@ -607,7 +612,7 @@ def _stored_resets_by_provider(connection) -> dict[str, list[tuple[str, str | No
     except Exception:
         return {}
     seen: set[tuple[str, str]] = set()
-    grouped: dict[str, list[tuple[str, str | None]]] = {}
+    grouped: _StoredResets = {}
     for row in rows:
         provider = str(row["provider_key"])
         limit_key = str(row["limit_key"])
@@ -621,8 +626,7 @@ def _stored_resets_by_provider(connection) -> dict[str, list[tuple[str, str | No
     return grouped
 
 
-def _quota_reset_fingerprint(connection) -> tuple:
-    stored = _stored_resets_by_provider(connection)
+def _quota_reset_fingerprint(stored: _StoredResets) -> tuple:
     return tuple(
         (provider, limit_key, resets_at)
         for provider in sorted(stored)
@@ -630,9 +634,7 @@ def _quota_reset_fingerprint(connection) -> tuple:
     )
 
 
-def _resets_for_canonical(
-    stored: dict[str, list[tuple[str, str | None]]], canonical: str
-) -> list[tuple[str, str | None]]:
+def _resets_for_canonical(stored: _StoredResets, canonical: str) -> list[tuple[str, str | None]]:
     keys = {canonical, *event_tool_keys_for(canonical)}
     limits: list[tuple[str, str | None]] = []
     for key in keys:
@@ -710,12 +712,14 @@ def _annotate_cycle(row: dict, cycle) -> dict:
     return row
 
 
-def _prepare_cycle_windows(
-    connection,
-    as_of_utc: datetime,
-    zone: ZoneInfo,
-    plans: list[dict],
-) -> tuple[list, list, dict, datetime, datetime]:
+class _CycleInputs(NamedTuple):
+    plans: list[dict]
+    groups: list[PlanGroup]
+    resets: _StoredResets
+
+
+def _load_cycle_inputs(connection, as_of_utc: datetime, zone: ZoneInfo) -> _CycleInputs:
+    plans = _flatten_plans_for_groups(connection, as_of_utc.astimezone(zone).date())
     # Identity of current plans, not their calendar-month cost. Groups with
     # no future reset stay in the report and say the cycle is unavailable.
     identity = build_groups(
@@ -724,18 +728,26 @@ def _prepare_cycle_windows(
         as_of_utc + timedelta(seconds=1),
         zone,
     )
+    # Only current groups consume resets. Share the same readings with the cache key.
+    return _CycleInputs(plans, identity, _stored_resets_by_provider(connection) if identity else {})
+
+
+def _prepare_cycle_windows(
+    inputs: _CycleInputs,
+    as_of_utc: datetime,
+    zone: ZoneInfo,
+) -> tuple[list, list, dict, datetime, datetime]:
     plans_by_tool: dict[str, list[dict]] = {}
-    for plan in plans:
+    for plan in inputs.plans:
         tool_key = str(plan.get("tool_key") or "").strip().lower()
         if tool_key:
             plans_by_tool.setdefault(plan_usage_key(plan), []).append(plan)
-    stored = _stored_resets_by_provider(connection)
     active_groups = []
     cycles = {}
     group_slots = []
-    for shell in identity:
+    for shell in inputs.groups:
         canonical = shell.group_id.removeprefix("tool:")
-        cycle = cycle_window_for_limits(_resets_for_canonical(stored, canonical), as_of_utc)
+        cycle = cycle_window_for_limits(_resets_for_canonical(inputs.resets, canonical), as_of_utc)
         built = (
             build_groups(plans_by_tool.get(canonical, []), cycle.start_utc, cycle.end_utc, zone)
             if cycle is not None
@@ -763,19 +775,18 @@ def _assemble_report(
     pricing: Any,
     period: str,
     as_of: datetime,
+    cycle_inputs: _CycleInputs | None,
 ) -> dict:
     zone = ZoneInfo(settings.timezone)
     as_of_utc = ensure_utc(as_of)
-    today = as_of_utc.astimezone(zone).date()
-    plans = _flatten_plans_for_groups(connection, today)
-    sources_data = load_source_health(connection, as_of=as_of_utc)
     cycles: dict | None = None
-    if period == "this_cycle":
+    if cycle_inputs is not None:
         active_groups, group_slots, cycles, start_utc, end_utc = _prepare_cycle_windows(
-            connection, as_of_utc, zone, plans
+            cycle_inputs, as_of_utc, zone
         )
         load_events = bool(cycles)
     else:
+        plans = _flatten_plans_for_groups(connection, as_of_utc.astimezone(zone).date())
         start_utc, end_utc, _local_start, _local_end = resolve_period_bounds(
             period, as_of_utc, zone
         )
@@ -783,6 +794,7 @@ def _assemble_report(
         group_slots = active_groups
         load_events = True
 
+    sources_data = load_source_health(connection, as_of=as_of_utc)
     if load_events:
         priced = load_priced_usage_events(connection, start_utc, end_utc)
         unpriced = load_unpriced_usage_events(connection, start_utc, end_utc)
@@ -862,12 +874,20 @@ def fetch_plans_value_report(
         raise ValueError(f"unsupported period: {period}")
     pricing = snapshot_pricing(pricing)
     as_of_utc = (as_of or datetime.now(UTC)).astimezone(UTC)
+    # A concurrent edit must not pair one set of plans or resets with another revision.
+    with _report_snapshot(connection) if period == "this_cycle" else nullcontext():
+        return _cached_report(connection, settings, pricing, period, as_of_utc)
+
+
+def _cached_report(connection, settings, pricing, period: str, as_of_utc: datetime) -> dict:
     zone = ZoneInfo(settings.timezone)
+    cycle_inputs = None
     if period == "this_cycle":
+        cycle_inputs = _load_cycle_inputs(connection, as_of_utc, zone)
         # Longest recognized quota window is 7 days, so this bounds the fingerprint.
         fingerprint = (
             _usage_fingerprint(connection, as_of_utc - timedelta(days=7), as_of_utc),
-            _quota_reset_fingerprint(connection),
+            _quota_reset_fingerprint(cycle_inputs.resets),
         )
     else:
         start_utc, end_utc, _, _ = resolve_period_bounds(period, as_of_utc, zone)
@@ -890,6 +910,7 @@ def fetch_plans_value_report(
             pricing=pricing,
             period=period,
             as_of=as_of_utc,
+            cycle_inputs=cycle_inputs,
         ),
     )
 

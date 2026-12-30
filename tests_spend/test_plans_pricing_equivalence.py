@@ -960,7 +960,7 @@ def _baseline_fetch_plans_value_report(
     if period == "this_cycle":
         fingerprint = (
             _usage_fingerprint(connection, as_of_utc - timedelta(days=7), as_of_utc),
-            _quota_reset_fingerprint(connection),
+            _quota_reset_fingerprint(_stored_resets_by_provider(connection)),
         )
     else:
         start_utc, end_utc, _, _ = resolve_period_bounds(period, as_of_utc, zone)
