@@ -1236,6 +1236,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                     self._health_cache = None
                 self._safe_request("/api/spend/quotas/refresh", {})
             query = urlencode({"machine": use_machine})
+            native = isinstance(self._client, NativeClient) and not self._demo
 
             def read_usage():
                 # Always read the selected period. A quick switch can reuse the
@@ -1283,7 +1284,9 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                     today = report if use_period == "today" else matching(self._safe_snapshot("today", use_machine))
                     week = report if use_period == "week" else matching(self._safe_snapshot("week", use_machine))
                     hud = matching(self._safe_request("/api/spend/hud?" + query))
-                    hud_usage = matching(self._safe_request("/api/spend/hud/usage?" + query))
+                    # Older local services ignore the selector and return the full report.
+                    usage_query = query + "&fields=windowTokens" if native else query
+                    hud_usage = matching(self._safe_request("/api/spend/hud/usage?" + usage_query))
                     with self._lock:
                         self._usage_extras = None
                         if (auth_scope is not None and auth_scope == self._quota_auth_scope
@@ -1303,7 +1306,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                             )
                     return report, today, week, hud, hud_usage
 
-            if isinstance(self._client, NativeClient) and not self._demo:
+            if native:
                 from concurrent.futures import ThreadPoolExecutor
 
                 # Overlap connections with the serialized bounded reads.
