@@ -220,6 +220,7 @@ prices:
     cache_write_per_mtok: 0.00
     output_per_mtok: 3.00
     effective_from: 2026-11-19T00:00:00Z
+    effective_to: 2026-12-26T00:15:13Z
     source_url: https://openrouter.ai/api/v1/models?q=qwen/qwen3.5-397b-a17b
   - model_key: openrouter:qwen/qwen3.5-122b-a10b
     aliases: [opencode:qwen/qwen3.5-122b-a10b, opencode:qwen3.5-122b-a10b, qwen3.5-122b-a10b]
@@ -289,6 +290,7 @@ prices:
     cache_write_per_mtok: 0.00
     output_per_mtok: 0.60
     effective_from: 2026-11-19T00:00:00Z
+    effective_to: 2026-12-28T20:40:48Z
     source_url: https://openrouter.ai/api/v1/models?q=qwen/qwen3-coder-30b-a3b-instruct
   - model_key: openrouter:qwen/qwen3-235b-a22b-2507
     aliases: [opencode:qwen/qwen3-235b-a22b-2507, opencode:qwen3-235b-a22b-2507, qwen3-235b-a22b-2507]
@@ -680,6 +682,7 @@ prices:
     cache_write_per_mtok: 0.00
     output_per_mtok: 0.16
     effective_from: 2026-11-19T00:00:00Z
+    effective_to: 2026-12-27T01:41:56Z
     source_url: https://openrouter.ai/api/v1/models?q=google/gemma-3-27b-it
   - model_key: openrouter:google/gemma-3-12b-it
     aliases: [opencode:google/gemma-3-12b-it, opencode:gemma-3-12b-it, gemma-3-12b-it]
@@ -1580,6 +1583,7 @@ prices:
     cache_write_per_mtok: 0.00
     output_per_mtok: 1.00
     effective_from: 2026-12-21T00:00:00Z
+    effective_to: 2026-12-28T02:58:50Z
     source_url: https://openrouter.ai/api/v1/models?q=deepseek/deepseek-chat-v3-0324
   - model_key: openrouter:deepseek/deepseek-r1-0528
     aliases: [opencode:deepseek/deepseek-r1-0528, opencode:deepseek-r1-0528, deepseek-r1-0528]
@@ -1628,6 +1632,7 @@ prices:
     peak_weekdays: [mon, tue, wed, thu, fri]
     peak_multiplier: 2
     effective_from: 2026-12-21T00:00:00Z
+    effective_to: 2026-12-28T02:58:50Z
     source_url: https://openrouter.ai/api/v1/models?q=deepseek/deepseek-v4-pro-0813
   - model_key: openrouter:deepseek/deepseek-v4.1-flash
     input_per_mtok: 0.13
@@ -1888,6 +1893,7 @@ prices:
     cache_write_per_mtok: 0.00
     output_per_mtok: 17.60
     effective_from: 2026-12-21T00:00:00Z
+    effective_to: 2026-12-28T02:58:50Z
     source_url: https://openrouter.ai/api/v1/models?q=juice/juice-1
   - model_key: openrouter:kt/midm-k-3.0-pro
     aliases: [opencode:kt/midm-k-3.0-pro, opencode:midm-k-3.0-pro, midm-k-3.0-pro]
@@ -1920,6 +1926,7 @@ prices:
     cache_write_per_mtok: 0.00
     output_per_mtok: 0.08
     effective_from: 2026-12-21T00:00:00Z
+    effective_to: 2026-12-28T02:58:50Z
     source_url: https://openrouter.ai/api/v1/models?q=meta-llama/llama-3.1-8b-instruct
   - model_key: openrouter:meta-llama/llama-3.2-3b-instruct
     aliases: [opencode:meta-llama/llama-3.2-3b-instruct, opencode:llama-3.2-3b-instruct, llama-3.2-3b-instruct]
@@ -2131,6 +2138,7 @@ prices:
     cache_write_per_mtok: 0.00
     output_per_mtok: 8.991
     effective_from: 2026-12-21T00:00:00Z
+    effective_to: 2026-12-28T02:58:50Z
     source_url: https://openrouter.ai/api/v1/models?q=moonshotai/kimi-k3.1-pro
   - model_key: openrouter:morph/morph-v3-fast
     aliases: [opencode:morph/morph-v3-fast, opencode:morph-v3-fast, morph-v3-fast]
@@ -2187,6 +2195,7 @@ prices:
     cache_write_per_mtok: 0.00
     output_per_mtok: 0.10
     effective_from: 2026-12-21T00:00:00Z
+    effective_to: 2026-12-28T02:58:50Z
     source_url: https://openrouter.ai/api/v1/models?q=nvidia/nemotron-3.5-lightning
   - model_key: openrouter:nvidia/nemotron-3.5-super-vl
     aliases: [opencode:nvidia/nemotron-3.5-super-vl]
@@ -2437,6 +2446,7 @@ prices:
     long_input_multiplier: 2
     long_output_multiplier: 1.5
     effective_from: 2026-12-21T00:00:00Z
+    effective_to: 2026-12-28T02:58:50Z
     source_url: https://openrouter.ai/api/v1/models?q=openai/gpt-5.6-sol
   - model_key: openrouter:openai/gpt-5.6-sol-pro
     aliases: [opencode:openai/gpt-5.6-sol-pro, opencode:gpt-5.6-sol-pro, gpt-5.6-sol-pro]
@@ -2804,6 +2814,7 @@ prices:
     cache_write_per_mtok: 0.00
     output_per_mtok: 0.30
     effective_from: 2026-12-21T00:00:00Z
+    effective_to: 2026-12-28T02:58:50Z
     source_url: https://openrouter.ai/api/v1/models?q=qwen/qwen3-30b-a3b-instruct-2507
   - model_key: openrouter:qwen/qwen3-next-80b-a3b-instruct
     aliases: [opencode:qwen/qwen3-next-80b-a3b-instruct, opencode:qwen3-next-80b-a3b-instruct, qwen3-next-80b-a3b-instruct]
@@ -2812,6 +2823,7 @@ prices:
     cache_write_per_mtok: 0.00
     output_per_mtok: 1.10
     effective_from: 2026-12-21T00:00:00Z
+    effective_to: 2026-12-28T02:58:50Z
     source_url: https://openrouter.ai/api/v1/models?q=qwen/qwen3-next-80b-a3b-instruct
   - model_key: openrouter:qwen/qwen3-vl-235b-a22b-instruct
     aliases: [opencode:qwen/qwen3-vl-235b-a22b-instruct, opencode:qwen3-vl-235b-a22b-instruct, qwen3-vl-235b-a22b-instruct]
@@ -2852,6 +2864,7 @@ prices:
     cache_write_per_mtok: 0.00
     output_per_mtok: 0.75
     effective_from: 2026-12-21T00:00:00Z
+    effective_to: 2026-12-28T02:58:50Z
     source_url: https://openrouter.ai/api/v1/models?q=qwen/qwen3.5-35b-a3b
   - model_key: openrouter:qwen/qwen3.5-9b
     aliases: [opencode:qwen/qwen3.5-9b, opencode:qwen3.5-9b, qwen3.5-9b]
@@ -2860,6 +2873,7 @@ prices:
     cache_write_per_mtok: 0.00
     output_per_mtok: 0.108
     effective_from: 2026-12-21T00:00:00Z
+    effective_to: 2026-12-28T02:58:50Z
     source_url: https://openrouter.ai/api/v1/models?q=qwen/qwen3.5-9b
   - model_key: openrouter:qwen/qwen3.5-flash-02-23
     aliases: [opencode:qwen/qwen3.5-flash-02-23, opencode:qwen3.5-flash-02-23, qwen3.5-flash-02-23]
@@ -2908,6 +2922,7 @@ prices:
     cache_write_per_mtok: 0.00
     output_per_mtok: 0.878
     effective_from: 2026-12-21T00:00:00Z
+    effective_to: 2026-12-28T02:58:50Z
     source_url: https://openrouter.ai/api/v1/models?q=qwen/qwen3.6-35b-a3b
   - model_key: openrouter:qwen/qwen3.6-flash
     aliases: [opencode:qwen/qwen3.6-flash, opencode:qwen3.6-flash, qwen3.6-flash]
@@ -3144,6 +3159,7 @@ prices:
     cache_write_per_mtok: 0.00
     output_per_mtok: 0.281
     effective_from: 2026-12-21T00:00:00Z
+    effective_to: 2026-12-28T02:58:50Z
     source_url: https://openrouter.ai/api/v1/models?q=tencent/hy4-flash
   - model_key: openrouter:thedrummer/cydonia-24b-v4.1
     aliases: [opencode:thedrummer/cydonia-24b-v4.1, opencode:cydonia-24b-v4.1, cydonia-24b-v4.1]
@@ -3351,6 +3367,7 @@ prices:
     cache_write_per_mtok: 0.00
     output_per_mtok: 3.036
     effective_from: 2026-12-21T00:00:00Z
+    effective_to: 2026-12-28T02:58:50Z
     source_url: https://openrouter.ai/api/v1/models?q=z-ai/glm-5.1
   - model_key: openrouter:z-ai/glm-5.3
     input_per_mtok: 0.0774
@@ -3458,3 +3475,153 @@ prices:
     output_per_mtok: 0.1405
     effective_from: 2026-12-24T00:00:00Z
     source_url: https://openrouter.ai/api/v1/models?q=tencent/hy4.1-flash
+  # Read from the provider's official page by scripts/build_price_feed.py, 2026-12-30.
+  - model_key: openrouter:deepseek/deepseek-chat-v3-0324
+    aliases: [opencode:deepseek/deepseek-chat-v3-0324, opencode:deepseek-chat-v3-0324, deepseek-chat-v3-0324]
+    input_per_mtok: 0.25
+    cached_input_per_mtok: 0.25
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 1.00
+    effective_from: 2026-12-28T02:58:50Z
+    source_url: https://openrouter.ai/api/v1/models?q=deepseek/deepseek-chat-v3-0324
+  - model_key: openrouter:deepseek/deepseek-v4-pro-0813
+    input_per_mtok: 1.32
+    cached_input_per_mtok: 0.044
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 3.96
+    peak_hours_utc: [[1, 4], [6, 10]]
+    peak_weekdays: [mon, tue, wed, thu, fri]
+    peak_multiplier: 2
+    effective_from: 2026-12-28T02:58:50Z
+    source_url: https://openrouter.ai/api/v1/models?q=deepseek/deepseek-v4-pro-0813
+  - model_key: openrouter:google/gemma-3-27b-it
+    aliases: [opencode:google/gemma-3-27b-it, opencode:gemma-3-27b-it, gemma-3-27b-it]
+    input_per_mtok: 0.08
+    cached_input_per_mtok: 0.04
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.45
+    effective_from: 2026-12-27T01:41:56Z
+    source_url: https://openrouter.ai/api/v1/models?q=google/gemma-3-27b-it
+  - model_key: openrouter:juice/juice-1
+    aliases: [opencode:juice/juice-1, opencode:juice-1, juice-1]
+    input_per_mtok: 4.00
+    cached_input_per_mtok: 4.00
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 22.00
+    effective_from: 2026-12-28T02:58:50Z
+    source_url: https://openrouter.ai/api/v1/models?q=juice/juice-1
+  - model_key: openrouter:meta-llama/llama-3.1-8b-instruct
+    aliases: [opencode:meta-llama/llama-3.1-8b-instruct, opencode:llama-3.1-8b-instruct, llama-3.1-8b-instruct]
+    input_per_mtok: 0.02
+    cached_input_per_mtok: 0.02
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.04
+    effective_from: 2026-12-28T02:58:50Z
+    source_url: https://openrouter.ai/api/v1/models?q=meta-llama/llama-3.1-8b-instruct
+  - model_key: openrouter:moonshotai/kimi-k3.1-pro
+    aliases: [opencode:moonshotai/kimi-k3.1-pro]
+    input_per_mtok: 0.30
+    cached_input_per_mtok: 0.15
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 8.00
+    effective_from: 2026-12-28T02:58:50Z
+    source_url: https://openrouter.ai/api/v1/models?q=moonshotai/kimi-k3.1-pro
+  - model_key: openrouter:moonshotai/kimi-k3.2-flash
+    aliases: [opencode:moonshotai/kimi-k3.2-flash]
+    input_per_mtok: 0.30
+    cached_input_per_mtok: 0.006
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 1.20
+    effective_from: 2026-12-25T00:00:00Z
+    source_url: https://openrouter.ai/api/v1/models?q=moonshotai/kimi-k3.2-flash
+  - model_key: openrouter:nvidia/nemotron-3.5-lightning
+    aliases: [opencode:nvidia/nemotron-3.5-lightning, opencode:nemotron-3.5-lightning, nemotron-3.5-lightning]
+    input_per_mtok: 0.05
+    cached_input_per_mtok: 0.01
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.16
+    effective_from: 2026-12-28T02:58:50Z
+    source_url: https://openrouter.ai/api/v1/models?q=nvidia/nemotron-3.5-lightning
+  - model_key: openrouter:openai/gpt-5.6-sol
+    aliases: [opencode:openai/gpt-5.6-sol]
+    input_per_mtok: 5.50
+    cached_input_per_mtok: 0.55
+    cache_write_per_mtok: 6.875
+    output_per_mtok: 33.00
+    long_context_threshold: 272000
+    long_context_includes_cache_writes: true
+    long_input_multiplier: 2
+    long_output_multiplier: 1.5
+    effective_from: 2026-12-28T02:58:50Z
+    source_url: https://openrouter.ai/api/v1/models?q=openai/gpt-5.6-sol
+  - model_key: openrouter:qwen/qwen3-30b-a3b-instruct-2507
+    aliases: [opencode:qwen/qwen3-30b-a3b-instruct-2507, opencode:qwen3-30b-a3b-instruct-2507, qwen3-30b-a3b-instruct-2507]
+    input_per_mtok: 0.09
+    cached_input_per_mtok: 0.09
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.30
+    effective_from: 2026-12-28T02:58:50Z
+    source_url: https://openrouter.ai/api/v1/models?q=qwen/qwen3-30b-a3b-instruct-2507
+  - model_key: openrouter:qwen/qwen3-coder-30b-a3b-instruct
+    aliases: [opencode:qwen/qwen3-coder-30b-a3b-instruct, opencode:qwen3-coder-30b-a3b-instruct, qwen3-coder-30b-a3b-instruct]
+    input_per_mtok: 0.07
+    cached_input_per_mtok: 0.07
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.28
+    effective_from: 2026-12-28T20:40:48Z
+    source_url: https://openrouter.ai/api/v1/models?q=qwen/qwen3-coder-30b-a3b-instruct
+  - model_key: openrouter:qwen/qwen3-next-80b-a3b-instruct
+    aliases: [opencode:qwen/qwen3-next-80b-a3b-instruct, opencode:qwen3-next-80b-a3b-instruct, qwen3-next-80b-a3b-instruct]
+    input_per_mtok: 0.09
+    cached_input_per_mtok: 0.09
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 1.10
+    effective_from: 2026-12-28T02:58:50Z
+    source_url: https://openrouter.ai/api/v1/models?q=qwen/qwen3-next-80b-a3b-instruct
+  - model_key: openrouter:qwen/qwen3.5-35b-a3b
+    aliases: [opencode:qwen/qwen3.5-35b-a3b, opencode:qwen3.5-35b-a3b, qwen3.5-35b-a3b]
+    input_per_mtok: 0.14
+    cached_input_per_mtok: 0.05
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 1.00
+    effective_from: 2026-12-28T02:58:50Z
+    source_url: https://openrouter.ai/api/v1/models?q=qwen/qwen3.5-35b-a3b
+  - model_key: openrouter:qwen/qwen3.5-397b-a17b
+    aliases: [opencode:qwen/qwen3.5-397b-a17b, opencode:qwen3.5-397b-a17b, qwen3.5-397b-a17b]
+    input_per_mtok: 0.50
+    cached_input_per_mtok: 0.30
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 3.60
+    effective_from: 2026-12-26T00:15:13Z
+    source_url: https://openrouter.ai/api/v1/models?q=qwen/qwen3.5-397b-a17b
+  - model_key: openrouter:qwen/qwen3.5-9b
+    aliases: [opencode:qwen/qwen3.5-9b, opencode:qwen3.5-9b, qwen3.5-9b]
+    input_per_mtok: 0.085
+    cached_input_per_mtok: 0.0765
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.125
+    effective_from: 2026-12-28T02:58:50Z
+    source_url: https://openrouter.ai/api/v1/models?q=qwen/qwen3.5-9b
+  - model_key: openrouter:qwen/qwen3.6-35b-a3b
+    aliases: [opencode:qwen/qwen3.6-35b-a3b, opencode:qwen3.6-35b-a3b, qwen3.6-35b-a3b]
+    input_per_mtok: 0.12
+    cached_input_per_mtok: 0.108
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.90
+    effective_from: 2026-12-28T02:58:50Z
+    source_url: https://openrouter.ai/api/v1/models?q=qwen/qwen3.6-35b-a3b
+  - model_key: openrouter:tencent/hy4-flash
+    aliases: [opencode:tencent/hy4-flash, opencode:hy4-flash, hy4-flash]
+    input_per_mtok: 0.035
+    cached_input_per_mtok: 0.0015
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 0.1405
+    effective_from: 2026-12-28T02:58:50Z
+    source_url: https://openrouter.ai/api/v1/models?q=tencent/hy4-flash
+  - model_key: openrouter:z-ai/glm-5.1
+    input_per_mtok: 1.95
+    cached_input_per_mtok: 0.312
+    cache_write_per_mtok: 0.00
+    output_per_mtok: 6.20
+    effective_from: 2026-12-28T02:58:50Z
+    source_url: https://openrouter.ai/api/v1/models?q=z-ai/glm-5.1

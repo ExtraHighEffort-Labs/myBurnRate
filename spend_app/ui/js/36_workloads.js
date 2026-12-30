@@ -5,8 +5,9 @@ const wl = id => document.getElementById("wl" + id);
 const workRoot = () => wl("Root");
 const wlPct = x => x == null ? "—" : (x > 0 && x < 0.1 ? "<0.1" : Number(x.toFixed(1))) + "%";
 const wlMoney = r => !r || r.usd == null ? "—" : (r.unpriced ? "≥" : "") + fmtMoney(r.usd);
+const wlUtcDate = key => new Date(key + "T12:00:00Z");
 const wlDate = (key, opts = { month: "short", day: "numeric" }) =>
-  new Date(key + "T12:00:00Z").toLocaleDateString(undefined, { ...opts, timeZone: "UTC" });
+  wlUtcDate(key).toLocaleDateString(undefined, { ...opts, timeZone: "UTC" });
 const wlTime = stamp => stamp ? new Date(stamp).toLocaleString(undefined, {
   month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: work.report.timezone
 }) : "—";

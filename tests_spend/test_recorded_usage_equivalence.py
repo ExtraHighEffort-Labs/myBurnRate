@@ -7,6 +7,7 @@ import math
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -361,8 +362,20 @@ def _compare_old_and_new(settings: Settings, pricing: PricingEngine, *, now: dat
     aggregate.reset_memo()
     aggregate._enrich_one.cache_clear()
     new_payload = hud_data.recorded_usage(settings, pricing, now=now, machine=machine)
+    cached_prices = list(aggregate._ENRICH_CACHE)
 
     _assert_exact_equal(old_payload, new_payload)
+
+    aggregate.reset_memo()
+    aggregate._enrich_one.cache_clear()
+    with patch.object(aggregate, "usage_projection", side_effect=AssertionError("unexpected history replay")):
+        windows = hud_data.recorded_usage(settings, pricing, now=now, machine=machine, windows_only=True)
+    assert list(aggregate._ENRICH_CACHE) == cached_prices
+    _assert_exact_equal({k: v for k, v in old_payload.items() if k not in ("navigation", "totals", "repos")}, windows)
+    # The next full report should reuse the same hourly slices and pace.
+    with patch.object(hud_data, "_hud_slice", side_effect=AssertionError("cold HUD slice")), \
+            patch.object(aggregate, "_seven_day_pace_uncached", side_effect=AssertionError("cold pace")):
+        _assert_exact_equal(old_payload, hud_data.recorded_usage(settings, pricing, now=now, machine=machine))
 
 
 @pytest.mark.parametrize(
@@ -393,6 +406,22 @@ def test_recorded_usage_equivalence_across_timezones_dst_and_machines(
     _seed_standard_db(db_path, timezone=timezone, now=now)
     settings = _make_settings(db_path, timezone)
     _compare_old_and_new(settings, pricing_engine, now=now, machine=machine)
+
+
+def test_windows_skip_large_shared_history_after_warming_reusable_slices(tmp_path, pricing_engine):
+    from tests_spend.test_hud_window_tokens import event, settings_for
+
+    now = datetime(2026, 10, 20, 18, tzinfo=UTC)
+    settings = settings_for(tmp_path)
+    scope = organization_scope("openai_admin", "org-Northwind")
+    with connect(settings.database_path) as conn:
+        for n in range(3):
+            event(conn, str(n), "codex", "gpt-5.6-sol", now - timedelta(minutes=30), fresh=100)
+        conn.execute("UPDATE usage_events SET source='openai_admin', organization_scope=?, raw_id=? WHERE raw_id='0'",
+                     (scope, scoped_raw_id("openai-usage:" + "2" * 64, scope)))
+    with patch.object(aggregate, "_ENRICH_CACHE_BATCH", 1), \
+            patch.object(aggregate, "_load_usage_events", side_effect=AssertionError("read the entire day")):
+        assert hud_data.recorded_usage(settings, pricing_engine, now=now, windows_only=True)["windowTokens"] == {}
 
 
 @pytest.mark.parametrize("machine", ["all", "local", "workstation-a"])

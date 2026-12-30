@@ -350,18 +350,29 @@ function chartInterval(idx) {
 
 /* "2:24 – 3:12 PM", "Sun 6:00 PM – Mon 2:00 AM", "Dec 14", "Dec 14 – 16". */
 function intervalLabel(from, to, timeZone) {
-  const words = (ms, options) => {
-    try { return new Date(ms).toLocaleString("en-US", { ...options, timeZone: timeZone || undefined }); }
-    catch { return new Date(ms).toLocaleString("en-US", options); }
+  // Keep only the current report zone. With no zone, follow the system on each hover.
+  if (!timeZone || localFormats.interval?.timeZone !== timeZone) localFormats.interval = { timeZone };
+  const formats = localFormats.interval;
+  const format = (ms, kind, options) => {
+    const value = new Date(ms);
+    if (Number.isNaN(value.getTime())) return value.toString();
+    try {
+      formats[kind] ??= new Intl.DateTimeFormat(kind === "time" ? [] : "en-US", { ...options, timeZone: timeZone || undefined });
+      return formats[kind].format(value);
+    } catch (error) {
+      // Only the date and weekday had a local fallback for an unsupported zone.
+      if (kind === "time") throw error;
+      return value.toLocaleString("en-US", options);
+    }
   };
-  const date = ms => words(ms, { month: "short", day: "numeric" });
+  const date = ms => format(ms, "date", { month: "short", day: "numeric" });
   if (to - from >= 23 * 3600000) {
     const a = date(from), b = date(to - 1);
     return a === b ? a : `${a} – ${a.split(" ")[0] === b.split(" ")[0] ? b.split(" ")[1] : b}`;
   }
-  const time = ms => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...(timeZone ? { timeZone } : {}) }).replace(/\s/g, "\u00a0");
+  const time = ms => format(ms, "time", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "\u00a0");
   const today = date(Date.now());
-  const day = ms => date(ms) === today ? "" : words(ms, { weekday: "short" }) + " " + (Date.now() - ms > 6 * 86400000 ? date(ms) + " " : "");
+  const day = ms => date(ms) === today ? "" : format(ms, "weekday", { weekday: "short" }) + " " + (Date.now() - ms > 6 * 86400000 ? date(ms) + " " : "");
   const a = time(from), b = time(to);
   const same = date(from) === date(to - 1);
   const half = a.match(/\u00a0([AP]M)$/)?.[0];

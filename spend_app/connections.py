@@ -28,7 +28,7 @@ from spend_app.connection_paths import (
     label_from_slug,
     slug_from_name,
 )
-from spend_app.db import connect, settings_reader
+from spend_app.db import LOCAL_USAGE_HISTORY_INDEXES, connect, settings_reader
 from spend_app.organization import ORGANIZATION_SOURCES
 from spend_app.provider_directory import source_note
 from spend_app.providers import (
@@ -438,6 +438,47 @@ def _with_virtual_defaults(
     return view
 
 
+def _recent_ingest_sql(*, indexed: bool) -> str:
+    """Read all recent local rows, keeping one maximum per tool across both tables."""
+    local = "raw_id NOT LIKE 'm:%'"
+    recent = f"ingested_at >= :cutoff AND {local}"
+    queries = []
+    for index, table in LOCAL_USAGE_HISTORY_INDEXES.items():
+        if not indexed:
+            queries.append(f"SELECT tool_key, ingested_at FROM {table} WHERE {recent}")
+            continue
+
+        # Jump between distinct sources in the partial index. CROSS JOIN keeps
+        # each (source, ingested_at) range lookup inside the source loop.
+        # For unusually many sources, scan the tail once after 128 seeks.
+        # The extra NULL entry also covers old stores with a nullable source.
+        history = f"{table} INDEXED BY {index}"
+        queries.append(f"""
+            SELECT * FROM (
+                WITH RECURSIVE sources(s) AS (
+                    SELECT NULL
+                    UNION
+                    SELECT MIN(source) FROM {history} WHERE {local}
+                    UNION
+                    SELECT (SELECT MIN(source) FROM {history} WHERE source > s AND {local})
+                    FROM sources WHERE s IS NOT NULL
+                    LIMIT 129
+                )
+                SELECT tool_key, ingested_at FROM sources CROSS JOIN {history}
+                WHERE source IS s AND {recent}
+                UNION ALL
+                SELECT tool_key, ingested_at FROM {history}
+                WHERE source > (SELECT MAX(s) FROM sources) AND {recent}
+            )
+        """)
+    union = " UNION ALL ".join(queries)
+    return f"SELECT tool_key, MAX(ingested_at) FROM ({union}) GROUP BY tool_key"
+
+
+_RECENT_INGEST_SQL = _recent_ingest_sql(indexed=True)
+_RECENT_INGEST_SCAN_SQL = _recent_ingest_sql(indexed=False)
+
+
 def _recent_ingest_tool_keys(database_path, *, hours: int = 24) -> set[str]:
     if not database_path:
         return set()
@@ -450,16 +491,13 @@ def _recent_ingest_tool_keys(database_path, *, hours: int = 24) -> set[str]:
     sql_cutoff = (cutoff_dt - timedelta(seconds=1)).isoformat().replace("+00:00", "Z")
     try:
         with closing(sqlite3.connect(db_path.absolute().as_uri() + "?mode=ro", uri=True)) as db:
-            rows = db.execute(
-                "SELECT tool_key, MAX(ingested_at) FROM ("
-                "SELECT tool_key, ingested_at FROM usage_events "
-                "WHERE ingested_at >= ? AND raw_id NOT LIKE 'm:%' "
-                "UNION ALL "
-                "SELECT tool_key, ingested_at FROM unpriced_usage_events "
-                "WHERE ingested_at >= ? AND raw_id NOT LIKE 'm:%'"
-                ") GROUP BY tool_key",
-                (sql_cutoff, sql_cutoff),
-            ).fetchall()
+            try:
+                rows = db.execute(_RECENT_INGEST_SQL, {"cutoff": sql_cutoff}).fetchall()
+            except sqlite3.OperationalError as exc:
+                # A read-only database may predate the local history indexes.
+                if getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_ERROR:
+                    raise
+                rows = db.execute(_RECENT_INGEST_SCAN_SQL, {"cutoff": sql_cutoff}).fetchall()
     except sqlite3.Error:
         return set()
     recent: set[str] = set()
@@ -694,6 +732,11 @@ class Service:
                 prov_profiles = (state.get("profiles") or {}).get(spec.key) or {}
                 prov_candidates = candidates_by_provider.get(spec.key, [])
                 default_cand = next((c for c in prov_candidates if c.is_default), None)
+                has_candidate_digest = any(c.account_digest for c in prov_candidates)
+                candidate_plans = {c.plan for c in prov_candidates}
+                same_plan_by_location = (
+                    {c.location: c for c in prov_candidates} if len(candidate_plans) == 1 else {}
+                )
 
                 entries: list[tuple[str, dict, bool, bool]] = []
                 if "default" in prov_profiles and isinstance(prov_profiles["default"], dict):
@@ -727,16 +770,25 @@ class Service:
                     rec_loc = rec.get("location") or ""
 
                     matched_cand = None
-                    if rec_loc:
+                    plan = rec.get("plan")
+                    needs_candidate_digest = has_candidate_digest and not rec.get("accountDigest")
+                    needs_plan = any(p and p != plan for p in candidate_plans)
+                    if rec_loc and (needs_candidate_digest or needs_plan):
                         rec_ids = profile_store._folder_identities(rec_loc, spec.key)
-                        for cand in prov_candidates:
-                            cand_ids = (
-                                profile_store._folder_identities(cand.folder, spec.key)
-                                | profile_store._folder_identities(cand.location, spec.key)
-                            )
-                            if rec_ids & cand_ids:
-                                matched_cand = cand
-                                break
+                        # If all candidates supply the same plan, one verified overlap
+                        # proves the label even if an earlier alias also matches.
+                        hint = same_plan_by_location.get(rec_loc) if not needs_candidate_digest else None
+                        if hint and rec_ids & profile_store._folder_identities(hint.location, spec.key):
+                            plan = hint.plan
+                        else:
+                            for cand in prov_candidates:
+                                cand_ids = (
+                                    profile_store._folder_identities(cand.folder, spec.key)
+                                    | profile_store._folder_identities(cand.location, spec.key)
+                                )
+                                if rec_ids & cand_ids:
+                                    matched_cand = cand
+                                    break
                     if matched_cand is None and is_virtual and default_cand is not None:
                         matched_cand = default_cand
 
@@ -755,7 +807,7 @@ class Service:
                             or (matched_cand.account_digest if matched_cand else None)
                         )
                     )
-                    plan = (matched_cand.plan if matched_cand else None) or rec.get("plan")
+                    plan = (matched_cand.plan if matched_cand else None) or plan
 
                     if prof_key == "default" and row["externallyManaged"]:
                         prof_state = "externally_managed"

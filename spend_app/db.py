@@ -7,10 +7,12 @@ import logging
 import os
 import shutil
 import sqlite3
+import stat
 import tempfile
 import threading
 import time
 import uuid
+from array import array
 from contextlib import contextmanager, closing, nullcontext
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, fields
@@ -584,6 +586,11 @@ def connect(path: Path) -> Iterator[sqlite3.Connection]:
         connection.close()
 
 
+class _ReadOnlyConnection(sqlite3.Connection):
+    # A caller can share an already-open snapshot after the path has been replaced.
+    opened_file: tuple[int, int]
+
+
 @contextmanager
 def connect_readonly(
     path: Path, *, busy_timeout_ms: int = 30000
@@ -599,10 +606,12 @@ def connect_readonly(
             connection = sqlite3.connect(":memory:", timeout=timeout_ms / 1000.0)
         else:
             db_path = Path(path)
-            if not db_path.is_file():
+            info = db_path.stat()
+            if not stat.S_ISREG(info.st_mode):
                 raise FileNotFoundError(db_path)
             uri = db_path.resolve().as_uri() + "?mode=ro"
-            connection = sqlite3.connect(uri, uri=True, timeout=timeout_ms / 1000.0)
+            connection = sqlite3.connect(uri, uri=True, timeout=timeout_ms / 1000.0, factory=_ReadOnlyConnection)
+            connection.opened_file = (info.st_dev, info.st_ino)
     finally:
         if lock is not None:
             lock.release()
@@ -2177,6 +2186,136 @@ def _compact_usage_changes(connection: sqlite3.Connection) -> int:
     return int(cur_dedup.rowcount or 0)
 
 
+@dataclass(frozen=True)
+class UsageCompaction:
+    """A single scheduler's committed journal position and candidate row numbers."""
+
+    file: tuple[int, int]
+    schema: int
+    seq: int
+    mark: str
+    positions: array | None
+    rebuild_after: int
+    first: int
+    unverified_gaps: int
+
+
+# Up to 8 MiB per clock, without any raw IDs. One slot holds a 32-bit
+# fingerprint and a positive 32-bit sequence. Neither authorizes a delete.
+_MAX_USAGE_POSITIONS = 524_288
+_SEQ_MASK = 0xFFFF_FFFF
+_TAG_MASK = 0xFFFF_FFFF_0000_0000
+
+
+def prune_scheduled_usage_changes(
+    connection: sqlite3.Connection, path: Path, previous: UsageCompaction | None,
+) -> UsageCompaction | None:
+    """Use live changes to find candidates, then prove each duplicate in SQLite."""
+    from spend_app.sync_continuity import _valid_mark, journal_mark
+
+    prune_usage_changes(connection, compact=False)
+    if not _table_exists(connection, "usage_changes"):
+        return None
+    first, top = connection.execute(
+        "SELECT (SELECT MIN(seq) FROM usage_changes), (SELECT MAX(seq) FROM usage_changes)"
+    ).fetchone()
+    if top is None:
+        return None
+    # A random mark can identify the branch of a restored journal. Neither
+    # its raw_id nor any other mark is evidence that a row is superseded.
+    try:
+        identity = _file_identity(path)
+    except OSError:
+        identity = None
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(usage_change_marks)")}
+    mark = journal_mark(connection, top) if {"seq", "mark"} <= columns else None
+    if not identity or not identity[1] or not connection.in_transaction or not _valid_mark(mark):
+        _compact_usage_changes(connection)
+        return None
+    schema = connection.execute("PRAGMA schema_version").fetchone()[0]
+    if (
+        previous and previous.file == identity and previous.schema == schema
+        and first >= previous.first and previous.seq <= top
+        and journal_mark(connection, previous.seq) == previous.mark
+    ):
+        # A new clock can move forward to an old backup's prune time. If it
+        # inherited holes between live rows, a matching last mark and time
+        # alone can't rule out a restore that brought those rows back.
+        # Acknowledging a contiguous prefix moves the first row but does
+        # not change the number of internal gaps.
+        if previous.unverified_gaps:
+            live = connection.execute("SELECT COUNT(*) FROM usage_changes").fetchone()[0]
+            if top - first + 1 - live != previous.unverified_gaps:
+                previous = None
+        if previous and previous.seq == top:
+            return previous
+    else:
+        previous = None
+
+    rows = connection.cursor()
+    rows.row_factory = None
+    next_seq = None
+    if previous and previous.positions is not None and first > 0 and top <= previous.rebuild_after:
+        # Keep the published table untouched until this transaction commits.
+        positions = previous.positions[:]
+        rebuild_after = previous.rebuild_after
+        gaps = previous.unverified_gaps
+        next_seq = max(first, previous.seq + 1)
+        rows.execute("SELECT CAST(raw_id AS BLOB),seq FROM usage_changes WHERE seq>? ORDER BY seq", (previous.seq,))
+    else:
+        count = connection.execute("SELECT COUNT(*) FROM usage_changes").fetchone()[0]
+        gaps = top - first + 1 - count
+        if count > _MAX_USAGE_POSITIONS or not 0 < first <= top <= _SEQ_MASK:
+            removed = _compact_usage_changes(connection)
+            return UsageCompaction(identity, schema, top, mark, None, top, first, 0 if removed else gaps)
+        # At most half full initially. Each later sequence consumes at most
+        # one slot, so rebuilding by 75% occupancy always leaves empty slots.
+        size = max(32, 1 << (2 * count - 1).bit_length())
+        positions = array("Q", [0]) * size
+        rebuild_after = min(_SEQ_MASK, top + size * 3 // 4 - count)
+        rows.execute("SELECT CAST(raw_id AS BLOB),seq FROM usage_changes ORDER BY seq")
+
+    mask = len(positions) - 1
+    pairs = []
+    for raw_id, seq in rows:
+        if next_seq is not None:
+            if seq != next_seq:  # missing appends could hide restored rows in the count
+                rows.close()
+                _compact_usage_changes(connection)
+                return None
+            next_seq += 1
+        key = hash(raw_id)
+        slot = key & mask
+        tag = key & _TAG_MASK
+        current = positions[slot]
+        while current and current & _TAG_MASK != tag:
+            slot = (slot + 1) & mask
+            current = positions[slot]
+        if current and (current & _SEQ_MASK) >= first:
+            pairs.append((current & _SEQ_MASK, seq))
+            if len(pairs) >= 16_384:  # bound scratch space during a mass rewrite
+                rows.close()
+                removed = _compact_usage_changes(connection)
+                return UsageCompaction(identity, schema, top, mark, None, top, first, 0 if removed else gaps)
+        positions[slot] = tag | seq
+    if pairs:
+        # Recheck both rows, their order and exact ID in SQLite. A collision
+        # or a stale position merely costs a full compaction.
+        removed = connection.executemany(
+            "DELETE FROM usage_changes WHERE seq=? AND raw_id=("
+            "SELECT later.raw_id FROM usage_changes AS later "
+            "WHERE later.seq=? AND later.seq>usage_changes.seq)",
+            pairs,
+        )
+        if removed.rowcount != len(pairs):
+            _compact_usage_changes(connection)
+            return None
+        # We witnessed this compaction. A pre-prune copy with this same
+        # last mark has the old stamp, which the clock won't reuse.
+        gaps = 0
+    return UsageCompaction(identity, schema, top, mark, positions, rebuild_after, first, gaps)
+
+
 _USAGE_CACHE_HOUR_US = 3_600_000_000
 
 
@@ -2223,17 +2362,10 @@ def usage_cache_links_ready(connection: sqlite3.Connection) -> bool:
     ).fetchone()[0] == len(_PRICED_LINKS)
 
 
-def ensure_usage_cache_links(connection: sqlite3.Connection) -> None:
-    """Invalidate a staged event's hour when its priced copy appears or disappears.
-
-    Today's upserts remove the opposite copy. An older store can contain
-    both, in different hours. Look up just the affected IDs via the unique
-    index. Never delete the older evidence or scan the history for twins.
-    """
-    connection.execute(_USAGE_CACHE_TABLE)
+def _usage_link_triggers() -> Iterator[str]:
     for name, action, ids in _PRICED_LINKS:
         guard = "WHEN NEW.raw_id != OLD.raw_id " if name == "rename" else ""
-        connection.execute(
+        yield (
             f"CREATE TRIGGER IF NOT EXISTS cache_staged_{name} "
             f"AFTER {action} ON usage_events {guard}BEGIN "
             "INSERT INTO usage_cache_revisions(bucket, revision) "
@@ -2243,10 +2375,19 @@ def ensure_usage_cache_links(connection: sqlite3.Connection) -> None:
         )
 
 
-def _apply_usage_cache_revisions(connection: sqlite3.Connection) -> None:
-    marker = "cache.usage-revisions.v1"
-    connection.execute(_USAGE_CACHE_TABLE)
+def ensure_usage_cache_links(connection: sqlite3.Connection) -> None:
+    """Invalidate a staged event's hour when its priced copy appears or disappears.
 
+    Today's upserts remove the opposite copy. An older store can contain
+    both, in different hours. Look up just the affected IDs via the unique
+    index. Never delete the older evidence or scan the history for twins.
+    """
+    connection.execute(_USAGE_CACHE_TABLE)
+    for sql in _usage_link_triggers():
+        connection.execute(sql)
+
+
+def _usage_revision_triggers(table: str) -> Iterator[str]:
     def touch(reference: str, condition: str) -> str:
         return (
             "INSERT INTO usage_cache_revisions(bucket, revision) "
@@ -2254,25 +2395,62 @@ def _apply_usage_cache_revisions(connection: sqlite3.Connection) -> None:
             "ON CONFLICT(bucket) DO UPDATE SET revision=usage_cache_revisions.revision+1;"
         )
 
-    for table in ("usage_events", "unpriced_usage_events"):
-        for action, reference in (("INSERT", "NEW"), ("DELETE", "OLD")):
-            connection.execute(
-                f"CREATE TRIGGER IF NOT EXISTS cache_{table}_{action.lower()} "
-                f"AFTER {action} ON {table} "
-                f"BEGIN {touch(reference, reference + '.occurred_epoch_us IS NOT NULL')} END"
-            )
-        new_bucket = _usage_cache_bucket_sql("NEW")
-        old_bucket = _usage_cache_bucket_sql("OLD")
-        connection.execute(
-            f"CREATE TRIGGER IF NOT EXISTS cache_{table}_update AFTER UPDATE ON {table} "
-            f"BEGIN {touch('OLD', 'OLD.occurred_epoch_us IS NOT NULL')} "
-            + touch(
-                "NEW",
-                "NEW.occurred_epoch_us IS NOT NULL AND "
-                f"(OLD.occurred_epoch_us IS NULL OR ({new_bucket}) != ({old_bucket}))",
-            )
-            + " END"
+    for action, reference in (("INSERT", "NEW"), ("DELETE", "OLD")):
+        yield (
+            f"CREATE TRIGGER IF NOT EXISTS cache_{table}_{action.lower()} "
+            f"AFTER {action} ON {table} "
+            f"BEGIN {touch(reference, reference + '.occurred_epoch_us IS NOT NULL')} END"
         )
+    new_bucket = _usage_cache_bucket_sql("NEW")
+    old_bucket = _usage_cache_bucket_sql("OLD")
+    yield (
+        f"CREATE TRIGGER IF NOT EXISTS cache_{table}_update AFTER UPDATE ON {table} "
+        f"BEGIN {touch('OLD', 'OLD.occurred_epoch_us IS NOT NULL')} "
+        + touch(
+            "NEW",
+            "NEW.occurred_epoch_us IS NOT NULL AND "
+            f"(OLD.occurred_epoch_us IS NULL OR ({new_bucket}) != ({old_bucket}))",
+        )
+        + " END"
+    )
+
+
+# SQLite drops IF NOT EXISTS from the stored definition. Match the installer
+# exactly, including the event, WHEN clause and both old and new hour updates.
+_USAGE_CACHE_SCHEMA = frozenset(
+    sql.replace(" IF NOT EXISTS ", " ", 1)
+    for sql in (
+        _USAGE_CACHE_TABLE,
+        *_usage_link_triggers(),
+        *_usage_revision_triggers("usage_events"),
+        *_usage_revision_triggers("unpriced_usage_events"),
+    )
+)
+
+
+def usage_cache_identity(connection: sqlite3.Connection, path: Path) -> tuple[int, int, int] | None:
+    """Certify the opened file and all nine triggers in the current read snapshot."""
+    opened = getattr(connection, "opened_file", None)
+    if not opened or not opened[1] or not connection.in_transaction or not has_usage_cache_revisions(connection):
+        return None
+    rows = connection.execute(
+        "SELECT sql FROM main.sqlite_master WHERE (type='trigger' AND name GLOB 'cache_*') "
+        "OR (type='table' AND name='usage_cache_revisions')"
+    )
+    if not _USAGE_CACHE_SCHEMA.issubset(row[0] for row in rows):
+        return None
+    # Online backup advances the destination's schema cookie even if the
+    # same file now holds another history with identical hour revisions.
+    cookie = connection.execute("PRAGMA main.schema_version").fetchone()[0]
+    return (*opened, cookie) if _file_identity(path) == opened else None
+
+
+def _apply_usage_cache_revisions(connection: sqlite3.Connection) -> None:
+    marker = "cache.usage-revisions.v1"
+    connection.execute(_USAGE_CACHE_TABLE)
+    for table in ("usage_events", "unpriced_usage_events"):
+        for sql in _usage_revision_triggers(table):
+            connection.execute(sql)
         connection.execute(
             "INSERT OR IGNORE INTO usage_cache_revisions(bucket, revision) "
             f"SELECT {_usage_cache_bucket_sql('')}, 1 FROM {table} "

@@ -404,7 +404,7 @@ function clearClientViewCaches() {
 // After the selected report has painted, fill the same short-lived caches
 // one range at a time. A click always starts its own authoritative refresh.
 function scheduleRangePreviews() {
-  if (usageViewEpoch == null || !apiHas("preview_range") || document.hidden) return;
+  if (usageViewEpoch == null || !apiHas("preview_range") || document.hidden || !viewShown("spend")) return;
   clearTimeout(previewTimer);
   const generation = previewGeneration;
   const machine = state.machine || "all";
@@ -422,8 +422,10 @@ function scheduleRangePreviews() {
     try {
       const periods = ["today", "week", "month", "all"];
       const queue = periods.map(period => [period, false]);
-      if (viewShown("spend")) queue.push(...periods.map(period => [h9WindowForPeriod(period), true]));
-      while (idle() && (preferredPreview || queue.length)) {
+      queue.push(...periods.map(period => [h9WindowForPeriod(period), true]));
+      // A tab change or resize can hide Spend. Keep a valid reply already in flight,
+      // but start no more reads until the range controls are visible again.
+      while (idle() && viewShown("spend") && (preferredPreview || queue.length)) {
         const [range, summary] = preferredPreview ? [preferredPreview, true] : queue.shift();
         preferredPreview = null;
         if (summary ? range === state.analyticsWindow || state.tool !== "all" : range === state.period) continue;

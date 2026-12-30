@@ -413,6 +413,93 @@ def test_get_connections_contract_shape_dedup_and_grouping(
     assert codex_profs["codex-beta"]["sharesLimitsWith"] == "codex-alpha"
 
 
+@pytest.fixture
+def ingest_history(tmp_path: Path) -> Path:
+    path = tmp_path / "history.db"
+    with spend_db.connect(path) as conn:
+        for table in ("usage_events", "unpriced_usage_events"):
+            conn.execute(f"CREATE TABLE {table}(source TEXT, tool_key TEXT, raw_id TEXT, ingested_at TEXT)")
+    return path
+
+
+def test_recent_ingest_preserves_local_maxima_and_rechecks_changes(ingest_history: Path, monkeypatch):
+    now = datetime(2026, 11, 2, 12, 0, 0, 123456, tzinfo=UTC)
+
+    class Clock:
+        @staticmethod
+        def now(tz):
+            return now
+
+    monkeypatch.setattr(c, "datetime", Clock)
+    cutoff = now - timedelta(hours=24)
+    path = ingest_history
+    with spend_db.connect(path) as conn:
+        conn.executemany("INSERT INTO usage_events VALUES(?,?,?,?)", [
+            ("unknown", "custom", "a", _iso(cutoff)),
+            ("unknown", "stale", "b", _iso(cutoff - timedelta(microseconds=1))),
+            ("unknown", "shadowed", "c", _iso(now)),
+            ("", "blank-source", "d", _iso(now)),
+            ("local", "remote", "m:other:e", _iso(now)),
+            ("local", "local-only", "f", _iso(now)),
+        ])
+        conn.executemany("INSERT INTO unpriced_usage_events VALUES(?,?,?,?)", [
+            ("other", "shadowed", "g", "malformed"),
+            ("other", "local-only", "M:other:h", "malformed"),
+            ("other", "profile", "i", cutoff.isoformat()),
+            ("other", "remote", None, _iso(now)),
+        ])
+    expected = {"custom", "blank-source", "profile", "local-only"}
+    assert c._recent_ingest_tool_keys(path) == expected  # Pre-index database.
+    with spend_db.connect(path) as conn:
+        spend_db.ensure_local_usage_history_indexes(conn)
+    assert c._recent_ingest_tool_keys(path) == expected
+    with spend_db.connect(path) as conn:
+        conn.execute("UPDATE usage_events SET tool_key='renamed' WHERE raw_id='a'")
+        conn.execute("DELETE FROM unpriced_usage_events WHERE raw_id='g'")
+    assert c._recent_ingest_tool_keys(path) == {"renamed", "blank-source", "profile", "local-only", "shadowed"}
+    now += timedelta(microseconds=1)
+    assert c._recent_ingest_tool_keys(path) == {"blank-source", "local-only", "shadowed"}
+
+
+def test_recent_ingest_includes_tools_beyond_the_seek_budget(ingest_history: Path, frozen_clock, monkeypatch):
+    monkeypatch.setattr(c, "datetime", frozen_clock)
+    now = _iso(frozen_clock.now(UTC))
+    with spend_db.connect(ingest_history) as conn:
+        for table in ("usage_events", "unpriced_usage_events"):
+            conn.executemany(
+                f"INSERT INTO {table} VALUES(?,?,?,?)",
+                [(f"source-{n}", f"{table}-{n}", f"local-{n}", now) for n in range(300)],
+            )
+        conn.execute("INSERT INTO usage_events VALUES(NULL, 'legacy', 'local', ?)", (now,))
+        spend_db.ensure_local_usage_history_indexes(conn)
+    assert c._recent_ingest_tool_keys(ingest_history) == {"legacy"} | {
+        f"{table}-{n}" for table in ("usage_events", "unpriced_usage_events") for n in range(300)
+    }
+
+
+def test_recent_ingest_skips_old_rows_in_both_tables(ingest_history: Path, frozen_clock, monkeypatch):
+    monkeypatch.setattr(c, "datetime", frozen_clock)
+    now = frozen_clock.now(UTC)
+    with spend_db.connect(ingest_history) as conn:
+        for table, key in (("usage_events", "priced"), ("unpriced_usage_events", "unpriced")):
+            conn.execute(f"""
+                WITH RECURSIVE nums(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM nums WHERE n < 5000)
+                INSERT INTO {table}
+                SELECT 'unknown', 'old', 'local-' || n, ? FROM nums
+            """, (_iso(now - timedelta(days=2)),))
+            conn.execute(f"INSERT INTO {table} VALUES('unknown', ?, 'recent', ?)", (key, _iso(now)))
+        spend_db.ensure_local_usage_history_indexes(conn)
+    real_connect = sqlite3.connect
+
+    def budgeted_connect(*args, **kwargs):
+        conn = real_connect(*args, **kwargs)
+        conn.set_progress_handler(lambda: 1, 5_000)
+        return conn
+
+    monkeypatch.setattr(c.sqlite3, "connect", budgeted_connect)
+    assert c._recent_ingest_tool_keys(ingest_history) == {"priced", "unpriced"}
+
+
 def test_get_connections_profile_states_and_receiving_query_budget(
     client: TestClient, settings: Settings, isolated_env: Path, tmp_path: Path, monkeypatch
 ):

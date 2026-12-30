@@ -1050,18 +1050,18 @@ def _add_dashboard_routes(app, collector, current_now, now, _central, _run_bound
             window["from"] = window["to"]
         return {**report, "window": window, "series": []}
 
-    def _spend_hud_usage_sync(machine: str = Query(default="all")) -> dict:
+    def _spend_hud_usage_sync(machine: str, windows_only: bool) -> dict:
         from spend_app.hud_data import recorded_usage
 
         local_machine, scope, _own = _spoke_fallback_scope(machine)
-        report = recorded_usage(settings, pricing, now=current_now(), machine=local_machine)
+        report = recorded_usage(settings, pricing, now=current_now(), machine=local_machine, windows_only=windows_only)
         if scope.get("scope") == "unavailable":
             report["windowTokens"] = {}
         return {**report, **scope}
 
 
     @app.get("/api/spend/hud/usage")
-    async def spend_hud_usage(machine: str = Query(default="all")) -> dict:
+    async def spend_hud_usage(request: Request, machine: str = Query(default="all")) -> dict:
         from spend_app.sync import fetch_from_configured_hub
 
         # Renew on every poll, including on paired spokes before the hub
@@ -1077,7 +1077,9 @@ def _add_dashboard_routes(app, collector, current_now, now, _central, _run_bound
         )
         if hub is not None:
             return _stamp_hub_age(hub, now=current_now(), stamp=hub.get("historyUpdatedAt"))
-        return await _run_bounded_read(_spend_hud_usage_sync, machine)
+        # Only narrow the local read. Hub and Cloud copies are shared with full-report callers.
+        windows_only = not _central and request.query_params.getlist("fields") == ["windowTokens"]
+        return await _run_bounded_read(_spend_hud_usage_sync, machine, windows_only)
 
     @app.get("/api/spend/share/week")
     def spend_share_week(machine: str = Query(default="all")) -> dict:

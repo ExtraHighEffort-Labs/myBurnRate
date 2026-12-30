@@ -112,11 +112,16 @@ class WindowOpacityController:
     MARGIN = 4
     FLOOR = 46.0
     CEILING = 235.0
+    FRAME = 0.016
+    POLL = 0.055
+    PARKED = 1.0  # fallback for changes that bypass the host's notifications
 
     def __init__(self, bridge: DesktopBridge, hwnd_getter, *, api=None) -> None:
         self._bridge = bridge
         self._api = api
         self._stop = _wf_attr("threading", threading).Event()
+        self._changed = _wf_attr("threading", threading).Event()
+        self._start_lock = threading.Lock()
         self._thread: threading.Thread | None = None
         # The main window stays opaque while glass is on it: fading the whole
         # window to the idle opacity would wash the blur out. The tab is
@@ -134,7 +139,12 @@ class WindowOpacityController:
 
     def add_target(self, target: FadeTarget) -> FadeTarget:
         self._targets.append(target)
+        self.request_tick()
         return target
+
+    def request_tick(self, *_size) -> None:
+        """Interrupt a parked wait without extending either window's opacity hold."""
+        self._changed.set()
 
     def wake(self, seconds: float = 2.5, target: FadeTarget | None = None) -> None:
         """Hold full opacity for a moment, e.g. right after a tray click shows
@@ -142,17 +152,26 @@ class WindowOpacityController:
         until = _wf_attr("time", time).monotonic() + seconds
         for item in ([target] if target is not None else self._targets[:1]):
             item.awake_until = until
+        self.request_tick()
 
     def start(self) -> None:
-        if sys.platform != "win32" or self._thread is not None:
+        if sys.platform != "win32":
             return
-        self._thread = _wf_attr("threading", threading).Thread(
-            target=self._run, name="burnrate-opacity", daemon=True
-        )
-        self._thread.start()
+        # Shown and loaded can race, and either can supply the first usable HWND.
+        with self._start_lock:
+            if self._stop.is_set():
+                return
+            if self._thread is not None:
+                self.request_tick()
+                return
+            self._thread = _wf_attr("threading", threading).Thread(
+                target=self._run, name="burnrate-opacity", daemon=True
+            )
+            self._thread.start()
 
     def stop(self) -> None:
         self._stop.set()
+        self._changed.set()
 
     def _win32(self):
         if self._api is None:
@@ -172,26 +191,34 @@ class WindowOpacityController:
 
     def tick_target(self, target: FadeTarget, now: float) -> bool:
         """One pass for one window; True while it is still mid-fade."""
+        return self._advance(target, now) == self.FRAME
+
+    def _advance(self, target: FadeTarget, now: float) -> float:
+        """Advance one window and return its next check interval."""
         api = self._win32()
         hwnd = int(target.hwnd_getter() or 0)
-        if not hwnd or not api.is_window(hwnd):
-            return False
-        if api.is_iconic(hwnd) or not api.is_visible(hwnd):
-            # Minimized, or hidden to the tray: nothing to fade, no layered
-            # calls against a window that is not on screen, and the next time
-            # it appears it starts fully opaque.
+        valid = bool(hwnd) and api.is_window(hwnd)
+        if not valid or api.is_iconic(hwnd) or not api.is_visible(hwnd):
+            if not valid:
+                target.layered_hwnd = 0  # a future window may reuse this value
             target.shown = False
-            return False
+            # A show request can arrive just before the window becomes visible.
+            return self.POLL if now < target.awake_until else self.PARKED
         if target.layered_hwnd != hwnd:
+            target.shown = False
             if not api.ensure_layered(hwnd):
-                return False
+                return self.POLL
             target.layered_hwnd = hwnd
-            target.alpha = 255.0
         if not target.shown:
             target.shown = True
             target.alpha = 255.0
+            target.dragging = False
             target.last_inside_at = now
             api.set_alpha(hwnd, 255)
+
+        auto_fade, idle_opacity, ui_busy = self._bridge.opacity_state()
+        if not auto_fade and target.alpha == 255.0:
+            return self.PARKED
 
         held = bool(target.hold()) if target.hold is not None else False
         if held:
@@ -211,7 +238,6 @@ class WindowOpacityController:
             else:
                 hovered = (now - target.last_inside_at) < target.leave_delay
 
-        auto_fade, idle_opacity, ui_busy = self._bridge.opacity_state()
         if (
             not auto_fade
             or (ui_busy and target.follows_ui_busy)
@@ -236,30 +262,39 @@ class WindowOpacityController:
                 api.set_alpha(hwnd, max(35, min(255, round(target.alpha))))
             except OSError:
                 pass
-            return True
+            return self.FRAME
         if target.alpha != goal:
             target.alpha = goal
             try:
                 api.set_alpha(hwnd, round(goal))
             except OSError:
                 pass
-        return False
+        return self.POLL
 
     def tick(self, now: float | None = None) -> float:
         """One pass over every window; returns how long to sleep before the next."""
         now = _wf_attr("time", time).monotonic() if now is None else now
-        fading = False
+        delay = self.PARKED
         for target in list(self._targets):
             try:
-                fading = self.tick_target(target, now) or fading
+                delay = min(delay, self._advance(target, now))
             except OSError:
+                delay = min(delay, self.POLL)
                 LOGGER.debug("Fade pass skipped", exc_info=True)
-        return 0.016 if fading else 0.055
+        return delay
 
     def _run(self) -> None:
         try:
             import ctypes  # noqa: F401 -- Win32Fade needs it; stop quietly where it is missing
         except ImportError:
             return
-        while not self._stop.is_set():
-            self._stop.wait(self.tick())
+        while True:
+            # Clear before reading state so a show, setting change or stop
+            # during the pass still interrupts the upcoming parked wait.
+            self._changed.clear()
+            if self._stop.is_set():
+                return
+            delay = self.tick()
+            # Resize notifications must not speed up a fade in progress.
+            waiter = self._changed if delay == self.PARKED else self._stop
+            waiter.wait(delay)

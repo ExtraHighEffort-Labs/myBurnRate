@@ -236,6 +236,47 @@ def test_pausing_a_plan_says_what_the_route_loses_and_changes_nothing(tmp_path):
     assert out["afterPause"] == [False, False, False]
 
 
+def test_range_previews_follow_spend_even_when_its_summary_is_cached(tmp_path):
+    out = run_page(tmp_path, """
+return (async () => {
+  state.report = { period: "today", scope: "all-computers", sync: { role: "spoke" }, subscriptions: [] };
+  usageViewEpoch = 1;
+  state.h9Deferred = false;
+  document.getElementById("toolFilterBtn").firstElementChild = document.createElement("span");
+  h9SummaryCache.set(h9ScopeKey(), { at: Date.now(), summary: { window: { key: "1d" } } });
+  let pending;
+  window.setTimeout = fn => { pending = fn; return 1; };
+  window.clearTimeout = () => { pending = null; };
+  const tick = () => { const fn = pending; pending = null; return fn?.(); };
+  const reads = [];
+  window.pywebview.api.preview_range = async (epoch, machine, range, summary) => {
+    reads.push((summary ? "summary:" : "usage:") + range);
+    return summary ? { summary: { window: { key: range } } } : { report: { period: range, machine } };
+  };
+
+  scheduleRangePreviews();
+  await tick();
+  const overview = reads.splice(0);
+  setActiveViewTab("spend");
+  setActiveViewTab("plans");
+  await tick();
+  const leftBeforeStart = reads.splice(0);
+  setActiveViewTab("spend");
+  const first = tick();
+  setActiveViewTab("limits");
+  await first;
+  const leftDuringRead = reads.splice(0);
+  window.innerWidth = 800;
+  refitPanes();  // Spend is beside Overview, with the same cached summary.
+  await tick();
+  return { overview, leftBeforeStart, leftDuringRead, beside: reads.sort() };
+})();
+""", api=("fetch_analytics_summary",))
+    assert out["overview"] == out["leftBeforeStart"] == []
+    assert out["leftDuringRead"] == ["usage:week"]
+    assert out["beside"] == ["summary:1w", "summary:all", "summary:mtd", "usage:all", "usage:month"]
+
+
 # ---- Spend: one model doing it all --------------------------------------------------
 
 RATE = {"key": "model-x", "name": "Model X", "input": 2.0, "cached": 0.2, "write": 2.5, "output": 10.0}

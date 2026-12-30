@@ -10,11 +10,14 @@ from __future__ import annotations
 from spend_app.adapters.event_identity import Observation
 import json
 import os
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 import spend_app.limits as limits
-from spend_app.adapters import grok_local
+from spend_app.adapters import grok_local, grok_native
 from spend_app.adapters import traycer_local
 from spend_app.adapters.common import UsageRow
 from spend_app.aggregate import aggregate_summary
@@ -96,6 +99,260 @@ def test_reader_is_incremental_and_restarts_after_truncation(tmp_path: Path) -> 
     rows, state = grok_local.parse_log(log, state)
     assert len(rows) == 1 and rows[0].input_tokens == 50 and rows[0].model_key == "supergrok:grok-4.6"
     assert state["offset"] == log.stat().st_size
+
+
+def test_unified_issues_and_anchors_stop_at_last_complete_line(tmp_path: Path) -> None:
+    import hashlib
+
+    log = tmp_path / "unified.jsonl"
+    stamp = "2026-09-02T01:00:00Z"
+    prefix = ("\n".join([
+        _turn(stamp, SID, 1, 10, 2, 3, reasoning=4),
+        _line(stamp, "model changed", {"model": "grok-a"}),
+        _line(stamp, "shell.turn.progress", {}) + " " * 5000,
+        _turn(stamp, SID, 2, 10, 11, 3),
+    ]) + "\n").encode() + b"{\n\xff\n"
+    pending = _turn(stamp, SID, 3, 20, 4, 5).encode()
+    log.write_bytes(prefix + pending)
+    rows, state = grok_local.parse_log(log)
+    assert len(rows) == 1 and rows[0].reasoning_tokens is None
+    assert state["issues"] == [
+        "malformed_grok_metadata", "malformed_grok_metadata", "historical_model_unavailable",
+        "invalid_reasoning_detail", "invalid_grok_usage_metadata",
+    ]
+    assert state["offset"] == len(prefix)
+    assert state["anchors"] == hashlib.sha256(prefix[:4096] + prefix[-4096:]).hexdigest()
+
+    with log.open("ab") as handle:
+        handle.write(b"\n")
+    appended, after = grok_local.parse_log(log, state)
+    assert len(appended) == 1 and appended[0].model_key == "supergrok:grok-a"
+    assert (after["confirmed"], after["accepted"], after["issues"]) == (1, 2, [])
+    # Same inode and length, but a changed prefix must invalidate the old model.
+    log.write_bytes(prefix.replace(b"grok-a", b"grok-b") + pending + b"\n")
+    replayed, replaced = grok_local.parse_log(log, after)
+    assert replayed == [rows[0], replace(appended[0], model_key="supergrok:grok-b")]
+    assert replaced["confirmed"] == 0 and replaced["issues"] == state["issues"]
+
+
+@pytest.mark.parametrize("when", ["decode", "reduce"])
+def test_same_size_rewrite_during_read_cannot_poison_the_next_append(tmp_path, monkeypatch, when):
+    import hashlib
+    from spend_app.adapters import grok_records
+
+    grok_local.reset_state()
+    log = tmp_path / "unified.jsonl"
+    database = tmp_path / "spend.db"
+    pricing = PricingEngine.load(ROOT / "pricing")
+    stamp = "2026-11-24T12:00:00Z"
+
+    def payload(model, output):
+        return (_line(stamp, "model changed", {"model": model}) + "\n"
+                + _turn(stamp, SID, 1, 100, 30, output, 3) + "\n").encode()
+
+    def collect(dest):
+        grok_local.ingest(database_path=dest, pricing=pricing, log_path=log)
+        with connect(dest) as connection:
+            return [tuple(row) for row in connection.execute(
+                "SELECT model_key, output_tokens, computed_cost_usd, raw_id FROM usage_events ORDER BY occurred_at")]
+
+    before, after = payload("grok-4.6", 10), payload("grok-4.7", 90)
+    assert len(before) == len(after)
+    log.write_bytes(before)
+    target, method = (json, "loads") if when == "decode" else (grok_records, "parse_iso_time")
+    original = getattr(target, method)
+
+    def rewrite(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if when == "reduce" or (isinstance(result, dict) and result.get("msg") == "shell.turn.inference_done"):
+            with log.open("r+b") as writer:
+                writer.write(after)
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(target, method, rewrite)
+        assert collect(database)[0][:2] == ("supergrok:grok-4.6", 10)
+    assert log.read_bytes() == after
+    assert next(iter(grok_local._STATE.values()))["anchors"] == hashlib.sha256(before * 2).hexdigest()
+    if when == "reduce":
+        assert collect(database)[0][:2] == ("supergrok:grok-4.7", 90)
+    with log.open("ab") as writer:
+        writer.write((_turn("2026-11-24T12:00:05Z", SID, 2, 100, 30, 7, 3) + "\n").encode())
+    rows = collect(database)
+    assert [row[:2] for row in rows] == [("supergrok:grok-4.7", 90), ("supergrok:grok-4.7", 7)]
+    grok_local.reset_state()
+    assert rows == collect(tmp_path / "cold.db")
+    grok_local.reset_state()
+
+
+def test_interrupted_append_retries_generation_and_late_model_hints(tmp_path: Path, monkeypatch) -> None:
+    import io
+    from copy import deepcopy
+
+    log = tmp_path / "unified.jsonl"
+    ts = "2026-09-02T01:00:00Z"
+    _write_log(log, [_line(ts, "model changed", {"model": "old"}), _turn(ts, SID, 1, 10, 0, 2)])
+    _, state = grok_local.parse_log(log)
+    before = deepcopy(state)
+    with log.open("a", encoding="utf-8") as stream:
+        for line in (
+            _line(ts, "AuthManager::new", {}),
+            _turn(ts, SID, 2, 10, 0, 2),
+            _line(ts, "shell.turn.progress", {"subagent_id": SUB, "effective_model_raw": "child"}, None),
+            _turn(ts, SUB, 3, 10, 0, 2),
+            _line(ts, "model changed", {"model": "new"}),
+            _turn(ts, SID, 4, 10, 0, 2),
+        ):
+            stream.write(line + "\n")
+    data = log.read_bytes()
+
+    class Interrupted(io.BytesIO):
+        def readline(self):
+            if self.tell() == len(data):
+                raise OSError("interrupted")
+            return super().readline()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", lambda *_a, **_k: Interrupted(data))
+        with pytest.raises(OSError, match="interrupted"):
+            grok_local.parse_log(log, state)
+    assert state == before
+    rows, after = grok_local.parse_log(log, state)
+    assert [row.model_key for row in rows] == ["supergrok:unknown", "supergrok:child", "supergrok:new"]
+    assert (after["confirmed"], after["accepted"], after["issues"]) == (1, 4, ["historical_model_unavailable"])
+
+
+def test_readers_release_decoded_progress_records_during_the_scan(tmp_path: Path, monkeypatch) -> None:
+    import gc
+    import weakref
+
+    class Record(dict):
+        pass
+
+    loads = json.loads
+    for name in ("updates.jsonl", "unified.jsonl"):
+        path = tmp_path / name
+        _write_log(path, ["{}"] * 10)
+        seen = []
+
+        def decode(line):
+            record = Record(loads(line))
+            if len(seen) == 9:
+                gc.collect()
+                assert seen[0]() is None, "the first decoded record must be gone before EOF"
+            seen.append(weakref.ref(record))
+            return record
+
+        with monkeypatch.context() as patch:
+            patch.setattr(json, "loads", decode)
+            assert grok_native.read_source(tmp_path, listed=[path]) == ([], [], 1, {})
+        assert len(seen) == 10
+    grok_local.reset_state()
+
+
+def test_updates_preserve_hints_issue_order_and_duplicate_ordinals(tmp_path: Path) -> None:
+    from spend_app.adapters.common import stable_id
+
+    path = tmp_path / "updates.jsonl"
+    meta = {"agentTimestampMs": 1_790_000_000_000, "eventId": "e1"}
+
+    def update(model, usage, event=meta):
+        return json.dumps({"params": {"sessionId": SID, "_meta": event,
+                                       "update": {"_meta": {"modelId": model}, "usage": usage}}})
+
+    turn = update("grok-a", {"totalTokens": 30})
+    path.write_text("\n".join([
+        update(" Grok-B ", None, None), turn, update("grok-c", {}, {}),
+        "{", update("grok-d", {"inputTokens": 1, "cachedReadTokens": 2, "outputTokens": 1}), turn,
+    ]), encoding="utf-8")  # Native updates accept a final record without a newline.
+    rows, issues, found, models = grok_native.read_source(tmp_path, listed=[path])
+    assert found == 1 and issues == [
+        "malformed_grok_native_metadata", "grok_native_identity_or_time_unavailable", "invalid_grok_native_components",
+    ]
+    assert models == {SID: frozenset("supergrok:grok-" + suffix for suffix in "abcd")}
+    assert [row.raw_id for row in rows] == [
+        stable_id("grok-native-usage", SID, rows[0].occurred_at.isoformat(), "e1", ordinal) for ordinal in (0, 1)
+    ]
+    assert all(row.unclassified_tokens == 30 and not row.telemetry_complete for row in rows)
+    assert grok_native.read_source(tmp_path, listed=[path]) == (rows, issues, found, models)
+    grok_local.reset_state()
+
+
+def test_native_count_uses_first_present_alias_even_if_invalid() -> None:
+    def record(**usage):
+        return {"params": {"sessionId": SID, "_meta": {"agentTimestampMs": 1_790_000_000_000},
+                           "update": {"usage": usage}}}
+
+    rows, issues = grok_native.reduce_updates([
+        record(inputTokens=None, input_tokens=100, outputTokens=4, total_tokens=12),
+        record(promptTokens=10, completionTokens=2, cacheReadTokens=0, cache_read_input_tokens=7,
+               cacheCreationTokens=3, thinkingTokens=1, totalTokens=500),
+    ])
+    assert not issues and not rows[0].telemetry_complete and rows[0].unclassified_tokens == 12
+    row = rows[1]
+    assert row.telemetry_complete and row.unclassified_tokens == 0
+    assert (row.input_tokens, row.cached_input_tokens, row.cache_write_tokens, row.output_tokens,
+            row.reasoning_tokens) == (10, 0, 3, 2, 1)
+
+
+def _interrupt_updates(patch, path, failure):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    @contextmanager
+    def interrupted(*args, **kwargs):
+        with path.open(*args, **kwargs) as stream:
+            def lines():
+                yield from stream
+                if failure == "read":
+                    raise OSError("read interrupted")
+
+            yield lines()
+            if failure == "close":
+                raise OSError("close failed")
+
+    confined = grok_native.confined
+    patch.setattr(grok_native, "confined", lambda p: SimpleNamespace(open=interrupted) if p == path else confined(p))
+
+
+@pytest.mark.parametrize("failure", ["read", "close"])
+def test_failed_update_stream_keeps_only_decode_issues_and_retries(tmp_path: Path, monkeypatch, failure) -> None:
+    path = tmp_path / "updates.jsonl"
+    turn = {"params": {"sessionId": "s", "_meta": {"agentTimestampMs": 1_790_000_000_000},
+                       "update": {"usage": {"totalTokens": 10}, "_meta": {"modelId": "grok-a"}}}}
+    _write_log(path, [json.dumps(turn), '{"params":{"update":{"usage":{}}}}', "{"])
+
+    with monkeypatch.context() as patch:
+        _interrupt_updates(patch, path, failure)
+        assert grok_native.read_source(tmp_path, listed=[path]) == (
+            [], ["malformed_grok_native_metadata", "grok_native_source_unavailable"], 1, {},
+        )
+    rows, issues, _, models = grok_native.read_source(tmp_path, listed=[path])
+    assert len(rows) == 1 and models == {"s": frozenset({"supergrok:grok-a"})}
+    assert issues == ["malformed_grok_native_metadata", "grok_native_identity_or_time_unavailable"]
+    grok_local.reset_state()
+
+
+@pytest.mark.parametrize("failure", ["read", "close"])
+def test_late_native_failure_after_bad_record_still_persists_sibling(tmp_path, monkeypatch, failure):
+    grok_local.reset_state()
+    root = tmp_path / ".grok"
+    log = root / "logs" / "unified.jsonl"
+    updates = root / "sessions" / "project" / "b" / "updates.jsonl"
+    log.parent.mkdir(parents=True)
+    updates.parent.mkdir(parents=True)
+    stamp = "2026-11-24T12:00:00Z"
+    _write_log(log, [_line(stamp, "model changed", {"model": "grok-4.6"}), _turn(stamp, SID, 1, 100, 30, 10)])
+    _write_log(updates, ['{"params":null}', "{"])
+    database = tmp_path / "spend.db"
+    with monkeypatch.context() as patch:
+        _interrupt_updates(patch, updates, failure)
+        result = grok_local.ingest(database_path=database, pricing=PricingEngine.load(ROOT / "pricing"), log_path=root)
+    assert result["status"] == "partial"
+    assert result["issues"] == ["grok_native_source_unavailable", "malformed_grok_native_metadata"]
+    with connect(database) as connection:
+        assert [tuple(row) for row in connection.execute("SELECT session_id, output_tokens FROM usage_events")] == [(SID, 10)]
+    grok_local.reset_state()
 
 
 def test_ingest_persists_derived_rows_and_tolerates_a_missing_log(tmp_path: Path) -> None:

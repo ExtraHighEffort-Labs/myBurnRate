@@ -23,6 +23,7 @@ SOURCE = "grok_local"
 TOOL_KEY = "grok"
 MODEL_PREFIX = "supergrok:"
 DEFAULT_MODEL = "grok-4.6"
+_ANCHOR_BYTES = 4096
 
 # Reader state per log path: byte offset already persisted plus the
 # session -> model / project maps learned from lines before that offset.
@@ -45,32 +46,51 @@ def parse_log(path: Path, state: dict | None = None) -> tuple[list[UsageRow], di
     import hashlib
     stat = path.stat()
     generation = (stat.st_dev, stat.st_ino, getattr(stat, 'st_birthtime_ns', None))
-    records, issues = [], []
+    issues = []
     with confined(path).open("rb") as handle:
-        def anchors(offset):
+        def edges(end):
+            size = min(_ANCHOR_BYTES, end)
             handle.seek(0)
-            head = handle.read(min(4096, offset))
-            handle.seek(max(0, offset-4096))
-            tail = handle.read(min(4096, offset))
-            return hashlib.sha256(head+tail).hexdigest()
+            first = handle.read(size)
+            handle.seek(end - size)
+            return first, handle.read(size)
+
         offset = state.get('offset', 0) if state else 0
-        append = bool(state and offset and stat.st_size >= offset and tuple(state.get('generation', ())) == generation
-                      and state.get('anchors') == anchors(offset))
-        offset = offset if append else 0
+        append = False
+        if state and offset and stat.st_size >= offset and tuple(state.get('generation', ())) == generation:
+            head, tail = edges(offset)
+            append = state.get('anchors') == hashlib.sha256(head + tail).hexdigest()
+        if not append:
+            offset = 0
+            head = tail = b""
+        tail = bytearray(tail)
         handle.seek(offset)
-        while True:
-            line = handle.readline()
-            if not line:
-                break
-            if not line.endswith(b"\n"):
-                break
-            offset += len(line)
-            try:
-                records.append(json.loads(line))
-            except (ValueError, UnicodeError):
-                issues.append("malformed_grok_metadata")
-        prefix = anchors(offset)
-    rows, next_state, parsed_issues = reduce_records(records, state if append else None)
+
+        def records():
+            nonlocal offset, head
+            while line := handle.readline():
+                if not line.endswith(b"\n"):
+                    break
+                # Anchor the bytes we consumed. The writer can replace them
+                # in place while the reducer runs.
+                if offset < _ANCHOR_BYTES:
+                    head += line[:_ANCHOR_BYTES - offset]
+                tail.extend(line[-_ANCHOR_BYTES:])
+                # Trim in chunks instead of copying the window on every line.
+                if len(tail) > 2 * _ANCHOR_BYTES:
+                    del tail[:-_ANCHOR_BYTES]
+                offset += len(line)
+                try:
+                    yield json.loads(line)
+                except (ValueError, UnicodeError):
+                    issues.append("malformed_grok_metadata")
+
+        rows, next_state, parsed_issues = reduce_records(records(), state if append else None)
+        last = bytes(tail[-_ANCHOR_BYTES:])
+        prefix = hashlib.sha256(head + last).hexdigest()
+        if edges(offset) != (head, last):
+            # A racing rewrite invalidates the unchanged-file shortcut too.
+            signature = ()
     confirmed = state.get('accepted', 0) if append else 0
     next_state.update(signature=signature, accepted=confirmed + len(rows), confirmed=confirmed,
                       offset=offset, generation=generation, anchors=prefix,

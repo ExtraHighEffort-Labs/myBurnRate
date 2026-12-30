@@ -505,7 +505,16 @@ def active_provider_keys(connection, now: datetime, *, local_only: bool = False)
     return keys
 
 
-def load_pace_samples(connection, now: datetime) -> list[dict]:
+def load_pace_samples(connection, now: datetime, *, cards=None) -> list[dict]:
+    """Read just the samples needed by the cards, or all recent history if omitted."""
+    if cards is not None:
+        lanes = (
+            (card["providerKey"], row["limitKey"], row["resetsAt"])
+            for card in cards if not card.get("isPayg")
+            for row in card.get("rows") or []
+            if not row.get("isPayg") and row.get("pct") is not None and row.get("resetsAt")
+        )
+        return window_pace_samples(connection, now, lanes)
     if not _table_exists(connection, "quota_pace_samples"):
         return []
     since = _iso(now - SAMPLE_RETENTION)
@@ -519,6 +528,89 @@ def load_pace_samples(connection, now: datetime) -> list[dict]:
         (since,),
     )
     return [dict(row) for row in rows]
+
+
+def window_pace_samples(connection, now: datetime, lanes) -> list[dict]:
+    """Select the endpoints used by _rate, retaining _points' stable tie order."""
+    from spend_app.aggregate import _report_snapshot
+
+    wanted: dict[tuple[str, str], set[str]] = {}
+    for provider, limit, raw_reset in lanes:
+        reset = parse_utc(raw_reset)
+        if reset is not None and reset > now:
+            wanted.setdefault((provider, limit), set()).add(_iso(reset))
+    if not wanted:
+        return []
+    if not isinstance(connection, sqlite3.Connection):
+        return load_pace_samples(connection, now)
+    since = _iso(now - SAMPLE_RETENTION)
+    samples = []
+    # Pin the format check and all seeks to one read, including on the HUD
+    # and alert paths where the caller may have no transaction of its own.
+    with _report_snapshot(connection):
+        if not connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='index' AND tbl_name='quota_pace_samples' "
+            "AND name='idx_quota_pace_samples_window'"
+        ).fetchone():
+            return load_pace_samples(connection, now)
+        for lane, tokens in wanted.items():
+            # The writer's fixed-width UTC seconds sort chronologically. Check
+            # the covering index, including lexically future offsets. On mixed
+            # lanes keep the original text cutoff, then let _points sort in UTC.
+            mixed = connection.execute(
+                "SELECT 1 FROM quota_pace_samples WHERE provider_key=? AND limit_key=? "
+                "AND sampled_at>=? AND sampled_at NOT GLOB '????-??-??T??:??:??Z' LIMIT 1",
+                (*lane, since),
+            ).fetchone()
+            if mixed:
+                samples.extend(dict(row) for row in connection.execute(
+                    "SELECT provider_key, limit_key, pct, resets_at, sampled_at FROM quota_pace_samples "
+                    "WHERE provider_key=? AND limit_key=? AND sampled_at>=? ORDER BY sampled_at, id",
+                    (*lane, since),
+                ))
+            else:
+                for token in tokens:
+                    samples.extend(_pace_endpoints(connection, lane, token, since, now))
+    return samples
+
+
+def _pace_endpoints(connection, lane, token, since, now):
+    # The writer canonicalizes sampled_at but preserves the provider's reset
+    # spelling. Skip other canonical resets in SQL and normalize aliases here.
+    until = _iso(now)
+
+    def endpoint(start, order):
+        rows = connection.execute(
+            "SELECT provider_key, limit_key, pct, resets_at, sampled_at FROM quota_pace_samples "
+            "WHERE provider_key=? AND limit_key=? AND sampled_at>=? AND sampled_at<=? "
+            "AND (resets_at=? OR resets_at NOT GLOB '????-??-??T??:??:??Z') "
+            f"ORDER BY sampled_at {order}, id {order}",
+            (*lane, _iso(start) if start else since, until, token),
+        )
+        for row in rows:
+            if row["resets_at"] != token and _reset_token(row["resets_at"]) != token:
+                continue
+            stamp = parse_utc(row["sampled_at"])
+            if stamp is None or stamp > now or (start is not None and stamp < start):
+                continue
+            if _finite_float(row["pct"]) is None:
+                continue
+            return dict(row)
+        return None
+
+    latest = endpoint(None, "DESC")
+    if latest is None:
+        return []
+    hour = endpoint(now - HOUR, "ASC")
+    if hour is not None:
+        # Short windows can have many prior resets between yesterday and
+        # their first reading. A positive hour rate never consults that day.
+        recent = [hour, latest]
+        points = _points(recent, resets_at=token, now=now)
+        if (_rate(points, now=now, window=HOUR) or 0) > 0:
+            return recent
+    day = endpoint(now - DAY, "ASC")
+    return [point for point in (day, hour, latest) if point is not None]
 
 
 def pace_fingerprint(connection) -> tuple:
@@ -783,15 +875,7 @@ def _compute_majority_model_names(connection, now: datetime) -> dict[str, str]:
     return names
 
 
-def majority_model_names(connection, now: datetime) -> dict[str, str]:
-    """Most-used measured model per tool over the last 24 hours.
-
-    A strict majority is not required. The model is named only when it was
-    in ``usage_events`` and it is the unique top count. A tie keeps the
-    subscription name rather than picking a model arbitrarily.
-    """
-    if not _table_exists(connection, "usage_events"):
-        return {}
+def _model_window(connection, now: datetime) -> tuple[tuple | None, datetime]:
     from spend_app import aggregate
     from spend_app.db import has_usage_cache_revisions
 
@@ -803,16 +887,35 @@ def majority_model_names(connection, now: datetime) -> dict[str, str]:
         )
         now_minute = int(now.timestamp()) // 60
         key = (aggregate._connection_identity(connection), rev_stamp, now_minute)
+        # The first pass for this revision and minute sets the 24-hour cutoff,
+        # even if a quota only starts firing on the second pass.
+        return key, aggregate._memo("majority_model_window", key, lambda: now)
+    return None, now
+
+
+def majority_model_names(connection, now: datetime) -> dict[str, str]:
+    """Most-used measured model per tool over the last 24 hours.
+
+    A strict majority is not required. The model is named only when it was
+    in ``usage_events`` and it is the unique top count. A tie keeps the
+    subscription name rather than picking a model arbitrarily.
+    """
+    if not _table_exists(connection, "usage_events"):
+        return {}
+    from spend_app import aggregate
+
+    key, as_of = _model_window(connection, now)
+    if key is not None:
         cached = aggregate._memo(
             "majority_model_names",
-            key,
-            lambda: tuple(_compute_majority_model_names(connection, now).items()),
+            (*key, as_of),
+            lambda: tuple(_compute_majority_model_names(connection, as_of).items()),
         )
         return dict(cached)
     return _compute_majority_model_names(connection, now)
 
 
-def _destination_name(cards, provider_key: str, models: dict[str, str]) -> str | None:
+def _destination_card(cards, provider_key: str) -> dict | None:
     best = None
     best_reset = None
     for card in cards:
@@ -829,9 +932,7 @@ def _destination_name(cards, provider_key: str, models: dict[str, str]) -> str |
             if best_reset is None or reset > best_reset:
                 best_reset = reset
                 best = card
-    if best is None:
-        return None
-    return models.get(best["providerKey"]) or best.get("providerName")
+    return best
 
 
 def _until_label(resets_at: str, now: datetime) -> str:
@@ -937,12 +1038,12 @@ def evaluate_alerts(database_path, *, timezone: str, now: datetime | None = None
         cards = _capacity_cards(connection, moment)
         apply_forecasts(
             cards,
-            load_pace_samples(connection, moment),
+            load_pace_samples(connection, moment, cards=cards),
             now=moment,
             active=active_provider_keys(connection, moment),
             usage_pace=lane_usage_pace(connection, cards, now=moment),
         )
-        models = majority_model_names(connection, moment)
+        models = None
         preferences = state["preferences"]
         quiet = in_quiet_hours(moment, timezone, preferences["quietStart"], preferences["quietEnd"])
         previous = {
@@ -957,7 +1058,7 @@ def evaluate_alerts(database_path, *, timezone: str, now: datetime | None = None
         for card in cards:
             if card.get("isPayg"):
                 continue
-            destination = _destination_name(cards, card.get("providerKey"), models)
+            target = _destination_card(cards, card.get("providerKey"))
             for row in card.get("rows") or []:
                 forecast = row.get("forecast")
                 if not isinstance(forecast, dict) or not row.get("resetsAt"):
@@ -974,6 +1075,11 @@ def evaluate_alerts(database_path, *, timezone: str, now: datetime | None = None
                     pending.pop(key, None)
                     if key not in fired:
                         fired[key] = {"at": _iso(moment), "tier": tier}
+                    destination = None
+                    if target is not None:
+                        if models is None:
+                            models = majority_model_names(connection, moment)
+                        destination = models.get(target["providerKey"]) or target.get("providerName")
                     alert = _build_alert(
                         card,
                         row,
@@ -987,6 +1093,8 @@ def evaluate_alerts(database_path, *, timezone: str, now: datetime | None = None
                     if dismissed:
                         alert["dismissedAt"] = dismissed
                     active.append(alert)
+        if models is None:
+            _model_window(connection, moment)
         for key in list(pending):
             if key not in seen:
                 pending.pop(key, None)

@@ -3,9 +3,10 @@
 import bisect
 import calendar
 from collections import defaultdict
+from contextlib import closing
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
-from itertools import chain
+from itertools import chain, islice
 from zoneinfo import ZoneInfo
 
 from spend_app import aggregate
@@ -317,7 +318,7 @@ def live_snapshot(settings, *, now: datetime, machine: str = "all", _snapshot=No
         )
         aggregate._name_plans(capacity, connection, now)
         usage_pace = lane_usage_pace(connection, capacity, now=now, machine=machine)
-        apply_forecasts(capacity, load_pace_samples(connection, now), now=now,
+        apply_forecasts(capacity, load_pace_samples(connection, now, cards=capacity), now=now,
                         active=active, usage_pace=usage_pace)
         apply_balance_runway(capacity, connection, now=now)
         last_ingest = _last_success_stamp(connection)
@@ -387,7 +388,29 @@ def _has_organization_usage(connection, start, end) -> bool:
     )
 
 
-def _recorded_totals(connection, pricing, today_start, now, timezone, machine):
+def _warm_event_prices(connection, pricing, start, end, machine):
+    # The shared-identity fallback caches prices only for small batches.
+    # Reconciliation can remove shared rows, never independent ones. Once
+    # enough independent rows are present we can stop reading that table.
+    limit = aggregate._ENRICH_CACHE_BATCH
+    for staged in (False, True):
+        with closing(aggregate._iter_usage_table(
+            connection, start, end, "all", machine, staged=staged, projection="pace"
+        )) as rows:
+            first = next(rows, None)
+            if first is None:
+                continue
+            independent = (row for row in chain((first,), rows) if not aggregate._shared_candidate(row))
+            if next(islice(independent, limit, None), None) is not None:
+                continue
+        # Resolve both tables together before admitting any prices, just as a full read does.
+        for batch in aggregate._load_usage_events(connection, start, end, "all", machine):
+            if len(batch) <= limit:
+                aggregate._enrich(batch, pricing)
+        return
+
+
+def _recorded_totals(connection, pricing, today_start, now, timezone, machine, *, warm_only=False):
     # On a DST transition the local day may contain 23 or 25 hours. Split
     # at both cutoffs to keep the rolling cache ratio and calendar day exact.
     recent_start = now - timedelta(days=1)
@@ -397,6 +420,10 @@ def _recorded_totals(connection, pricing, today_start, now, timezone, machine):
         scope=(pricing_digest(pricing), machine), cuts=(today_start, recent_start),
         compute=lambda a, b, key: _hud_slice(connection, pricing, a, b, machine),
     )
+    if warm_only:
+        if slices is None:
+            _warm_event_prices(connection, pricing, since, now, machine)
+        return None
     mix = aggregate.TokenMix()
     if slices is None:
         # Shared identities must be resolved separately for each original range.
@@ -421,7 +448,8 @@ def _recorded_totals(connection, pricing, today_start, now, timezone, machine):
     return today, mix, _project_report(totals, limit=5)
 
 
-def recorded_usage(settings, pricing, *, now: datetime, machine: str = "all", _snapshot=None) -> dict:
+def recorded_usage(settings, pricing, *, now: datetime, machine: str = "all",
+                   windows_only: bool = False, _snapshot=None) -> dict:
     pricing = snapshot_pricing(pricing)
     zone = ZoneInfo(settings.timezone)
     local_now = now.astimezone(zone)
@@ -429,7 +457,9 @@ def recorded_usage(settings, pricing, *, now: datetime, machine: str = "all", _s
     path = settings.database_path
     source = connect_readonly(path) if _snapshot is None else aggregate._shared_report_connection(path, _snapshot)
     with source as connection, aggregate._report_snapshot(connection):
-        today, mix, repos = _recorded_totals(connection, pricing, today_start, now, settings.timezone, machine)
+        totals = _recorded_totals(connection, pricing, today_start, now, settings.timezone, machine,
+                                  warm_only=windows_only)
+        # Navigation and summaries also reuse the closed days in the pace cache.
         burn, average = aggregate._seven_day_pace(
             connection, pricing, now, settings.timezone, machine, organizations=False
         )
@@ -442,9 +472,12 @@ def recorded_usage(settings, pricing, *, now: datetime, machine: str = "all", _s
         aggregate._name_plans(capacity, connection, now)
         window_tokens = window_burn(connection, capacity, now=now, today_start=today_start, machine=machine)
     last_import_age, is_stale = _ingest_staleness(last_import, now)
-    return {"generatedAt": aggregate._iso(now), "historyUpdatedAt": last_import,
-            "lastIngestAt": last_import, "lastIngestAgeSeconds": last_import_age,
-            "stale": is_stale,
+    freshness = {"generatedAt": aggregate._iso(now), "historyUpdatedAt": last_import,
+                 "lastIngestAt": last_import, "lastIngestAgeSeconds": last_import_age, "stale": is_stale}
+    if windows_only:
+        return {**freshness, "windowTokens": window_tokens}
+    today, mix, repos = totals
+    return {**freshness,
             "navigation": {"burnRatePerDay": float(burn) if burn is not None else None,
                            "todayUsd": float(today.usage_value) if today.records and today.usage_value is not None else None,
                            "todayTokens": int(today.tokens) if today.records else 0,

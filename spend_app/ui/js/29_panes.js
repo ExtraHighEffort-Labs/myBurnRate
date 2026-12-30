@@ -66,7 +66,11 @@ function enterShownViews() {
   }
   if (viewShown("plans")) loadPlanReport();
   if (!h9NeedsSummary()) showAnalysisNotice();
-  else if (!usageScopeChanging) h9EnterView();
+  else if (!usageScopeChanging) {
+    h9EnterView();
+    // A cached summary has no fetch completion to warm the newly visible ranges.
+    if (!state.h9InFlight) scheduleRangePreviews();
+  }
 }
 
 function refitPanes() {

@@ -17,7 +17,7 @@ from itertools import chain, islice
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from spend_app.db import EXACT_USAGE_SOURCES, connect_readonly, has_usage_cache_revisions, usage_cache_revision
+from spend_app.db import EXACT_USAGE_SOURCES, _file_identity, connect_readonly, has_usage_cache_revisions, usage_cache_revision
 from spend_app.organization import (
     ORGANIZATION_SOURCES,
     PROVIDER_COST_ID_SQL,
@@ -367,8 +367,12 @@ def aggregate_summary_cached(
     return {**payload, "machines": machines} if isinstance(payload, dict) else payload
 
 
-def _range_fingerprint(connection, start: datetime, end: datetime, tool: str) -> tuple:
-    buckets = tuple(
+def _range_fingerprint(
+    connection, start: datetime, end: datetime, tool: str, native_identity: tuple | None = None,
+) -> tuple:
+    # Only native usage supplies a validated snapshot identity. It reconciles
+    # organization and Cursor events without reading billed charges.
+    charge_stamp = native_identity or tuple(
         connection.execute(
             "SELECT COUNT(*), MAX(id), MAX(ingested_at), SUM(cost_usd) FROM provider_cost_buckets "
             "WHERE starting_at < ? AND ending_at > ?",
@@ -380,8 +384,8 @@ def _range_fingerprint(connection, start: datetime, end: datetime, tool: str) ->
     )
     plans = tuple(tuple(row) for row in connection.execute("SELECT * FROM subscription_plans ORDER BY id"))
     revisions = usage_cache_revision(connection, start, end)
-    if has_usage_cache_revisions(connection):
-        return ("rev", revisions), buckets, subscriptions, plans
+    if native_identity or has_usage_cache_revisions(connection):
+        return ("rev", revisions), charge_stamp, subscriptions, plans
     tool_sql = "" if tool == "all" else " AND tool_key = ?"
     params = _epoch_params(start, end, tool)
     usage = tuple(
@@ -402,7 +406,7 @@ def _range_fingerprint(connection, start: datetime, end: datetime, tool: str) ->
             params,
         ).fetchone()
     )
-    return usage, unpriced, buckets, subscriptions, plans, revisions
+    return usage, unpriced, charge_stamp, subscriptions, plans, revisions
 WINDOW_ALIASES = {
     "7d": "1w",
     "30d": "1mo",
@@ -1933,7 +1937,42 @@ class _SharedIdentity(Exception):
     """An organization or Cursor event needs reconciliation over the entire range."""
 
 
-def _plain_batches(connection, pricing, start, end, machine, *, staged, projection="summary", selection=None, row_ids=None):
+def _usage_cache_identity(connection, path, file_id):
+    """Validate the file and hour revisions inside the report's read transaction."""
+    if not file_id or not file_id[1] or not has_usage_cache_revisions(connection):
+        return None
+    # The marker alone survives missing triggers. Require the three operations
+    # on each table and the three priced-ID links to shadowed staged hours.
+    # Only the rename link may restrict updates to raw_id. A token correction
+    # must fire the primary update trigger even when the ID stays the same.
+    tracked = connection.execute(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' "
+        "AND tbl_name IN ('usage_events','unpriced_usage_events') "
+        "AND (name IN ('cache_'||tbl_name||'_insert','cache_'||tbl_name||'_delete') "
+        "OR (name='cache_'||tbl_name||'_update' "
+        "AND instr(sql,'CREATE TRIGGER '||name||' AFTER UPDATE ON '||tbl_name||' BEGIN ')=1) "
+        "OR (tbl_name='usage_events' AND name IN ('cache_staged_insert','cache_staged_delete','cache_staged_rename'))) "
+        "AND instr(sql,'INSERT INTO usage_cache_revisions') "
+        "AND instr(sql,'DO UPDATE SET revision=usage_cache_revisions.revision+1')"
+    ).fetchone()[0]
+    if tracked != 9 or _file_identity(path) != file_id:
+        return None
+    # An online SQLite restore advances the destination's schema cookie even
+    # if the file and all hour revisions are unchanged. The slice key includes its path.
+    return (*file_id, connection.execute("PRAGMA schema_version").fetchone()[0])
+
+
+@contextmanager
+def _usage_slice_report(path):
+    """Bind the file identity, schema and all report reads to one database."""
+    path = Path(path)
+    file_id = _file_identity(path)
+    with connect_readonly(path) as connection, _report_snapshot(connection):
+        yield connection, _usage_cache_identity(connection, path, file_id)
+
+
+def _plain_batches(connection, pricing, start, end, machine, *, staged, projection="summary", selection=None,
+                   row_ids=None, personal_only=False):
     """Bound temporary row allocations even when a single hour contains a large import."""
     tool, model = selection or ("all", None)
     rows = _iter_usage_table(
@@ -1941,6 +1980,12 @@ def _plain_batches(connection, pricing, start, end, machine, *, staged, projecti
     )
     try:
         while batch := list(islice(rows, 512)):
+            if personal_only:
+                # Only admin sources can share a provider bucket. The reader
+                # has already applied machine selection and raw-ID shadowing.
+                batch = [row for row in batch if row["source"] not in ORGANIZATION_SOURCES]
+                if not batch:
+                    continue
             if any(_shared_candidate(row) for row in batch):
                 raise _SharedIdentity
             yield _enrich(batch, pricing, _cache=False, _consume=True)
@@ -2562,6 +2607,9 @@ def _capacity_limit_rank(provider_key: str, limit_key: str) -> int:
 # A tool with no real meter reading ever, no usage in this many days and no
 # active plan gets no capacity card: it is almost certainly not installed.
 IN_USE_DAYS = 30
+_PRESENCE_SAMPLE = 32
+_PRESENCE_MODEL_LIMIT = 256
+_PRESENCE_ALIASES = {tool: _subscription_tool_key(tool) for tool in ("zcode", "cursor")}
 
 
 def providers_in_use(connection, now: datetime) -> set[str]:
@@ -2571,7 +2619,15 @@ def providers_in_use(connection, now: datetime) -> set[str]:
     plan, so its card shows with the missing meter blank; a tool that is not
     installed shows no card at all.
     """
-    if isinstance(connection, sqlite3.Connection) and has_usage_cache_revisions(connection):
+    if not isinstance(connection, sqlite3.Connection):
+        return _compute_providers_in_use(connection, now)
+    # A sync can replace one alias or profile with another between probes.
+    # Keep stamps and evidence on one snapshot. A caller's private writes
+    # must neither read nor populate the shared memo.
+    with _report_snapshot(connection):
+        identity = _connection_identity(connection)
+        if _REPORT_DB.get() is not connection or not identity or not has_usage_cache_revisions(connection):
+            return _compute_providers_in_use(connection, now)
         quota_stamp = tuple(
             connection.execute("SELECT COUNT(*), MAX(id), MAX(polled_at) FROM quotas").fetchone()
         )
@@ -2593,10 +2649,9 @@ def providers_in_use(connection, now: datetime) -> set[str]:
         # Bucket `now` to 1-minute resolution so repeated HUD polls hit memo while
         # still letting 30-day rolling inactivity windows expire promptly.
         now_minute = int(now.timestamp()) // 60
-        key = (_connection_identity(connection), quota_stamp, rev_stamp, sub_stamp, plan_stamp, now_minute)
+        key = (identity, quota_stamp, rev_stamp, sub_stamp, plan_stamp, now_minute)
         cached = _memo("providers_in_use", key, lambda: frozenset(_compute_providers_in_use(connection, now)))
         return set(cached)
-    return _compute_providers_in_use(connection, now)
 
 
 def _compute_providers_in_use(connection, now: datetime) -> set[str]:
@@ -2610,29 +2665,137 @@ def _compute_providers_in_use(connection, now: datetime) -> set[str]:
         end = term.get("plan_end") or term.get("end_date")
         if not end or str(end) >= today:
             plans.add(plan_usage_key(term))
+    keys.update(candidates & plans)
     since = epoch_micros(now - timedelta(days=IN_USE_DAYS))
-    for provider in sorted(candidates - keys):
-        if provider in plans:
-            keys.add(provider)
+    args = (*sorted(ORGANIZATION_SOURCES), since)
+    for table in ("usage_events", "unpriced_usage_events"):
+        if candidates <= keys:
+            break
+        # Apply the organization filter in the projection so it cannot
+        # extend the sample beyond the newest rows in the epoch index.
+        select = (
+            "CASE WHEN source NOT IN (?, ?) THEN tool_key END, "
+            "CASE WHEN source='opencode_local' THEN lower(model_key) LIKE 'opencode:grok%' END "
+            f"FROM {table} WHERE occurred_epoch_us >= ?"
+        )
+        rows = connection.execute(
+            f"SELECT {select} ORDER BY occurred_epoch_us DESC LIMIT ?", (*args, _PRESENCE_SAMPLE)
+        ).fetchall()
+        keys.update(candidates & _provider_keys_for_rows(rows))
+        if len(rows) < _PRESENCE_SAMPLE or candidates <= keys:
             continue
-        tools = [provider, *(tool for tool in ("zcode", "cursor") if _subscription_tool_key(tool) == provider)]
-        for table in ("usage_events", "unpriced_usage_events"):
-            if any(connection.execute(
-                f"SELECT 1 FROM {table} WHERE tool_key=? AND occurred_epoch_us >= ? "
-                "AND source NOT IN (?, ?) LIMIT 1",
-                (tool, since, *sorted(ORGANIZATION_SOURCES)),
-            ).fetchone() for tool in tools):
-                keys.add(provider)
-                break
-            # Grok used through OpenCode keeps the Grok Build card for its
-            # route note (_attach_observed_grok_routes).
-            if provider == "grok" and connection.execute(
-                f"SELECT 1 FROM {table} WHERE source='opencode_local' "
-                "AND lower(model_key) LIKE 'opencode:grok%' AND occurred_epoch_us >= ? LIMIT 1", (since,)
-            ).fetchone():
-                keys.add(provider)
-                break
+
+        pending = candidates - keys
+        if table == "usage_events":
+            found, pending = _probe_priced_providers(connection, pending, since)
+            keys.update(found)
+        if len(pending) > _PRESENCE_SAMPLE:
+            # Keep the number of parameters bounded even with many extra profiles.
+            keys.update(pending & _provider_keys_for_rows(connection.execute(f"SELECT DISTINCT {select}", args)))
+        elif pending:
+            keys.update(_window_providers(connection, table, pending, since))
     return keys
+
+
+def _window_providers(connection, table, pending, since) -> set[str]:
+    """Stop at the last required hit. A miss rules out all remaining tools in one pass."""
+    missing = pending.copy()
+    while missing:
+        tools = missing | {tool for tool, provider in _PRESENCE_ALIASES.items() if provider in missing}
+        route = "source='opencode_local' AND lower(model_key) LIKE 'opencode:grok%'" if "grok" in missing else "0"
+        # Unary + keeps SQLite on the time index instead of scanning a tool's history.
+        markers = ",".join("?" for _ in tools)
+        row = connection.execute(
+            f"SELECT occurred_epoch_us, tool_key, ({route}) FROM {table} WHERE occurred_epoch_us >= ? "
+            f"AND (+tool_key IN ({markers}) OR ({route})) AND source NOT IN (?, ?) "
+            "ORDER BY occurred_epoch_us LIMIT 1", (since, *tools, *sorted(ORGANIZATION_SOURCES)),
+        ).fetchone()
+        if row is None:
+            break
+        # Remove matched providers, keeping the timestamp inclusive for ties.
+        since = row[0]
+        missing.difference_update(_provider_keys_for_rows([row[1:]]))
+    return pending - missing
+
+
+def _provider_keys_for_rows(rows) -> set[str]:
+    keys = set()
+    for tool, route in rows:
+        if tool is not None:
+            keys.add(tool)
+            if tool in _PRESENCE_ALIASES:
+                keys.add(_PRESENCE_ALIASES[tool])
+        if route:
+            keys.add("grok")
+    return keys
+
+
+def _probe_priced_providers(connection, missing, since) -> tuple[set[str], set[str]]:
+    """Return proven providers and those still needing an exact window check."""
+    # Seek between distinct (tool, model) pairs in idx_usage_events_tool_model.
+    # This can rule out even the OpenCode Grok route without inspecting each
+    # recent row. Reaching the limit always falls back to exact lookups.
+    models = connection.execute("""
+        WITH RECURSIVE models(tool_key, model_key) AS (
+            SELECT tool_key, model_key FROM (
+                SELECT tool_key, model_key FROM usage_events ORDER BY tool_key, model_key LIMIT 1
+            )
+            UNION ALL
+            SELECT e.tool_key, e.model_key FROM models m JOIN usage_events e ON e.id = COALESCE(
+                (SELECT id FROM usage_events WHERE tool_key=m.tool_key AND model_key>m.model_key
+                 ORDER BY model_key LIMIT 1),
+                (SELECT id FROM usage_events WHERE tool_key>m.tool_key ORDER BY tool_key, model_key LIMIT 1)
+            )
+            LIMIT ?
+        )
+        SELECT tool_key, lower(model_key) LIKE 'opencode:grok%' FROM models
+    """, (_PRESENCE_MODEL_LIMIT,)).fetchall()
+    complete = len(models) < _PRESENCE_MODEL_LIMIT
+    tools = {tool for tool, _ in models}
+    keys, pending = set(), set()
+    window_sizes = {}
+    for provider in sorted(missing):
+        aliases = [tool for tool, key in _PRESENCE_ALIASES.items() if key == provider]
+        for tool in (provider, *aliases):
+            if complete and tool not in tools:
+                continue
+            present = _probe_tool_history(connection, tool, since, window_sizes)
+            if present:
+                keys.add(provider)
+                break
+            if present is None:
+                pending.add(provider)
+    if "grok" in missing - keys and (not complete or any(route for _, route in models)):
+        if connection.execute(
+            "SELECT 1 FROM usage_events WHERE source='opencode_local' "
+            "AND lower(model_key) LIKE 'opencode:grok%' AND occurred_epoch_us >= ? LIMIT 1", (since,),
+        ).fetchone():
+            keys.add("grok")
+    return keys, pending - keys
+
+
+def _probe_tool_history(connection, tool, since, window_sizes) -> bool | None:
+    """Return None if the time range runs out first and a shared window scan is cheaper."""
+    limit = _PRESENCE_SAMPLE * 8
+    while connection.execute(
+        "SELECT 1 FROM usage_events WHERE tool_key=? ORDER BY model_key LIMIT 1 OFFSET ?", (tool, limit - 1)
+    ).fetchone():
+        # When the entire table is recent the tool is never the larger range.
+        if not window_sizes and connection.execute(
+            "SELECT (SELECT occurred_epoch_us FROM usage_events ORDER BY occurred_epoch_us LIMIT 1) >= ?", (since,)
+        ).fetchone()[0]:
+            break
+        if limit not in window_sizes:
+            window_sizes[limit] = connection.execute(
+                "SELECT 1 FROM usage_events WHERE occurred_epoch_us >= ? LIMIT 1 OFFSET ?", (since, limit - 1)
+            ).fetchone() is not None
+        if not window_sizes[limit]:
+            return None
+        limit *= 8
+    return connection.execute(
+        "SELECT 1 FROM usage_events WHERE tool_key=? AND +occurred_epoch_us >= ? AND source NOT IN (?, ?) "
+        "ORDER BY model_key LIMIT 1", (tool, since, *sorted(ORGANIZATION_SOURCES)),
+    ).fetchone() is not None
 
 
 def _name_plans(cards: list[dict], connection, now: datetime) -> None:
@@ -3703,6 +3866,11 @@ def plan_comparison_for_window(connection, start, end, zone, slices, events):
     return compare_plan_terms(terms, references, start, end, zone)[0]
 
 
+def _summary_read(reader, *args, **kwargs):
+    """Standalone summaries read directly. Cloud shares identical calls within one read transaction."""
+    return reader(*args, **kwargs)
+
+
 def aggregate_summary(
     *,
     database_path: Path,
@@ -3718,6 +3886,7 @@ def aggregate_summary(
     machine: str = "all",
     include_plan_comparison: bool = False,
     _snapshot=None,
+    _read=_summary_read,
 ) -> dict:
     pricing = _snapshot_pricing(pricing)
     now = (now or datetime.now(UTC)).astimezone(UTC)
@@ -3864,8 +4033,8 @@ def aggregate_summary(
             ensure_tool(tool_key)
 
         month_start = _month_start_utc(now, zone)
-        month_parts, month_usage, month_usage_complete = _month_usage(
-            connection, pricing, month_start, now, tool, machine, zone=zone
+        month_parts, month_usage, month_usage_complete = _read(
+            _month_usage, connection, pricing, month_start, now, tool, machine, zone=zone
         )
         account_events: tuple[dict, ...] = loaded_events
         if tool != "all":
@@ -3874,8 +4043,8 @@ def aggregate_summary(
             # does too: a tool the filter hides is not a tool with no usage.
             # month_parts stays filtered for the selected tool's own plan
             # comparison.
-            _all_parts, month_usage, month_usage_complete = _month_usage(
-                connection, pricing, month_start, now, "all", machine, zone=zone
+            _all_parts, month_usage, month_usage_complete = _read(
+                _month_usage, connection, pricing, month_start, now, "all", machine, zone=zone
             )
             if slices is None:
                 account_events = tuple(usage_projection(connection, pricing, window.start, window.end, "all", machine))
@@ -3891,7 +4060,7 @@ def aggregate_summary(
             "opencode", True
         ) and month_usage_complete.get("zcode", True)
         monthly_plans: dict[str, tuple[str, Decimal]] = {}
-        plan_terms = effective_terms(connection, include_plan_end=True) if account_view else ()
+        plan_terms = _read(effective_terms, connection, include_plan_end=True) if account_view else ()
         subscription_rows = current_subscriptions(plan_terms, local_now.date())
         for row in plan_terms:
             if row["start_date"] > local_now.date().isoformat() or (row["end_date"] and row["end_date"] < local_now.date().isoformat()):
@@ -3909,15 +4078,15 @@ def aggregate_summary(
         machines_list = list_machines(connection, now=now)
         machines_by_id = {m["id"]: m["name"] for m in machines_list}
         quota_rows = quotas if quotas is not None else _load_quota_rows(connection, now=now)
-        activity_rows = activity if activity is not None else _load_activity_rows(connection, machine)
-        active_tools = active_provider_keys(connection, now)
+        activity_rows = activity if activity is not None else _read(_load_activity_rows, connection, machine)
+        active_tools = _read(active_provider_keys, connection, now)
         capacity = _capacity_from_rows(quota_rows, now=now, month_to_date=month_usage,
-                                       in_use=providers_in_use(connection, now), active=active_tools)
+                                       in_use=_read(providers_in_use, connection, now), active=active_tools)
         _name_plans(capacity, connection, now)
         _attach_observed_grok_routes(capacity, connection)
         apply_forecasts(
             capacity,
-            load_pace_samples(connection, now),
+            load_pace_samples(connection, now, cards=capacity),
             now=now,
             active=active_tools,
         )
@@ -3939,7 +4108,8 @@ def aggregate_summary(
                 enriched_unpriced=today_unpriced,
             )
         else:
-            today = _tracked_value(
+            today = _read(
+                _tracked_value,
                 connection,
                 pricing,
                 today_start,
@@ -3964,15 +4134,15 @@ def aggregate_summary(
                 # hour of a 25-hour day.
                 today_events = usage_projection(connection, pricing, today_start, now, tool, machine)
             selected_today = _since_midnight(today_events, pricing, today_start, now, zone)
-        day_coverage = _day_coverage(connection, timezone, now)
+        day_coverage = _read(_day_coverage, connection, timezone, now)
         heat_start, heat_end, heat_fallback = _heatmap_window(window, now, timezone)
         if heat_start == window.start and heat_end == window.end:
             heat = slice_heat if slices is not None else _accumulate_heatmap(loaded_events, zone)
         else:
-            heat = _heatmap_cells(connection, pricing, heat_start, heat_end, tool, zone, machine)
+            heat = _read(_heatmap_cells, connection, pricing, heat_start, heat_end, tool, zone, machine)
         # The heatmap can supply complete days to the pace reader. A HUD
         # request on its own never has to build these analytical groups.
-        burn, tokens_per_day = _seven_day_pace(connection, pricing, now, timezone, machine)
+        burn, tokens_per_day = _read(_seven_day_pace, connection, pricing, now, timezone, machine)
         heatmap = [
             {"weekday": weekday, "hour": hour, "value": float(value), "unit": "reference_usd"}
             for (weekday, hour), value in sorted(heat.items())
@@ -4054,7 +4224,7 @@ def aggregate_summary(
         # Configured accrual month-to-date per tool over the SAME interval as
         # month_usage — the plan-underuse comparison never mixes periods.
         month_accrual_total, month_accrual = (
-            _subscription_cost(connection, month_start, now, timezone, cap_date=local_now.date())
+            _read(_subscription_cost, connection, month_start, now, timezone, cap_date=local_now.date())
             if account_view else (Decimal(0), {})
         )
         # A plan is used through every profile lane of its tool, not only the default one.
@@ -4078,7 +4248,7 @@ def aggregate_summary(
         )
         next_month = _next_month_start_utc(now, zone)
         all_plan_cost, plan_costs = (
-            _subscription_cost(connection, month_start, next_month.astimezone(UTC), timezone)
+            _read(_subscription_cost, connection, month_start, next_month.astimezone(UTC), timezone)
             if account_view else (Decimal(0), {})
         )
         plan_cost = all_plan_cost if tool == "all" else plan_costs.get(_subscription_tool_key(tool), Decimal(0))
