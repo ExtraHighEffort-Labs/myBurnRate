@@ -505,7 +505,16 @@ def active_provider_keys(connection, now: datetime, *, local_only: bool = False)
     return keys
 
 
-def load_pace_samples(connection, now: datetime) -> list[dict]:
+def load_pace_samples(connection, now: datetime, *, cards=None) -> list[dict]:
+    """Read just the samples needed by the cards, or all recent history if omitted."""
+    if cards is not None:
+        lanes = (
+            (card["providerKey"], row["limitKey"], row["resetsAt"])
+            for card in cards if not card.get("isPayg")
+            for row in card.get("rows") or []
+            if not row.get("isPayg") and row.get("pct") is not None and row.get("resetsAt")
+        )
+        return window_pace_samples(connection, now, lanes)
     if not _table_exists(connection, "quota_pace_samples"):
         return []
     since = _iso(now - SAMPLE_RETENTION)
@@ -519,6 +528,89 @@ def load_pace_samples(connection, now: datetime) -> list[dict]:
         (since,),
     )
     return [dict(row) for row in rows]
+
+
+def window_pace_samples(connection, now: datetime, lanes) -> list[dict]:
+    """Select the endpoints used by _rate, retaining _points' stable tie order."""
+    from spend_app.aggregate import _report_snapshot
+
+    wanted: dict[tuple[str, str], set[str]] = {}
+    for provider, limit, raw_reset in lanes:
+        reset = parse_utc(raw_reset)
+        if reset is not None and reset > now:
+            wanted.setdefault((provider, limit), set()).add(_iso(reset))
+    if not wanted:
+        return []
+    if not isinstance(connection, sqlite3.Connection):
+        return load_pace_samples(connection, now)
+    since = _iso(now - SAMPLE_RETENTION)
+    samples = []
+    # Pin the format check and all seeks to one read, including on the HUD
+    # and alert paths where the caller may have no transaction of its own.
+    with _report_snapshot(connection):
+        if not connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='index' AND tbl_name='quota_pace_samples' "
+            "AND name='idx_quota_pace_samples_window'"
+        ).fetchone():
+            return load_pace_samples(connection, now)
+        for lane, tokens in wanted.items():
+            # The writer's fixed-width UTC seconds sort chronologically. Check
+            # the covering index, including lexically future offsets. On mixed
+            # lanes keep the original text cutoff, then let _points sort in UTC.
+            mixed = connection.execute(
+                "SELECT 1 FROM quota_pace_samples WHERE provider_key=? AND limit_key=? "
+                "AND sampled_at>=? AND sampled_at NOT GLOB '????-??-??T??:??:??Z' LIMIT 1",
+                (*lane, since),
+            ).fetchone()
+            if mixed:
+                samples.extend(dict(row) for row in connection.execute(
+                    "SELECT provider_key, limit_key, pct, resets_at, sampled_at FROM quota_pace_samples "
+                    "WHERE provider_key=? AND limit_key=? AND sampled_at>=? ORDER BY sampled_at, id",
+                    (*lane, since),
+                ))
+            else:
+                for token in tokens:
+                    samples.extend(_pace_endpoints(connection, lane, token, since, now))
+    return samples
+
+
+def _pace_endpoints(connection, lane, token, since, now):
+    # The writer canonicalizes sampled_at but preserves the provider's reset
+    # spelling. Skip other canonical resets in SQL and normalize aliases here.
+    until = _iso(now)
+
+    def endpoint(start, order):
+        rows = connection.execute(
+            "SELECT provider_key, limit_key, pct, resets_at, sampled_at FROM quota_pace_samples "
+            "WHERE provider_key=? AND limit_key=? AND sampled_at>=? AND sampled_at<=? "
+            "AND (resets_at=? OR resets_at NOT GLOB '????-??-??T??:??:??Z') "
+            f"ORDER BY sampled_at {order}, id {order}",
+            (*lane, _iso(start) if start else since, until, token),
+        )
+        for row in rows:
+            if row["resets_at"] != token and _reset_token(row["resets_at"]) != token:
+                continue
+            stamp = parse_utc(row["sampled_at"])
+            if stamp is None or stamp > now or (start is not None and stamp < start):
+                continue
+            if _finite_float(row["pct"]) is None:
+                continue
+            return dict(row)
+        return None
+
+    latest = endpoint(None, "DESC")
+    if latest is None:
+        return []
+    hour = endpoint(now - HOUR, "ASC")
+    if hour is not None:
+        # Short windows can have many prior resets between yesterday and
+        # their first reading. A positive hour rate never consults that day.
+        recent = [hour, latest]
+        points = _points(recent, resets_at=token, now=now)
+        if (_rate(points, now=now, window=HOUR) or 0) > 0:
+            return recent
+    day = endpoint(now - DAY, "ASC")
+    return [point for point in (day, hour, latest) if point is not None]
 
 
 def pace_fingerprint(connection) -> tuple:
@@ -937,7 +1029,7 @@ def evaluate_alerts(database_path, *, timezone: str, now: datetime | None = None
         cards = _capacity_cards(connection, moment)
         apply_forecasts(
             cards,
-            load_pace_samples(connection, moment),
+            load_pace_samples(connection, moment, cards=cards),
             now=moment,
             active=active_provider_keys(connection, moment),
             usage_pace=lane_usage_pace(connection, cards, now=moment),

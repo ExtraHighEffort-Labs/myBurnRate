@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from copy import deepcopy
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -15,15 +16,17 @@ from spend_app.capacity_forecast import (
     dismiss_alert,
     evaluate_alerts,
     in_quiet_hours,
+    load_pace_samples,
     load_state,
     project_pace,
     record_pace_samples,
     save_state,
     stale_after_seconds,
     suggestion_line,
+    window_pace_samples,
 )
 from spend_app.config import Settings
-from spend_app.db import UsageEvent, connect, initialize, upsert_quota, upsert_usage_event
+from spend_app.db import UsageEvent, connect, connect_readonly, initialize, upsert_quota, upsert_usage_event
 from spend_app.pricing import PricingEngine
 from spend_app.aggregate import aggregate_summary
 from spend_app.quotas import QuotaSample, poll_quotas
@@ -207,6 +210,114 @@ def _samples(connection, rows):
             """,
             (row["provider_key"], row["limit_key"], row["pct"], row["resets_at"], row["sampled_at"]),
         )
+
+
+def test_pace_seeks_match_full_history_with_ties_aliases_and_fractional_cutoffs(tmp_path):
+    now = NOW + timedelta(microseconds=1)
+    reset = iso(NOW + timedelta(days=2))
+    alias = (now + timedelta(days=2)).astimezone(timezone(timedelta(hours=-4))).isoformat()
+    cards = [
+        {"providerKey": key, "rows": [{"limitKey": "weekly", "pct": 80, "resetsAt": reset}]}
+        for key in ("grok", "grok-second", "claude-code", "claude-code-work", "muse")
+    ]
+    with connect(_database(tmp_path)) as connection:
+        _samples(connection, [
+            pace("grok", "weekly", 30, NOW - timedelta(hours=1), reset),
+            pace("grok", "weekly", "invalid", NOW - timedelta(minutes=59), reset),
+            pace("grok", "weekly", 70, NOW - timedelta(minutes=58), alias),
+            pace("grok", "weekly", 75, NOW - timedelta(minutes=58), reset),
+            pace("grok", "weekly", 77, NOW - timedelta(minutes=10), reset),
+            pace("grok", "weekly", 79, NOW, reset),
+            pace("grok", "weekly", 80, NOW, alias),
+            pace("grok", "weekly", float("inf"), NOW, reset),
+            pace("grok", "weekly", 91, NOW, iso(NOW + timedelta(days=3))),
+            pace("grok", "weekly", 92, NOW + timedelta(seconds=1), reset),
+            pace("grok", "5h", 95, NOW, reset),
+            pace("grok-second", "weekly", 10, NOW - timedelta(days=1), reset),
+            pace("grok-second", "weekly", 20, NOW - timedelta(hours=20), alias),
+            pace("grok-second", "weekly", 22, NOW - timedelta(hours=20), reset),
+            pace("grok-second", "weekly", 80, NOW - timedelta(minutes=20), reset),
+            pace("grok-second", "weekly", 80, NOW, reset),
+            pace("claude-code", "weekly", 50, NOW - timedelta(hours=48), reset),
+            pace("claude-code-work", "weekly", 50, NOW - timedelta(hours=48, seconds=1), reset),
+            pace("muse", "weekly", 81, NOW, None),
+        ])
+        full = load_pace_samples(connection, now)
+        selected = load_pace_samples(connection, now, cards=cards)
+        assert connection.in_transaction  # Do not close a caller's write transaction.
+        assert len(selected) <= 7
+        assert all(row["limit_key"] == "weekly" for row in selected)
+        expected = deepcopy(cards)
+        apply_forecasts(expected, full, now=now, active=set())
+        apply_forecasts(cards, selected, now=now, active=set())
+        assert cards == expected
+        results = {card["providerKey"]: card["rows"][0]["forecast"] for card in cards}
+        assert results["grok"]["burnPctPerHour"] == pytest.approx(10 * 60 / 58, abs=.0001)
+        assert results["grok-second"]["burnPctPerHour"] == 3
+        assert results["claude-code"]["state"] == "stale"
+        assert results["claude-code-work"] is results["muse"] is None
+
+
+def test_mixed_sample_times_fall_back_only_for_the_affected_lane(tmp_path):
+    reset = iso(NOW + timedelta(days=2))
+    lanes = [("grok", "weekly", reset), ("grok", "5h", reset)]
+    rows = [
+        pace("grok", "5h", 80 - minute, NOW - timedelta(minutes=minute), reset)
+        for minute in range(30)
+    ]
+    for at, pct in (
+        ("2026-10-05T18:00:00.000Z", 79),
+        ("2026-10-05T18:00:00Z", 80),
+        ("2026-10-05T12:00:00-05:00", 60),
+        ("2026-10-05T20:30:00+03:00", 70),
+        ("2026-10-05T12:00:00-07:00", 99),  # Lexically earlier but in the future.
+        ("2026-10-05T19:00:00+01:00", 81),  # Last tied instant in text order.
+        ("2026-10-05T18:00:01.001Z", 98),
+        ("bad", 97),
+    ):
+        rows.append({**pace("grok", "weekly", pct, NOW, reset), "sampled_at": at})
+    with connect(_database(tmp_path)) as connection:
+        _samples(connection, rows)
+        for indexed in (True, False):
+            if not indexed:
+                connection.execute("DROP INDEX idx_quota_pace_samples_window")
+            samples = window_pace_samples(connection, NOW, lanes)
+            if indexed:
+                assert sum(row["limit_key"] == "5h" for row in samples) <= 3
+            weekly = [row for row in samples if row["limit_key"] == "weekly"]
+            assert project(weekly, pct=81, resets=reset, stale_after=300)["burnPctPerHour"] == 21
+        connection.execute("DROP TABLE quota_pace_samples")
+        assert window_pace_samples(connection, NOW, lanes) == []
+
+
+def test_pace_seeks_share_one_snapshot_and_pick_up_late_samples_on_the_next_read(tmp_path):
+    path = _database(tmp_path)
+    reset = iso(NOW + timedelta(days=2))
+    lanes = [("grok", "weekly", reset)]
+    with connect(path) as writer:
+        _samples(writer, [
+            pace("grok", "weekly", 70, NOW - timedelta(minutes=30), reset),
+            pace("grok", "weekly", 80, NOW, reset),
+        ])
+    with connect_readonly(path) as reader, connect(path) as writer:
+        inserted = []
+
+        def insert_late_sample(sql):
+            if not inserted and "FROM quota_pace_samples" in sql:
+                writer.execute(
+                    "INSERT INTO quota_pace_samples(provider_key,limit_key,pct,resets_at,sampled_at) "
+                    "VALUES('grok','weekly',40,?,?)", (reset, iso(NOW - timedelta(hours=1))),
+                )
+                writer.commit()
+                inserted.append(True)
+
+        reader.set_trace_callback(insert_late_sample)
+        first = window_pace_samples(reader, NOW, lanes)
+        reader.set_trace_callback(None)
+        assert inserted and not reader.in_transaction
+        second = window_pace_samples(reader, NOW, lanes)
+        assert project(first, pct=80, resets=reset, stale_after=300)["burnPctPerHour"] == 20
+        assert project(second, pct=80, resets=reset, stale_after=300)["burnPctPerHour"] == 40
 
 
 def test_fast_burn_sorts_ahead_of_a_slower_higher_percent(tmp_path: Path):

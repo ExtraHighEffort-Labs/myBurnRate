@@ -317,7 +317,7 @@ def live_snapshot(settings, *, now: datetime, machine: str = "all", _snapshot=No
         )
         aggregate._name_plans(capacity, connection, now)
         usage_pace = lane_usage_pace(connection, capacity, now=now, machine=machine)
-        apply_forecasts(capacity, load_pace_samples(connection, now), now=now,
+        apply_forecasts(capacity, load_pace_samples(connection, now, cards=capacity), now=now,
                         active=active, usage_pace=usage_pace)
         apply_balance_runway(capacity, connection, now=now)
         last_ingest = _last_success_stamp(connection)

@@ -54,10 +54,8 @@ def windows(connection, now):
             and row["provider_key"] not in capacity_forecast.BALANCE_PROVIDERS
         ):
             sources[row["provider_key"], row["limit_key"]].append(row)
-    samples = defaultdict(list)
-    for sample in capacity_forecast.load_pace_samples(connection, now):
-        samples[sample["provider_key"], sample["limit_key"]].append(sample)
     out = {}
+    pending = {}
     for key, options in sources.items():
         row = reading_age.newest(options, now)
         if without_limit(row):
@@ -85,16 +83,18 @@ def windows(connection, now):
                 series=opaque(provider, limit, row["source"]),
             )
             if fresh and pct < 100:
-                pace = capacity_forecast.project_pace(
-                    samples[key],
-                    now=now,
-                    resets_at=item["reset"],
-                    pct=pct,
-                    stale_after=stale,
-                )
-                if pace and pace.get("hoursBeforeReset") is not None:
-                    item["exhaustion"] = pace["projectedRunDry"]
+                pending[key] = (pct, stale)
         out[key] = item
+    lanes = ((*key, out[key]["reset"]) for key in pending)
+    samples = defaultdict(list)
+    for sample in capacity_forecast.window_pace_samples(connection, now, lanes):
+        samples[sample["provider_key"], sample["limit_key"]].append(sample)
+    for key, (pct, stale) in pending.items():
+        pace = capacity_forecast.project_pace(
+            samples[key], now=now, resets_at=out[key]["reset"], pct=pct, stale_after=stale,
+        )
+        if pace and pace.get("hoursBeforeReset") is not None:
+            out[key]["exhaustion"] = pace["projectedRunDry"]
     return out
 
 
