@@ -165,6 +165,139 @@ def test_discovery_bounded_catalog_ambiguity_and_no_secret_reads(service):
     assert all(candidate["state"] == "needs_attention" for row in service.discover()["connections"] for candidate in row["candidates"])
 
 
+@pytest.mark.parametrize(("first_plan", "first_digest"), [("Plan 0", None), (None, None), ("Plan 1", "shared")])
+def test_list_preserves_candidate_order_and_path_spelling_per_provider(
+    service, isolated_home, monkeypatch, first_plan, first_digest
+):
+    root = isolated_home / "Northwind"
+    aliases = [root / "sessions", root / "Sessions"]
+    aliases[0].mkdir(parents=True)
+    state = c.empty_state()
+    candidates = []
+    for source in ("codex_local", "claude_local"):
+        # Only Codex treats either spelling of "sessions" as an alias for the root.
+        state["profiles"][source] = {
+            "default": {"location": str(root), "enabled": True, "revision": 1},
+            "extra": {
+                "location": str(isolated_home / "missing"), "enabled": False, "revision": 2, "accountDigest": "shared",
+            },
+        }
+        for i, folder in enumerate(aliases):
+            # The second Codex candidate spells the saved location exactly,
+            # but the earlier matching alias still decides the plan and account.
+            location = root if i and source == "codex_local" else folder / "events"
+            candidates.append(c.profile_detect.Candidate(
+                source, folder, str(location), f"alias-{i}", first_digest if not i else None,
+                first_plan if not i else "Plan 1", True, i == 0, "same"
+            ))
+    service.store.raw = json.dumps(state)
+    monkeypatch.setattr(c.profile_detect, "detect_all", lambda: candidates)
+    monkeypatch.setattr(c.profile_detect, "current_account_digest", lambda *a, **kw: None)
+    lookups = []
+    resolve = c.profile_store._folder_identities
+
+    def track(raw, provider):
+        lookups.append((str(raw), provider))
+        return resolve(raw, provider)
+
+    monkeypatch.setattr(c.profile_store, "_folder_identities", track)
+    rows = {row["source"]: row for row in service.list()["connections"]}
+    assert rows["codex_local"]["profiles"][0]["plan"] == first_plan
+    assert rows["codex_local"]["profiles"][1]["sharesLimitsWith"] == ("default" if first_digest else None)
+    assert rows["claude_local"]["profiles"][0]["plan"] is None
+    assert rows["claude_local"]["profiles"][1]["sharesLimitsWith"] is None
+    assert rows["codex_local"]["profiles"][1]["state"] == "disabled"
+    assert rows["codex_local"]["detected"] == []
+    assert [d["candidateId"] for d in rows["claude_local"]["detected"]] == ["same"]
+    for source in state["profiles"]:
+        for folder in aliases:
+            assert (str(folder), source) in lookups
+
+
+@pytest.mark.parametrize("plan", [None, "Saved", "Updated"])
+def test_list_avoids_rescanning_candidates_when_outcomes_agree(service, isolated_home, monkeypatch, plan):
+    state = c.empty_state()
+    profiles = state["profiles"]["codex_local"] = {}
+    candidates = []
+    for i in range(5):
+        folder = isolated_home / f"demo-{i}"
+        loc = str(folder / "sessions")
+        key = "default" if not i else f"work-{i}"
+        profiles[key] = dict(location=loc, enabled=True, revision=1, plan="Saved", accountDigest=str(i))
+        candidates.append(c.profile_detect.Candidate(
+            "codex_local", folder, loc, key, str(i), plan, True, not i, str(i)
+        ))
+    service.store.raw = json.dumps(state)
+    monkeypatch.setattr(c.profile_detect, "detect_all", lambda: candidates)
+    monkeypatch.setattr(c.profile_detect, "current_account_digest", lambda *a, **kw: None)
+    with patch.object(c.profile_store, "_folder_identities", wraps=c.profile_store._folder_identities) as ids:
+        row = next(r for r in service.list()["connections"] if r["source"] == "codex_local")
+    assert [p["plan"] for p in row["profiles"]] == [plan or "Saved"] * len(profiles)
+    assert row["detected"] == []
+    calls = sum(call.args[1] == "codex_local" for call in ids.call_args_list)
+    # One saved location and two paths for detection, plus at most two
+    # more lookups to confirm a new label.
+    assert calls <= (5 if plan == "Updated" else 3) * len(profiles)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("mode", ["default", "stored", "fallback"])
+def test_list_rechecks_changed_folders_for_plans_detection_and_account_grouping(
+    service, isolated_home, monkeypatch, mode, reverse
+):
+    from dataclasses import replace
+
+    saved = isolated_home / "saved"
+    alias = isolated_home / "alias"
+    record = {
+        "location": str(saved), "enabled": True, "revision": 1, "plan": "Saved",
+        "accountDigest": None if mode == "fallback" else "separate",
+    }
+    state = c.empty_state()
+    state["profiles"]["codex_local"] = {"default": record}
+    if mode != "default":
+        other = dict(record, location=str(isolated_home / "other"), accountDigest="shared")
+        state["profiles"]["codex_local"] = {"default": other, "work": record}
+    service.store.raw = json.dumps(state)
+    candidates = [c.profile_detect.Candidate(
+        "codex_local", alias, str(alias / "sessions"), "work", "shared",
+        "Original", True, False, "work"
+    )]
+    monkeypatch.setattr(c.profile_detect, "detect_all", lambda: candidates)
+    resolve = c.profile_store._resolve_soft
+    linked = reverse
+
+    def resolve_alias(raw):
+        path = Path(raw)
+        if linked and path.is_relative_to(alias):
+            return saved / path.relative_to(alias)
+        return resolve(raw)
+
+    def digest(provider, path, *, is_default):
+        nonlocal linked
+        if provider == "codex_local" and is_default:
+            # Create or remove the junction between the two profile comparisons.
+            linked = not reverse
+            return "shared"
+        return None
+
+    monkeypatch.setattr(c.profile_store, "_resolve_soft", resolve_alias)
+    monkeypatch.setattr(c.profile_detect, "current_account_digest", digest)
+
+    def read():
+        return next(row for row in service.list()["connections"] if row["source"] == "codex_local")
+
+    first = read()
+    matched = reverse if mode == "default" else not reverse
+    assert first["profiles"][-1]["plan"] == ("Original" if matched else "Saved")
+    assert first["profiles"][-1]["sharesLimitsWith"] == ("default" if mode == "fallback" and matched else None)
+    assert [d["candidateId"] for d in first["detected"]] == (["work"] if reverse else [])
+    candidates[0] = replace(candidates[0], plan="Updated")
+    second = read()
+    assert second["profiles"][-1]["plan"] == ("Saved" if reverse else "Updated")
+    assert [d["plan"] for d in second["detected"]] == (["Updated"] if reverse else [])
+
+
 def test_external_credentials_are_not_returned_or_modified(service, monkeypatch):
     monkeypatch.setenv("OPENAI_ADMIN_KEY", "external-secret")
     status = service.list()
