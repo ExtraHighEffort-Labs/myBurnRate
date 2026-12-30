@@ -1,11 +1,14 @@
 import json
+import os
+import shutil
 import sqlite3
 from collections import OrderedDict
 from contextlib import closing
 
 import pytest
 
-from spend_app.adapters import traycer_local as traycer
+from spend_app import connection_paths
+from spend_app.adapters import traycer_local as traycer, unchanged
 
 
 @pytest.fixture
@@ -123,6 +126,41 @@ def test_same_sequence_correction_alongside_an_append(tmp_path, parsed, wal):
         rows = traycer.parse_database(path, issues=issues)
         assert issues == ["invalid_traycer_projection"]
         assert all(row.session_id != "traycer:32" for row in rows)
+
+
+def test_forced_ingest_detects_in_place_restore_with_matching_signature(tmp_path, pricing_engine, parsed, monkeypatch):
+    source, archive, dest = tmp_path / "chat.db", tmp_path / "archive.db", tmp_path / "spend.db"
+    for path, output in ((source, 10), (archive, 99)):
+        with closing(sqlite3.connect(path)) as connection:
+            connection.execute("CREATE TABLE chat_projection("
+                               "chat_id TEXT PRIMARY KEY, through_seq INTEGER, projection_json TEXT)")
+            connection.executemany("INSERT INTO chat_projection VALUES (?, 5, ?)", (
+                (str(i), projection(output if i == 32 else 10).ljust(600)) for i in range(65)
+            ))
+            connection.commit()
+            assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+
+    def ingest():
+        return traycer.ingest(database_path=dest, pricing=pricing_engine, database_glob=str(source))
+
+    assert ingest()["eventsSeen"] == 65
+    signature = connection_paths.file_signature(source)
+    stat = source.stat()
+    os.utime(archive, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    shutil.copy2(archive, source)
+    restored = connection_paths.file_signature(source)
+    assert signature[:3] == restored[:3] and signature[4:] == restored[4:]
+    if signature != restored:
+        # POSIX can change ctime on copy. Reproduce the equal Windows fingerprint.
+        monkeypatch.setattr(connection_paths, "file_signature", lambda path, stat=None: signature)
+
+    monkeypatch.setattr(unchanged, "FORCE_SECONDS", 0)
+    parsed.clear()
+    result = ingest()
+    assert not result.get("unchanged") and result["usageRowsChanged"] == 1
+    assert "32" in parsed and len(parsed) <= 2
+    with closing(sqlite3.connect(dest.as_uri() + "?mode=ro", uri=True)) as connection:
+        assert connection.execute("SELECT count(*), sum(output_tokens) FROM usage_events").fetchone() == (65, 739)
 
 
 def test_duplicate_id_and_invalid_marker_do_not_hide_a_replacement(tmp_path, parsed):

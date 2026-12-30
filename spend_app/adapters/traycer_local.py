@@ -36,7 +36,6 @@ INGESTED_HARNESSES = {"grok", "openrouter"}
 
 class _Projection(NamedTuple):
     version: int
-    store: tuple | None
     digest: tuple[type, bytes]
     observations: tuple
 
@@ -615,7 +614,7 @@ def parse_projection(*, path: Path, chat_id: str, projection_json: str, observat
 
 def parse_database(path: Path, *, database_path=None, observations=False, issues=None) -> list[UsageRow]:
     rows: list[UsageRow] = []
-    from spend_app.connection_paths import cache_identity, file_signature
+    from spend_app.connection_paths import cache_identity
     issues = issues if issues is not None else []
     facts = parse_facts(path, observations=True)
     if facts is not None:
@@ -625,12 +624,6 @@ def parse_database(path: Path, *, database_path=None, observations=False, issues
         stat = path.stat()
         cache_prefix = (cache_identity(database_path or path, path, "traycer-identity-v1"),
                         (stat.st_dev, stat.st_ino, getattr(stat, "st_birthtime_ns", None)))
-        # A WAL can change without touching the main file. Verify the body
-        # whenever the database changed or we lack a usable file signature.
-        try:
-            store = None if Path(f"{path}-wal").exists() else file_signature(path, stat)
-        except OSError:
-            store = None
         index = projection_index(connection)
         if index is None:
             raise ValueError("incompatible_traycer_schema")
@@ -639,12 +632,8 @@ def parse_database(path: Path, *, database_path=None, observations=False, issues
             key = (cache_prefix, chat_id)
             pending.discard(key)
             cached = _PROJECTION_CACHE.pop(key, None)
-            if cached is not None and cached.version != version:
-                cached = None
-            if cached is not None and store is not None and cached.store == store:
-                _PROJECTION_CACHE[key] = cached
-                rows.extend(cached.observations)
-                continue
+            # An in-place restore can preserve the sampled file signature and
+            # sequence. Every executed scan must verify the actual body.
             fetched = connection.execute(
                 "SELECT projection_json FROM chat_projection WHERE chat_id=?", (chat_id,)
             ).fetchone()
@@ -658,8 +647,8 @@ def parse_database(path: Path, *, database_path=None, observations=False, issues
                               or next(iter(_PROJECTION_CACHE))[0] != cache_prefix))
             if cacheable:
                 digest = (type(body), hashlib.sha256(body.encode() if isinstance(body, str) else body).digest())
-                if cached is not None and cached.digest == digest:
-                    _PROJECTION_CACHE[key] = cached._replace(store=store)
+                if cached is not None and cached.version == version and cached.digest == digest:
+                    _PROJECTION_CACHE[key] = cached
                     rows.extend(cached.observations)
                     continue
             try:
@@ -676,7 +665,7 @@ def parse_database(path: Path, *, database_path=None, observations=False, issues
             if cacheable:
                 if len(_PROJECTION_CACHE) >= MAX_PROJECTION_CACHE_ENTRIES:
                     _PROJECTION_CACHE.pop(next(iter(_PROJECTION_CACHE)), None)
-                _PROJECTION_CACHE[key] = _Projection(version, store, digest, tuple(parsed))
+                _PROJECTION_CACHE[key] = _Projection(version, digest, tuple(parsed))
     finally:
         connection.close()
     # Keys left after a complete scan belong to deleted chats.
