@@ -186,6 +186,42 @@ def test_hud_recorded_usage_keeps_collection_active_without_building_dashboard(t
     assert app.state.history_demand.active()
 
 
+def test_only_native_desktop_requests_windows_and_reuses_empty_reading_on_switch(tmp_path):
+    from spend_app.hud_data import recorded_usage
+    from spend_app.native_desktop import NativeClient
+    from spend_app.wealthfront_window import DesktopBridge
+
+    settings = settings_for(tmp_path)
+    app = create_app(settings, enable_scheduler=False, now=NOW)
+    path = "/api/spend/hud/usage?machine=all"
+    calls = []
+    with local_client(app, settings.database_path) as client:
+        class Native(NativeClient):
+            def request(self, url, body=None):
+                if url == "/api/connections":
+                    return {"connections": []}
+                if url.startswith(path):
+                    calls.append(url)
+                response = client.get(url)
+                assert response.status_code == 200
+                return response.json()
+
+        desktop = DesktopBridge(Native(settings), preferences=tmp_path / "prefs.json")
+        desktop._service_ready = True
+        assert desktop.fetch_usage()["ok"]
+        assert desktop._usage_extras.hud_usage["windowTokens"] == {}
+        assert "navigation" not in desktop._usage_extras.hud_usage
+        assert desktop.fetch_usage("week", from_switch=True)["ok"]
+        assert calls == [path + "&fields=windowTokens"]
+        assert app.state.history_demand.active()
+        full = recorded_usage(settings, PricingEngine.load(settings.pricing_path), now=NOW)
+        assert client.get(path).json() == client.get(path + "&fields=other").json() == full
+        assert client.get(path + "&fields=other&fields=windowTokens").json() == full
+        demo = DesktopBridge(Native(settings), preferences=tmp_path / "demo.json", demo=True)
+        assert demo.fetch_usage()["ok"]
+        assert calls[-1] == path
+
+
 def test_hud_only_collects_new_usage_across_midnight_and_renews_demand(tmp_path, monkeypatch):
     from spend_app.adapters.common import UsageRow, persist_rows
     import spend_app.api as api
@@ -274,6 +310,7 @@ def test_hud_usage_activates_collection_on_both_spoke_and_hub(tmp_path, monkeypa
         # The spoke must request its own usage before reading unified totals.
         if path.endswith("/usage"):
             assert spoke.state.history_demand.active()
+            assert params == {"machine": "all"}
         return hub_client.get(path, params=params).json()
 
     monkeypatch.setattr("spend_app.sync.fetch_from_configured_hub", fetch)
@@ -282,6 +319,7 @@ def test_hud_usage_activates_collection_on_both_spoke_and_hub(tmp_path, monkeypa
     assert not hub.state.history_demand.active() and not spoke.state.history_demand.active()
     assert client.get("/api/spend/hud/usage").status_code == 200
     assert hub.state.history_demand.active() and spoke.state.history_demand.active()
+    assert "navigation" in client.get("/api/spend/hud/usage?fields=windowTokens").json()
 
 
 def test_hud_usage_schedules_collection_once_and_renews_on_each_poll(tmp_path, monkeypatch):
