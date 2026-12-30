@@ -1243,6 +1243,106 @@ def test_classification_needs_separate_sessions_even_on_a_long_meter_trace(store
     assert w["kindMatched"] and not w["backtest"]["tested"] and w["risk"] == "unknown"
 
 
+@pytest.mark.parametrize(
+    "section,metric",
+    [
+        ("map", "tokens"),
+        ("map", "usd"),
+        ("planner", "all"),
+        ("efficiency", "all"),
+        ("week", "all"),
+    ],
+)
+def test_scoped_organization_buckets_keep_personal_slices_reusable(
+    store, monkeypatch, section, metric
+):
+    seed(store)
+    at = NOW - timedelta(days=2)
+    with connect(store.database_path) as db:
+        for provider, prefix in (("openai", ""), ("anthropic", "m:east:")):
+            scope = "5" * 64
+            raw = f"{prefix}{provider}-usage:" + "b" * 64 + ":org:" + scope
+            upsert_usage_event(
+                db,
+                event(
+                    at,
+                    raw,
+                    source=provider + "_admin",
+                    organization_scope=scope,
+                    admin_request_count=8,
+                    input_tokens=9_000_000,
+                    project="Billing only",
+                ),
+            )
+        upsert_usage_event(
+            db, event(at, "m:east:turn", project="East", session_id="private-1")
+        )
+        db.commit()
+
+    def read():
+        return report(store, section, metric=metric)
+
+    def check():
+        with monkeypatch.context() as forced:
+            forced.setattr(aggregate, "has_usage_cache_revisions", lambda db: False)
+            expected = read()
+        with monkeypatch.context() as fast:
+            fast.setattr(
+                aggregate,
+                "usage_projection",
+                lambda *a, **kw: pytest.fail("reloaded the whole personal history"),
+            )
+            assert read() == expected
+            assert read() == expected
+        return expected
+
+    before = check()
+    with connect(store.database_path) as db:
+        db.execute(
+            "UPDATE usage_events SET input_tokens=2200, cached_input_tokens=900, "
+            "project='Corrected' WHERE raw_id='turn-0-0'"
+        )
+        db.commit()
+    assert check() != before
+
+
+@pytest.mark.parametrize("cost,computed", [("bad", 1), (None, float("inf"))])
+def test_scoped_billing_preserves_token_map_validation_across_cached_days(
+    store, monkeypatch, cost, computed
+):
+    with connect(store.database_path) as db:
+        upsert_usage_event(db, event(NOW - timedelta(days=4)))
+        db.execute(
+            "UPDATE usage_events SET cost_usd=?, computed_cost_usd=?", (cost, computed)
+        )
+        db.commit()
+
+    def read():
+        return report(store, "map", metric="tokens")
+
+    original = read()
+    with connect(store.database_path) as db:
+        upsert_usage_event(
+            db,
+            event(
+                NOW - timedelta(days=1),
+                "billing",
+                source="openai_admin",
+                organization_scope="a" * 64,
+            ),
+        )
+        db.commit()
+    with monkeypatch.context() as forced:
+        forced.setattr(aggregate, "has_usage_cache_revisions", lambda db: False)
+        expected = read()
+    assert any(c["partial"] for c in expected["cells"])
+    assert read() == expected
+    with connect(store.database_path) as db:
+        db.execute("DELETE FROM usage_events WHERE raw_id='billing'")
+        db.commit()
+    assert read() == original
+
+
 def test_shared_cursor_and_organization_rows_use_canonical_projection(
     store, monkeypatch
 ):
