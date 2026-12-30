@@ -3917,7 +3917,7 @@ def aggregate_summary(
         _attach_observed_grok_routes(capacity, connection)
         apply_forecasts(
             capacity,
-            load_pace_samples(connection, now),
+            load_pace_samples(connection, now, cards=capacity),
             now=now,
             active=active_tools,
         )
