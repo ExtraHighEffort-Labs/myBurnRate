@@ -16,7 +16,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from spend_app import aggregate
-from spend_app.db import connect_readonly, usage_cache_revision
+from spend_app.db import connect_readonly, has_usage_cache_revisions, usage_cache_identity, usage_cache_revision
 from spend_app.organization import ORGANIZATION_SOURCES, admin_row_pricing_args, verified_bucket_id
 from spend_app.plans_value_groups import canonical_tool_key, profile_family_tool_key
 from spend_app.pricing import PricingEngine, UnpricedModelError, pricing_digest, snapshot_pricing
@@ -497,27 +497,7 @@ def usage_report(
     zone = ZoneInfo(settings.timezone)
     reference_zone = zone if machine == "all" else None
 
-    def source():
-        if _snapshot is None:
-            return connect_readonly(settings.database_path)
-        return aggregate._shared_report_connection(settings.database_path, _snapshot)
-
-    with source() as connection:
-        fingerprint = aggregate._range_fingerprint(connection, start, now, "all", "native_usage")
-        machines = list_machines(connection, now=now)
-        terms = aggregate.effective_terms(connection, include_plan_end=True) if machine == "all" else []
-        key = (
-            db_resolved,
-            p_digest,
-            period,
-            machine,
-            settings.timezone,
-            iso_utc(start),
-            iso_utc(now),
-            fingerprint,
-        )
-
-    def compute():
+    def compute(connection, identity):
         total, organizations = _empty(), _empty()
         organization_scope_unknown = 0
         tools: dict[str, dict] = {}
@@ -559,8 +539,8 @@ def usage_report(
             settled_start += timedelta(hours=1)
 
         slices = None
-        with source() as connection, aggregate._report_snapshot(connection):
-            if settled_end > settled_start or (_snapshot is not None and start == settled_end < now):
+        if settled_end > settled_start or (_snapshot is not None and start == settled_end < now):
+            if identity is not None:
                 # A read-only report on a pre-upgrade database must work
                 # without creating credit columns or inferring a billed amount.
                 credits = all(
@@ -568,9 +548,10 @@ def usage_report(
                     for table in ("usage_events", "unpriced_usage_events")
                 )
                 projection = "native_credits" if credits else "native"
+                scope = (p_digest, machine, projection, settings.timezone, identity)
                 slices = aggregate._cached_slices(
                     connection, settled_start, settled_end, name="native_slice", weight=_native_weight,
-                    scope=(p_digest, machine, projection, settings.timezone),
+                    scope=scope,
                     compute=lambda a, b, key: _native_slice(connection, a, b, machine, pricing, projection, reference_zone),
                 )
                 if slices is not None:
@@ -579,7 +560,7 @@ def usage_report(
                             continue
                         if _snapshot is not None and a == settled_end and not b.second and not b.microsecond:
                             chunks = _minute_chunks(
-                                connection, (db_resolved, p_digest, machine, projection, settings.timezone), a, b,
+                                connection, (db_resolved, *scope), a, b,
                                 lambda left, right: _native_slice(
                                     connection, left, right, machine, pricing, projection, reference_zone
                                 ),
@@ -598,8 +579,7 @@ def usage_report(
                             continue
                         edge = aggregate._memo(
                             "native_edge",
-                            (db_resolved, p_digest, machine, projection, settings.timezone,
-                             a, b, revisions),
+                            (db_resolved, *scope, a, b, revisions),
                             lambda a=a, b=b: _native_slice(
                                 connection, a, b, machine, pricing, projection, reference_zone
                             ),
@@ -609,15 +589,24 @@ def usage_report(
                             slices = None
                             break
                         slices.extend((a, acc) for acc in edge if acc)
-                if slices is None:
-                    # A pair can straddle the hour boundary. Reconcile
-                    # every provenance copy in the same read transaction.
-                    merge_slice(_accumulate_rows(_rows(connection, start, now, machine), pricing, reference_zone))
-                else:
-                    for _, acc in slices:
-                        merge_slice(acc)
-            else:
-                merge_slice(_accumulate_rows(_rows(connection, start, now, machine), pricing, reference_zone))
+            elif has_usage_cache_revisions(connection):
+                # Invalid triggers or a changed file cannot certify cached rows.
+                # Preserve the settled, leading, live order of chart additions.
+                slices = []
+                for a, b in ((settled_start, settled_end), (start, settled_start), (settled_end, now)):
+                    if a < b:
+                        tables = _native_slice(connection, a, b, machine, pricing, None, reference_zone)
+                        if tables is None:
+                            slices = None
+                            break
+                        slices.extend((a, acc) for acc in tables if acc)
+        if slices is None:
+            # A pair can straddle the hour boundary. Reconcile every
+            # provenance copy in the same read transaction.
+            merge_slice(_accumulate_rows(_rows(connection, start, now, machine), pricing, reference_zone))
+        else:
+            for _, acc in slices:
+                merge_slice(acc)
 
         result = []
         for tool, parts in tools.items():
@@ -688,7 +677,23 @@ def usage_report(
             "rate": _burn_rate(total, active_from, now),
         }, references
 
-    report, references = aggregate._memo("native_usage", key, compute)
+    # Pin the schema, revisions and every row used to build the report together.
+    source = (
+        connect_readonly(settings.database_path) if _snapshot is None
+        else aggregate._shared_report_connection(settings.database_path, _snapshot)
+    )
+    with source as connection, aggregate._report_snapshot(connection):
+        machines = list_machines(connection, now=now)
+        terms = aggregate.effective_terms(connection, include_plan_end=True) if machine == "all" else []
+        identity = usage_cache_identity(connection, settings.database_path)
+        if identity is None:
+            report, references = compute(connection, None)
+        else:
+            fingerprint = aggregate._range_fingerprint(connection, start, now, "all", identity)
+            key = (
+                db_resolved, p_digest, period, machine, settings.timezone, iso_utc(start), iso_utc(now), fingerprint,
+            )
+            report, references = aggregate._memo("native_usage", key, lambda: compute(connection, identity))
     plans, subscriptions = aggregate.compare_plan_terms(
         terms, references, parse_utc(report["activeFrom"]) if machine == "all" else None, now, zone
     )

@@ -17,14 +17,7 @@ from itertools import chain, islice
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from spend_app.db import (
-    EXACT_USAGE_SOURCES,
-    _file_identity,
-    connect_readonly,
-    has_usage_cache_revisions,
-    usage_cache_links_ready,
-    usage_cache_revision,
-)
+from spend_app.db import EXACT_USAGE_SOURCES, connect_readonly, has_usage_cache_revisions, usage_cache_revision
 from spend_app.organization import (
     ORGANIZATION_SOURCES,
     PROVIDER_COST_ID_SQL,
@@ -374,18 +367,12 @@ def aggregate_summary_cached(
     return {**payload, "machines": machines} if isinstance(payload, dict) else payload
 
 
-def _range_fingerprint(connection, start: datetime, end: datetime, tool: str, report: str | None = None) -> tuple:
-    # Native usage values events, including organization and Cursor copies,
-    # without billed charges. Keep the old key if revisions cannot track
-    # corrections or a priced copy hiding a staged event in another hour.
-    native_file = None
-    if report == "native_usage" and has_usage_cache_revisions(connection) and usage_cache_links_ready(connection):
-        path = _connection_identity(connection)
-        identity = _file_identity(Path(path)) if path else None
-        if identity and identity[1]:
-            # A replacement database at the same path can repeat the revisions.
-            native_file = ("native_usage", identity)
-    charge_stamp = native_file or tuple(
+def _range_fingerprint(
+    connection, start: datetime, end: datetime, tool: str, native_identity: tuple | None = None,
+) -> tuple:
+    # Only native usage supplies a validated snapshot identity. It reconciles
+    # organization and Cursor events without reading billed charges.
+    charge_stamp = native_identity or tuple(
         connection.execute(
             "SELECT COUNT(*), MAX(id), MAX(ingested_at), SUM(cost_usd) FROM provider_cost_buckets "
             "WHERE starting_at < ? AND ending_at > ?",
@@ -397,7 +384,7 @@ def _range_fingerprint(connection, start: datetime, end: datetime, tool: str, re
     )
     plans = tuple(tuple(row) for row in connection.execute("SELECT * FROM subscription_plans ORDER BY id"))
     revisions = usage_cache_revision(connection, start, end)
-    if native_file or has_usage_cache_revisions(connection):
+    if native_identity or has_usage_cache_revisions(connection):
         return ("rev", revisions), charge_stamp, subscriptions, plans
     tool_sql = "" if tool == "all" else " AND tool_key = ?"
     params = _epoch_params(start, end, tool)

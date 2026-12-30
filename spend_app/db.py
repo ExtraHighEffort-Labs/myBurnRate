@@ -7,6 +7,7 @@ import logging
 import os
 import shutil
 import sqlite3
+import stat
 import tempfile
 import threading
 import time
@@ -584,6 +585,11 @@ def connect(path: Path) -> Iterator[sqlite3.Connection]:
         connection.close()
 
 
+class _ReadOnlyConnection(sqlite3.Connection):
+    # A caller can share an already-open snapshot after the path has been replaced.
+    opened_file: tuple[int, int]
+
+
 @contextmanager
 def connect_readonly(
     path: Path, *, busy_timeout_ms: int = 30000
@@ -599,10 +605,12 @@ def connect_readonly(
             connection = sqlite3.connect(":memory:", timeout=timeout_ms / 1000.0)
         else:
             db_path = Path(path)
-            if not db_path.is_file():
+            info = db_path.stat()
+            if not stat.S_ISREG(info.st_mode):
                 raise FileNotFoundError(db_path)
             uri = db_path.resolve().as_uri() + "?mode=ro"
-            connection = sqlite3.connect(uri, uri=True, timeout=timeout_ms / 1000.0)
+            connection = sqlite3.connect(uri, uri=True, timeout=timeout_ms / 1000.0, factory=_ReadOnlyConnection)
+            connection.opened_file = (info.st_dev, info.st_ino)
     finally:
         if lock is not None:
             lock.release()
@@ -2223,17 +2231,10 @@ def usage_cache_links_ready(connection: sqlite3.Connection) -> bool:
     ).fetchone()[0] == len(_PRICED_LINKS)
 
 
-def ensure_usage_cache_links(connection: sqlite3.Connection) -> None:
-    """Invalidate a staged event's hour when its priced copy appears or disappears.
-
-    Today's upserts remove the opposite copy. An older store can contain
-    both, in different hours. Look up just the affected IDs via the unique
-    index. Never delete the older evidence or scan the history for twins.
-    """
-    connection.execute(_USAGE_CACHE_TABLE)
+def _usage_link_triggers() -> Iterator[str]:
     for name, action, ids in _PRICED_LINKS:
         guard = "WHEN NEW.raw_id != OLD.raw_id " if name == "rename" else ""
-        connection.execute(
+        yield (
             f"CREATE TRIGGER IF NOT EXISTS cache_staged_{name} "
             f"AFTER {action} ON usage_events {guard}BEGIN "
             "INSERT INTO usage_cache_revisions(bucket, revision) "
@@ -2243,10 +2244,19 @@ def ensure_usage_cache_links(connection: sqlite3.Connection) -> None:
         )
 
 
-def _apply_usage_cache_revisions(connection: sqlite3.Connection) -> None:
-    marker = "cache.usage-revisions.v1"
-    connection.execute(_USAGE_CACHE_TABLE)
+def ensure_usage_cache_links(connection: sqlite3.Connection) -> None:
+    """Invalidate a staged event's hour when its priced copy appears or disappears.
 
+    Today's upserts remove the opposite copy. An older store can contain
+    both, in different hours. Look up just the affected IDs via the unique
+    index. Never delete the older evidence or scan the history for twins.
+    """
+    connection.execute(_USAGE_CACHE_TABLE)
+    for sql in _usage_link_triggers():
+        connection.execute(sql)
+
+
+def _usage_revision_triggers(table: str) -> Iterator[str]:
     def touch(reference: str, condition: str) -> str:
         return (
             "INSERT INTO usage_cache_revisions(bucket, revision) "
@@ -2254,25 +2264,62 @@ def _apply_usage_cache_revisions(connection: sqlite3.Connection) -> None:
             "ON CONFLICT(bucket) DO UPDATE SET revision=usage_cache_revisions.revision+1;"
         )
 
-    for table in ("usage_events", "unpriced_usage_events"):
-        for action, reference in (("INSERT", "NEW"), ("DELETE", "OLD")):
-            connection.execute(
-                f"CREATE TRIGGER IF NOT EXISTS cache_{table}_{action.lower()} "
-                f"AFTER {action} ON {table} "
-                f"BEGIN {touch(reference, reference + '.occurred_epoch_us IS NOT NULL')} END"
-            )
-        new_bucket = _usage_cache_bucket_sql("NEW")
-        old_bucket = _usage_cache_bucket_sql("OLD")
-        connection.execute(
-            f"CREATE TRIGGER IF NOT EXISTS cache_{table}_update AFTER UPDATE ON {table} "
-            f"BEGIN {touch('OLD', 'OLD.occurred_epoch_us IS NOT NULL')} "
-            + touch(
-                "NEW",
-                "NEW.occurred_epoch_us IS NOT NULL AND "
-                f"(OLD.occurred_epoch_us IS NULL OR ({new_bucket}) != ({old_bucket}))",
-            )
-            + " END"
+    for action, reference in (("INSERT", "NEW"), ("DELETE", "OLD")):
+        yield (
+            f"CREATE TRIGGER IF NOT EXISTS cache_{table}_{action.lower()} "
+            f"AFTER {action} ON {table} "
+            f"BEGIN {touch(reference, reference + '.occurred_epoch_us IS NOT NULL')} END"
         )
+    new_bucket = _usage_cache_bucket_sql("NEW")
+    old_bucket = _usage_cache_bucket_sql("OLD")
+    yield (
+        f"CREATE TRIGGER IF NOT EXISTS cache_{table}_update AFTER UPDATE ON {table} "
+        f"BEGIN {touch('OLD', 'OLD.occurred_epoch_us IS NOT NULL')} "
+        + touch(
+            "NEW",
+            "NEW.occurred_epoch_us IS NOT NULL AND "
+            f"(OLD.occurred_epoch_us IS NULL OR ({new_bucket}) != ({old_bucket}))",
+        )
+        + " END"
+    )
+
+
+# SQLite drops IF NOT EXISTS from the stored definition. Match the installer
+# exactly, including the event, WHEN clause and both old and new hour updates.
+_USAGE_CACHE_SCHEMA = frozenset(
+    sql.replace(" IF NOT EXISTS ", " ", 1)
+    for sql in (
+        _USAGE_CACHE_TABLE,
+        *_usage_link_triggers(),
+        *_usage_revision_triggers("usage_events"),
+        *_usage_revision_triggers("unpriced_usage_events"),
+    )
+)
+
+
+def usage_cache_identity(connection: sqlite3.Connection, path: Path) -> tuple[int, int, int] | None:
+    """Certify the opened file and all nine triggers in the current read snapshot."""
+    opened = getattr(connection, "opened_file", None)
+    if not opened or not opened[1] or not connection.in_transaction or not has_usage_cache_revisions(connection):
+        return None
+    rows = connection.execute(
+        "SELECT sql FROM main.sqlite_master WHERE (type='trigger' AND name GLOB 'cache_*') "
+        "OR (type='table' AND name='usage_cache_revisions')"
+    )
+    if not _USAGE_CACHE_SCHEMA.issubset(row[0] for row in rows):
+        return None
+    # Online backup advances the destination's schema cookie even if the
+    # same file now holds another history with identical hour revisions.
+    cookie = connection.execute("PRAGMA main.schema_version").fetchone()[0]
+    return (*opened, cookie) if _file_identity(path) == opened else None
+
+
+def _apply_usage_cache_revisions(connection: sqlite3.Connection) -> None:
+    marker = "cache.usage-revisions.v1"
+    connection.execute(_USAGE_CACHE_TABLE)
+    for table in ("usage_events", "unpriced_usage_events"):
+        for sql in _usage_revision_triggers(table):
+            connection.execute(sql)
         connection.execute(
             "INSERT OR IGNORE INTO usage_cache_revisions(bucket, revision) "
             f"SELECT {_usage_cache_bucket_sql('')}, 1 FROM {table} "
