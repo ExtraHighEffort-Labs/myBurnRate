@@ -503,7 +503,7 @@ def usage_report(
         return aggregate._shared_report_connection(settings.database_path, _snapshot)
 
     with source() as connection:
-        fingerprint = aggregate._range_fingerprint(connection, start, now, "all")
+        fingerprint = aggregate._range_fingerprint(connection, start, now, "all", "native_usage")
         machines = list_machines(connection, now=now)
         terms = aggregate.effective_terms(connection, include_plan_end=True) if machine == "all" else []
         key = (
