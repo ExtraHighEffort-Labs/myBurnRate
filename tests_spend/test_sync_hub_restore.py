@@ -1,6 +1,8 @@
 """A restored hub is caught up by its computers, and a refused sync is reported."""
 
 import json
+import sqlite3
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -677,21 +679,42 @@ def test_lost_reply_does_not_drop_that_cycles_limit_readings_and_live_runs(pair)
     assert hub_runs(hub) == ["m:laptop:run-new"]
 
 
-def test_limit_readings_and_live_runs_still_travel_once_per_cycle(pair):
+def test_limit_readings_and_live_runs_are_read_and_sent_once_per_cycle(pair, monkeypatch):
     local, hub, pricing = pair
     client = Hub(hub, pricing)
     add(local, *(event(f"bulk-{index}", 1) for index in range(1001)))
     add_quota(local, 40.0, 1)
     add_live_run(local, "run-1")
 
+    # A later page must skip the local reads, even when its wire lists are empty.
+    reads = set()
+
+    def record_read(action, table, *_):
+        if action == sqlite3.SQLITE_READ and table in {"agent_runs", "quotas"}:
+            reads.add((len(client.batches), table))
+        return sqlite3.SQLITE_OK
+
+    @contextmanager
+    def traced(path):
+        with connect(path) as db:
+            if path == local:
+                db.set_authorizer(record_read)
+            yield db
+
+    monkeypatch.setattr("spend_app.sync.connect", traced)
     assert delivered(sync(local, pricing, client))
 
     first, second = (body for body, _ in client.batches)
+    assert reads == {(0, "agent_runs"), (0, "quotas")}
     assert len(first["quotas"]) == 1 and len(first["agentRuns"]) == 1
     assert first["replaceAgentRuns"] is True
     assert second["quotas"] == [] and second["agentRuns"] == []
     assert second["replaceAgentRuns"] is False
     assert len(hub_rows(hub)) == 1001 and hub_runs(hub) == ["m:laptop:run-1"]
+
+    add_quota(local, 75.0, 2)
+    assert delivered(sync(local, pricing, client))
+    assert hub_quotas(hub)[-1] == weekly(75.0)
 
 
 def test_acknowledged_checkpoints_are_kept_up_to_a_bound(pair, monkeypatch):

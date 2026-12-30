@@ -1319,8 +1319,9 @@ def export_sync_batch(
     limit: int = 500,
     pricing: PricingEngine | None = None,
     now: datetime | None = None,
+    include_extras: bool = True,
 ) -> tuple[dict, dict]:
-    """Read local-only incremental rows from ``database_path`` for pushing to a hub."""
+    """Read local rows for a hub, including live runs and quotas until accepted."""
     cursor = cursor or {}
     moment = (now or datetime.now(UTC)).astimezone(UTC)
     last_usage_id = int(cursor.get("usage_id") or 0)
@@ -1440,8 +1441,8 @@ def export_sync_batch(
             if (run_row := accepted_row(
                 {**dict(row), "name": synced_activity_name(row["id"])}, moment, validate_run
             )) is not None
-        ]
-        raw_quotas = [
+        ] if include_extras else []
+        latest_quotas = [
             dict(row)
             for row in connection.execute(
                 """
@@ -1458,13 +1459,12 @@ def export_sync_batch(
                 ) latest ON q.id = latest.id AND latest.rank = 1
                 """
             )
-        ]
-        try:
-            from spend_app.codex_quota import read_rows as verify_codex_rows
+        ] if include_extras else []
+        if latest_quotas:
+            with suppress(Exception):
+                from spend_app.codex_quota import read_rows as verify_codex_rows
 
-            verified_quotas = verify_codex_rows(connection, rows=raw_quotas)
-        except Exception:
-            verified_quotas = raw_quotas
+                latest_quotas = verify_codex_rows(connection, rows=latest_quotas)
         quota_rows = [
             clean_quota_numbers({
                 "provider_key": r["provider_key"],
@@ -1480,7 +1480,7 @@ def export_sync_batch(
                 "is_payg": r.get("is_payg"),
                 **_pushed_observation(r, moment),
             })
-            for r in verified_quotas
+            for r in latest_quotas
             if r.get("provider_key") != "cursor"
             and _row_timestamps_valid(r, moment, optional=("polled_at", "resets_at"), upper=None)
         ]
@@ -1503,7 +1503,7 @@ def export_sync_batch(
         "sessions": sessions,
         "agentRuns": agent_runs,
         "quotas": quota_rows,
-        "replaceAgentRuns": True,
+        "replaceAgentRuns": include_extras,
         "usageChanges": {"version": 1, "after": last_change_seq, "through": next_change_seq,
                          "changes": changes, "hasMore": len(journal) == limit},
         "usageContinuity": usage_proof,
@@ -1922,17 +1922,14 @@ def sync_once(
         for _ in range(15):
             wire_cursor = cursor if legacy_after is None else {**cursor, "change_seq": legacy_after}
             batch, next_cursor = export_sync_batch(
-                settings.database_path, cursor=wire_cursor, limit=batch_limit, pricing=pricing
+                settings.database_path, cursor=wire_cursor, limit=batch_limit, pricing=pricing,
+                include_extras=not extras_applied,
             )
             for key in ("generation", "credential_hash"):
                 if key in cursor:
                     next_cursor[key] = cursor[key]
             if machine_name:
                 batch["machine"]["name"] = machine_name
-            if extras_applied:
-                batch["agentRuns"] = []
-                batch["quotas"] = []
-                batch["replaceAgentRuns"] = False
             response = post_fn(endpoint, json=batch, headers=headers)
             if response.status_code >= 400:
                 from spend_app.redact import redact
