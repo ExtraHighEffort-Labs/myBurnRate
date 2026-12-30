@@ -173,6 +173,40 @@ def test_in_place_restore_after_clock_rewind_cannot_reuse_a_pre_compaction_stamp
     assert _journal_rows(path) == 2
 
 
+@pytest.mark.parametrize("initial,later,reused,key", [
+    (301.0, 602.0, 301.0, "a"),         # a new clock rewinds to an earlier prune
+    (301.0, 602.0, 301.000001, "a"),    # near but distinct
+    (602.0, 301.0, 602.0, "b"),         # forward reuse, with the same first and last rows
+])
+def test_in_place_restore_across_clocks(tmp_path, initial, later, reused, key):
+    path = tmp_path / "spend.db"
+    initialize(path)
+    with connect(path) as conn:
+        conn.execute("INSERT INTO usage_changes(raw_id) VALUES('a'),('b')")
+    first = scheduler.PruneClock()
+    assert not first.after_pass(path, 0, now_wall=0)
+    assert first.after_pass(path, 301, now_wall=initial)
+    _add_superseded_changes(path, key, 2)
+    saved = path.read_bytes()
+    assert first.after_pass(path, 602, now_wall=later)
+
+    second = scheduler.PruneClock()
+    assert not second.after_pass(path, 0, now_wall=0)
+    assert second.after_pass(path, 301, now_wall=reused)
+    path.write_bytes(saved)
+    assert not second.after_pass(path, 302, now_wall=903)
+    assert _journal_rows(path) == 4
+    assert second.after_pass(path, 602, now_wall=903)
+    assert _journal_rows(path) == 2
+    _add_superseded_changes(path, key, 1)
+    assert second.after_pass(path, 903, now_wall=1204)
+    assert second.after_pass(path, 1204, now_wall=1505)
+    with connect(path) as conn:
+        assert dict(conn.execute("SELECT seq,raw_id FROM usage_changes")) == (
+            {2: "b", 5: "a"} if key == "a" else {1: "a", 5: "b"}
+        )
+
+
 def test_clock_rolls_back_between_due_check_and_first_commit(tmp_path, monkeypatch):
     path = tmp_path / "spend.db"
     _start_clock(path, "a", "b")
@@ -186,6 +220,29 @@ def test_clock_rolls_back_between_due_check_and_first_commit(tmp_path, monkeypat
     path.write_bytes(before)
     assert clock.after_pass(path, 903, now_wall=903)
     assert _journal_rows(path) == 2
+
+
+def test_restart_with_a_gap_accepts_acknowledgements_but_checks_new_gaps(tmp_path):
+    path = tmp_path / "spend.db"
+    first = _start_clock(path, "a", "b", "c")
+    assert first.after_pass(path, 602, now_wall=602)
+    _add_superseded_changes(path, "c", 1)
+    saved = path.read_bytes()
+    assert first.after_pass(path, 903, now_wall=1)
+    second = scheduler.PruneClock()
+    assert not second.after_pass(path, 0, now_wall=0)
+    assert second.after_pass(path, 301, now_wall=301)
+    positions = second._compaction[1].positions
+    with connect(path) as conn:
+        conn.execute("INSERT INTO app_meta VALUES('sync.cursor.v1:hub', '{\"change_seq\":1}')")
+    assert second.after_pass(path, 602, now_wall=602)
+    assert second._compaction[1].positions is positions
+    # A missing new position offsets the restored duplicate in the total.
+    path.write_bytes(saved)
+    with connect(path) as conn:
+        conn.execute("INSERT INTO usage_changes(seq,raw_id) VALUES(6,'d')")
+    assert second.after_pass(path, 903, now_wall=903)
+    assert _journal_rows(path) == 4
 
 
 def test_reused_positions_on_a_restored_branch_require_a_full_prune(tmp_path):

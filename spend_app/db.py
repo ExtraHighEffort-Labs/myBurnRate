@@ -2188,6 +2188,8 @@ class UsageCompaction:
     mark: str
     positions: array | None
     rebuild_after: int
+    first: int
+    unverified_gaps: int
 
 
 # Up to 8 MiB per clock, without any raw IDs. One slot holds a 32-bit
@@ -2206,7 +2208,9 @@ def prune_scheduled_usage_changes(
     prune_usage_changes(connection, compact=False)
     if not _table_exists(connection, "usage_changes"):
         return None
-    top = connection.execute("SELECT MAX(seq) FROM usage_changes").fetchone()[0]
+    first, top = connection.execute(
+        "SELECT (SELECT MIN(seq) FROM usage_changes), (SELECT MAX(seq) FROM usage_changes)"
+    ).fetchone()
     if top is None:
         return None
     # A random mark can identify the branch of a restored journal. Neither
@@ -2223,27 +2227,39 @@ def prune_scheduled_usage_changes(
     schema = connection.execute("PRAGMA schema_version").fetchone()[0]
     if (
         previous and previous.file == identity and previous.schema == schema
-        and previous.seq <= top
+        and first >= previous.first and previous.seq <= top
         and journal_mark(connection, previous.seq) == previous.mark
     ):
-        if previous.seq == top:
+        # A new clock can move forward to an old backup's prune time. If it
+        # inherited holes between live rows, a matching last mark and time
+        # alone can't rule out a restore that brought those rows back.
+        # Acknowledging a contiguous prefix moves the first row but does
+        # not change the number of internal gaps.
+        if previous.unverified_gaps:
+            live = connection.execute("SELECT COUNT(*) FROM usage_changes").fetchone()[0]
+            if top - first + 1 - live != previous.unverified_gaps:
+                previous = None
+        if previous and previous.seq == top:
             return previous
     else:
         previous = None
 
     rows = connection.cursor()
     rows.row_factory = None
-    first = connection.execute("SELECT MIN(seq) FROM usage_changes").fetchone()[0]
+    next_seq = None
     if previous and previous.positions is not None and first > 0 and top <= previous.rebuild_after:
         # Keep the published table untouched until this transaction commits.
         positions = previous.positions[:]
         rebuild_after = previous.rebuild_after
+        gaps = previous.unverified_gaps
+        next_seq = max(first, previous.seq + 1)
         rows.execute("SELECT CAST(raw_id AS BLOB),seq FROM usage_changes WHERE seq>? ORDER BY seq", (previous.seq,))
     else:
         count = connection.execute("SELECT COUNT(*) FROM usage_changes").fetchone()[0]
+        gaps = top - first + 1 - count
         if count > _MAX_USAGE_POSITIONS or not 0 < first <= top <= _SEQ_MASK:
-            _compact_usage_changes(connection)
-            return UsageCompaction(identity, schema, top, mark, None, top)
+            removed = _compact_usage_changes(connection)
+            return UsageCompaction(identity, schema, top, mark, None, top, first, 0 if removed else gaps)
         # At most half full initially. Each later sequence consumes at most
         # one slot, so rebuilding by 75% occupancy always leaves empty slots.
         size = max(32, 1 << (2 * count - 1).bit_length())
@@ -2254,6 +2270,12 @@ def prune_scheduled_usage_changes(
     mask = len(positions) - 1
     pairs = []
     for raw_id, seq in rows:
+        if next_seq is not None:
+            if seq != next_seq:  # missing appends could hide restored rows in the count
+                rows.close()
+                _compact_usage_changes(connection)
+                return None
+            next_seq += 1
         key = hash(raw_id)
         slot = key & mask
         tag = key & _TAG_MASK
@@ -2265,8 +2287,8 @@ def prune_scheduled_usage_changes(
             pairs.append((current & _SEQ_MASK, seq))
             if len(pairs) >= 16_384:  # bound scratch space during a mass rewrite
                 rows.close()
-                _compact_usage_changes(connection)
-                return UsageCompaction(identity, schema, top, mark, None, top)
+                removed = _compact_usage_changes(connection)
+                return UsageCompaction(identity, schema, top, mark, None, top, first, 0 if removed else gaps)
         positions[slot] = tag | seq
     if pairs:
         # Recheck both rows, their order and exact ID in SQLite. A collision
@@ -2280,7 +2302,10 @@ def prune_scheduled_usage_changes(
         if removed.rowcount != len(pairs):
             _compact_usage_changes(connection)
             return None
-    return UsageCompaction(identity, schema, top, mark, positions, rebuild_after)
+        # We witnessed this compaction. A pre-prune copy with this same
+        # last mark has the old stamp, which the clock won't reuse.
+        gaps = 0
+    return UsageCompaction(identity, schema, top, mark, positions, rebuild_after, first, gaps)
 
 
 _USAGE_CACHE_HOUR_US = 3_600_000_000

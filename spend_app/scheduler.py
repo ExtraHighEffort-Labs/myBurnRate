@@ -550,9 +550,15 @@ def run_maintenance_prunes(
     # The connection context commits on exit. Never remember a rolled-back prune.
     if _clock is not None:
         _clock._compaction = None
-        # A clock rewind could reuse the prune time from a pre-compaction
-        # backup. Only trust timestamps beyond this session's high water.
-        if stamp != prior_stamp and float(stamp) > _clock._latest_prune:
+        # A fresh clock must also remember the previous session's time.
+        # Rewinding to a backup's stamp must not make it a reusable prune.
+        try:
+            stored = float(prior_stamp)
+        except (TypeError, ValueError):
+            stored = float("-inf")
+        if math.isfinite(stored):
+            _clock._latest_prune = max(_clock._latest_prune, stored)
+        if float(stamp) > _clock._latest_prune:
             _clock._latest_prune = float(stamp)
             if compaction:
                 _clock._compaction = (stamp, compaction)
