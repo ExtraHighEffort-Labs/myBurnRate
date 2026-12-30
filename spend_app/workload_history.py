@@ -447,6 +447,7 @@ def _direct_slice(
 
 # A migration marker can survive a partial restore. Both tables need all
 # three mutation triggers, plus the priced IDs that hide staged copies.
+# Only the staged rename link can limit updates to changes of raw_id.
 _REVISION_TRIGGERS = {
     (table, f"cache_{table}_{action}")
     for table in ("usage_events", "unpriced_usage_events")
@@ -465,6 +466,8 @@ def cache_generation(connection, path, file_id):
         triggers = connection.execute(
             """SELECT tbl_name, name FROM main.sqlite_master
                WHERE type='trigger' AND name GLOB 'cache_*'
+                 AND (name NOT GLOB '*_update'
+                      OR instr(sql, ' AFTER UPDATE ON ' || tbl_name || ' BEGIN ') > 0)
                  AND instr(sql, 'INSERT INTO usage_cache_revisions') > 0
                  AND instr(sql, 'DO UPDATE SET revision=usage_cache_revisions.revision+1') > 0
                  AND EXISTS (SELECT 1 FROM main.sqlite_master

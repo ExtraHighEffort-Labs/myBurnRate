@@ -158,6 +158,7 @@ Backups use SQLite's online backup. See [backup and restore](troubleshooting.md#
 ### Reports
 
 - Reports are cached per time slice, and each slice depends on the hour revisions, the price list, the computer and the time zone. A correction that moves a call must raise the revision of both hours.
+- Use `upsert_usage_event` or `upsert_unpriced_event` for corrections. External `INSERT OR REPLACE` with recursive triggers disabled is unsupported. Moving a call this way can leave the old hour cached and count the call twice.
 - Recent usage is cached by hour. Older usage is grouped into six hours, days and then weeks. A range that starts inside a group is split at that hour.
 - A priced row wins over an unpriced copy with the same ID.
 - If one amount is unknown, the average in dollars is unavailable. Token counts continue.

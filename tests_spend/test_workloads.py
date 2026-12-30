@@ -1400,20 +1400,16 @@ def test_scoped_workloads_follow_restore_with_equal_revisions(
 
 
 @pytest.mark.parametrize(
-    "trigger,change",
+    "trigger,damage",
     [
-        ("cache_usage_events_update", "UPDATE usage_events SET output_tokens=222"),
-        (
-            "cache_unpriced_usage_events_update",
-            "UPDATE unpriced_usage_events SET output_tokens=222",
-        ),
-        (
-            "cache_staged_rename",
-            "UPDATE usage_events SET raw_id='staged' WHERE raw_id='first'",
-        ),
+        ("cache_usage_events_update", "missing"),
+        ("cache_unpriced_usage_events_update", "inert"),
+        ("cache_staged_rename", "missing"),
+        ("cache_usage_events_update", "narrow"),
+        ("cache_unpriced_usage_events_update", "narrow"),
     ],
 )
-def test_scoped_workloads_require_revision_triggers(store, trigger, change):
+def test_scoped_workloads_require_revision_triggers(store, trigger, damage):
     _scoped_usage(store)
     with connect(store.database_path) as db:
         values = vars(event(NOW - timedelta(days=4), "staged")).copy()
@@ -1423,12 +1419,19 @@ def test_scoped_workloads_require_revision_triggers(store, trigger, change):
             db,
             UnpricedUsageEvent(**values, telemetry_complete=True, unclassified_tokens=0),
         )
+        table, sql = db.execute(
+            "SELECT tbl_name, sql FROM sqlite_master WHERE type='trigger' AND name=?",
+            (trigger,),
+        ).fetchone()
         db.execute(f"DROP TRIGGER {trigger}")
-        if trigger == "cache_unpriced_usage_events_update":
+        if damage == "inert":
             db.execute(
-                f"CREATE TRIGGER {trigger} AFTER UPDATE ON unpriced_usage_events "
-                "BEGIN SELECT 1; END"
+                f"CREATE TRIGGER {trigger} AFTER UPDATE ON {table} BEGIN SELECT 1; END"
             )
+        elif damage == "narrow":
+            narrowed = sql.replace("AFTER UPDATE ON ", "AFTER UPDATE OF raw_id ON ")
+            assert narrowed != sql
+            db.execute(narrowed)
         assert aggregate.has_usage_cache_revisions(db)
 
     def read():
@@ -1436,7 +1439,10 @@ def test_scoped_workloads_require_revision_triggers(store, trigger, change):
 
     before = read()
     with connect(store.database_path) as db:
-        db.execute(change)
+        if trigger == "cache_staged_rename":
+            db.execute("UPDATE usage_events SET raw_id='staged' WHERE raw_id='first'")
+        else:
+            db.execute(f"UPDATE {table} SET output_tokens=output_tokens+100")
     warm = read()
     aggregate.evict_database_memo(store.database_path)
     expected = read()
