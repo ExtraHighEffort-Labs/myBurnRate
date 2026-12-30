@@ -3866,6 +3866,11 @@ def plan_comparison_for_window(connection, start, end, zone, slices, events):
     return compare_plan_terms(terms, references, start, end, zone)[0]
 
 
+def _summary_read(reader, *args, **kwargs):
+    """Standalone summaries read directly. Cloud shares identical calls within one read transaction."""
+    return reader(*args, **kwargs)
+
+
 def aggregate_summary(
     *,
     database_path: Path,
@@ -3881,6 +3886,7 @@ def aggregate_summary(
     machine: str = "all",
     include_plan_comparison: bool = False,
     _snapshot=None,
+    _read=_summary_read,
 ) -> dict:
     pricing = _snapshot_pricing(pricing)
     now = (now or datetime.now(UTC)).astimezone(UTC)
@@ -4027,8 +4033,8 @@ def aggregate_summary(
             ensure_tool(tool_key)
 
         month_start = _month_start_utc(now, zone)
-        month_parts, month_usage, month_usage_complete = _month_usage(
-            connection, pricing, month_start, now, tool, machine, zone=zone
+        month_parts, month_usage, month_usage_complete = _read(
+            _month_usage, connection, pricing, month_start, now, tool, machine, zone=zone
         )
         account_events: tuple[dict, ...] = loaded_events
         if tool != "all":
@@ -4037,8 +4043,8 @@ def aggregate_summary(
             # does too: a tool the filter hides is not a tool with no usage.
             # month_parts stays filtered for the selected tool's own plan
             # comparison.
-            _all_parts, month_usage, month_usage_complete = _month_usage(
-                connection, pricing, month_start, now, "all", machine, zone=zone
+            _all_parts, month_usage, month_usage_complete = _read(
+                _month_usage, connection, pricing, month_start, now, "all", machine, zone=zone
             )
             if slices is None:
                 account_events = tuple(usage_projection(connection, pricing, window.start, window.end, "all", machine))
@@ -4054,7 +4060,7 @@ def aggregate_summary(
             "opencode", True
         ) and month_usage_complete.get("zcode", True)
         monthly_plans: dict[str, tuple[str, Decimal]] = {}
-        plan_terms = effective_terms(connection, include_plan_end=True) if account_view else ()
+        plan_terms = _read(effective_terms, connection, include_plan_end=True) if account_view else ()
         subscription_rows = current_subscriptions(plan_terms, local_now.date())
         for row in plan_terms:
             if row["start_date"] > local_now.date().isoformat() or (row["end_date"] and row["end_date"] < local_now.date().isoformat()):
@@ -4072,10 +4078,10 @@ def aggregate_summary(
         machines_list = list_machines(connection, now=now)
         machines_by_id = {m["id"]: m["name"] for m in machines_list}
         quota_rows = quotas if quotas is not None else _load_quota_rows(connection, now=now)
-        activity_rows = activity if activity is not None else _load_activity_rows(connection, machine)
-        active_tools = active_provider_keys(connection, now)
+        activity_rows = activity if activity is not None else _read(_load_activity_rows, connection, machine)
+        active_tools = _read(active_provider_keys, connection, now)
         capacity = _capacity_from_rows(quota_rows, now=now, month_to_date=month_usage,
-                                       in_use=providers_in_use(connection, now), active=active_tools)
+                                       in_use=_read(providers_in_use, connection, now), active=active_tools)
         _name_plans(capacity, connection, now)
         _attach_observed_grok_routes(capacity, connection)
         apply_forecasts(
@@ -4102,7 +4108,8 @@ def aggregate_summary(
                 enriched_unpriced=today_unpriced,
             )
         else:
-            today = _tracked_value(
+            today = _read(
+                _tracked_value,
                 connection,
                 pricing,
                 today_start,
@@ -4127,15 +4134,15 @@ def aggregate_summary(
                 # hour of a 25-hour day.
                 today_events = usage_projection(connection, pricing, today_start, now, tool, machine)
             selected_today = _since_midnight(today_events, pricing, today_start, now, zone)
-        day_coverage = _day_coverage(connection, timezone, now)
+        day_coverage = _read(_day_coverage, connection, timezone, now)
         heat_start, heat_end, heat_fallback = _heatmap_window(window, now, timezone)
         if heat_start == window.start and heat_end == window.end:
             heat = slice_heat if slices is not None else _accumulate_heatmap(loaded_events, zone)
         else:
-            heat = _heatmap_cells(connection, pricing, heat_start, heat_end, tool, zone, machine)
+            heat = _read(_heatmap_cells, connection, pricing, heat_start, heat_end, tool, zone, machine)
         # The heatmap can supply complete days to the pace reader. A HUD
         # request on its own never has to build these analytical groups.
-        burn, tokens_per_day = _seven_day_pace(connection, pricing, now, timezone, machine)
+        burn, tokens_per_day = _read(_seven_day_pace, connection, pricing, now, timezone, machine)
         heatmap = [
             {"weekday": weekday, "hour": hour, "value": float(value), "unit": "reference_usd"}
             for (weekday, hour), value in sorted(heat.items())
@@ -4217,7 +4224,7 @@ def aggregate_summary(
         # Configured accrual month-to-date per tool over the SAME interval as
         # month_usage — the plan-underuse comparison never mixes periods.
         month_accrual_total, month_accrual = (
-            _subscription_cost(connection, month_start, now, timezone, cap_date=local_now.date())
+            _read(_subscription_cost, connection, month_start, now, timezone, cap_date=local_now.date())
             if account_view else (Decimal(0), {})
         )
         # A plan is used through every profile lane of its tool, not only the default one.
@@ -4241,7 +4248,7 @@ def aggregate_summary(
         )
         next_month = _next_month_start_utc(now, zone)
         all_plan_cost, plan_costs = (
-            _subscription_cost(connection, month_start, next_month.astimezone(UTC), timezone)
+            _read(_subscription_cost, connection, month_start, next_month.astimezone(UTC), timezone)
             if account_view else (Decimal(0), {})
         )
         plan_cost = all_plan_cost if tool == "all" else plan_costs.get(_subscription_tool_key(tool), Decimal(0))

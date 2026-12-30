@@ -493,6 +493,81 @@ def test_cloud_minute_totals_extend_new_rows_and_repair_changed_history(tmp_path
         assert report == usage_report(settings, PRICING, now=now + timedelta(minutes=2), period=period)
 
 
+def test_cloud_summaries_share_reads_and_match_independent_windows(tmp_path, monkeypatch):
+    import json
+    from unittest.mock import Mock
+
+    from spend_app import aggregate, sync
+    from spend_app.cloud.usage_snapshot import minute_snapshot
+    from spend_app.cloud_views import WINDOWS
+
+    monkeypatch.setattr(sync, "_default_hub_name", lambda: "Synthetic")
+    settings = make_settings(tmp_path / "windows.db")
+    initialize(settings.database_path)
+    # The last hour of a 25-hour day. Local midnight is outside the rolling 1d window.
+    now = datetime(2026, 11, 2, 4, 50, tzinfo=UTC)
+    with connect(settings.database_path) as db:
+        _priced(db, raw_id="early", occurred_at=now - timedelta(hours=24, minutes=30))
+        _unpriced(db, raw_id="unknown", occurred_at=now - timedelta(hours=2))
+        # Competing observations of one organization bucket straddle the live hour.
+        scope = "a" * 64
+        bucket = f"openai-usage:{'b' * 64}:org:{scope}"
+        for prefix, minutes in (("", 61), ("m:desk:", 3)):
+            _priced(db, raw_id=prefix + bucket, source="openai_admin",
+                    occurred_at=now - timedelta(minutes=minutes), output=minutes)
+        db.execute("UPDATE usage_events SET organization_scope=? WHERE source='openai_admin'", (scope,))
+        db.execute("INSERT INTO subscriptions(tool_key,name,amount_usd,cadence,start_date) "
+                   "VALUES('codex','Synthetic',30,'monthly','2026-11-01')")
+
+    for machine in ("all", "desk"):
+        with monkeypatch.context() as calls:
+            month = Mock(wraps=aggregate._month_usage)
+            heat = Mock(wraps=aggregate._heatmap_cells)
+            calls.setattr(aggregate, "_month_usage", month)
+            calls.setattr(aggregate, "_heatmap_cells", heat)
+            actual = json.loads(minute_snapshot(settings, PRICING, now, machine))["summaries"]
+            assert month.call_count == heat.call_count == 1
+        expected = {
+            window: aggregate.aggregate_summary(
+                database_path=settings.database_path, pricing=PRICING, window_key=window, tool="all",
+                timezone=settings.timezone, cache_threshold=settings.cache_hit_threshold,
+                cadence_seconds=settings.local_ingest_interval_seconds, now=now, machine=machine,
+                include_plan_comparison=window not in {"1d", "1w", "mtd", "all"},
+            )
+            for window in WINDOWS
+        }
+        assert json.dumps(actual) == json.dumps(expected)
+
+
+def test_cloud_rechecks_live_quota_scope_between_windows(tmp_path, monkeypatch):
+    import json
+    from itertools import cycle
+
+    from spend_app import codex_quota, sync
+    from spend_app.cloud.usage_snapshot import minute_snapshot
+    from spend_app.db import upsert_quota
+
+    monkeypatch.setattr(sync, "_default_hub_name", lambda: "Synthetic")
+    settings = make_settings(tmp_path / "scopes.db")
+    initialize(settings.database_path)
+    now = datetime(2026, 12, 8, 15, tzinfo=UTC)
+    reset = _stamp(now + timedelta(days=1))
+    with connect(settings.database_path) as db:
+        upsert_quota(db, provider_key="codex", limit_key="weekly", label="Weekly", pct=21,
+                     unit="percent", source="codex_local_telemetry", resets_at=reset, polled_at=_stamp(now))
+        metadata = dict(poolId="codex", scope="original", pct=21, observedAt=_stamp(now),
+                        polledAt=_stamp(now), resetsAt=reset)
+        db.execute("INSERT INTO app_meta(key,value) VALUES(?,?)", (codex_quota.KEY, json.dumps(metadata)))
+    scopes = cycle(("original", "changed"))
+    monkeypatch.setattr(codex_quota, "current_scope", lambda: next(scopes))
+    summaries = json.loads(minute_snapshot(settings, PRICING, now))["summaries"]
+    readings = [
+        row["pct"] for summary in summaries.values() for card in summary["capacity"]
+        if card["providerKey"] == "codex" for row in card["rows"] if row["limitKey"] == "weekly"
+    ]
+    assert readings == [21, None] * 6
+
+
 def test_cloud_first_hour_handles_future_and_late_rows_without_replaying_idle_minutes(tmp_path, monkeypatch):
     import json
     from spend_app.cloud.usage_snapshot import minute_snapshot
