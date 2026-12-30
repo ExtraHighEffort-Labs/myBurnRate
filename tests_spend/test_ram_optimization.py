@@ -361,18 +361,16 @@ def test_surface_controller_polls_tab_only_while_tab_visible_and_main_hidden() -
     class FakeBridge:
         def __init__(self) -> None:
             self.surface = "full"
-            self._period = "today"
             self._published_usage_machine = "all"
-            self.fetches: list[tuple[str, str, bool]] = []
+            self.fetches = 0
             self.fetched_event = threading.Event()
 
         def _remember_surface(self, surface: str) -> None:
             self.surface = surface
 
-        def fetch_usage(self, period: str, machine: str, restart: bool) -> dict:
-            self.fetches.append((period, machine, restart))
+        def _refresh_tab(self) -> None:
+            self.fetches += 1
             self.fetched_event.set()
-            return {"ok": True}
 
     main = FakeMain()
     tab = FakeTab()
@@ -387,9 +385,9 @@ def test_surface_controller_polls_tab_only_while_tab_visible_and_main_hidden() -
         ctl.show_full()
         assert ctl.flush(2.0)
         time.sleep(0.12)
-        count_after_full = len(bridge.fetches)
+        count_after_full = bridge.fetches
         time.sleep(0.15)
-        assert len(bridge.fetches) == count_after_full
+        assert bridge.fetches == count_after_full
     finally:
         ctl.shutdown()
 

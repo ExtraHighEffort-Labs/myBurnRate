@@ -1057,9 +1057,8 @@ def load_tab_html(theme_pref: str = "system") -> str:
 class TabBridge:
     """``js_api`` of the tab window. Every public method is callable from JS.
 
-    The tab never refreshes anything: the full window's page owns refreshing
-    (it keeps polling while hidden), and every result lands in the model that
-    this bridge only reads.
+    This bridge reads the model shared by the full window's page and the
+    background poller that runs while only the tab is visible.
     """
 
     #: Longest a getter waits for a refresh the main window already started.
@@ -2285,7 +2284,7 @@ class SurfaceController:
             and self._tab_poll_interval > 0
             and self.tab.visible
             and not self._safe(self.main.is_visible)
-            and callable(getattr(self.bridge, "fetch_usage", None))
+            and callable(getattr(self.bridge, "_refresh_tab", None))
         )
         with self._lock:
             if not want_poll:
@@ -2320,12 +2319,7 @@ class SurfaceController:
             if self._closing or not self.tab.visible or self._safe(self.main.is_visible):
                 return
             try:
-                idle = getattr(self.bridge, "_refresh_idle", None)
-                if idle is not None and not idle.is_set():
-                    continue
-                period = getattr(self.bridge, "_period", "today") or "today"
-                machine = getattr(self.bridge, "_published_usage_machine", None) or "all"
-                self.bridge.fetch_usage(period, machine, False)
+                self.bridge._refresh_tab()
             except Exception:
                 LOGGER.debug("Background tab usage refresh skipped", exc_info=True)
 

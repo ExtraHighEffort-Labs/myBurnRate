@@ -138,6 +138,26 @@ class _UsageExtras(NamedTuple):
     hud_usage: dict | None
 
 
+def _matching_usage(report: dict, machine: str, data: dict | None) -> dict | None:
+    """Independent endpoints may fall back to this computer at different times."""
+    selection = report.get("scope")
+    if not data or data.get("ok") is False or selection == "unavailable":
+        return None
+    if data.get("scope") != selection and (
+        data.get("scope") or selection == "local-fallback"
+    ):
+        return None
+    if (report.get("localMachineId") and data.get("localMachineId")
+            and report["localMachineId"] != data["localMachineId"]):
+        return None
+    machine_id = data.get("machine") or data.get("selectedMachine")
+    if machine_id and machine_id != machine and not (
+        selection == "local-fallback" and machine_id == "local"
+    ):
+        return None
+    return data
+
+
 def _plan_keys(value) -> list[str]:
     items = value if isinstance(value, list) else []
     return list(dict.fromkeys(key.strip()[:128] for key in items if isinstance(key, str) and key.strip()))[:200]
@@ -289,8 +309,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         self._quick_peek_hotkey: str = native_hotkey.normalize_shortcut(
             saved.get(native_hotkey.PREF_KEY)
         )
-        # How many fetch_usage calls are running; the tab waits on this rather
-        # than starting a refresh of its own.
+        # Dashboard and tab reads share one sequence. The tab polls only when idle.
         self._refresh_state = threading.Lock()
         self._bounded_read_lock = threading.Lock()
         self._workload_lock = threading.Lock()
@@ -1016,18 +1035,39 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
     def fetch_usage(
         self, period: str = "today", machine: str = "all", restart: bool = False, from_switch: bool = False
     ) -> dict:
+        return self._refresh_usage(period, machine, restart, from_switch)
+
+    def _refresh_tab(self) -> None:
+        self._refresh_usage(self._period, tab_only=True)
+
+    def _refresh_usage(
+        self, period: str, machine: str = "all", restart: bool = False, from_switch: bool = False,
+        *, tab_only: bool = False,
+    ) -> dict:
         with self._refresh_state:
+            # Check and claim the idle slot together. A background tick must
+            # never supersede a dashboard request that already started.
+            if tab_only:
+                if not self._refresh_idle.is_set():
+                    return {}
+                machine = self._published_usage_machine or "all"
             self._usage_request += 1
             request = self._usage_request
             self._refreshes_running += 1
             self._refresh_idle.clear()
         try:
-            return self._fetch_usage(period, machine, restart, request, from_switch)
+            return self._fetch_usage(period, machine, restart, request, from_switch, tab_only=tab_only)
         finally:
             with self._refresh_state:
                 self._refreshes_running -= 1
                 if self._refreshes_running == 0:
                     self._refresh_idle.set()
+
+    def _current_usage_request(self, request: int, tab_epoch: int | None = None) -> bool:
+        # A connection mutation can invalidate a tab read without starting
+        # another refresh. Check its epoch under the same lock as publication.
+        with self._refresh_state:
+            return request == self._usage_request and (tab_epoch is None or tab_epoch == self._view_epoch)
 
     def _read_for_account(self, read) -> tuple[dict, dict]:
         """One read and the view it belongs to. Refused when the connected account changed meanwhile."""
@@ -1195,9 +1235,49 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                 sync_meta = merged
         return sync_meta
 
+    def _read_tab_usage(self, period: str, machine: str, query: str):
+        # The tab draws today's spend and live limits. Weekly burn, window
+        # tokens and usage-only cards belong to the dashboard.
+        try:
+            today = self._client.snapshot("today", machine)
+        except (DesktopError, OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
+            # A database handoff stops all reads, even if the service goes
+            # away before a second request could report the restart code.
+            if period == "today" or isinstance(exc, DesktopError) and exc.code == "APP-904":
+                raise
+            today = None
+        if today and today.get("period", "today") != "today":
+            today = None
+        report = today
+        if not today or not _matching_usage(today, machine, today):
+            if period != "today":
+                # A missing day must not hide working quotas or become a zero.
+                report = self._client.snapshot(period, machine)
+            elif not today or today.get("scope") != "unavailable":
+                raise DesktopError("The tracker returned an invalid usage result.")
+
+        hud = self._safe_request("/api/spend/hud?" + query)
+        if hud and hud.get("ok") is False:
+            hud = None
+        if period != "today" and report is today:
+            # Conflicting origins need the selected report as the authority.
+            # Older, unlabelled quota cards also take their name from its
+            # tools, even on days with no usage.
+            cards = (hud or {}).get("capacity")
+            if not isinstance(cards, list):
+                with self._lock:
+                    cards = self._quota_capacity.get((machine, today.get("scope", "")), [])
+            if ((hud and not _matching_usage(today, machine, hud))
+                    or any(isinstance(c, dict) and not (c.get("title") or c.get("providerName")) for c in cards)):
+                report = self._client.snapshot(period, machine)
+        # Only the validated Today snapshot may supply spend, never a total
+        # left on the fallback report.
+        inputs = {k: report[k] for k in ("period", "scope", "localMachineId", "tools") if k in report}
+        return inputs, _matching_usage(report, machine, today), None, _matching_usage(report, machine, hud), None
+
     def _fetch_usage(
         self, period: str, machine: str, restart: bool, request: int, from_switch: bool,
-        *, rotated_scope: tuple | None = None,
+        *, rotated_scope: tuple | None = None, tab_only: bool = False,
     ) -> dict:
         use_period = period if period in PERIOD_LABELS else "today"
         use_machine = machine or "all"
@@ -1209,6 +1289,8 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         if rotated_scope is not None and rotated_scope != auth_scope:
             return {"ok": False, "error": "Computer connection changed. Refresh to load current usage."}
         with self._lock:
+            if tab_only and not self._current_usage_request(request):
+                return {}
             if auth_scope != self._quota_auth_scope:
                 self._view_epoch += 1
                 self._quota_auth_scope = auth_scope
@@ -1218,7 +1300,11 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             if restart or auth_scope is None:
                 self._view_epoch += 1
                 self._usage_extras = None
+            if tab_only:
+                # A subsequent range switch needs fresh, complete readings.
+                self._usage_extras = None
             epoch = self._view_epoch
+            tab_epoch = epoch if tab_only else None
             need_ensure = (restart or not self._service_ready) and not self._database_upgraded
         try:
             if need_ensure:
@@ -1238,9 +1324,11 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             query = urlencode({"machine": use_machine})
 
             def read_usage():
-                # Always read the selected period. A quick switch can reuse the
-                # supporting readings from the last full refresh for 20 seconds.
                 with self._bounded_read_lock:
+                    if tab_only:
+                        return self._read_tab_usage(use_period, use_machine, query)
+                    # Always read the selected period for the dashboard. A quick
+                    # switch can reuse supporting readings for 20 seconds.
                     report = self._client.snapshot(use_period, use_machine)
                     scope = self._usage_scope(auth_scope, use_machine, report)
                     with self._lock:
@@ -1259,26 +1347,9 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                             if self._usage_extras is cached:
                                 self._usage_extras = cached._replace(today=today, week=week)
                         return report, today, week, cached.hud, cached.hud_usage
-                    # These endpoints have independent caches and can fall back to
-                    # this computer at different times. Validate before merging,
-                    # publishing to the tray, or retaining any supporting values.
+
                     def matching(data):
-                        selection = report.get("scope")
-                        if not data or data.get("ok") is False or selection == "unavailable":
-                            return None
-                        if data.get("scope") != selection and (
-                            data.get("scope") or selection == "local-fallback"
-                        ):
-                            return None
-                        if (report.get("localMachineId") and data.get("localMachineId")
-                                and report["localMachineId"] != data["localMachineId"]):
-                            return None
-                        machine_id = data.get("machine") or data.get("selectedMachine")
-                        if machine_id and machine_id != use_machine and not (
-                            selection == "local-fallback" and machine_id == "local"
-                        ):
-                            return None
-                        return data
+                        return _matching_usage(report, use_machine, data)
 
                     today = report if use_period == "today" else matching(self._safe_snapshot("today", use_machine))
                     week = report if use_period == "week" else matching(self._safe_snapshot("week", use_machine))
@@ -1324,23 +1395,23 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
                 # only for the same signed-in computer and owner session.
                 if (rotated_scope is None and isinstance(auth_scope, _ConnectionScope)
                         and auth_scope.renewed_by(current_scope)):
-                    with self._refresh_state:
-                        latest = request == self._usage_request
+                    with self._lock:
+                        latest = self._current_usage_request(request, tab_epoch)
                     if latest:
                         return self._fetch_usage(use_period, use_machine, False, request, False,
-                                                 rotated_scope=current_scope)
+                                                 rotated_scope=current_scope, tab_only=tab_only)
                 raise DesktopError("Computer connection changed. Refresh to load current usage.")
             with self._lock:
+                if tab_only and not self._current_usage_request(request, tab_epoch):
+                    return {}
                 capacity, quota_status = self._resolve_quota_capacity(
                     use_machine, report.get("scope", ""), hud, can_reuse=auth_scope is not None
                 )
                 provider_order = list(self._provider_order)
             self._decorate_usage(report, use_machine, today_report, week_report, hud, hud_usage,
-                                 connections, capacity, quota_status, provider_order)
-            with self._refresh_state:
-                is_latest = request == self._usage_request
-            if is_latest:
-                with self._lock:
+                                 connections, capacity, quota_status, provider_order, tab_only=tab_only)
+            with self._lock:
+                if self._current_usage_request(request, tab_epoch):
                     self._tab_model.publish_report(report, today_report=today_report)
                     self._published_usage_machine = use_machine
             result = {"ok": True, "report": report}
@@ -1363,11 +1434,11 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         except (OSError, RuntimeError, ValueError, KeyError, TypeError):
             message, code = "Could not refresh usage. Retry shortly.", None
             error = {"ok": False, "error": message}
-        with self._refresh_state:
-            is_latest = request == self._usage_request
-        if is_latest:
+        if self._current_usage_request(request):
             current_scope = self._quota_session_scope()
             with self._lock:
+                if not self._current_usage_request(request, tab_epoch):
+                    return error
                 same_scope = use_machine == self._published_usage_machine and auth_scope == current_scope
                 if not same_scope:
                     self._published_usage_machine = None
@@ -1387,7 +1458,7 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         return (auth_scope, machine, report.get("scope"), report.get("localMachineId"), timezone, day)
 
     def _decorate_usage(self, report, use_machine, today_report, week_report, hud, hud_usage,
-                        connections, capacity, quota_status, provider_order):
+                        connections, capacity, quota_status, provider_order, *, tab_only=False):
         report["quotaStatus"] = quota_status
         report["providers"] = merge_provider_entries(
             report,
@@ -1401,6 +1472,8 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
             machine=use_machine,
         )
         report["providersAuthoritative"] = True
+        if tab_only:
+            return
         if not self._demo and (
             use_machine in ("all", report.get("localMachineId") or "local")
             or report.get("scope") == "local-fallback"

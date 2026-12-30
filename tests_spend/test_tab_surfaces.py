@@ -5,6 +5,7 @@ import sys
 import threading
 import time
 import types
+from datetime import UTC, datetime
 
 import pytest
 
@@ -221,6 +222,177 @@ def test_a_refresh_feeds_the_tab_model():
     assert data["state"] == "ready" and data["segments"][0]["key"] == "claude-code"
 
 
+class PollClient(DemoClient):
+    """Fixed quota times so the entire pill and hover payload can be compared."""
+
+    def __init__(self):
+        self.calls = []
+        self.hud = super().request("/api/spend/hud")
+        self.drop = set()
+
+    def snapshot(self, period, machine):
+        self.calls.append((period, machine))
+        if period in self.drop:
+            raise DesktopError("Read failed", code="NET-001")
+        report = super().snapshot(period, machine)
+        report.update(machine=machine, localMachineId="desktop")
+        if period == "today":
+            report["total"]["complete"] = False
+        return report
+
+    def request(self, path, body=None):
+        self.calls.append(path)
+        if path.startswith("/api/spend/hud?"):
+            if "hud" in self.drop:
+                raise DesktopError("Quota unavailable")
+            return self.hud
+        if path == "/api/connections":
+            return {"connections": [{"source": "claude_local", "profiles": [
+                {"key": "claude-code-work", "name": "Northwind", "state": "receiving"},
+            ]}]}
+        return super().request(path, body)
+
+
+def poll_once(bridge, *, tab=True, main=False):
+    surface = SurfaceController(types.SimpleNamespace(is_visible=lambda: main),
+                                types.SimpleNamespace(visible=tab, expanded=True), bridge, None)
+    delays = []
+    surface._tab_poll_loop(types.SimpleNamespace(wait=lambda delay: delays.append(delay) or len(delays) > 1))
+    return delays
+
+
+@pytest.mark.parametrize("period", ["today", "week", "month", "all"])
+def test_tab_poll_matches_the_full_hover_card_without_fetching_dashboard_history(period):
+    client = PollClient()
+    bridge = DesktopBridge(client)
+    bridge._period = period
+    bridge._tab_model.set_pill_limit("claude-code::5h")
+    bridge.share_backups({"claude-code": {"key": "codex", "name": "Codex"}})
+    now = datetime.now(UTC)
+    pushed = []
+    bridge._tab_model.subscribe(lambda: pushed.append(bridge._tab_model.payload(dark=True, now=now)))
+    assert bridge.fetch_usage(period, "example-laptop")["ok"]
+    expected, = pushed
+    assert expected["primary"]["backup"]["name"] == "Codex"
+    assert expected["spend"]["complete"] is False
+    assert any("Northwind" in option["label"] for option in expected["pillOptions"])
+    client.calls.clear()
+    poll_once(bridge, tab=False)
+    poll_once(bridge, main=True)
+    assert not client.calls
+    assert poll_once(bridge) == [15, 15]
+    assert client.calls == [("today", "example-laptop"), "/api/spend/hud?machine=example-laptop", "/api/connections"]
+    assert pushed == [expected, expected]
+    assert bridge._period == period
+
+    # Reopening the dashboard must still fetch complete supporting readings.
+    client.calls.clear()
+    report = bridge.fetch_usage(period, "example-laptop", from_switch=True)["report"]
+    assert report["period"] == period and ("week", "example-laptop") in client.calls
+    assert "/api/spend/hud/usage?machine=example-laptop" in client.calls
+
+
+def test_tab_first_poll_and_partial_failures_keep_readings_in_scope():
+    client = PollClient()
+    bridge = DesktopBridge(client)
+    bridge._period = "all"
+    assert poll_once(bridge) == [0, 15]
+    assert client.calls == [("today", "all"), "/api/spend/hud?machine=all", "/api/connections"]
+    client.drop.add("hud")
+    poll_once(bridge)
+    assert bridge._tab_model.payload(dark=False)["stale"]
+    client.drop = {"today"}
+    poll_once(bridge)
+    data = bridge._tab_model.payload(dark=False)
+    assert data["state"] == "ready" and not data["stale"] and data["spend"] is None
+    client.drop.add("all")
+    poll_once(bridge)
+    data = bridge._tab_model.payload(dark=False)
+    assert data["stale"] and data["error"]["code"] == "NET-001"
+    bridge._clear_quota_cache()
+    poll_once(bridge)
+    assert bridge._tab_model.payload(dark=False)["state"] == "error"
+
+
+def test_tab_does_not_retry_an_upgraded_database_with_the_dashboard_period():
+    client = PollClient()
+    bridge = DesktopBridge(client)
+    bridge._period = "all"
+
+    def upgraded(period, machine):
+        client.calls.append((period, machine))
+        raise DesktopError("Restart required", code="APP-904")
+
+    client.snapshot = upgraded
+    poll_once(bridge)
+    poll_once(bridge)
+    assert client.calls == [("today", "all")]
+    assert bridge._tab_model.payload(dark=False)["error"]["code"] == "APP-904"
+
+
+def test_nameless_quota_card_uses_its_selected_period_name_even_when_unused_today():
+    client = PollClient()
+    client.hud["capacity"] = [{"providerKey": "legacy", "rows": []}]
+    original = client.snapshot
+
+    def snapshot(period, machine):
+        report = original(period, machine)
+        if period == "all":
+            report["tools"].append({"key": "legacy", "name": "Northwind", "models": []})
+        return report
+
+    client.snapshot = snapshot
+    bridge = DesktopBridge(client)
+    bridge._period = "all"
+    poll_once(bridge)
+    data = bridge._tab_model.payload(dark=False)
+    assert data["primary"]["name"] == "Northwind"
+    assert data["spend"]["usd"] == 127.34
+    assert ("week", "all") not in client.calls
+
+
+@pytest.mark.parametrize("clear", [False, True])
+def test_late_tab_reply_cannot_replace_a_newer_dashboard_or_restore_cleared_connections(clear):
+    client = PollClient()
+    bridge = DesktopBridge(client)
+    pushed = []
+    bridge._tab_model.subscribe(lambda: pushed.append(bridge._tab_model.payload(dark=False)))
+    original = client.request
+
+    def interrupt(path, body=None):
+        if path == "/api/connections":
+            client.request = original
+            if clear:
+                bridge._clear_quota_cache()
+            else:
+                bridge.fetch_usage("month", "example-laptop")
+        return original(path, body)
+
+    client.request = interrupt
+    poll_once(bridge)
+    assert bridge._wait_for_refresh(0) and len(pushed) == 1
+    assert bridge._published_usage_machine == (None if clear else "example-laptop")
+    assert pushed[0]["state"] == ("error" if clear else "ready")
+    assert ("all", "all-computers") not in bridge._quota_capacity
+
+
+def test_tab_retries_device_renewal_once_but_drops_a_different_account():
+    client = PollClient()
+    bridge = DesktopBridge(client)
+    bridge._period = "all"
+    old = ww._ConnectionScope("spoke", "https://example.test", 1, "pc", "session", "owner")
+    renewed = old._replace(generation=2)
+    other = renewed._replace(generation=3, account="other")
+    bridge._quota_session_scope = iter([old, renewed, renewed, renewed, renewed, other, other]).__next__
+    poll_once(bridge)
+    assert client.calls == [("today", "all"), "/api/spend/hud?machine=all", "/api/connections"] * 2
+    assert bridge._tab_model.payload(dark=False)["state"] == "ready"
+    poll_once(bridge)
+    data = bridge._tab_model.payload(dark=False)
+    assert data["state"] == "error" and not data["segments"] and data["spend"] is None
+    assert len(client.calls) == 9
+
+
 def test_a_failed_refresh_keeps_the_values_and_reports_the_code():
     bridge, *_ = make()
     bridge.fetch_usage("today", "all")
@@ -340,6 +512,7 @@ def test_the_tab_getter_waits_for_a_main_refresh_already_in_flight():
     main = threading.Thread(target=lambda: bridge.fetch_usage("today", "all"), name="main-refresh")
     main.start()
     assert entered.wait(3)
+    poll_once(bridge)
     results = []
     getter = threading.Thread(target=lambda: results.append(tab_bridge.get_state()), name="tab-getter")
     getter.start()
