@@ -16,7 +16,13 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from spend_app import aggregate
-from spend_app.db import connect_readonly, usage_cache_revision
+from spend_app.db import (
+    _file_identity,
+    connect_readonly,
+    has_usage_cache_revisions,
+    usage_cache_links_ready,
+    usage_cache_revision,
+)
 from spend_app.organization import ORGANIZATION_SOURCES, admin_row_pricing_args, verified_bucket_id
 from spend_app.plans_value_groups import canonical_tool_key, profile_family_tool_key
 from spend_app.pricing import PricingEngine, UnpricedModelError, pricing_digest, snapshot_pricing
@@ -300,6 +306,39 @@ def _native_weight(tables):
                for a in tables if a)
 
 
+def _edge_rows(connection, start, end):
+    """Identify the rows selected by moving bounds within the same hour revisions.
+
+    The first and last timestamps pin every included time tie in both tables.
+    Also count index entries: SQLite REPLACE can displace an interior raw_id
+    from another hour without firing its DELETE trigger. Separate MIN/MAX
+    queries let SQLite seek directly to either end of each timestamp index.
+    """
+    bounds = epoch_micros(start), epoch_micros(end)
+
+    def stamp(table):
+        return tuple(
+            connection.execute(
+                f"SELECT {field} FROM {table} WHERE occurred_epoch_us>=? AND occurred_epoch_us<?",
+                bounds,
+            ).fetchone()[0]
+            for field in ("MIN(occurred_epoch_us)", "MAX(occurred_epoch_us)", "COUNT(*)")
+        )
+
+    priced, staged = stamp("usage_events"), stamp("unpriced_usage_events")
+    # A priced copy anywhere hides its staged twin. Link triggers record
+    # appearances, but a rowid conflict can silently remove a priced copy.
+    hidden = 0
+    if staged[2]:
+        hidden = connection.execute(
+            "SELECT COUNT(*) FROM unpriced_usage_events AS event "
+            "WHERE occurred_epoch_us>=? AND occurred_epoch_us<? "
+            "AND EXISTS (SELECT 1 FROM usage_events AS priced WHERE priced.raw_id=event.raw_id)",
+            bounds,
+        ).fetchone()[0]
+    return priced, staged, hidden
+
+
 @dataclass(frozen=True)
 class _LiveHour:
     revision: int
@@ -497,27 +536,16 @@ def usage_report(
     zone = ZoneInfo(settings.timezone)
     reference_zone = zone if machine == "all" else None
 
-    def source():
-        if _snapshot is None:
-            return connect_readonly(settings.database_path)
-        return aggregate._shared_report_connection(settings.database_path, _snapshot)
+    settled_end = now.replace(minute=0, second=0, microsecond=0)
+    settled_start = start.replace(minute=0, second=0, microsecond=0)
+    if settled_start < start:
+        settled_start += timedelta(hours=1)
+    if _snapshot is None and settled_start >= settled_end:
+        # Before the first full UTC hour, keep one [local midnight, now)
+        # edge, even when midnight falls partway through a UTC hour.
+        settled_start = settled_end = start
 
-    with source() as connection:
-        fingerprint = aggregate._range_fingerprint(connection, start, now, "all")
-        machines = list_machines(connection, now=now)
-        terms = aggregate.effective_terms(connection, include_plan_end=True) if machine == "all" else []
-        key = (
-            db_resolved,
-            p_digest,
-            period,
-            machine,
-            settings.timezone,
-            iso_utc(start),
-            iso_utc(now),
-            fingerprint,
-        )
-
-    def compute():
+    def compute(connection, edges=None):
         total, organizations = _empty(), _empty()
         organization_scope_unknown = 0
         tools: dict[str, dict] = {}
@@ -553,71 +581,60 @@ def usage_report(
             if s_early is not None and (earliest_ts is None or s_early < earliest_ts):
                 earliest_ts = s_early
 
-        settled_end = now.replace(minute=0, second=0, microsecond=0)
-        settled_start = start.replace(minute=0, second=0, microsecond=0)
-        if settled_start < start:
-            settled_start += timedelta(hours=1)
-
         slices = None
-        with source() as connection, aggregate._report_snapshot(connection):
-            if settled_end > settled_start or (_snapshot is not None and start == settled_end < now):
-                # A read-only report on a pre-upgrade database must work
-                # without creating credit columns or inferring a billed amount.
-                credits = all(
-                    any(row[1] == "credit_usage" for row in connection.execute(f"PRAGMA table_info({table})"))
-                    for table in ("usage_events", "unpriced_usage_events")
-                )
-                projection = "native_credits" if credits else "native"
-                slices = aggregate._cached_slices(
-                    connection, settled_start, settled_end, name="native_slice", weight=_native_weight,
-                    scope=(p_digest, machine, projection, settings.timezone),
-                    compute=lambda a, b, key: _native_slice(connection, a, b, machine, pricing, projection, reference_zone),
-                )
-                if slices is not None:
-                    for a, b in ((start, settled_start), (settled_end, now)):
-                        if b <= a:
-                            continue
-                        if _snapshot is not None and a == settled_end and not b.second and not b.microsecond:
-                            chunks = _minute_chunks(
-                                connection, (db_resolved, p_digest, machine, projection, settings.timezone), a, b,
-                                lambda left, right: _native_slice(
-                                    connection, left, right, machine, pricing, projection, reference_zone
-                                ),
-                            )
-                            if chunks is None:
-                                slices = None
-                                break
-                            # Keep the original table and time order for chart sums.
-                            slices.extend((a, chunk[i]) for i in (0, 1) for chunk in chunks if chunk[i])
-                            continue
-                        # Every period ends at the same live clock tick. Reuse
-                        # the partial hour only at these exact boundaries and
-                        # revisions, without letting moving edges evict history.
-                        revisions = usage_cache_revision(connection, a, b)
-                        if not revisions:
-                            continue
-                        edge = aggregate._memo(
-                            "native_edge",
-                            (db_resolved, p_digest, machine, projection, settings.timezone,
-                             a, b, revisions),
-                            lambda a=a, b=b: _native_slice(
-                                connection, a, b, machine, pricing, projection, reference_zone
+        if edges is not None and (settled_end > settled_start or start == settled_end < now):
+            # A read-only report on a pre-upgrade database must work
+            # without creating credit columns or inferring a billed amount.
+            credits = all(
+                any(row[1] == "credit_usage" for row in connection.execute(f"PRAGMA table_info({table})"))
+                for table in ("usage_events", "unpriced_usage_events")
+            )
+            projection = "native_credits" if credits else "native"
+            scope = (p_digest, machine, projection, settings.timezone)
+            if _snapshot is None:
+                scope += (file_id,)
+            slices = aggregate._cached_slices(
+                connection, settled_start, settled_end, name="native_slice", weight=_native_weight,
+                scope=scope,
+                compute=lambda a, b, key: _native_slice(connection, a, b, machine, pricing, projection, reference_zone),
+            )
+            if slices is not None:
+                for (a, b), bounds in edges.items():
+                    if _snapshot is not None and a == settled_end and not b.second and not b.microsecond:
+                        chunks = _minute_chunks(
+                            connection, (db_resolved, p_digest, machine, projection, settings.timezone), a, b,
+                            lambda left, right: _native_slice(
+                                connection, left, right, machine, pricing, projection, reference_zone
                             ),
-                            weight=_native_weight,
                         )
-                        if edge is None:
+                        if chunks is None:
                             slices = None
                             break
-                        slices.extend((a, acc) for acc in edge if acc)
-                if slices is None:
-                    # A pair can straddle the hour boundary. Reconcile
-                    # every provenance copy in the same read transaction.
-                    merge_slice(_accumulate_rows(_rows(connection, start, now, machine), pricing, reference_zone))
-                else:
-                    for _, acc in slices:
-                        merge_slice(acc)
-            else:
-                merge_slice(_accumulate_rows(_rows(connection, start, now, machine), pricing, reference_zone))
+                        # Keep the original table and time order for chart sums.
+                        slices.extend((a, chunk[i]) for i in (0, 1) for chunk in chunks if chunk[i])
+                        continue
+                    revisions = usage_cache_revision(connection, a, b)
+                    if not revisions:
+                        continue
+                    edge = aggregate._memo(
+                        "native_edge",
+                        (db_resolved, *scope, *bounds, revisions),
+                        lambda a=a, b=b: _native_slice(
+                            connection, a, b, machine, pricing, projection, reference_zone
+                        ),
+                        weight=_native_weight,
+                    )
+                    if edge is None:
+                        slices = None
+                        break
+                    slices.extend((a, acc) for acc in edge if acc)
+        if slices is None:
+            # A pair can straddle the hour boundary. Reconcile every
+            # provenance copy in the same read transaction.
+            merge_slice(_accumulate_rows(_rows(connection, start, now, machine), pricing, reference_zone))
+        else:
+            for _, acc in slices:
+                merge_slice(acc)
 
         result = []
         for tool, parts in tools.items():
@@ -688,7 +705,34 @@ def usage_report(
             "rate": _burn_rate(total, active_from, now),
         }, references
 
-    report, references = aggregate._memo("native_usage", key, compute)
+    # Pin the report fingerprint, edge membership, revisions and priced rows
+    # to one read transaction. A replacement file may repeat old revisions.
+    file_id = _file_identity(settings.database_path) if _snapshot is None else None
+    source = (
+        connect_readonly(settings.database_path) if _snapshot is None
+        else aggregate._shared_report_connection(settings.database_path, _snapshot)
+    )
+    with source as connection, aggregate._report_snapshot(connection):
+        machines = list_machines(connection, now=now)
+        terms = aggregate.effective_terms(connection, include_plan_end=True) if machine == "all" else []
+        cacheable = _snapshot is not None or (
+            file_id is not None and file_id[1] and file_id == _file_identity(settings.database_path)
+            and has_usage_cache_revisions(connection) and usage_cache_links_ready(connection)
+        )
+        if cacheable:
+            fingerprint = aggregate._range_fingerprint(connection, start, now, "all")
+            edges = {
+                (a, b): (a, b) if _snapshot is not None else _edge_rows(connection, a, b)
+                for a, b in ((start, settled_start), (settled_end, now)) if a < b
+            }
+            if _snapshot is None:
+                fingerprint += (file_id, tuple(edges.values()))
+            key = (
+                db_resolved, p_digest, period, machine, settings.timezone, iso_utc(start), iso_utc(now), fingerprint,
+            )
+            report, references = aggregate._memo("native_usage", key, lambda: compute(connection, edges))
+        else:
+            report, references = compute(connection)
     plans, subscriptions = aggregate.compare_plan_terms(
         terms, references, parse_utc(report["activeFrom"]) if machine == "all" else None, now, zone
     )
