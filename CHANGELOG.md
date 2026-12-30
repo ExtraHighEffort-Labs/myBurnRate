@@ -18,10 +18,13 @@ This project is licensed under Apache-2.0.
 - **Plan a workload** reuses past observations when you edit an estimate. **Plans** skips reading reset history when no plan needs it. Background alert checks look for an alternative tool only when a notification needs a suggestion.
 - **Settings → Sources** does fewer checks for matching profiles and recent activity. Checking for active Codex sessions takes less work on computers with many completed runs.
 - Large syncs skip repeated reads of limits and running sessions once the hub has accepted them. Computers showing a saved hub report can add local limits faster. Multi-user servers reuse common calculations within each report refresh.
+- **Today** and **Week** skip old billing records when refreshing usage. Background maintenance rechecks less of an unchanged sync journal. A first pass through a large journal can take longer.
+- The offline price list includes 18 dated OpenRouter entries from the live feed. Earlier prices remain available.
 - **Grok Build** reads large logs in smaller pieces to reduce peak memory use. Imports of older **Traycer** chats can reuse unchanged entries as new chats arrive.
 
 ### Fixed
 
+- Usage reports now check the database and its change tracking before reusing historical calculations after a restore.
 - The mini monitor keeps track of the selected computer if a refresh fails and stops showing yesterday's spend as today's after midnight.
 - A scan of older Traycer chats now picks up corrections even when the chat's sequence number stays the same. If a Grok Build log changes while myBurnRate reads it, the next scan can pick up the change.
 

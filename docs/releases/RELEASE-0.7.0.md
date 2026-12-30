@@ -10,6 +10,9 @@ If you have months of usage, **Overview** and the **mini monitor** can now refre
 - **Settings → Sources** matches profiles and checks for recent activity with fewer lookups. Looking for active Codex sessions takes less time when you have many completed runs.
 - Importing large **Grok Build** logs needs less memory. When a new chat arrives, myBurnRate can reuse results from unchanged chats in older **Traycer** histories. A scan can now find corrections even when the Traycer chat's sequence number stays the same.
 - **Sync** stops rereading limits and running sessions for every batch once the hub accepts them. The app can add local limit readings to a saved hub report faster. Self-hosted multi-user servers can share calculations across reports for the same person within one refresh.
+- **Today** and **Week** no longer scan old provider bills to refresh request usage. Billed totals are still calculated separately. If you restore a backup, the app checks the database before it reuses a saved calculation.
+- A computer with a large sync backlog spends less time rechecking records it has already processed. The first maintenance pass can take longer. Later passes still verify an older entry against its replacement before removing it.
+- The offline price list includes 18 dated OpenRouter entries already available through the live price feed. These rates give estimated API values. Earlier rates remain available for older requests.
 - **In the background**, the Windows app checks transparency less often when both windows are hidden. Alert checks skip looking for an alternative tool when the notification would stay silent. The app also waits until Spend is visible to prepare previews for other date ranges. If you switch ranges immediately, you may have to wait for the first result.
 
 ## Where we measured a difference
@@ -42,6 +45,8 @@ If you run your own server, back it up and **update it before the computers that
 ## Known limits
 
 - Grok Build and Traycer support is experimental. If both record the same request, myBurnRate can still count it twice after Grok rotates its logs.
+- If you restore a hub from a backup older than the retained sync history, it can still show events that were deleted later. Compare totals before relying on a restored hub. Limits and running sessions may take another sync to refresh.
+- A corrected limit with the same timestamp or a change to the split between two matching bills can leave a cached value out of date. Restarting the background service clears its in-memory reports.
 - The Windows app cannot read tools running inside WSL. The Linux window shows tokens and API value only. [Usage limitations](https://github.com/ExtraHighEffort-Labs/myBurnRate/blob/v0.7.0/docs/providers.md#usage-that-is-not-counted)
 - The installer has no Windows publisher signature yet. Windows may warn you and Smart App Control can block installation. [More about Windows warnings](https://github.com/ExtraHighEffort-Labs/myBurnRate/blob/v0.7.0/docs/install.md#windows-warnings)
 
