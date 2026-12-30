@@ -28,7 +28,7 @@ from spend_app.connection_paths import (
     label_from_slug,
     slug_from_name,
 )
-from spend_app.db import connect, settings_reader
+from spend_app.db import LOCAL_USAGE_HISTORY_INDEXES, connect, settings_reader
 from spend_app.organization import ORGANIZATION_SOURCES
 from spend_app.provider_directory import source_note
 from spend_app.providers import (
@@ -438,6 +438,47 @@ def _with_virtual_defaults(
     return view
 
 
+def _recent_ingest_sql(*, indexed: bool) -> str:
+    """Read all recent local rows, keeping one maximum per tool across both tables."""
+    local = "raw_id NOT LIKE 'm:%'"
+    recent = f"ingested_at >= :cutoff AND {local}"
+    queries = []
+    for index, table in LOCAL_USAGE_HISTORY_INDEXES.items():
+        if not indexed:
+            queries.append(f"SELECT tool_key, ingested_at FROM {table} WHERE {recent}")
+            continue
+
+        # Jump between distinct sources in the partial index. CROSS JOIN keeps
+        # each (source, ingested_at) range lookup inside the source loop.
+        # For unusually many sources, scan the tail once after 128 seeks.
+        # The extra NULL entry also covers old stores with a nullable source.
+        history = f"{table} INDEXED BY {index}"
+        queries.append(f"""
+            SELECT * FROM (
+                WITH RECURSIVE sources(s) AS (
+                    SELECT NULL
+                    UNION
+                    SELECT MIN(source) FROM {history} WHERE {local}
+                    UNION
+                    SELECT (SELECT MIN(source) FROM {history} WHERE source > s AND {local})
+                    FROM sources WHERE s IS NOT NULL
+                    LIMIT 129
+                )
+                SELECT tool_key, ingested_at FROM sources CROSS JOIN {history}
+                WHERE source IS s AND {recent}
+                UNION ALL
+                SELECT tool_key, ingested_at FROM {history}
+                WHERE source > (SELECT MAX(s) FROM sources) AND {recent}
+            )
+        """)
+    union = " UNION ALL ".join(queries)
+    return f"SELECT tool_key, MAX(ingested_at) FROM ({union}) GROUP BY tool_key"
+
+
+_RECENT_INGEST_SQL = _recent_ingest_sql(indexed=True)
+_RECENT_INGEST_SCAN_SQL = _recent_ingest_sql(indexed=False)
+
+
 def _recent_ingest_tool_keys(database_path, *, hours: int = 24) -> set[str]:
     if not database_path:
         return set()
@@ -450,16 +491,13 @@ def _recent_ingest_tool_keys(database_path, *, hours: int = 24) -> set[str]:
     sql_cutoff = (cutoff_dt - timedelta(seconds=1)).isoformat().replace("+00:00", "Z")
     try:
         with closing(sqlite3.connect(db_path.absolute().as_uri() + "?mode=ro", uri=True)) as db:
-            rows = db.execute(
-                "SELECT tool_key, MAX(ingested_at) FROM ("
-                "SELECT tool_key, ingested_at FROM usage_events "
-                "WHERE ingested_at >= ? AND raw_id NOT LIKE 'm:%' "
-                "UNION ALL "
-                "SELECT tool_key, ingested_at FROM unpriced_usage_events "
-                "WHERE ingested_at >= ? AND raw_id NOT LIKE 'm:%'"
-                ") GROUP BY tool_key",
-                (sql_cutoff, sql_cutoff),
-            ).fetchall()
+            try:
+                rows = db.execute(_RECENT_INGEST_SQL, {"cutoff": sql_cutoff}).fetchall()
+            except sqlite3.OperationalError as exc:
+                # A read-only database may predate the local history indexes.
+                if getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_ERROR:
+                    raise
+                rows = db.execute(_RECENT_INGEST_SCAN_SQL, {"cutoff": sql_cutoff}).fetchall()
     except sqlite3.Error:
         return set()
     recent: set[str] = set()
