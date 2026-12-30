@@ -74,6 +74,56 @@ def test_codex_activity_uses_in_progress_turns_and_rejects_stale_or_archived(tmp
     ]
 
 
+def test_codex_activity_only_normalizes_unfinished_statuses(tmp_path, monkeypatch) -> None:
+    now = datetime(2026, 9, 4, 12, tzinfo=UTC)
+    current = int(now.timestamp())
+    state, history = tmp_path / "state.sqlite", tmp_path / "history.sqlite"
+    _write_sqlite(
+        state,
+        "CREATE TABLE threads(id TEXT PRIMARY KEY,model TEXT,updated_at INTEGER,archived INTEGER)",
+        {"threads": [(key, None, current, 0) for key in ("live", "tied", "superseded")]},
+    )
+    _write_sqlite(
+        history,
+        "CREATE TABLE thread_turns(thread_id TEXT,status TEXT,started_at INTEGER,completed_at INTEGER);"
+        "CREATE INDEX by_thread ON thread_turns(thread_id,started_at)",
+        {"thread_turns": [
+            ("live", "completed", current - 90, current - 10),
+            ("live", "rUnNiNg", current - 60, None),
+            ("live", "IN_progress", current - 30, None),
+            ("tied", "inProgress", current - 50, None),
+            ("tied", "completed", current - 50, current),
+            ("superseded", "running", current - 40, None),
+            ("superseded", "unknown", current - 20, 0),
+        ]},
+    )
+    normalized = []
+    read_only = limits.sqlite_read_only
+
+    def lower(status):
+        normalized.append(status)
+        return status.lower()
+
+    def count_status_checks(path):
+        connection = read_only(path)
+        if path == history:
+            connection.create_function("lower", 1, lower, deterministic=True)
+        return connection
+
+    monkeypatch.setattr(limits, "sqlite_read_only", count_status_checks)
+    assert _codex_active_sessions(state, history, now=now) == [
+        {
+            "sessionId": "live",
+            "model": "codex",
+            "startedAt": "2026-09-04T11:59:30Z",
+            "lastSeenAt": "2026-09-04T12:00:00Z",
+        }
+    ]
+    assert "IN_progress" in normalized
+    assert "completed" not in normalized
+    assert "unknown" not in normalized
+
+
 def test_zcode_activity_uses_running_turn_status(tmp_path) -> None:
     path = tmp_path / "zcode.sqlite"
     now = datetime(2026, 9, 4, 12, tzinfo=UTC)

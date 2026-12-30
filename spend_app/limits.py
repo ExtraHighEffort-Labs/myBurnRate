@@ -2201,8 +2201,9 @@ def _codex_active_sessions(
                 """
                 SELECT thread_id, MAX(started_at) AS started_at
                 FROM thread_turns
-                WHERE lower(status) IN ('inprogress','in_progress','running')
-                  AND completed_at IS NULL
+                -- Most turns are finished. Skip them before normalizing status.
+                WHERE completed_at IS NULL
+                  AND lower(status) IN ('inprogress','in_progress','running')
                   AND NOT EXISTS (
                       SELECT 1 FROM thread_turns AS newer
                       WHERE newer.thread_id = thread_turns.thread_id
