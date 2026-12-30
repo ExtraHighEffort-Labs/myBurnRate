@@ -330,6 +330,102 @@ def test_tab_does_not_retry_an_upgraded_database_with_the_dashboard_period():
     assert bridge._tab_model.payload(dark=False)["error"]["code"] == "APP-904"
 
 
+@pytest.mark.parametrize("role", ["local", "spoke"])
+@pytest.mark.parametrize("period", ["week", "month", "all"])
+def test_tab_keeps_a_failed_machine_switch_until_it_recovers(role, period):
+    client = PollClient()
+    bridge = DesktopBridge(client)
+    bridge._period = period
+    bridge._quota_session_scope = lambda: (role,)
+    assert bridge.fetch_usage(period, "all")["ok"]
+    client.drop.add(period)
+    assert not bridge.fetch_usage(period, "laptop", from_switch=True)["ok"]
+    client.calls.clear()
+    for _ in range(2):
+        poll_once(bridge)
+        data = bridge._tab_model.payload(dark=False)
+        assert data["state"] == "error" and data["spend"] is None
+        assert bridge._published_usage_machine is None
+    assert client.calls == [(period, "laptop")] * 2
+    client.drop.clear()
+    poll_once(bridge)
+    assert bridge._published_usage_machine == "laptop"
+    assert bridge._tab_model.payload(dark=False)["state"] == "ready"
+    assert ("today", "laptop") in client.calls and "/api/spend/hud?machine=laptop" in client.calls
+
+
+@pytest.mark.parametrize("warm", [False, True])
+@pytest.mark.parametrize("selected, day", [
+    ("all-computers", "local-fallback"),
+    ("local-fallback", "all-computers"),
+    ("unavailable", "computer"),
+])
+def test_tab_and_reopened_dashboard_use_the_selected_spoke_scope(warm, selected, day):
+    client = PollClient()
+    bridge = DesktopBridge(client)
+    bridge._quota_session_scope = lambda: ("spoke",)
+    bridge._period = "month"
+    machine = "laptop" if selected == "unavailable" else "all"
+    if warm or machine != "all":
+        assert bridge.fetch_usage("month", machine)["ok"]
+    original = client.snapshot
+
+    def snapshot(period, machine):
+        report = original(period, machine)
+        report["scope"] = day if period == "today" else selected
+        return report
+
+    client.snapshot = snapshot
+    client.hud["scope"] = day
+    client.calls.clear()
+    poll_once(bridge)
+    assert client.calls == [("month", machine), ("today", machine),
+                            f"/api/spend/hud?machine={machine}", "/api/connections"]
+    before = bridge._tab_model.payload(dark=False)
+    assert before["spend"] is None and (before["stale"] or before["state"] == "error")
+    assert bridge.fetch_usage("month", machine)["ok"]
+    after = bridge._tab_model.payload(dark=False)
+    assert after["spend"] is None and after["state"] == before["state"]
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_held_daily_spend_expires_at_the_report_midnight_even_on_error(cached):
+    model = tab_window.TabModel()
+    day = {"period": "today", "timezone": "America/New_York", "to": "2026-12-29T04:59:05Z",
+           "total": {"valueUsd": 17.25}, "hubCached": cached}
+    model.publish_report({"providers": [{"key": "codex", "name": "Codex"}]}, today_report=day)
+    same_day = model.payload(now=datetime(2026, 12, 29, 4, 59, 45, tzinfo=UTC), dark=False)
+    assert same_day["spend"]["usd"] == 17.25 and same_day["stale"] is cached
+    midnight = datetime(2026, 12, 29, 5, 0, tzinfo=UTC)
+    assert model.payload(now=midnight, dark=False)["spend"] is None
+    model.publish_error("Offline", "NET-001")
+    held = model.payload(now=midnight, dark=False)
+    assert held["spend"] is None and held["stale"] and held["segments"]
+
+
+@pytest.mark.parametrize("period", ["today", "month"])
+@pytest.mark.parametrize("stamp", ["2026-12-28T23:59:05Z", "invalid", None])
+def test_cached_day_cannot_publish_yesterday_or_a_day_without_a_timestamp(period, stamp):
+    client = PollClient()
+    bridge = DesktopBridge(client)
+    bridge._period = period
+    bridge._quota_session_scope = lambda: ("spoke",)
+    original = client.snapshot
+
+    def snapshot(period, machine):
+        report = original(period, machine)
+        if period == "today":
+            report.update(hubCached=True, timezone="UTC", to=stamp, generatedAt=stamp)
+        return report
+
+    client.snapshot = snapshot
+    now = datetime(2026, 12, 29, 0, 1, tzinfo=UTC)
+    for refresh in (lambda: poll_once(bridge), lambda: bridge.fetch_usage(period, "all")):
+        refresh()
+        data = bridge._tab_model.payload(now=now, dark=False)
+        assert data["spend"] is None and data["state"] == "ready" and data["segments"]
+
+
 def test_nameless_quota_card_uses_its_selected_period_name_even_when_unused_today():
     client = PollClient()
     client.hud["capacity"] = [{"providerKey": "legacy", "rows": []}]
@@ -385,12 +481,53 @@ def test_tab_retries_device_renewal_once_but_drops_a_different_account():
     other = renewed._replace(generation=3, account="other")
     bridge._quota_session_scope = iter([old, renewed, renewed, renewed, renewed, other, other]).__next__
     poll_once(bridge)
-    assert client.calls == [("today", "all"), "/api/spend/hud?machine=all", "/api/connections"] * 2
+    assert client.calls == [("all", "all"), ("today", "all"), "/api/spend/hud?machine=all", "/api/connections"] * 2
     assert bridge._tab_model.payload(dark=False)["state"] == "ready"
     poll_once(bridge)
     data = bridge._tab_model.payload(dark=False)
     assert data["state"] == "error" and not data["segments"] and data["spend"] is None
-    assert len(client.calls) == 9
+    assert len(client.calls) == 12
+
+
+def test_account_change_before_a_renewal_retry_hides_the_last_account():
+    client = PollClient()
+    bridge = DesktopBridge(client)
+    old = ww._ConnectionScope("spoke", "https://example.test", 1, "pc", "session", "owner")
+    renewed = old._replace(generation=2)
+    bridge._quota_session_scope = iter([old, old, old, renewed, renewed._replace(account="other")]).__next__
+    assert bridge.fetch_usage("today", "laptop")["ok"]
+    poll_once(bridge)
+    data = bridge._tab_model.payload(dark=False)
+    assert data["state"] == "error" and not data["segments"] and data["spend"] is None
+    client.calls.clear()
+    bridge._quota_session_scope = lambda: renewed._replace(account="other")
+    poll_once(bridge)
+    assert not client.calls and bridge._requested_usage_machine is None
+    assert bridge.fetch_usage("today", "desktop")["ok"]
+    client.calls.clear()
+    poll_once(bridge)
+    assert client.calls[0] == ("today", "desktop")
+
+
+def test_idle_tab_treats_machine_ids_as_account_specific():
+    client = PollClient()
+    bridge = DesktopBridge(client)
+    old = ww._ConnectionScope("spoke", "https://example.test", 1, "pc", "session", "owner")
+    bridge._quota_session_scope = lambda: old
+    assert bridge.fetch_usage("today", "laptop")["ok"]
+    bridge._quota_session_scope = lambda: None
+    client.calls.clear()
+    poll_once(bridge)
+    assert not client.calls and bridge._tab_model.payload(dark=False)["spend"] is None
+    bridge._quota_session_scope = lambda: old._replace(generation=2)
+    client.calls.clear()
+    poll_once(bridge)
+    assert client.calls[0] == ("today", "laptop")
+    bridge._quota_session_scope = lambda: old._replace(account="other")
+    client.calls.clear()
+    poll_once(bridge)
+    poll_once(bridge)
+    assert not client.calls and bridge._tab_model.payload(dark=False)["spend"] is None
 
 
 def test_a_failed_refresh_keeps_the_values_and_reports_the_code():

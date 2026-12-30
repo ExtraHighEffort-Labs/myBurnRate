@@ -20,6 +20,7 @@ import time
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from spend_app import native_geometry
 from spend_app.native_memory import WebViewMemoryManager
@@ -297,6 +298,16 @@ def _today_bars(report) -> list[int]:
     sums = [sum(values[at : at + step]) for at in range(0, len(values), step)]
     top = max(sums)
     return [max(5, round(value / top * 100)) for value in sums] if top > 0 else []
+
+
+def _spend_observed_at(day: dict) -> datetime | None:
+    stamp = parse_utc(day.get("to") or day.get("generatedAt"))
+    if stamp is None or (day.get("hubCached") and not day.get("timezone")):
+        return None
+    try:
+        return stamp.astimezone(ZoneInfo(day.get("timezone") or "UTC"))
+    except (ZoneInfoNotFoundError, TypeError, ValueError, OverflowError):
+        return None
 
 
 def extract_spend(report, today_report=None) -> dict | None:
@@ -844,6 +855,8 @@ class TabModel:
         self._lock = threading.Lock()
         self._providers: list[dict] = []
         self._spend: dict | None = None
+        self._spend_at: datetime | None = None
+        self._spend_cached = False
         self._loaded = False
         self._error: dict | None = None
         self._pill_limit: str | None = normalize_pill_limit(pill_limit)
@@ -894,10 +907,19 @@ class TabModel:
         if not isinstance(providers, list):
             return
         quota_failed = report.get("quotaStatus") in ("stale", "unavailable")
-        spend = extract_spend(report, today_report=today_report)
+        day = today_report if isinstance(today_report, dict) else report
+        spend_at = _spend_observed_at(day)
+        cached = bool(day.get("hubCached"))
+        spend = None
+        if (report.get("scope") != "unavailable" and day.get("scope") != "unavailable"
+                and day.get("ok") is not False and (not cached or spend_at is not None)
+                and (today_report is None or day.get("period") in (None, "today"))):
+            spend = extract_spend(report, today_report=today_report)
         with self._lock:
             self._providers = providers
             self._spend = spend
+            self._spend_at = spend_at
+            self._spend_cached = cached
             self._loaded = True
             self._error = (
                 {"message": "Quota refresh failed.", "code": None, "text": "Quota refresh failed"}
@@ -940,10 +962,18 @@ class TabModel:
         with self._lock:
             providers = list(self._providers)
             spend = dict(self._spend) if self._spend else None
+            observed = self._spend_at
+            cached = self._spend_cached
             loaded = self._loaded
             error = dict(self._error) if self._error else None
             pill_limit = self._pill_limit
             backups = dict(self._backups)
+        # A held amount can cross midnight even when no new poll succeeds.
+        # Use the report's time zone to decide when that day ends.
+        if observed is not None and now.astimezone(observed.tzinfo).date() != observed.date():
+            spend = None
+        if spend and cached and not error:
+            error = {"message": "Showing saved daily spend.", "code": None, "text": "Saved spend"}
         ordered = tab_providers(providers, now)
         names = Counter(str(p.get("name") or p.get("key") or "") for p in ordered)
         segments = [{**build_segment(p, now), "brief": brief_name(p, names)} for p in ordered]
