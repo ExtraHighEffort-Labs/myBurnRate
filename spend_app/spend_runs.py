@@ -137,7 +137,7 @@ def _slice(connection, pricing, start, end, machine, runs, price=None):
         for staged in (False, True):
             rows = defaultdict(Tally)
             for batch in aggregate._plain_batches(
-                connection, pricing, start, end, machine, staged=staged, projection="detail"
+                connection, pricing, start, end, machine, staged=staged, projection="detail", personal_only=True
             ):
                 _tally(batch, rows, runs, price)
             tables.append(dict(rows) or None)

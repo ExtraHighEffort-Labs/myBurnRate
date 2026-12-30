@@ -17,7 +17,9 @@ from itertools import chain, islice
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from spend_app.db import EXACT_USAGE_SOURCES, connect_readonly, has_usage_cache_revisions, usage_cache_revision
+from spend_app.db import (
+    EXACT_USAGE_SOURCES, connect_readonly, has_usage_cache_revisions, usage_cache_links_ready, usage_cache_revision,
+)
 from spend_app.organization import (
     ORGANIZATION_SOURCES,
     PROVIDER_COST_ID_SQL,
@@ -1933,7 +1935,8 @@ class _SharedIdentity(Exception):
     """An organization or Cursor event needs reconciliation over the entire range."""
 
 
-def _plain_batches(connection, pricing, start, end, machine, *, staged, projection="summary", selection=None, row_ids=None):
+def _plain_batches(connection, pricing, start, end, machine, *, staged, projection="summary", selection=None,
+                   row_ids=None, personal_only=False):
     """Bound temporary row allocations even when a single hour contains a large import."""
     tool, model = selection or ("all", None)
     rows = _iter_usage_table(
@@ -1941,6 +1944,15 @@ def _plain_batches(connection, pricing, start, end, machine, *, staged, projecti
     )
     try:
         while batch := list(islice(rows, 512)):
+            # Only admin sources can share a provider bucket. The reader has
+            # already applied raw-ID shadowing. Older stores without triggers
+            # to invalidate a shadowed row's hour still need the full read.
+            if personal_only and any(row["source"] in ORGANIZATION_SOURCES for row in batch):
+                if any(row["organization_scope"] for row in batch) and not usage_cache_links_ready(connection):
+                    raise _SharedIdentity
+                batch = [row for row in batch if row["source"] not in ORGANIZATION_SOURCES]
+                if not batch:
+                    continue
             if any(_shared_candidate(row) for row in batch):
                 raise _SharedIdentity
             yield _enrich(batch, pricing, _cache=False, _consume=True)

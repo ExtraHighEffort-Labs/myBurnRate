@@ -178,7 +178,7 @@ def _price_effects(connection, pricing, current, baseline, since, until, before,
             for staged in (False, True):
                 effects: dict = {}
                 for batch in aggregate._plain_batches(
-                    connection, pricing, start, end, machine, staged=staged, projection="detail"
+                    connection, pricing, start, end, machine, staged=staged, projection="detail", personal_only=True
                 ):
                     reprice(batch, effects)
                 tables.append(effects or None)
