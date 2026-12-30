@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from spend_app.adapters.common import UsageRow, stable_id
+from spend_app.adapters.grok_records import row_labels
 from spend_app.adapters.local_common import parse_millis
 from spend_app.adapters.local_common import count
 from spend_app.adapters.usage_repair import read_meta, write_meta, delete_event
@@ -23,34 +24,44 @@ def files(root, budget=100000):
     return source_files(root, patterns, budget)
 
 
+def _usage_count(usage, *keys):
+    """Use the first reported alias, even when its value is invalid."""
+    for key in keys:
+        if key in usage:
+            return count(usage[key])
+    return None
+
+
 def reduce_updates(records, *, model_hints=None):
     rows, issues, positions = [], [], {}
     for record in records:
         params = record.get("params", {}) if isinstance(record, dict) else {}
-        update, meta = params.get("update", {}), params.get("_meta", {})
+        update = params.get("update")
         if not isinstance(update, dict):
             continue
         sid = params.get("sessionId")
-        if model_hints is not None:
+        if model_hints is not None and "_meta" in update:
             _record_model(model_hints, sid, update)
         usage = update.get("usage")
-        if not isinstance(usage, dict) or not isinstance(meta, dict):
+        if not isinstance(usage, dict):
+            continue
+        meta = params.get("_meta", {})
+        if not isinstance(meta, dict):
             continue
         stamp = parse_millis(meta.get("agentTimestampMs"))
         if not sid or not stamp:
             issues.append("grok_native_identity_or_time_unavailable")
             continue
-        def get(*keys):
-            return next((count(usage[key]) for key in keys if key in usage), None)
-        inp = get("inputTokens", "input_tokens", "promptTokens")
-        out = get("outputTokens", "output_tokens", "completionTokens")
-        cached = get("cachedReadTokens", "cacheReadTokens", "cache_read_input_tokens")
-        writes = get("cachedWriteTokens", "cacheWriteTokens", "cacheCreationTokens", "cache_creation_input_tokens")
-        reasoning = get("reasoningTokens", "thoughtTokens", "thinkingTokens")
-        total = get("totalTokens", "total_tokens")
-        complete = all(v is not None for v in (inp, out, cached, writes))
+        inp = _usage_count(usage, "inputTokens", "input_tokens", "promptTokens")
+        out = _usage_count(usage, "outputTokens", "output_tokens", "completionTokens")
+        cached = _usage_count(usage, "cachedReadTokens", "cacheReadTokens", "cache_read_input_tokens")
+        writes = _usage_count(usage, "cachedWriteTokens", "cacheWriteTokens",
+                              "cacheCreationTokens", "cache_creation_input_tokens")
+        reasoning = _usage_count(usage, "reasoningTokens", "thoughtTokens", "thinkingTokens")
+        complete = None not in (inp, out, cached, writes)
         unsplit = 0
         if inp is None or out is None:
+            total = _usage_count(usage, "totalTokens", "total_tokens")
             if total is None:
                 issues.append("grok_native_usage_unavailable")
                 continue
@@ -61,15 +72,19 @@ def reduce_updates(records, *, model_hints=None):
             continue
         models = usage.get("modelUsage")
         model = next(iter(models)) if isinstance(models, dict) and len(models) == 1 else "unknown"
-        key = (sid, stamp.isoformat(), meta.get("eventId"))
+        sid, model_key = row_labels(rows, sid, model)
+        event = meta.get("eventId")
+        # parse_millis returns UTC. Reuse the row's timestamp for ordinals,
+        # keeping its ISO spelling only in the stable ID.
+        key = (sid, stamp, event)
         ordinal = positions.get(key, 0)
         positions[key] = ordinal + 1
         elapsed = update.get("elapsed_ms") if update.get("sessionUpdate") == "turn_completed" else None
         if _turn_start(stamp, elapsed) is None:
             elapsed = None
-        rows.append(UsageRow("grok_local", "grok", "supergrok:" + model.lower(), stamp, sid, None,
+        rows.append(UsageRow("grok_local", "grok", model_key, stamp, sid, None,
                              inp, cached, writes, 0, out, reasoning, turn_charge(usage),
-                             stable_id("grok-native-usage", *key, ordinal), unsplit, complete,
+                             stable_id("grok-native-usage", sid, stamp.isoformat(), event, ordinal), unsplit, complete,
                              grok_turn_elapsed_ms=elapsed))
     return rows, issues
 
@@ -78,8 +93,10 @@ def _record_model(models, sid, update):
     # Selection evidence is independent of turn usage and its timestamp.
     meta = update.get("_meta") if isinstance(update, dict) else None
     model = meta.get("modelId") if isinstance(meta, dict) else None
-    if sid and isinstance(model, str) and model.strip():
-        models.setdefault(sid, set()).add("supergrok:" + model.strip().lower())
+    if sid and isinstance(model, str) and (name := model.strip()):
+        if sid not in models:
+            models[sid] = set()
+        models[sid].add("supergrok:" + name.lower())
 
 
 def recorded_models(records):
@@ -252,7 +269,7 @@ def signal_row(payload, sid, observed_at):
 
 def _update_records(stream, issues):
     for line in stream:
-        if not line.strip():
+        if not line or line.isspace():
             continue
         try:
             yield json.loads(line)

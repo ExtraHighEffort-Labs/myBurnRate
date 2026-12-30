@@ -135,6 +135,43 @@ def test_unified_issues_and_anchors_stop_at_last_complete_line(tmp_path: Path) -
     assert replaced["confirmed"] == 0 and replaced["issues"] == state["issues"]
 
 
+def test_interrupted_append_retries_generation_and_late_model_hints(tmp_path: Path, monkeypatch) -> None:
+    import io
+    from copy import deepcopy
+
+    log = tmp_path / "unified.jsonl"
+    ts = "2026-09-02T01:00:00Z"
+    _write_log(log, [_line(ts, "model changed", {"model": "old"}), _turn(ts, SID, 1, 10, 0, 2)])
+    _, state = grok_local.parse_log(log)
+    before = deepcopy(state)
+    with log.open("a", encoding="utf-8") as stream:
+        for line in (
+            _line(ts, "AuthManager::new", {}),
+            _turn(ts, SID, 2, 10, 0, 2),
+            _line(ts, "shell.turn.progress", {"subagent_id": SUB, "effective_model_raw": "child"}, None),
+            _turn(ts, SUB, 3, 10, 0, 2),
+            _line(ts, "model changed", {"model": "new"}),
+            _turn(ts, SID, 4, 10, 0, 2),
+        ):
+            stream.write(line + "\n")
+    data = log.read_bytes()
+
+    class Interrupted(io.BytesIO):
+        def readline(self):
+            if self.tell() == len(data):
+                raise OSError("interrupted")
+            return super().readline()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", lambda *_a, **_k: Interrupted(data))
+        with pytest.raises(OSError, match="interrupted"):
+            grok_local.parse_log(log, state)
+    assert state == before
+    rows, after = grok_local.parse_log(log, state)
+    assert [row.model_key for row in rows] == ["supergrok:unknown", "supergrok:child", "supergrok:new"]
+    assert (after["confirmed"], after["accepted"], after["issues"]) == (1, 4, ["historical_model_unavailable"])
+
+
 def test_readers_release_decoded_progress_records_during_the_scan(tmp_path: Path, monkeypatch) -> None:
     import gc
     import weakref
@@ -189,6 +226,23 @@ def test_updates_preserve_hints_issue_order_and_duplicate_ordinals(tmp_path: Pat
     assert all(row.unclassified_tokens == 30 and not row.telemetry_complete for row in rows)
     assert grok_native.read_source(tmp_path, listed=[path]) == (rows, issues, found, models)
     grok_local.reset_state()
+
+
+def test_native_count_uses_first_present_alias_even_if_invalid() -> None:
+    def record(**usage):
+        return {"params": {"sessionId": SID, "_meta": {"agentTimestampMs": 1_790_000_000_000},
+                           "update": {"usage": usage}}}
+
+    rows, issues = grok_native.reduce_updates([
+        record(inputTokens=None, input_tokens=100, outputTokens=4, total_tokens=12),
+        record(promptTokens=10, completionTokens=2, cacheReadTokens=0, cache_read_input_tokens=7,
+               cacheCreationTokens=3, thinkingTokens=1, totalTokens=500),
+    ])
+    assert not issues and not rows[0].telemetry_complete and rows[0].unclassified_tokens == 12
+    row = rows[1]
+    assert row.telemetry_complete and row.unclassified_tokens == 0
+    assert (row.input_tokens, row.cached_input_tokens, row.cache_write_tokens, row.output_tokens,
+            row.reasoning_tokens) == (10, 0, 3, 2, 1)
 
 
 @pytest.mark.parametrize("failure", ["read", "close"])
