@@ -694,6 +694,10 @@ class Service:
                 prov_profiles = (state.get("profiles") or {}).get(spec.key) or {}
                 prov_candidates = candidates_by_provider.get(spec.key, [])
                 default_cand = next((c for c in prov_candidates if c.is_default), None)
+                has_candidate_digest = any(c.account_digest for c in prov_candidates)
+                # Keep matches local to this provider and listing. Index by discovery
+                # order so duplicate IDs and case-only path aliases stay distinct.
+                candidate_ids: dict[int, set[str]] = {}
 
                 entries: list[tuple[str, dict, bool, bool]] = []
                 if "default" in prov_profiles and isinstance(prov_profiles["default"], dict):
@@ -729,12 +733,16 @@ class Service:
                     matched_cand = None
                     if rec_loc:
                         rec_ids = profile_store._folder_identities(rec_loc, spec.key)
-                        for cand in prov_candidates:
-                            cand_ids = (
-                                profile_store._folder_identities(cand.folder, spec.key)
-                                | profile_store._folder_identities(cand.location, spec.key)
-                            )
-                            if rec_ids & cand_ids:
+                        # A match can supply a missing account digest. Recheck those
+                        # paths for grouping, just as we do below for detected folders.
+                        refresh = has_candidate_digest and not rec.get("accountDigest")
+                        for index, cand in enumerate(prov_candidates):
+                            if refresh or index not in candidate_ids:
+                                candidate_ids[index] = (
+                                    profile_store._folder_identities(cand.folder, spec.key)
+                                    | profile_store._folder_identities(cand.location, spec.key)
+                                )
+                            if rec_ids & candidate_ids[index]:
                                 matched_cand = cand
                                 break
                     if matched_cand is None and is_virtual and default_cand is not None:
