@@ -4,6 +4,7 @@ Written by the price feed; it updates itself and closes when nothing is left.
 
 The live feed did not apply these. Set the card in `pricing/*.yaml` from the official page.
 
+- `openrouter:thinkingmachines/inkling-2-small` was not changed: cached input moved from $0.03 to $0.19
 - `openrouter:deepseek/deepseek-v4.1-flash-1017` was not changed: cached input moved from $0.00294 to $0.0111
 - `openrouter:inclusionai/ling-3.1-flash` was not changed: input moved from $0.075 to $0.4
 - `openrouter:deepseek/deepseek-v4.1-flash` was not changed: cached input moved from $0.002 to $0.018
