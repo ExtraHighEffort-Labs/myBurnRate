@@ -12,11 +12,11 @@ from bisect import bisect_right
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from itertools import chain
 from zoneinfo import ZoneInfo
 
 from spend_app import aggregate
 from spend_app.comparison_rates import comparison_change, comparison_rates
-from spend_app.db import connect_readonly
 from spend_app.native_usage import PERIODS, period_start, series_bucket_count
 from spend_app.organization import ORGANIZATION_SOURCES
 from spend_app.pricing import Price, pricing_digest, snapshot_pricing
@@ -146,22 +146,27 @@ def _slice(connection, pricing, start, end, machine, runs, price=None):
     return tables
 
 
-def _measure(connection, pricing, start, end, machine, *, runs: bool = True, comparison=None) -> dict[tuple, Tally]:
+def _whole_usage(connection, pricing, start, end, machine):
+    # Reconcile both tables together. If the revision machinery is missing,
+    # even the short-range hourly cache in usage_projection cannot be trusted.
+    return chain(*aggregate._load_enriched(connection, pricing, start, end, "all", machine))
+
+
+def _measure(connection, pricing, start, end, machine, *, generation, runs: bool = True, comparison=None) -> dict[tuple, Tally]:
     """Usage by run, tool, project and model. Without ``runs`` the first is always None, which stays small over months."""
     rows: dict[tuple, Tally] = defaultdict(Tally)
     price = comparison.price if comparison else None
-    scope = (pricing_digest(pricing), machine)
+    scope = (pricing_digest(pricing), machine, generation)
     if price:
         scope += (price.model_key, price.effective_from)
-    slices = aggregate._cached_slices(
+    slices = None if generation is None else aggregate._cached_slices(
         connection, start, end, name="runs_slice" if runs else "project_slice", scope=scope,
         cuts=comparison.cuts if comparison else (),
         weight=lambda tables: 1 if tables is None else 1 + sum(2 * len(table) for table in tables if table),
         compute=lambda a, b, key: _slice(connection, pricing, a, b, machine, runs, price),
     )
     if slices is None:
-        # Cursor and organization copies are reconciled over the whole range at once.
-        _tally(aggregate.usage_projection(connection, pricing, start, end, machine=machine), rows, runs, price, comparison)
+        _tally(_whole_usage(connection, pricing, start, end, machine), rows, runs, price, comparison)
         return rows
     for begin, table in slices:
         for key, tally in table.items():
@@ -262,11 +267,12 @@ def runs_report(
     comparison = None
     if compare and not any(r["key"] == compare for r in comparison_rates(pricing, now)):
         return {"runs": [], "comparisonUnavailable": True}
-    with connect_readonly(settings.database_path) as connection, aggregate._report_snapshot(connection):
+    with aggregate._usage_slice_report(settings.database_path) as (connection, generation):
         if compare:
             comparison = _Comparison(pricing.resolve(compare, now), connection, period, since, until,
                                      settings.timezone, tool, project)
-        rows = _measure(connection, pricing, since, until, machine, comparison=comparison) if until > since else {}
+        rows = _measure(connection, pricing, since, until, machine,
+                        generation=generation, comparison=comparison) if until > since else {}
         names = {row["id"]: row["name"] for row in list_machines(connection, now=now)}
         organization = _organization_usage(connection, since, until, machine)
     totals = {name: Tally() for name in named}

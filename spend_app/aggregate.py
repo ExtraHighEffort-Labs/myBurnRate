@@ -17,9 +17,7 @@ from itertools import chain, islice
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from spend_app.db import (
-    EXACT_USAGE_SOURCES, connect_readonly, has_usage_cache_revisions, usage_cache_links_ready, usage_cache_revision,
-)
+from spend_app.db import EXACT_USAGE_SOURCES, _file_identity, connect_readonly, has_usage_cache_revisions, usage_cache_revision
 from spend_app.organization import (
     ORGANIZATION_SOURCES,
     PROVIDER_COST_ID_SQL,
@@ -1935,6 +1933,36 @@ class _SharedIdentity(Exception):
     """An organization or Cursor event needs reconciliation over the entire range."""
 
 
+def _usage_cache_identity(connection, path, file_id):
+    """Validate the file and hour revisions inside the report's read transaction."""
+    if not file_id or not file_id[1] or not has_usage_cache_revisions(connection):
+        return None
+    # The marker alone survives missing triggers. Require the three operations
+    # on each table and the three priced-ID links to shadowed staged hours.
+    tracked = connection.execute(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' "
+        "AND tbl_name IN ('usage_events','unpriced_usage_events') "
+        "AND (name IN ('cache_'||tbl_name||'_insert','cache_'||tbl_name||'_update','cache_'||tbl_name||'_delete') "
+        "OR (tbl_name='usage_events' AND name IN ('cache_staged_insert','cache_staged_delete','cache_staged_rename'))) "
+        "AND instr(sql,'INSERT INTO usage_cache_revisions') "
+        "AND instr(sql,'DO UPDATE SET revision=usage_cache_revisions.revision+1')"
+    ).fetchone()[0]
+    if tracked != 9 or _file_identity(path) != file_id:
+        return None
+    # An online SQLite restore advances the destination's schema cookie even
+    # if the file and all hour revisions are unchanged. The slice key includes its path.
+    return (*file_id, connection.execute("PRAGMA schema_version").fetchone()[0])
+
+
+@contextmanager
+def _usage_slice_report(path):
+    """Bind the file identity, schema and all report reads to one database."""
+    path = Path(path)
+    file_id = _file_identity(path)
+    with connect_readonly(path) as connection, _report_snapshot(connection):
+        yield connection, _usage_cache_identity(connection, path, file_id)
+
+
 def _plain_batches(connection, pricing, start, end, machine, *, staged, projection="summary", selection=None,
                    row_ids=None, personal_only=False):
     """Bound temporary row allocations even when a single hour contains a large import."""
@@ -1944,12 +1972,9 @@ def _plain_batches(connection, pricing, start, end, machine, *, staged, projecti
     )
     try:
         while batch := list(islice(rows, 512)):
-            # Only admin sources can share a provider bucket. The reader has
-            # already applied raw-ID shadowing. Older stores without triggers
-            # to invalidate a shadowed row's hour still need the full read.
-            if personal_only and any(row["source"] in ORGANIZATION_SOURCES for row in batch):
-                if any(row["organization_scope"] for row in batch) and not usage_cache_links_ready(connection):
-                    raise _SharedIdentity
+            if personal_only:
+                # Only admin sources can share a provider bucket. The reader
+                # has already applied machine selection and raw-ID shadowing.
                 batch = [row for row in batch if row["source"] not in ORGANIZATION_SOURCES]
                 if not batch:
                     continue

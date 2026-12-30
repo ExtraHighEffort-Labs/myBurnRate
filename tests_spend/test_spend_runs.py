@@ -208,6 +208,51 @@ def test_cursor_still_reconciles_across_hours_and_tables_with_billing_present(se
     assert got["current"] == {"events": 1, "tokens": 77, "valueUsd": 3, "complete": True}
 
 
+@pytest.mark.parametrize("scoped", [True, False])
+def test_restore_over_the_same_file_with_matching_hour_revisions(settings, scoped):
+    other = make_settings(settings.database_path.with_name("restored.db"))
+    initialize(other.database_path)
+    for store, fresh in ((settings, 111), (other, 222)):
+        with connect(store.database_path) as db:
+            if scoped:
+                record(db, BUCKET, 60, source="openai_admin", scope=SCOPE)
+            record(db, "before", 192)
+            record(db, "personal", 4, tokens=(fresh, 0, 0, 0))
+
+    def reports(store, at):
+        return [fn(store, PRICING, now=at, period="week") for fn in (runs_report, changes_report)]
+
+    before = reports(settings, NOW)
+    expected = reports(other, NOW)
+    assert before[0]["total"]["tokens"] == 111 and expected[0]["total"]["tokens"] == 222
+    assert before[1]["change"]["split"]["rateUsd"] != expected[1]["change"]["split"]["rateUsd"]
+    with connect(other.database_path) as source, connect(settings.database_path) as destination:
+        source.backup(destination)
+        assert reports(settings, NOW) == expected
+    later = NOW + timedelta(seconds=30)
+    assert reports(settings, later) == reports(other, later)
+
+
+@pytest.mark.parametrize("table", ["usage_events", "unpriced_usage_events"])
+def test_an_inert_revision_trigger_cannot_hide_personal_corrections(settings, table):
+    with connect(settings.database_path) as db:
+        if table == "usage_events":
+            record(db, "personal", 4)
+        else:
+            unpriced(db, "personal", 4, session="a")
+        db.execute(f"DROP TRIGGER cache_{table}_update")
+        db.execute(f"CREATE TRIGGER cache_{table}_update AFTER UPDATE ON {table} BEGIN SELECT 1; END")
+
+    def totals():
+        return (report(settings, period="today")["total"]["tokens"],
+                changes_report(settings, PRICING, now=NOW)["current"]["tokens"])
+
+    before = totals()
+    with connect(settings.database_path) as db:
+        db.execute(f"UPDATE {table} SET output_tokens=output_tokens+23")
+    assert totals() == tuple(n + 23 for n in before)
+
+
 def test_many_projects_are_cut_to_a_list_and_a_remainder(settings):
     with connect(settings.database_path) as connection:
         for number in range(45):

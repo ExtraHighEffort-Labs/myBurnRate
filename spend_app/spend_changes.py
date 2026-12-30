@@ -13,7 +13,6 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from spend_app import aggregate, late_uploads
-from spend_app.db import connect_readonly
 from spend_app.native_usage import PERIODS, period_start
 from spend_app.organization import ORGANIZATION_SOURCES
 from spend_app.pricing import (
@@ -23,7 +22,7 @@ from spend_app.pricing import (
     pricing_digest,
     snapshot_pricing,
 )
-from spend_app.spend_runs import Tally, _measure
+from spend_app.spend_runs import Tally, _measure, _whole_usage
 from spend_app.sync import _read_state, list_machines, machine_registered_at
 from spend_app.timeutil import EPOCH, elapsed_baseline, epoch_micros, iso_utc, parse_utc
 
@@ -46,9 +45,10 @@ def changes_report(
     until = min(now, end.astimezone(UTC)) if end is not None else now
     since = period_start(period, until, settings.timezone)
     before = elapsed_baseline(period, since, until, ZoneInfo(settings.timezone))
-    with connect_readonly(settings.database_path) as connection, aggregate._report_snapshot(connection):
+    with aggregate._usage_slice_report(settings.database_path) as (connection, generation):
         current, baseline = (
-            {key: tally for key, tally in _measure(connection, pricing, a, b, machine, runs=False).items() if not tool or key[1] == tool}
+            {key: tally for key, tally in _measure(connection, pricing, a, b, machine, generation=generation, runs=False).items()
+             if not tool or key[1] == tool}
             if b > a else {}
             for a, b in ((since, until), before)
         )
@@ -71,7 +71,7 @@ def changes_report(
                 if not row["isLocal"] and (seen := parse_utc(row["lastSeenAt"])) and before[0] <= seen < until - _BEHIND
             ],
         }
-        effects = _price_effects(connection, pricing, current, baseline, since, until, before, machine)
+        effects = _price_effects(connection, pricing, current, baseline, since, until, before, machine, generation)
     return {
         "period": period,
         "periodLabel": PERIODS[period],
@@ -125,7 +125,7 @@ def _card(pricing, key: str, when: datetime):
         return None
 
 
-def _price_effects(connection, pricing, current, baseline, since, until, before, machine) -> tuple[Decimal, Decimal]:
+def _price_effects(connection, pricing, current, baseline, since, until, before, machine, generation) -> tuple[Decimal, Decimal]:
     """(what a changed price did, value without an older price) for the current usage."""
     index = pricing._index
     moved = {
@@ -186,14 +186,14 @@ def _price_effects(connection, pricing, current, baseline, since, until, before,
             return None
         return tables
 
-    slices = aggregate._cached_slices(
+    slices = None if generation is None else aggregate._cached_slices(
         connection, since, until, name="price_slice", compute=one_slice,
-        scope=(pricing_digest(pricing), machine, shift, last, frozenset(moved)),
+        scope=(pricing_digest(pricing), machine, generation, shift, last, frozenset(moved)),
         weight=lambda tables: 1 if tables is None else 1 + sum(len(table) for table in tables if table),
     )
     if slices is None:
         whole: dict = {}
-        reprice(aggregate.usage_projection(connection, pricing, since, until, machine=machine), whole)
+        reprice(_whole_usage(connection, pricing, since, until, machine), whole)
         slices = [(since, whole)]
     # Nothing can be compared with usage that had no price, or an amount of its own, the period before.
     unknown = {(tool, model) for (_run, tool, _project, model), tally in baseline.items() if tally.missing or tally.reported}
