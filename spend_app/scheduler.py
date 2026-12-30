@@ -535,12 +535,11 @@ def run_maintenance_prunes(
         else:
             # A backup taken just before compaction can have the same last
             # change. Check the prune written with it in the same transaction.
+            row = connection.execute("SELECT value FROM app_meta WHERE key=?", (PRUNE_KEY,)).fetchone()
+            prior_stamp = row[0] if row else None
             previous = None
-            if _clock._compaction:
-                pruned_at, checkpoint = _clock._compaction
-                row = connection.execute("SELECT value FROM app_meta WHERE key=?", (PRUNE_KEY,)).fetchone()
-                if row and row[0] == pruned_at:
-                    previous = checkpoint
+            if _clock._compaction and _clock._compaction[0] == prior_stamp:
+                previous = _clock._compaction[1]
             compaction = prune_scheduled_usage_changes(connection, Path(database_path), previous)
         prune_retention_tables(connection)
         stamp = repr(time.time() if now is None else now)
@@ -550,7 +549,13 @@ def run_maintenance_prunes(
         )
     # The connection context commits on exit. Never remember a rolled-back prune.
     if _clock is not None:
-        _clock._compaction = (stamp, compaction) if compaction else None
+        _clock._compaction = None
+        # A clock rewind could reuse the prune time from a pre-compaction
+        # backup. Only trust timestamps beyond this session's high water.
+        if stamp != prior_stamp and float(stamp) > _clock._latest_prune:
+            _clock._latest_prune = float(stamp)
+            if compaction:
+                _clock._compaction = (stamp, compaction)
     prune_automatic_backups(Path(database_path).parent / "backups")
 
 
@@ -566,6 +571,7 @@ class PruneClock:
         self.passes = 0
         self.next_check_mono = 0.0
         self._compaction: tuple[str, UsageCompaction] | None = None
+        self._latest_prune = float("-inf")
 
     def after_pass(self, database_path, now_mono: float, *, now_wall: float | None = None) -> bool:
         """Call once per finished pass; True when the prunes ran."""

@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 from contextlib import closing, contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -160,6 +161,33 @@ def test_restore_before_compaction_with_the_same_final_mark(tmp_path):
     assert _journal_rows(path) == 2
 
 
+def test_in_place_restore_after_clock_rewind_cannot_reuse_a_pre_compaction_stamp(tmp_path):
+    path = tmp_path / "spend.db"
+    clock = _start_clock(path, "a", "b")
+    _add_superseded_changes(path, "a", 1)
+    before = path.read_bytes()
+    assert clock.after_pass(path, 602, now_wall=602)
+    assert clock.after_pass(path, 903, now_wall=301)
+    path.write_bytes(before)
+    assert clock.after_pass(path, 1204, now_wall=1204)
+    assert _journal_rows(path) == 2
+
+
+def test_clock_rolls_back_between_due_check_and_first_commit(tmp_path, monkeypatch):
+    path = tmp_path / "spend.db"
+    _start_clock(path, "a", "b")
+    _add_superseded_changes(path, "b", 2)
+    before = path.read_bytes()
+    clock = scheduler.PruneClock()
+    assert not clock.after_pass(path, 1)
+    monkeypatch.setattr(scheduler, "time", SimpleNamespace(time=iter([602, 301]).__next__))
+    assert clock.after_pass(path, 602)
+    assert _journal_rows(path) == 2
+    path.write_bytes(before)
+    assert clock.after_pass(path, 903, now_wall=903)
+    assert _journal_rows(path) == 2
+
+
 def test_reused_positions_on_a_restored_branch_require_a_full_prune(tmp_path):
     path = tmp_path / "spend.db"
     clock = _start_clock(path, "a", "b")
@@ -200,6 +228,71 @@ def test_a_stale_mark_cannot_delete_an_unrelated_journal_row(tmp_path):
     assert clock.after_pass(path, 602, now_wall=602)
     with connect(path) as conn:
         assert dict(conn.execute("SELECT seq,raw_id FROM usage_changes")) == {2: "b", 3: "c", 4: "a"}
+
+
+@pytest.mark.parametrize("damage", [
+    "DELETE FROM usage_change_marks WHERE seq=1",
+    "UPDATE usage_change_marks SET raw_id='b' WHERE seq=1",
+    "ALTER TABLE usage_change_marks RENAME COLUMN mark TO old_mark",
+    "DROP INDEX idx_usage_change_marks_raw; CREATE INDEX idx_usage_change_marks_raw "
+    "ON usage_change_marks(raw_id,seq) WHERE legacy=0",
+])
+def test_older_mark_damage_never_decides_which_changes_survive(tmp_path, damage):
+    path = tmp_path / "spend.db"
+    clock = _start_clock(path, "a", "b")
+    with connect(path) as conn:
+        conn.executescript(damage)
+    for tick, key in enumerate(("a", "b", "a"), start=2):
+        _add_superseded_changes(path, key, 1)
+        assert clock.after_pass(path, tick * 301, now_wall=tick * 301)
+        with connect(path) as conn:
+            assert dict(conn.execute("SELECT seq,raw_id FROM usage_changes")) == {
+                tick: "b" if key == "a" else "a", tick + 1: key,
+            }
+
+
+def test_colliding_candidates_cannot_remove_a_different_id(tmp_path, monkeypatch):
+    path = tmp_path / "spend.db"
+    monkeypatch.setattr(db, "hash", lambda _: 0, raising=False)
+    clock = _start_clock(path, "a")
+    _add_superseded_changes(path, "b", 2)
+    _add_superseded_changes(path, "c", 1)
+    assert clock.after_pass(path, 602, now_wall=602)
+    with connect(path) as conn:
+        assert dict(conn.execute("SELECT seq,raw_id FROM usage_changes")) == {1: "a", 3: "b", 4: "c"}
+
+
+def test_probes_wrap_and_wide_sequences_fall_back_to_sql(tmp_path, monkeypatch):
+    path = tmp_path / "spend.db"
+    # Three different fingerprints start in the last slot.
+    monkeypatch.setattr(db, "hash", lambda key: (key[0] << 32) | 31, raising=False)
+    clock = _start_clock(path, "a", "b", "c")
+    _add_superseded_changes(path, "b", 2)
+    assert clock.after_pass(path, 602, now_wall=602)
+    with connect(path) as conn:
+        assert dict(conn.execute("SELECT seq,raw_id FROM usage_changes")) == {1: "a", 3: "c", 5: "b"}
+        conn.execute("INSERT INTO usage_changes(seq,raw_id) VALUES(4294967295,'a'),(4294967296,'c')")
+    assert clock.after_pass(path, 903, now_wall=903)
+    with connect(path) as conn:
+        assert dict(conn.execute("SELECT seq,raw_id FROM usage_changes")) == {4294967295: "a", 5: "b", 4294967296: "c"}
+
+
+@pytest.mark.parametrize("limit", [0, 3])
+def test_oversized_journals_still_compact_and_resume_after_acknowledgement(tmp_path, monkeypatch, limit):
+    path = tmp_path / "spend.db"
+    monkeypatch.setattr(db, "_MAX_USAGE_POSITIONS", limit)
+    clock = _start_clock(path, "a", "b", "c", "d")
+    _add_superseded_changes(path, "a", 3)
+    assert clock.after_pass(path, 602, now_wall=602)
+    assert _journal_rows(path) == 4
+    with connect(path) as conn:
+        conn.execute("INSERT INTO app_meta VALUES('sync.cursor.v1:first', '{\"change_seq\":4}')")
+    _add_superseded_changes(path, "b", 1)
+    assert clock.after_pass(path, 903, now_wall=903)
+    _add_superseded_changes(path, "a", 1)
+    assert clock.after_pass(path, 1204, now_wall=1204)
+    with connect(path) as conn:
+        assert dict(conn.execute("SELECT seq,raw_id FROM usage_changes")) == {8: "b", 9: "a"}
 
 
 @pytest.mark.parametrize("failure", ["rollback", "disconnect"])

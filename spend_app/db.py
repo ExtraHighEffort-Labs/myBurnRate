@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import uuid
+from array import array
 from contextlib import contextmanager, closing, nullcontext
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, fields
@@ -2179,96 +2180,107 @@ def _compact_usage_changes(connection: sqlite3.Connection) -> int:
 
 @dataclass(frozen=True)
 class UsageCompaction:
-    """Evidence for one scheduler's last committed, duplicate-free prefix."""
+    """A single scheduler's committed journal position and candidate row numbers."""
 
     file: tuple[int, int]
     schema: int
     seq: int
     mark: str
+    positions: array | None
+    rebuild_after: int
 
 
-# As in the unchanged-source check, bound the number of index probes on a
-# normal pass. A large backfill gets one full compaction instead.
-_COMPACT_TAIL_LIMIT = 4096
-
-
-def _usage_compaction_plan(
-    connection: sqlite3.Connection, path: Path, previous: UsageCompaction | None,
-) -> tuple[UsageCompaction | None, int | None]:
-    """Return the next checkpoint and the reusable prefix, if either can be verified."""
-    from spend_app.sync_continuity import _valid_mark, journal_mark
-
-    try:
-        identity = _file_identity(path)
-    except OSError:
-        identity = None
-    if not identity or not identity[1] or not connection.in_transaction:
-        return None, None
-    objects = connection.execute(
-        "SELECT COUNT(*) FROM sqlite_master WHERE "
-        "(type='table' AND name IN ('usage_changes','usage_change_marks')) OR "
-        "(type='trigger' AND name='journal_usage_changes_checkpoint' AND tbl_name='usage_changes') OR "
-        "(type='index' AND name='idx_usage_change_marks_raw' AND tbl_name='usage_change_marks')"
-    ).fetchone()[0]
-    if objects != 4:
-        return None, None
-
-    schema = connection.execute("PRAGMA schema_version").fetchone()[0]
-    top = connection.execute("SELECT MAX(seq) FROM usage_changes").fetchone()[0]
-    mark = journal_mark(connection, top) if top else None
-    if not _valid_mark(mark):
-        return None, None
-
-    # A restore can reuse sequence numbers. The random checkpoint at the
-    # previous boundary must still belong to this history under the writer lock.
-    since = None
-    if (
-        previous and previous.file == identity and previous.schema == schema
-        and 0 <= top - previous.seq <= _COMPACT_TAIL_LIMIT
-        and journal_mark(connection, previous.seq) == previous.mark
-    ):
-        since = previous.seq
-
-    # Check each new row by primary key. A LEFT JOIN can scan every mark
-    # per change when ANALYZE last saw a nearly empty journal. Acknowledgements
-    # only remove marks behind the prefix of changes they also discard.
-    if since != top and connection.execute(
-        "SELECT 1 FROM usage_changes AS c "
-        "WHERE c.seq>=COALESCE(?,(SELECT MIN(seq) FROM usage_changes)) "
-        "AND c.raw_id IS NOT (SELECT raw_id FROM usage_change_marks WHERE seq=c.seq) LIMIT 1",
-        (since,),
-    ).fetchone():
-        return None, None
-    return UsageCompaction(identity, schema, top, mark), since
+# Up to 8 MiB per clock, without any raw IDs. One slot holds a 32-bit
+# fingerprint and a positive 32-bit sequence. Neither authorizes a delete.
+_MAX_USAGE_POSITIONS = 524_288
+_SEQ_MASK = 0xFFFF_FFFF
+_TAG_MASK = 0xFFFF_FFFF_0000_0000
 
 
 def prune_scheduled_usage_changes(
     connection: sqlite3.Connection, path: Path, previous: UsageCompaction | None,
 ) -> UsageCompaction | None:
-    """Only appends and deletions can follow a compacted prefix in this journal."""
-    checkpoint, since = _usage_compaction_plan(connection, path, previous)
-    prune_usage_changes(connection, compact=since is None)
-    if checkpoint and since is not None and checkpoint.seq > since:
-        # Each newly appended row supersedes just its previous live occurrence.
-        # Marks outlive compacted rows, so only delete a matching journal row.
-        connection.execute(
-            """
-            DELETE FROM usage_changes WHERE seq IN (
-                SELECT (
-                    SELECT older.seq
-                    FROM usage_change_marks AS m INDEXED BY idx_usage_change_marks_raw
-                    CROSS JOIN usage_changes AS older ON older.seq=m.seq
-                    WHERE m.raw_id=newer.raw_id AND m.seq<newer.seq
-                      AND m.seq>=(SELECT MIN(seq) FROM usage_changes)
-                      AND older.raw_id=newer.raw_id
-                    ORDER BY m.seq DESC LIMIT 1
-                )
-                FROM usage_changes AS newer WHERE newer.seq>?
-            )
-            """,
-            (since,),
+    """Use live changes to find candidates, then prove each duplicate in SQLite."""
+    from spend_app.sync_continuity import _valid_mark, journal_mark
+
+    prune_usage_changes(connection, compact=False)
+    if not _table_exists(connection, "usage_changes"):
+        return None
+    top = connection.execute("SELECT MAX(seq) FROM usage_changes").fetchone()[0]
+    if top is None:
+        return None
+    # A random mark can identify the branch of a restored journal. Neither
+    # its raw_id nor any other mark is evidence that a row is superseded.
+    try:
+        identity = _file_identity(path)
+    except OSError:
+        identity = None
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(usage_change_marks)")}
+    mark = journal_mark(connection, top) if {"seq", "mark"} <= columns else None
+    if not identity or not identity[1] or not connection.in_transaction or not _valid_mark(mark):
+        _compact_usage_changes(connection)
+        return None
+    schema = connection.execute("PRAGMA schema_version").fetchone()[0]
+    if (
+        previous and previous.file == identity and previous.schema == schema
+        and previous.seq <= top
+        and journal_mark(connection, previous.seq) == previous.mark
+    ):
+        if previous.seq == top:
+            return previous
+    else:
+        previous = None
+
+    rows = connection.cursor()
+    rows.row_factory = None
+    first = connection.execute("SELECT MIN(seq) FROM usage_changes").fetchone()[0]
+    if previous and previous.positions is not None and first > 0 and top <= previous.rebuild_after:
+        # Keep the published table untouched until this transaction commits.
+        positions = previous.positions[:]
+        rebuild_after = previous.rebuild_after
+        rows.execute("SELECT CAST(raw_id AS BLOB),seq FROM usage_changes WHERE seq>? ORDER BY seq", (previous.seq,))
+    else:
+        count = connection.execute("SELECT COUNT(*) FROM usage_changes").fetchone()[0]
+        if count > _MAX_USAGE_POSITIONS or not 0 < first <= top <= _SEQ_MASK:
+            _compact_usage_changes(connection)
+            return UsageCompaction(identity, schema, top, mark, None, top)
+        # At most half full initially. Each later sequence consumes at most
+        # one slot, so rebuilding by 75% occupancy always leaves empty slots.
+        size = max(32, 1 << (2 * count - 1).bit_length())
+        positions = array("Q", [0]) * size
+        rebuild_after = min(_SEQ_MASK, top + size * 3 // 4 - count)
+        rows.execute("SELECT CAST(raw_id AS BLOB),seq FROM usage_changes ORDER BY seq")
+
+    mask = len(positions) - 1
+    pairs = []
+    for raw_id, seq in rows:
+        key = hash(raw_id)
+        slot = key & mask
+        tag = key & _TAG_MASK
+        current = positions[slot]
+        while current and current & _TAG_MASK != tag:
+            slot = (slot + 1) & mask
+            current = positions[slot]
+        if current and (current & _SEQ_MASK) >= first:
+            pairs.append((current & _SEQ_MASK, seq))
+            if len(pairs) >= 16_384:  # bound scratch space during a mass rewrite
+                rows.close()
+                _compact_usage_changes(connection)
+                return UsageCompaction(identity, schema, top, mark, None, top)
+        positions[slot] = tag | seq
+    if pairs:
+        # Recheck both rows, their order and exact ID in SQLite. A collision
+        # or a stale position merely costs a full compaction.
+        removed = connection.executemany(
+            "DELETE FROM usage_changes WHERE seq=? AND raw_id=("
+            "SELECT later.raw_id FROM usage_changes AS later "
+            "WHERE later.seq=? AND later.seq>usage_changes.seq)",
+            pairs,
         )
-    return checkpoint
+        if removed.rowcount != len(pairs):
+            _compact_usage_changes(connection)
+            return None
+    return UsageCompaction(identity, schema, top, mark, positions, rebuild_after)
 
 
 _USAGE_CACHE_HOUR_US = 3_600_000_000
