@@ -306,6 +306,27 @@ def _native_weight(tables):
                for a in tables if a)
 
 
+def _desktop_cache_identity(connection, path, file_id):
+    """Check the file and revision machinery in this report's read snapshot."""
+    if not file_id or not file_id[1] or file_id != _file_identity(path):
+        return None
+    if not has_usage_cache_revisions(connection) or not usage_cache_links_ready(connection):
+        return None
+    # The installation marker can survive a missing trigger. Neither
+    # table may reuse its rows without all three revision updates.
+    tracked = connection.execute(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' "
+        "AND tbl_name IN ('usage_events','unpriced_usage_events') "
+        "AND name IN ('cache_'||tbl_name||'_insert','cache_'||tbl_name||'_update','cache_'||tbl_name||'_delete') "
+        "AND instr(sql, 'INSERT INTO usage_cache_revisions')"
+    ).fetchone()[0]
+    if tracked != 6:
+        return None
+    # SQLite backup into an existing database advances the destination's
+    # schema cookie even when the inode and all hour revisions repeat.
+    return (*file_id, connection.execute("PRAGMA schema_version").fetchone()[0])
+
+
 def _edge_rows(connection, start, end):
     """Identify the rows selected by moving bounds within the same hour revisions.
 
@@ -590,9 +611,13 @@ def usage_report(
                 for table in ("usage_events", "unpriced_usage_events")
             )
             projection = "native_credits" if credits else "native"
+            if _snapshot is None and not credits and start == settled_end:
+                # This short period previously read each table's actual
+                # columns. Keep credits even if only one table has upgraded.
+                projection = None
             scope = (p_digest, machine, projection, settings.timezone)
             if _snapshot is None:
-                scope += (file_id,)
+                scope += (identity,)
             slices = aggregate._cached_slices(
                 connection, settled_start, settled_end, name="native_slice", weight=_native_weight,
                 scope=scope,
@@ -628,6 +653,17 @@ def usage_report(
                         slices = None
                         break
                     slices.extend((a, acc) for acc in edge if acc)
+        elif settled_end > settled_start and has_usage_cache_revisions(connection):
+            # A damaged trigger set cannot certify any cached range. Read
+            # directly, retaining the settled/leading/live order of chart sums.
+            slices = []
+            for a, b in ((settled_start, settled_end), (start, settled_start), (settled_end, now)):
+                if a < b:
+                    tables = _native_slice(connection, a, b, machine, pricing, None, reference_zone)
+                    if tables is None:
+                        slices = None
+                        break
+                    slices.extend((a, acc) for acc in tables if acc)
         if slices is None:
             # A pair can straddle the hour boundary. Reconcile every
             # provenance copy in the same read transaction.
@@ -715,18 +751,15 @@ def usage_report(
     with source as connection, aggregate._report_snapshot(connection):
         machines = list_machines(connection, now=now)
         terms = aggregate.effective_terms(connection, include_plan_end=True) if machine == "all" else []
-        cacheable = _snapshot is not None or (
-            file_id is not None and file_id[1] and file_id == _file_identity(settings.database_path)
-            and has_usage_cache_revisions(connection) and usage_cache_links_ready(connection)
-        )
-        if cacheable:
+        identity = _desktop_cache_identity(connection, settings.database_path, file_id) if _snapshot is None else None
+        if _snapshot is not None or identity is not None:
             fingerprint = aggregate._range_fingerprint(connection, start, now, "all")
             edges = {
                 (a, b): (a, b) if _snapshot is not None else _edge_rows(connection, a, b)
                 for a, b in ((start, settled_start), (settled_end, now)) if a < b
             }
             if _snapshot is None:
-                fingerprint += (file_id, tuple(edges.values()))
+                fingerprint += (identity, tuple(edges.values()))
             key = (
                 db_resolved, p_digest, period, machine, settings.timezone, iso_utc(start), iso_utc(now), fingerprint,
             )

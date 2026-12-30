@@ -1,5 +1,7 @@
 """Synthetic backend regressions for the native usage surface."""
 
+import sqlite3
+from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -320,6 +322,80 @@ def test_live_edge_keeps_pricing_machine_and_replaced_database_separate(tmp_path
     backup_database(other, settings.database_path)
     assert usage_report(settings, PRICING, now=now + timedelta(seconds=1))["total"]["output"] == 222
     assert usage_report(settings, PRICING, now=now)["total"]["output"] == 222
+
+
+@pytest.mark.parametrize("hour", [5, 18])
+def test_sqlite_backup_over_the_open_file_invalidates_reports_edges_and_history(tmp_path, hour):
+    settings = make_settings(tmp_path / "current.db")
+    other = tmp_path / "replacement.db"
+    now = datetime(2026, 12, 15, hour, 25, tzinfo=UTC)
+    for path, amount in ((settings.database_path, 111), (other, 222)):
+        initialize(path)
+        with connect(path) as c:
+            _priced(c, raw_id="live", occurred_at=now - timedelta(seconds=1), output=amount)
+            _priced(c, raw_id="settled", occurred_at=now - timedelta(hours=2), output=amount)
+
+    def outputs(seconds):
+        at = now + timedelta(seconds=seconds)
+        return [usage_report(settings, PRICING, now=at, period=p)["total"]["output"] for p in ("today", "week")]
+
+    assert outputs(0) == [111 if hour == 5 else 222, 222]
+    expected = [222 if hour == 5 else 444, 444]
+    # Identical file identity, hour revisions, raw IDs, timestamps and counts.
+    with closing(sqlite3.connect(other)) as src, closing(sqlite3.connect(settings.database_path)) as dst:
+        src.backup(dst)
+        assert outputs(0) == expected
+        assert outputs(15) == expected
+    initialize(settings.database_path)
+    assert outputs(30) == expected
+    aggregate.reset_memo()
+    assert outputs(30) == expected
+
+
+@pytest.mark.parametrize("table", ["usage_events", "unpriced_usage_events"])
+def test_missing_update_trigger_with_marker_does_not_publish_stale_rows(tmp_path, table):
+    settings = make_settings(tmp_path / "missing.db")
+    initialize(settings.database_path)
+    now = datetime(2026, 12, 15, 18, 25, tzinfo=UTC)
+    with connect(settings.database_path) as c:
+        put = _priced if table == "usage_events" else _unpriced
+        put(c, raw_id="live", occurred_at=now - timedelta(minutes=1))
+        put(c, raw_id="history", occurred_at=now - timedelta(hours=2))
+        c.execute(f"DROP TRIGGER cache_{table}_update")
+        assert c.execute("SELECT 1 FROM app_meta WHERE key='cache.usage-revisions.v1'").fetchone()
+    before = usage_report(settings, PRICING, now=now)
+    with connect(settings.database_path) as c:
+        c.execute(f"UPDATE {table} SET output_tokens=output_tokens+37")
+    for seconds in (0, 15):
+        after = usage_report(settings, PRICING, now=now + timedelta(seconds=seconds))
+        assert after["total"]["output"] == before["total"]["output"] + 74
+
+
+def test_broken_revision_tracking_preserves_chart_addition_order(tmp_path):
+    settings = make_settings(tmp_path / "order.db")
+    initialize(settings.database_path)
+    now = datetime(2026, 12, 15, 18, 25, tzinfo=UTC)
+    with connect(settings.database_path) as c:
+        for minute, amount in ((1, .1), (40, .2), (41, .3)):
+            _priced(c, raw_id=str(minute), occurred_at=now - timedelta(days=7) + timedelta(minutes=minute),
+                    source="grok_local", tool="grok", reported_cost=amount)
+    expected = usage_report(settings, PRICING, now=now, period="week")
+    with connect(settings.database_path) as c:
+        c.execute("DROP TRIGGER cache_staged_insert")
+    assert usage_report(settings, PRICING, now=now, period="week") == expected
+
+
+def test_first_hour_retains_credits_during_a_partial_upgrade(tmp_path):
+    settings = make_settings(tmp_path / "partial.db")
+    initialize(settings.database_path)
+    now = datetime(2026, 12, 15, 5, 25, tzinfo=UTC)
+    with connect(settings.database_path) as c:
+        _priced(c, raw_id="q", occurred_at=now - timedelta(seconds=1), source="qoder_local", tool="qoder")
+        c.execute("UPDATE usage_events SET credit_usage=?", ('[true,"1.25","1.5"]',))
+        c.execute("ALTER TABLE unpriced_usage_events DROP COLUMN credit_usage")
+    for seconds in (0, 15):
+        total = usage_report(settings, PRICING, now=now + timedelta(seconds=seconds))["total"]
+        assert (total["credits"], total["billedCredits"]) == (1.5, 1.25)
 
 
 def test_edge_and_report_use_the_same_revision_during_a_write(tmp_path, monkeypatch):
