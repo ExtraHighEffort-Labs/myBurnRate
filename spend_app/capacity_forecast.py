@@ -875,15 +875,7 @@ def _compute_majority_model_names(connection, now: datetime) -> dict[str, str]:
     return names
 
 
-def majority_model_names(connection, now: datetime) -> dict[str, str]:
-    """Most-used measured model per tool over the last 24 hours.
-
-    A strict majority is not required. The model is named only when it was
-    in ``usage_events`` and it is the unique top count. A tie keeps the
-    subscription name rather than picking a model arbitrarily.
-    """
-    if not _table_exists(connection, "usage_events"):
-        return {}
+def _model_window(connection, now: datetime) -> tuple[tuple | None, datetime]:
     from spend_app import aggregate
     from spend_app.db import has_usage_cache_revisions
 
@@ -895,16 +887,35 @@ def majority_model_names(connection, now: datetime) -> dict[str, str]:
         )
         now_minute = int(now.timestamp()) // 60
         key = (aggregate._connection_identity(connection), rev_stamp, now_minute)
+        # The first pass for this revision and minute sets the 24-hour cutoff,
+        # even if a quota only starts firing on the second pass.
+        return key, aggregate._memo("majority_model_window", key, lambda: now)
+    return None, now
+
+
+def majority_model_names(connection, now: datetime) -> dict[str, str]:
+    """Most-used measured model per tool over the last 24 hours.
+
+    A strict majority is not required. The model is named only when it was
+    in ``usage_events`` and it is the unique top count. A tie keeps the
+    subscription name rather than picking a model arbitrarily.
+    """
+    if not _table_exists(connection, "usage_events"):
+        return {}
+    from spend_app import aggregate
+
+    key, as_of = _model_window(connection, now)
+    if key is not None:
         cached = aggregate._memo(
             "majority_model_names",
-            key,
-            lambda: tuple(_compute_majority_model_names(connection, now).items()),
+            (*key, as_of),
+            lambda: tuple(_compute_majority_model_names(connection, as_of).items()),
         )
         return dict(cached)
     return _compute_majority_model_names(connection, now)
 
 
-def _destination_name(cards, provider_key: str, models: dict[str, str]) -> str | None:
+def _destination_card(cards, provider_key: str) -> dict | None:
     best = None
     best_reset = None
     for card in cards:
@@ -921,9 +932,7 @@ def _destination_name(cards, provider_key: str, models: dict[str, str]) -> str |
             if best_reset is None or reset > best_reset:
                 best_reset = reset
                 best = card
-    if best is None:
-        return None
-    return models.get(best["providerKey"]) or best.get("providerName")
+    return best
 
 
 def _until_label(resets_at: str, now: datetime) -> str:
@@ -1034,7 +1043,7 @@ def evaluate_alerts(database_path, *, timezone: str, now: datetime | None = None
             active=active_provider_keys(connection, moment),
             usage_pace=lane_usage_pace(connection, cards, now=moment),
         )
-        models = majority_model_names(connection, moment)
+        models = None
         preferences = state["preferences"]
         quiet = in_quiet_hours(moment, timezone, preferences["quietStart"], preferences["quietEnd"])
         previous = {
@@ -1049,7 +1058,7 @@ def evaluate_alerts(database_path, *, timezone: str, now: datetime | None = None
         for card in cards:
             if card.get("isPayg"):
                 continue
-            destination = _destination_name(cards, card.get("providerKey"), models)
+            target = _destination_card(cards, card.get("providerKey"))
             for row in card.get("rows") or []:
                 forecast = row.get("forecast")
                 if not isinstance(forecast, dict) or not row.get("resetsAt"):
@@ -1066,6 +1075,11 @@ def evaluate_alerts(database_path, *, timezone: str, now: datetime | None = None
                     pending.pop(key, None)
                     if key not in fired:
                         fired[key] = {"at": _iso(moment), "tier": tier}
+                    destination = None
+                    if target is not None:
+                        if models is None:
+                            models = majority_model_names(connection, moment)
+                        destination = models.get(target["providerKey"]) or target.get("providerName")
                     alert = _build_alert(
                         card,
                         row,
@@ -1079,6 +1093,8 @@ def evaluate_alerts(database_path, *, timezone: str, now: datetime | None = None
                     if dismissed:
                         alert["dismissedAt"] = dismissed
                     active.append(alert)
+        if models is None:
+            _model_window(connection, moment)
         for key in list(pending):
             if key not in seen:
                 pending.pop(key, None)

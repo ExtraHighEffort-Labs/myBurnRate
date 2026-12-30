@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from tests_spend.local_client_fixture import local_client
@@ -573,7 +574,7 @@ def test_majority_model_is_named_in_the_suggestion(tmp_path: Path):
     assert state["active"][0]["suggestion"] == "Shift heavy work to Claude Opus 5 until Friday."
 
 
-def _suggestion_for_models(tmp_path: Path, events: list[tuple[str, datetime]]) -> str:
+def _model_database(tmp_path: Path, events: list[tuple[str, datetime]]) -> Path:
     database = _database(tmp_path)
     resets = iso(NOW + timedelta(days=4))
     claude_reset = iso(NOW + timedelta(days=2))
@@ -610,7 +611,58 @@ def _suggestion_for_models(tmp_path: Path, events: list[tuple[str, datetime]]) -
                 ingested_at=iso(NOW),
                 is_exact=True,
             ))
+    return database
+
+
+def _suggestion_for_models(tmp_path: Path, events: list[tuple[str, datetime]]) -> str:
+    database = _model_database(tmp_path, events)
     return evaluate_alerts(database, timezone="UTC", now=NOW)["active"][0]["suggestion"]
+
+
+def test_model_lookup_waits_for_a_suggestion_and_runs_once_even_when_empty(tmp_path: Path):
+    database = _database(tmp_path)
+    resets = iso(NOW + timedelta(days=4))
+    other_reset = iso(NOW + timedelta(days=2))
+    _stored_preferences(database, escalate=True)
+    with patch("spend_app.capacity_forecast.majority_model_names", return_value={}) as lookup:
+        assert not evaluate_alerts(database, timezone="UTC", now=NOW)["active"]
+        with connect(database) as connection:
+            _arm(
+                connection, provider="grok", pct=98, resets_at=resets, start_pct=88,
+                start=NOW - timedelta(minutes=30), end=NOW, label="Grok weekly",
+            )
+        alone = evaluate_alerts(database, timezone="UTC", now=NOW)
+        assert len(alone["active"]) == 2
+        assert all(item["suggestion"].startswith("Ease off") for item in alone["active"])
+        lookup.assert_not_called()
+
+        with connect(database) as connection:
+            _quota(connection, provider="claude-code", pct=10, resets_at=other_reset)
+            _samples(connection, [
+                pace("grok", "weekly", 88, NOW - timedelta(minutes=30), resets),
+                pace("grok", "weekly", 98, NOW, resets),
+                pace("claude-code", "weekly", 10, NOW - timedelta(minutes=30), other_reset),
+                pace("claude-code", "weekly", 10, NOW, other_reset),
+            ])
+        again = evaluate_alerts(database, timezone="UTC", now=NOW)
+        lookup.assert_called_once()
+        assert again["fired"] == alone["fired"]
+        expected = "Shift heavy work to Claude Code until Friday."
+        assert [item["suggestion"] for item in again["active"]] == [expected, expected]
+
+
+def test_deferred_model_lookup_keeps_the_first_pass_cutoff_until_the_minute_changes(tmp_path: Path):
+    edge = NOW - timedelta(days=1) + timedelta(seconds=10)
+    database = _model_database(tmp_path, [("claude-opus-5", edge)])
+    _stored_preferences(database, threshold=95)
+    with patch("spend_app.capacity_forecast._compute_majority_model_names") as group:
+        assert not evaluate_alerts(database, timezone="UTC", now=NOW)["active"]
+        group.assert_not_called()
+    _stored_preferences(database)
+    fired = evaluate_alerts(database, timezone="UTC", now=NOW + timedelta(seconds=30))
+    assert fired["active"][0]["suggestion"] == "Shift heavy work to Claude Opus 5 until Friday."
+    refreshed = evaluate_alerts(database, timezone="UTC", now=NOW + timedelta(minutes=1))
+    assert refreshed["active"][0]["suggestion"] == "Shift heavy work to Claude Code until Friday."
 
 
 def test_most_used_model_is_named_without_a_strict_majority(tmp_path: Path):
