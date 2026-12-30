@@ -2562,6 +2562,9 @@ def _capacity_limit_rank(provider_key: str, limit_key: str) -> int:
 # A tool with no real meter reading ever, no usage in this many days and no
 # active plan gets no capacity card: it is almost certainly not installed.
 IN_USE_DAYS = 30
+_PRESENCE_SAMPLE = 32
+_PRESENCE_MODEL_LIMIT = 256
+_PRESENCE_ALIASES = {tool: _subscription_tool_key(tool) for tool in ("zcode", "cursor")}
 
 
 def providers_in_use(connection, now: datetime) -> set[str]:
@@ -2571,7 +2574,15 @@ def providers_in_use(connection, now: datetime) -> set[str]:
     plan, so its card shows with the missing meter blank; a tool that is not
     installed shows no card at all.
     """
-    if isinstance(connection, sqlite3.Connection) and has_usage_cache_revisions(connection):
+    if not isinstance(connection, sqlite3.Connection):
+        return _compute_providers_in_use(connection, now)
+    # A sync can replace one alias or profile with another between probes.
+    # Keep stamps and evidence on one snapshot. A caller's private writes
+    # must neither read nor populate the shared memo.
+    with _report_snapshot(connection):
+        identity = _connection_identity(connection)
+        if _REPORT_DB.get() is not connection or not identity or not has_usage_cache_revisions(connection):
+            return _compute_providers_in_use(connection, now)
         quota_stamp = tuple(
             connection.execute("SELECT COUNT(*), MAX(id), MAX(polled_at) FROM quotas").fetchone()
         )
@@ -2593,10 +2604,9 @@ def providers_in_use(connection, now: datetime) -> set[str]:
         # Bucket `now` to 1-minute resolution so repeated HUD polls hit memo while
         # still letting 30-day rolling inactivity windows expire promptly.
         now_minute = int(now.timestamp()) // 60
-        key = (_connection_identity(connection), quota_stamp, rev_stamp, sub_stamp, plan_stamp, now_minute)
+        key = (identity, quota_stamp, rev_stamp, sub_stamp, plan_stamp, now_minute)
         cached = _memo("providers_in_use", key, lambda: frozenset(_compute_providers_in_use(connection, now)))
         return set(cached)
-    return _compute_providers_in_use(connection, now)
 
 
 def _compute_providers_in_use(connection, now: datetime) -> set[str]:
@@ -2610,29 +2620,137 @@ def _compute_providers_in_use(connection, now: datetime) -> set[str]:
         end = term.get("plan_end") or term.get("end_date")
         if not end or str(end) >= today:
             plans.add(plan_usage_key(term))
+    keys.update(candidates & plans)
     since = epoch_micros(now - timedelta(days=IN_USE_DAYS))
-    for provider in sorted(candidates - keys):
-        if provider in plans:
-            keys.add(provider)
+    args = (*sorted(ORGANIZATION_SOURCES), since)
+    for table in ("usage_events", "unpriced_usage_events"):
+        if candidates <= keys:
+            break
+        # Apply the organization filter in the projection so it cannot
+        # extend the sample beyond the newest rows in the epoch index.
+        select = (
+            "CASE WHEN source NOT IN (?, ?) THEN tool_key END, "
+            "CASE WHEN source='opencode_local' THEN lower(model_key) LIKE 'opencode:grok%' END "
+            f"FROM {table} WHERE occurred_epoch_us >= ?"
+        )
+        rows = connection.execute(
+            f"SELECT {select} ORDER BY occurred_epoch_us DESC LIMIT ?", (*args, _PRESENCE_SAMPLE)
+        ).fetchall()
+        keys.update(candidates & _provider_keys_for_rows(rows))
+        if len(rows) < _PRESENCE_SAMPLE or candidates <= keys:
             continue
-        tools = [provider, *(tool for tool in ("zcode", "cursor") if _subscription_tool_key(tool) == provider)]
-        for table in ("usage_events", "unpriced_usage_events"):
-            if any(connection.execute(
-                f"SELECT 1 FROM {table} WHERE tool_key=? AND occurred_epoch_us >= ? "
-                "AND source NOT IN (?, ?) LIMIT 1",
-                (tool, since, *sorted(ORGANIZATION_SOURCES)),
-            ).fetchone() for tool in tools):
-                keys.add(provider)
-                break
-            # Grok used through OpenCode keeps the Grok Build card for its
-            # route note (_attach_observed_grok_routes).
-            if provider == "grok" and connection.execute(
-                f"SELECT 1 FROM {table} WHERE source='opencode_local' "
-                "AND lower(model_key) LIKE 'opencode:grok%' AND occurred_epoch_us >= ? LIMIT 1", (since,)
-            ).fetchone():
-                keys.add(provider)
-                break
+
+        pending = candidates - keys
+        if table == "usage_events":
+            found, pending = _probe_priced_providers(connection, pending, since)
+            keys.update(found)
+        if len(pending) > _PRESENCE_SAMPLE:
+            # Keep the number of parameters bounded even with many extra profiles.
+            keys.update(pending & _provider_keys_for_rows(connection.execute(f"SELECT DISTINCT {select}", args)))
+        elif pending:
+            keys.update(_window_providers(connection, table, pending, since))
     return keys
+
+
+def _window_providers(connection, table, pending, since) -> set[str]:
+    """Stop at the last required hit. A miss rules out all remaining tools in one pass."""
+    missing = pending.copy()
+    while missing:
+        tools = missing | {tool for tool, provider in _PRESENCE_ALIASES.items() if provider in missing}
+        route = "source='opencode_local' AND lower(model_key) LIKE 'opencode:grok%'" if "grok" in missing else "0"
+        # Unary + keeps SQLite on the time index instead of scanning a tool's history.
+        markers = ",".join("?" for _ in tools)
+        row = connection.execute(
+            f"SELECT occurred_epoch_us, tool_key, ({route}) FROM {table} WHERE occurred_epoch_us >= ? "
+            f"AND (+tool_key IN ({markers}) OR ({route})) AND source NOT IN (?, ?) "
+            "ORDER BY occurred_epoch_us LIMIT 1", (since, *tools, *sorted(ORGANIZATION_SOURCES)),
+        ).fetchone()
+        if row is None:
+            break
+        # Remove matched providers, keeping the timestamp inclusive for ties.
+        since = row[0]
+        missing.difference_update(_provider_keys_for_rows([row[1:]]))
+    return pending - missing
+
+
+def _provider_keys_for_rows(rows) -> set[str]:
+    keys = set()
+    for tool, route in rows:
+        if tool is not None:
+            keys.add(tool)
+            if tool in _PRESENCE_ALIASES:
+                keys.add(_PRESENCE_ALIASES[tool])
+        if route:
+            keys.add("grok")
+    return keys
+
+
+def _probe_priced_providers(connection, missing, since) -> tuple[set[str], set[str]]:
+    """Return proven providers and those still needing an exact window check."""
+    # Seek between distinct (tool, model) pairs in idx_usage_events_tool_model.
+    # This can rule out even the OpenCode Grok route without inspecting each
+    # recent row. Reaching the limit always falls back to exact lookups.
+    models = connection.execute("""
+        WITH RECURSIVE models(tool_key, model_key) AS (
+            SELECT tool_key, model_key FROM (
+                SELECT tool_key, model_key FROM usage_events ORDER BY tool_key, model_key LIMIT 1
+            )
+            UNION ALL
+            SELECT e.tool_key, e.model_key FROM models m JOIN usage_events e ON e.id = COALESCE(
+                (SELECT id FROM usage_events WHERE tool_key=m.tool_key AND model_key>m.model_key
+                 ORDER BY model_key LIMIT 1),
+                (SELECT id FROM usage_events WHERE tool_key>m.tool_key ORDER BY tool_key, model_key LIMIT 1)
+            )
+            LIMIT ?
+        )
+        SELECT tool_key, lower(model_key) LIKE 'opencode:grok%' FROM models
+    """, (_PRESENCE_MODEL_LIMIT,)).fetchall()
+    complete = len(models) < _PRESENCE_MODEL_LIMIT
+    tools = {tool for tool, _ in models}
+    keys, pending = set(), set()
+    window_sizes = {}
+    for provider in sorted(missing):
+        aliases = [tool for tool, key in _PRESENCE_ALIASES.items() if key == provider]
+        for tool in (provider, *aliases):
+            if complete and tool not in tools:
+                continue
+            present = _probe_tool_history(connection, tool, since, window_sizes)
+            if present:
+                keys.add(provider)
+                break
+            if present is None:
+                pending.add(provider)
+    if "grok" in missing - keys and (not complete or any(route for _, route in models)):
+        if connection.execute(
+            "SELECT 1 FROM usage_events WHERE source='opencode_local' "
+            "AND lower(model_key) LIKE 'opencode:grok%' AND occurred_epoch_us >= ? LIMIT 1", (since,),
+        ).fetchone():
+            keys.add("grok")
+    return keys, pending - keys
+
+
+def _probe_tool_history(connection, tool, since, window_sizes) -> bool | None:
+    """Return None if the time range runs out first and a shared window scan is cheaper."""
+    limit = _PRESENCE_SAMPLE * 8
+    while connection.execute(
+        "SELECT 1 FROM usage_events WHERE tool_key=? ORDER BY model_key LIMIT 1 OFFSET ?", (tool, limit - 1)
+    ).fetchone():
+        # When the entire table is recent the tool is never the larger range.
+        if not window_sizes and connection.execute(
+            "SELECT (SELECT occurred_epoch_us FROM usage_events ORDER BY occurred_epoch_us LIMIT 1) >= ?", (since,)
+        ).fetchone()[0]:
+            break
+        if limit not in window_sizes:
+            window_sizes[limit] = connection.execute(
+                "SELECT 1 FROM usage_events WHERE occurred_epoch_us >= ? LIMIT 1 OFFSET ?", (since, limit - 1)
+            ).fetchone() is not None
+        if not window_sizes[limit]:
+            return None
+        limit *= 8
+    return connection.execute(
+        "SELECT 1 FROM usage_events WHERE tool_key=? AND +occurred_epoch_us >= ? AND source NOT IN (?, ?) "
+        "ORDER BY model_key LIMIT 1", (tool, since, *sorted(ORGANIZATION_SOURCES)),
+    ).fetchone() is not None
 
 
 def _name_plans(cards: list[dict], connection, now: datetime) -> None:
