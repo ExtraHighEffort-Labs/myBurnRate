@@ -7,7 +7,6 @@ The live feed did not apply these. Set the card in `pricing/*.yaml` from the off
 - `openrouter:deepseek/deepseek-v4.1-flash-1017` was not changed: cached input moved from $0.00294 to $0.0111
 - `openrouter:inclusionai/ling-3.1-flash` was not changed: input moved from $0.075 to $0.4
 - `openrouter:deepseek/deepseek-v4.1-flash` was not changed: cached input moved from $0.002 to $0.018
-- `openrouter:z-ai/glm-5.3` was not changed: input moved from $0.0774 to $0.45
 - `openrouter:qwen/qwen3.5-plus-20260420` was not changed: cached input moved from $0.3 to $0.03
 - `openrouter:qwen/qwen3.6-flash` was not changed: cached input moved from $0.1875 to $0.01875
 - `openrouter:qwen/qwen3.6-plus` was not changed: cached input moved from $0.325 to $0.0325

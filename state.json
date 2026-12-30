@@ -185,6 +185,22 @@
     }
    ]
   },
+  "openrouter:qwen/qwen3-coder-30b-a3b-instruct": {
+   "base": "e8cfbe3cc86db408",
+   "provider": "openrouter",
+   "rows": [
+    {
+     "cache_write_per_mtok": "0",
+     "cached_input_per_mtok": "0.07",
+     "effective_from": "2026-12-28T20:40:48Z",
+     "input_per_mtok": "0.07",
+     "model_key": "openrouter:qwen/qwen3-coder-30b-a3b-instruct",
+     "observed_at": "2026-12-30T01:23:52Z",
+     "output_per_mtok": "0.28",
+     "source_url": "https://openrouter.ai/api/v1/models?q=qwen/qwen3-coder-30b-a3b-instruct"
+    }
+   ]
+  },
   "openrouter:qwen/qwen3-next-80b-a3b-instruct": {
    "base": "b7e2ffc2d4f18302",
    "provider": "openrouter",
@@ -298,44 +314,44 @@
    ]
   }
  },
- "published": "3f1649bb4de2ef44",
- "published_at": "2026-12-29T20:13:06Z",
+ "published": "761a3aa8691feaad",
+ "published_at": "2026-12-30T01:23:52Z",
  "schema": 1,
  "sources": {
   "anthropic": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-29T20:13:06Z"
+   "read_at": "2026-12-30T01:23:52Z"
   },
   "deepseek": {
    "listed": 2,
    "pending": {},
-   "read_at": "2026-12-29T20:13:06Z"
+   "read_at": "2026-12-30T01:23:52Z"
   },
   "google": {
    "listed": 11,
    "pending": {},
-   "read_at": "2026-12-29T20:13:06Z"
+   "read_at": "2026-12-30T01:23:52Z"
   },
   "openai": {
    "listed": 44,
    "pending": {},
-   "read_at": "2026-12-29T20:13:06Z"
+   "read_at": "2026-12-30T01:23:52Z"
   },
   "opencode-go": {
    "listed": 34,
    "pending": {},
-   "read_at": "2026-12-29T20:13:06Z"
+   "read_at": "2026-12-30T01:23:52Z"
   },
   "openrouter": {
    "listed": 311,
    "pending": {
     "openrouter:deepseek/deepseek-v4-pro": {
      "changes": {
-      "input_per_mtok": "0.87894",
+      "input_per_mtok": "0.89",
       "output_per_mtok": "1.5069"
      },
-     "since": "2026-12-29T20:13:06Z"
+     "since": "2026-12-30T01:23:52Z"
     },
     "openrouter:deepseek/deepseek-v4.1-flash": {
      "changes": {
@@ -355,11 +371,28 @@
     },
     "openrouter:deepseek/deepseek-v4.1-flash-1214": {
      "changes": {
-      "cached_input_per_mtok": "0.0003",
-      "input_per_mtok": "0.015",
-      "output_per_mtok": "0.06"
+      "cached_input_per_mtok": "0.003",
+      "input_per_mtok": "0.15",
+      "peak_hours_utc": [
+       [
+        1,
+        4
+       ],
+       [
+        6,
+        10
+       ]
+      ],
+      "peak_multiplier": "2",
+      "peak_weekdays": [
+       "mon",
+       "tue",
+       "wed",
+       "thu",
+       "fri"
+      ]
      },
-     "since": "2026-12-29T12:19:49Z"
+     "since": "2026-12-30T01:23:52Z"
     },
     "openrouter:glm-5.3-flash": {
      "changes": {
@@ -421,14 +454,6 @@
      },
      "since": "2026-12-29T02:03:42Z"
     },
-    "openrouter:qwen/qwen3-coder-30b-a3b-instruct": {
-     "changes": {
-      "cached_input_per_mtok": "0.07",
-      "input_per_mtok": "0.07",
-      "output_per_mtok": "0.28"
-     },
-     "since": "2026-12-28T20:40:48Z"
-    },
     "openrouter:qwen/qwen3.5-plus-20260420": {
      "changes": {
       "cached_input_per_mtok": "0.03"
@@ -463,26 +488,26 @@
      },
      "since": "2026-12-29T12:19:49Z"
     },
-    "openrouter:z-ai/glm-5.3": {
+    "openrouter:z-ai/glm-5.2": {
      "changes": {
-      "cached_input_per_mtok": "0",
-      "input_per_mtok": "0.45",
-      "output_per_mtok": "2"
+      "cached_input_per_mtok": "0.055",
+      "input_per_mtok": "0.065",
+      "output_per_mtok": "5.2"
      },
-     "since": "2026-12-28T02:58:50Z"
+     "since": "2026-12-30T01:23:52Z"
     }
    },
-   "read_at": "2026-12-29T20:13:06Z"
+   "read_at": "2026-12-30T01:23:52Z"
   },
   "xai": {
    "listed": 7,
    "pending": {},
-   "read_at": "2026-12-29T20:13:06Z"
+   "read_at": "2026-12-30T01:23:52Z"
   },
   "zai": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-29T20:13:06Z"
+   "read_at": "2026-12-30T01:23:52Z"
   }
  },
  "watched": {
