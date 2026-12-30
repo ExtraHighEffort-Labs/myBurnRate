@@ -890,6 +890,8 @@ class DesktopBridge(_AccountBridgeMixin, _OpsBridgeMixin):
         if not self._prefs.update({"autoFade": requested}):
             return {"ok": False, "autoFade": self._auto_fade, "error": "Could not save auto-fade."}
         self._auto_fade = requested
+        if self._host is not None:
+            self._host.opacity.request_tick()
         return {"ok": True, "autoFade": self._auto_fade}
 
     @property

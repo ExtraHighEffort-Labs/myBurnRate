@@ -2,6 +2,8 @@
 
 import json
 import logging
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -261,6 +263,181 @@ def test_one_controller_serves_both_windows_and_alpha_calls_are_lwa_alpha_only()
         controller.tick(step * 0.016)
     assert {hwnd for hwnd, _ in api.alphas} == {1, TAB}
     assert sorted(api.layered) == [1, TAB]
+
+
+@pytest.mark.parametrize("state", ["hidden", "minimized", "disabled"])
+def test_idle_fader_schedules_at_most_100_checks_per_minute(monkeypatch, state):
+    windows = FakeApi()
+    windows.visible = {1: state == "disabled", TAB: False}
+    windows.is_iconic = lambda hwnd: state == "minimized"
+    api = Mock(wraps=windows)
+    controller = WindowOpacityController(FakeBridge(auto_fade=state != "disabled"), lambda: 1, api=api)
+    controller.add_target(FadeTarget(lambda: TAB))
+    controller.tick(0)  # initialize any visible window
+    api.reset_mock()
+
+    now = 0.0
+    checks = 0
+
+    def wait(delay):
+        nonlocal now, checks
+        assert 0 < delay <= 1  # keep a fallback for missed notifications
+        now += delay
+        checks += 1
+        if now >= 60:
+            controller.stop()
+
+    monkeypatch.setattr(ww, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(controller._stop, "wait", wait)
+    monkeypatch.setattr(controller._changed, "wait", wait)
+    controller._run()
+    assert now >= 60 and checks <= 100
+    assert len(api.method_calls) <= 6 * checks
+    api.cursor_pos.assert_not_called()
+    api.set_alpha.assert_not_called()
+
+
+@pytest.mark.parametrize("action", ["show", "tab", "restore"])
+def test_a_parked_fader_rechecks_the_window_on_show_or_restore(monkeypatch, action):
+    api = FakeApi()
+    api.visible = {1: action == "restore", TAB: False}
+    minimized = action == "restore"
+    api.is_iconic = lambda hwnd: minimized
+    controller = WindowOpacityController(FakeBridge(), lambda: 1, api=api)
+    tab = controller.add_target(FadeTarget(lambda: TAB, hit_test=inside_strip))
+    hwnd, target = (TAB, tab) if action == "tab" else (1, controller.main)
+    now = 10.0
+    monkeypatch.setattr(ww, "time", SimpleNamespace(monotonic=lambda: now))
+
+    def parked(delay):
+        nonlocal now, minimized
+        assert delay == 1 and not api.alphas
+        assert not controller._changed.is_set()
+        now += 0.01  # a change arrives well before the fallback timeout
+        if action == "restore":
+            minimized = False
+            controller.request_tick(440, 640)  # resize does not extend the opacity hold
+        else:
+            api.visible[hwnd] = True
+            if action == "tab":
+                controller.wake(2.5, tab)
+            else:
+                controller.wake()
+        assert controller._changed.is_set()
+
+    def active(delay):
+        assert delay == 0.055
+        assert api.alphas == [(hwnd, 255)]
+        assert target.last_inside_at == now
+        assert target.awake_until == (0 if action == "restore" else now + 2.5)
+        controller.stop()
+
+    monkeypatch.setattr(controller._changed, "wait", parked)
+    monkeypatch.setattr(controller._stop, "wait", active)
+    controller._run()
+    assert target.shown
+
+
+def test_show_can_precede_a_valid_visible_handle(monkeypatch):
+    api = FakeApi()
+    hwnd = 0
+    controller = WindowOpacityController(FakeBridge(), lambda: hwnd, api=api)
+    monkeypatch.setattr(ww, "time", SimpleNamespace(monotonic=lambda: 10))
+    controller.wake()
+    assert controller.tick(10) == 0.055
+    hwnd = 1
+    api.visible[hwnd] = False
+    assert controller.tick(10.055) == 0.055 and not api.alphas
+    api.visible[hwnd] = True
+    assert controller.tick(10.11) == 0.055 and api.alphas == [(1, 255)]
+    assert controller.tick(12.49) == 0.055
+    assert controller.tick(12.50) == 0.016
+
+
+def test_only_saved_auto_fade_changes_interrupt_idle_and_fade_back_to_opaque(monkeypatch):
+    bridge = ww.DesktopBridge(object(), demo=True)
+    api = FakeApi()
+    controller = WindowOpacityController(bridge, lambda: 1, api=api)
+    bridge._attach_host(SimpleNamespace(opacity=controller))
+    for step in range(60):
+        controller.tick(step * 0.016)
+    assert controller.main.alpha == IDLE
+    with monkeypatch.context() as patch:
+        patch.setattr(bridge._prefs, "update", lambda changes: False)
+        assert not bridge.set_auto_fade(False)["ok"]
+        assert not controller._changed.is_set() and bridge.opacity_state()[0]
+
+    assert bridge.set_auto_fade(False)["ok"] and controller._changed.is_set()
+    controller._changed.clear()
+    assert controller.tick(1) == 0.016
+    assert controller.main.alpha == IDLE + (255 - IDLE) * 0.30
+    for step in range(1, 40):
+        delay = controller.tick(1 + step * 0.016)
+    assert controller.main.alpha == 255 and delay == 1
+    assert bridge.set_idle_opacity(0.60)["ok"]
+    assert bridge.set_auto_fade(True)["ok"] and controller._changed.is_set()
+    assert controller.tick(2) == 0.016
+    assert controller.main.alpha == 255 + (153 - 255) * 0.15
+
+
+def test_changed_invalid_and_reused_handles_restart_opaque():
+    api = FakeApi()
+    hwnd = 1
+    controller = WindowOpacityController(FakeBridge(), lambda: hwnd, api=api)
+    for step in range(60):
+        controller.tick(step * 0.016)
+    assert controller.main.alpha == IDLE
+    hwnd = 2
+    assert controller.tick(2) == 0.055
+    assert api.alphas[-1] == (2, 255)
+    api.is_window = lambda h: False
+    assert controller.tick(3) == 1 and not controller.main.shown
+    api.is_window = lambda h: True
+    assert controller.tick(4) == 0.055
+    hwnd = 0
+    assert controller.tick(5) == 1 and not controller.main.shown
+    hwnd = 2
+    assert controller.tick(6) == 0.055
+    assert api.layered == [1, 2, 2, 2]
+    assert api.alphas[-3:] == [(2, 255)] * 3
+
+
+def test_stop_between_visibility_check_and_wait_cannot_be_lost(monkeypatch):
+    api = FakeApi()
+    controller = WindowOpacityController(FakeBridge(), lambda: 1, api=api)
+
+    def hidden(hwnd):
+        controller.stop()
+        return False
+
+    def check_wait(delay):
+        assert delay == 1 and controller._changed.is_set()
+
+    api.is_visible = Mock(side_effect=hidden)
+    monkeypatch.setattr(controller._changed, "wait", check_wait)
+    controller._run()
+    controller.wake()  # a late show cannot restart a stopped controller
+    controller._run()
+    controller.start()
+    assert controller._thread is None
+    api.is_visible.assert_called_once_with(1)
+
+
+def test_late_start_and_added_target_wake_the_same_worker(monkeypatch):
+    from spend_app.wealthfront import fade
+
+    controller = WindowOpacityController(FakeBridge(), lambda: 0, api=FakeApi())
+    threads = Mock()
+    monkeypatch.setattr(fade, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(ww, "threading", threads)
+    controller.start()
+    controller.start()  # loaded after shown
+    assert controller._changed.is_set()
+    controller._changed.clear()
+    controller.add_target(FadeTarget(lambda: TAB))
+    assert controller._changed.is_set()
+    threads.Thread.assert_called_once()
+    threads.Thread.return_value.start.assert_called_once()
 
 
 def test_the_real_win32_wrapper_issues_lwa_alpha(monkeypatch):

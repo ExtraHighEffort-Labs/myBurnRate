@@ -1259,6 +1259,9 @@ def run_webview(
         tracker.notify_changed()
 
     def on_resized(*_size):
+        # Both WinForms Resize and WM_SIZE report taskbar restores that
+        # bypass WindowHost.show(). The tab can also be restored separately.
+        opacity_ctl.request_tick()
         tracker.notify_changed()
 
     def on_closed():
@@ -1336,6 +1339,7 @@ def run_webview(
     if tab_window_obj is not None:
         tab_window_obj.events.before_show += on_tab_before_show
         tab_window_obj.events.moved += on_tab_moved
+        tab_window_obj.events.resized += opacity_ctl.request_tick
     else:
         def ensure_tab():
             # Called by the serialized surface worker. After start, create_window
@@ -1345,6 +1349,7 @@ def run_webview(
                 raise RuntimeError("Tab creation was cancelled")
             tab_host.attach_window(child)
             child.events.moved += on_tab_moved
+            child.events.resized += opacity_ctl.request_tick
             native = child.native
             if direct:
                 native.app.call(on_tab_before_show)
