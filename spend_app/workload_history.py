@@ -14,6 +14,7 @@ from functools import lru_cache
 from sys import float_info
 
 from spend_app import aggregate
+from spend_app.db import _file_identity
 from spend_app.organization import ORGANIZATION_SOURCES
 from spend_app.pricing import Price, PricingEngine, UnpricedModelError, pricing_digest
 from spend_app.provider_directory import TOOLS
@@ -444,6 +445,43 @@ def _direct_slice(
     return dict(rows) or None
 
 
+# A migration marker can survive a partial restore. Both tables need all
+# three mutation triggers, plus the priced IDs that hide staged copies.
+_REVISION_TRIGGERS = {
+    (table, f"cache_{table}_{action}")
+    for table in ("usage_events", "unpriced_usage_events")
+    for action in ("insert", "update", "delete")
+} | {
+    ("usage_events", f"cache_staged_{action}")
+    for action in ("insert", "delete", "rename")
+}
+
+
+def cache_generation(connection, path, file_id):
+    """Identify this file and schema in the same snapshot as its revisions."""
+    if not file_id or not file_id[1]:
+        return None
+    try:
+        triggers = connection.execute(
+            """SELECT tbl_name, name FROM main.sqlite_master
+               WHERE type='trigger' AND name GLOB 'cache_*'
+                 AND instr(sql, 'INSERT INTO usage_cache_revisions') > 0
+                 AND instr(sql, 'DO UPDATE SET revision=usage_cache_revisions.revision+1') > 0
+                 AND EXISTS (SELECT 1 FROM main.sqlite_master
+                             WHERE type='table' AND name='usage_cache_revisions')"""
+        )
+        if not _REVISION_TRIGGERS.issubset(map(tuple, triggers)):
+            return None
+        # _cached_slices already prefixes the resolved path. A SQLite backup
+        # into that same file advances its schema cookie, even in WAL mode.
+        cookie = connection.execute("PRAGMA main.schema_version").fetchone()
+        if not cookie or _file_identity(path) != file_id:
+            return None
+    except (OSError, sqlite3.Error):
+        return None
+    return (*file_id, cookie[0])
+
+
 def history(
     connection,
     pricing,
@@ -451,6 +489,7 @@ def history(
     end,
     machine,
     *,
+    generation=None,
     seconds=ACTIVE_SECONDS,
     tokens_only=False,
     forecast_only=False,
@@ -571,12 +610,25 @@ def history(
     def groups(table):
         return table.rows if isinstance(table, _TokenSlice) else table
 
+    if generation is None:
+        # Even short live windows must bypass usage_projection's hourly
+        # cache when the file or revision tracking cannot be verified.
+        rows = defaultdict(Counts)
+        with aggregate._report_snapshot(connection):
+            for events in aggregate._load_enriched(
+                connection, pricing, start, end, "all", machine
+            ):
+                fold(events, rows)
+        yield from rows.items()
+        return
+
     slices = aggregate._cached_slices(
         connection,
         start,
         end,
         name="workload_slice",
         scope=(
+            generation,
             pricing_digest(pricing) if priced else None,
             machine,
             seconds,

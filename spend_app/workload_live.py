@@ -55,7 +55,7 @@ def _meter_trace(connection, start, now):
     return traces
 
 
-def activity(connection, pricing, start, now):
+def activity(connection, pricing, start, now, *, generation=None):
     """Only bounded per-model counters leave the owner endpoint. Filter by plan on the desktop."""
     if start > now or now - start > timedelta(days=7):
         return None
@@ -63,7 +63,7 @@ def activity(connection, pricing, start, now):
     bins = defaultdict(set)
     missing = set()
     for (stamp, tool, model, _, sid, _), count in history(
-        connection, pricing, start, now, "all", forecast_only=True
+        connection, pricing, start, now, "all", generation=generation, forecast_only=True
     ):
         key = tool, model
         groups[key].merge(count)
@@ -83,6 +83,7 @@ def activity(connection, pricing, start, now):
             now - timedelta(minutes=5),
             now,
             "all",
+            generation=generation,
             forecast_only=True,
         ):
             recent[tool, model] += count.tokens

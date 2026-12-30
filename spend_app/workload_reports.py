@@ -5,11 +5,12 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from statistics import median
 from zoneinfo import ZoneInfo
 
 from spend_app import aggregate
-from spend_app.db import connect_readonly
+from spend_app.db import _file_identity, connect_readonly
 from spend_app.plan_service import effective_terms
 from spend_app.pricing import snapshot_pricing
 from spend_app.sync import list_machines
@@ -19,6 +20,7 @@ from spend_app.workload_history import (
     Counts,
     Group,
     annotations,
+    cache_generation,
     history,
     opaque,
     tool_label,
@@ -371,7 +373,9 @@ def _bucket(when, zone, grain):
     return str(local.date())[: 7 if grain == "month" else 10]
 
 
-def _map(connection, pricing, now, zone, machine, grain, filters, metric, pages):
+def _map(
+    connection, pricing, now, zone, machine, grain, filters, metric, pages, generation
+):
     start, keys = _grid(zone, now.astimezone(zone).date(), grain)
     names = {item["id"]: item["name"] for item in list_machines(connection, now=now)}
     cells = defaultdict(Counts)
@@ -387,6 +391,7 @@ def _map(connection, pricing, now, zone, machine, grain, filters, metric, pages)
             start,
             now,
             machine,
+            generation=generation,
             seconds=900,
             tokens_only=metric == "tokens",
         )
@@ -511,10 +516,14 @@ def workload_report(
     }
     if machine == "_unavailable":
         return {**report, "scope": "unavailable"}
+    path = Path(settings.database_path)
+    reads_usage = section != "calendar" and not (section == "map" and metric == "quota")
+    file_id = _file_identity(path) if reads_usage else None
     with (
-        connect_readonly(settings.database_path) as connection,
+        connect_readonly(path) as connection,
         aggregate._report_snapshot(connection),
     ):
+        generation = cache_generation(connection, path, file_id)
         if section == "calendar":
             data = (
                 calendar_report(connection, now, zone, offset)
@@ -532,11 +541,16 @@ def workload_report(
                 filters or {},
                 metric,
                 {"agent": agentPage, "project": projectPage},
+                generation,
             )
         elif section == "planner":
             if since is not None and machine == "all":
                 report["activity"] = activity(
-                    connection, pricing, from_epoch_micros(since), now
+                    connection,
+                    pricing,
+                    from_epoch_micros(since),
+                    now,
+                    generation=generation,
                 )
             if monitor:
                 return {
@@ -552,6 +566,7 @@ def workload_report(
                 now - timedelta(days=28),
                 now,
                 machine,
+                generation=generation,
                 forecast_only=True,
             )
             data = profile(
@@ -575,7 +590,9 @@ def workload_report(
                 local_day(today - timedelta(days=n), zone).start
                 for n in (2 * days, days, 0)
             )
-            rows = list(history(connection, pricing, start, end, machine))
+            rows = list(
+                history(connection, pricing, start, end, machine, generation=generation)
+            )
             data = _summary(
                 connection, rows, zone, start, middle, end, weekly, machine, listPage
             )
