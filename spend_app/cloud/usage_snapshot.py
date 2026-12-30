@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC
+from functools import cache
 
 from spend_app import aggregate
 from spend_app.cloud_views import WINDOWS
@@ -32,15 +33,22 @@ def minute_snapshot(settings, pricing, now, machine="all") -> bytes:
                 period: usage_report(settings, pricing, now=now, period=period, machine=machine, _snapshot=db)
                 for period in PERIODS
             }
-            summaries = {
-                window: aggregate.aggregate_summary(
-                    database_path=path, pricing=pricing, window_key=window, tool="all",
-                    timezone=settings.timezone, cache_threshold=settings.cache_hit_threshold,
-                    cadence_seconds=settings.local_ingest_interval_seconds, now=now, machine=machine,
-                    include_plan_comparison=window not in {"1d", "1w", "mtd", "all"}, _snapshot=db,
-                )
-                for window in WINDOWS
-            }
+            # Reuse only read-only inputs from this transaction and pinned price table.
+            # Scope checks, plan hints and machine heartbeats can change outside SQLite.
+            read = cache(aggregate._summary_read)
+            try:
+                summaries = {
+                    window: aggregate.aggregate_summary(
+                        database_path=path, pricing=pricing, window_key=window, tool="all",
+                        timezone=settings.timezone, cache_threshold=settings.cache_hit_threshold,
+                        cadence_seconds=settings.local_ingest_interval_seconds, now=now, machine=machine,
+                        include_plan_comparison=window not in {"1d", "1w", "mtd", "all"},
+                        _snapshot=db, _read=read,
+                    )
+                    for window in WINDOWS
+                }
+            finally:
+                read.cache_clear()
             payload = {
                 "version": 1, "generatedAt": iso_utc(now), "machine": machine,
                 "usage": reports, "summaries": summaries,
