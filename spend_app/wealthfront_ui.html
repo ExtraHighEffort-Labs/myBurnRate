@@ -5879,11 +5879,17 @@ function fmtCredits(val) {
   return formatUnits(n);
 }
 
+// Keep formatters, never report values. A webview can change language without reloading.
+let localFormats = {};
+window.addEventListener?.("languagechange", () => { localFormats = {}; });
+
 function fmtMoney(val) {
   if (val === null || val === undefined) return "Unpriced";
   const n = Number(val);
   if (!Number.isFinite(n) || n < 0) return "Unpriced";
-  return (n > 0 && n < 0.005) ? "<$0.01" : "$" + n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (n > 0 && n < 0.005) return "<$0.01";
+  localFormats.money ??= new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return "$" + localFormats.money.format(n);
 }
 
 function fmtCountdown(iso) {
@@ -6442,18 +6448,29 @@ function chartInterval(idx) {
 
 /* "2:24 – 3:12 PM", "Sun 6:00 PM – Mon 2:00 AM", "Dec 14", "Dec 14 – 16". */
 function intervalLabel(from, to, timeZone) {
-  const words = (ms, options) => {
-    try { return new Date(ms).toLocaleString("en-US", { ...options, timeZone: timeZone || undefined }); }
-    catch { return new Date(ms).toLocaleString("en-US", options); }
+  // Keep only the current report zone. With no zone, follow the system on each hover.
+  if (!timeZone || localFormats.interval?.timeZone !== timeZone) localFormats.interval = { timeZone };
+  const formats = localFormats.interval;
+  const format = (ms, kind, options) => {
+    const value = new Date(ms);
+    if (Number.isNaN(value.getTime())) return value.toString();
+    try {
+      formats[kind] ??= new Intl.DateTimeFormat(kind === "time" ? [] : "en-US", { ...options, timeZone: timeZone || undefined });
+      return formats[kind].format(value);
+    } catch (error) {
+      // Only the date and weekday had a local fallback for an unsupported zone.
+      if (kind === "time") throw error;
+      return value.toLocaleString("en-US", options);
+    }
   };
-  const date = ms => words(ms, { month: "short", day: "numeric" });
+  const date = ms => format(ms, "date", { month: "short", day: "numeric" });
   if (to - from >= 23 * 3600000) {
     const a = date(from), b = date(to - 1);
     return a === b ? a : `${a} – ${a.split(" ")[0] === b.split(" ")[0] ? b.split(" ")[1] : b}`;
   }
-  const time = ms => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...(timeZone ? { timeZone } : {}) }).replace(/\s/g, "\u00a0");
+  const time = ms => format(ms, "time", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "\u00a0");
   const today = date(Date.now());
-  const day = ms => date(ms) === today ? "" : words(ms, { weekday: "short" }) + " " + (Date.now() - ms > 6 * 86400000 ? date(ms) + " " : "");
+  const day = ms => date(ms) === today ? "" : format(ms, "weekday", { weekday: "short" }) + " " + (Date.now() - ms > 6 * 86400000 ? date(ms) + " " : "");
   const a = time(from), b = time(to);
   const same = date(from) === date(to - 1);
   const half = a.match(/\u00a0([AP]M)$/)?.[0];
@@ -11970,8 +11987,9 @@ const wl = id => document.getElementById("wl" + id);
 const workRoot = () => wl("Root");
 const wlPct = x => x == null ? "—" : (x > 0 && x < 0.1 ? "<0.1" : Number(x.toFixed(1))) + "%";
 const wlMoney = r => !r || r.usd == null ? "—" : (r.unpriced ? "≥" : "") + fmtMoney(r.usd);
+const wlUtcDate = key => new Date(key + "T12:00:00Z");
 const wlDate = (key, opts = { month: "short", day: "numeric" }) =>
-  new Date(key + "T12:00:00Z").toLocaleDateString(undefined, { ...opts, timeZone: "UTC" });
+  wlUtcDate(key).toLocaleDateString(undefined, { ...opts, timeZone: "UTC" });
 const wlTime = stamp => stamp ? new Date(stamp).toLocaleString(undefined, {
   month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: work.report.timezone
 }) : "—";
@@ -12536,6 +12554,13 @@ const wlMapLabel = cell => work.metric === "tokens" ? wlMarked(cell) : work.metr
 const wlCellText = cell => cell.key + " · " + (wlMapValue(cell) == null ? (cell.events && work.metric === "usd" ? "Unpriced" : "No reading") : wlMapLabel(cell));
 const wlColumns = () => ({hour:24,day:13,week:13,month:4})[work.grain];
 
+function wlMapWeekday(key) {
+  const date = wlUtcDate(key);
+  if (Number.isNaN(date.getTime())) return date.toString();
+  localFormats.mapWeekday ??= new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: "UTC" });
+  return localFormats.mapWeekday.format(date);
+}
+
 function wlPattern(cells) {
   if (!["day","hour"].includes(work.grain)) return "";
   const interval = work.grain === "hour" ? 24 : 7;
@@ -12564,10 +12589,11 @@ function wlMap(r) {
   const chosen = work.selected ?? Math.max(0,r.cells.indexOf(peak));
   const cellHtml = r.cells.map((cell,i) => {
     const value = wlMapValue(cell);
+    const label = esc(wlCellText(cell));
     const level = value == null ? "missing" : value === 0 ? 0 : Math.min(4,Math.ceil(Math.sqrt(value/scale)*4));
     const position = work.grain === "day" ? `grid-area:${i%7+1} / ${Math.floor(i/7)+1}` : "";
     return `<button type="button" class="wl-cell" data-level="${level}" data-wl="cell" data-val="${i}"
-      title="${esc(wlCellText(cell))}" aria-label="${esc(wlCellText(cell))}" aria-pressed="${i===chosen}"
+      title="${label}" aria-label="${label}" aria-pressed="${i===chosen}"
       tabindex="${i===chosen ? 0 : -1}" style="${position}"></button>`;
   }).join("");
   const dates = r.cells.map(c => c.key.slice(0,10));
@@ -12579,7 +12605,7 @@ function wlMap(r) {
     "Blank cells have no recorded value. ≥ means partial. Use arrow keys or choose a cell for details.";
   const msg = isQuota && r.scope !== "all-computers" ? "Choose All computers to see account-wide readings." : "No readings for these filters.";
   const rows = work.grain === "day" ? ["M","T","W","T","F","S","S"] :
-    dates.filter((_,i) => i%wlColumns() === 0).map(d => work.grain === "hour" ? wlDate(d,{weekday:"short"}) :
+    dates.filter((_,i) => i%wlColumns() === 0).map(d => work.grain === "hour" ? wlMapWeekday(d) :
       wlDate(d.length === 7 ? d + "-01" : d,{month:"short",year:"2-digit"}));
   return buttons + `<details id="wlFilters"${Object.keys(work.filters).length || Object.keys(work.filterPages || {}).length || isQuota ? " open" : ""}>
     <summary>Filters · ${Object.values(work.filters).filter(Boolean).length || "All"}</summary>
@@ -18701,13 +18727,17 @@ function h9Finite(v) {
   return Number.isFinite(n) ? n : null;
 }
 
+let h9Dollars, h9Cents;
 function h9Usd(v) {
   const n = h9Finite(v);
   if (n == null) return "—";
   if (n > 0 && n < 0.005) return "<$0.01";
-  return n >= 1000
-    ? "$" + Math.round(n).toLocaleString("en-US")
-    : "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (n >= 1000) {
+    h9Dollars ??= new Intl.NumberFormat("en-US");
+    return "$" + h9Dollars.format(Math.round(n));
+  }
+  h9Cents ??= new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return "$" + h9Cents.format(n);
 }
 
 function h9MarkedUsd(v, exact) {
@@ -19647,9 +19677,9 @@ function renderH9Heat(data) {
       if (val != null && val > peakVal) { peakVal = val; peakIdx = idx; }
       const alpha = val == null || val <= 0 ? "0" : (0.14 + Math.sqrt(Math.max(0, val) / max) * 0.86).toFixed(3);
       const cellLabel = `${dayLabel} ${clock(h)}`;
-      const aria = `${cellLabel} ${val == null ? "—" : h9Usd(val) + " reference usage"}`;
+      const aria = esc(`${cellLabel} ${val == null ? "—" : h9Usd(val) + " reference usage"}`);
       const isPeak = total > 0 && h === peakHour;
-      return `<button type="button" class="h9-heat-cell ${isPeak ? "is-peak" : ""}" tabindex="-1" data-h9-heat-idx="${idx}" data-label="${esc(cellLabel)}" data-value="${val == null ? "" : val}" aria-label="${esc(aria)}" title="${esc(aria)}"><span class="h9-heat-fill" style="opacity:${alpha}"></span></button>`;
+      return `<button type="button" class="h9-heat-cell ${isPeak ? "is-peak" : ""}" tabindex="-1" data-h9-heat-idx="${idx}" data-label="${esc(cellLabel)}" data-value="${val == null ? "" : val}" aria-label="${aria}" title="${aria}"><span class="h9-heat-fill" style="opacity:${alpha}"></span></button>`;
     }).join("");
     return `<div class="h9-heat-row"><span class="h9-heat-day">${esc(dayLabel)}</span><div class="h9-heat-cells">${cols}</div></div>`;
   }).join("");

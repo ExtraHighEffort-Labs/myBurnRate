@@ -95,6 +95,13 @@ const wlMapLabel = cell => work.metric === "tokens" ? wlMarked(cell) : work.metr
 const wlCellText = cell => cell.key + " · " + (wlMapValue(cell) == null ? (cell.events && work.metric === "usd" ? "Unpriced" : "No reading") : wlMapLabel(cell));
 const wlColumns = () => ({hour:24,day:13,week:13,month:4})[work.grain];
 
+function wlMapWeekday(key) {
+  const date = wlUtcDate(key);
+  if (Number.isNaN(date.getTime())) return date.toString();
+  localFormats.mapWeekday ??= new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: "UTC" });
+  return localFormats.mapWeekday.format(date);
+}
+
 function wlPattern(cells) {
   if (!["day","hour"].includes(work.grain)) return "";
   const interval = work.grain === "hour" ? 24 : 7;
@@ -123,10 +130,11 @@ function wlMap(r) {
   const chosen = work.selected ?? Math.max(0,r.cells.indexOf(peak));
   const cellHtml = r.cells.map((cell,i) => {
     const value = wlMapValue(cell);
+    const label = esc(wlCellText(cell));
     const level = value == null ? "missing" : value === 0 ? 0 : Math.min(4,Math.ceil(Math.sqrt(value/scale)*4));
     const position = work.grain === "day" ? `grid-area:${i%7+1} / ${Math.floor(i/7)+1}` : "";
     return `<button type="button" class="wl-cell" data-level="${level}" data-wl="cell" data-val="${i}"
-      title="${esc(wlCellText(cell))}" aria-label="${esc(wlCellText(cell))}" aria-pressed="${i===chosen}"
+      title="${label}" aria-label="${label}" aria-pressed="${i===chosen}"
       tabindex="${i===chosen ? 0 : -1}" style="${position}"></button>`;
   }).join("");
   const dates = r.cells.map(c => c.key.slice(0,10));
@@ -138,7 +146,7 @@ function wlMap(r) {
     "Blank cells have no recorded value. ≥ means partial. Use arrow keys or choose a cell for details.";
   const msg = isQuota && r.scope !== "all-computers" ? "Choose All computers to see account-wide readings." : "No readings for these filters.";
   const rows = work.grain === "day" ? ["M","T","W","T","F","S","S"] :
-    dates.filter((_,i) => i%wlColumns() === 0).map(d => work.grain === "hour" ? wlDate(d,{weekday:"short"}) :
+    dates.filter((_,i) => i%wlColumns() === 0).map(d => work.grain === "hour" ? wlMapWeekday(d) :
       wlDate(d.length === 7 ? d + "-01" : d,{month:"short",year:"2-digit"}));
   return buttons + `<details id="wlFilters"${Object.keys(work.filters).length || Object.keys(work.filterPages || {}).length || isQuota ? " open" : ""}>
     <summary>Filters · ${Object.values(work.filters).filter(Boolean).length || "All"}</summary>

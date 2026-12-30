@@ -104,6 +104,7 @@ const frames = new Map();
 let nextFrame = 1;
 const quiet = (...args) => console.error(...args);
 const observer = class { observe() {} unobserve() {} disconnect() {} };
+const events = new EventTarget();
 
 const sandbox = {
   console: { log: quiet, info: quiet, debug: quiet, warn: quiet, error: quiet },
@@ -144,7 +145,8 @@ const sandbox = {
   ResizeObserver: observer, IntersectionObserver: observer, MutationObserver: observer,
   CSS: { escape: value => String(value), supports: () => false },
   innerWidth: 440, innerHeight: 640, devicePixelRatio: 1,
-  addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true,
+  Event, addEventListener: events.addEventListener.bind(events),
+  removeEventListener: events.removeEventListener.bind(events), dispatchEvent: events.dispatchEvent.bind(events),
   burnrateTheme: {
     onChange() {}, pref: () => "light", apply() {}, get: () => "light", set() {}, resolved: () => "light",
   },
@@ -155,11 +157,14 @@ sandbox.globalThis = sandbox;
 sandbox.self = sandbox;
 const context = vm.createContext(sandbox);
 
-// The page formats money in the viewer's locale. Pin it, so the host's does not matter.
+// Pin the viewer's money locale for both direct and reusable formatters.
 vm.runInContext(`(() => {
   const native = Number.prototype.toLocaleString;
   Number.prototype.toLocaleString = function (locales, options) {
     return native.call(this, locales || "en-US", options);
+  };
+  Intl.NumberFormat = class extends Intl.NumberFormat {
+    constructor(locales = "en-US", options) { super(locales, options); }
   };
 })();`, context);
 
@@ -228,6 +233,85 @@ def test_a_count_that_rounds_up_to_the_next_unit_uses_that_unit(tmp_path):
     out = run_page(tmp_path, "return fixture.counts.map(fmtTokens);", fixture={"counts": counts})
 
     assert out == ["999", "999.9K", "1.0M", "1.2M", "999.9M", "1.00B"]
+
+
+def test_dashboard_money_keeps_distinct_rounding_and_missing_values(tmp_path):
+    result = run_page(
+        tmp_path,
+        """
+        return [null, undefined, "", NaN, Infinity, -0.001, -0, 0, "0.004", 0.005,
+                2.675, 999.999, 1000.5, -1001.25].map(n => [fmtMoney(n), h9Usd(n)]);
+        """,
+    )
+    assert result == [
+        ["Unpriced", "—"], ["Unpriced", "—"], ["$0.00", "—"],
+        ["Unpriced", "—"], ["Unpriced", "—"], ["Unpriced", "$-0.00"],
+        ["$-0.00", "$-0.00"], ["$0.00", "$0.00"], ["<$0.01", "<$0.01"],
+        ["$0.01", "$0.01"], ["$2.68", "$2.68"], ["$1,000.00", "$1,000.00"],
+        ["$1,000.50", "$1,001"], ["Unpriced", "$-1,001.25"],
+    ]
+
+
+def test_hover_labels_follow_report_zone_dst_and_invalid_dates(tmp_path):
+    out = run_page(
+        tmp_path,
+        """
+        Intl.DateTimeFormat = class extends Intl.DateTimeFormat {
+          constructor(locales, options) { super(locales?.length ? locales : "en-US", options); }
+        };
+        const ny = "America/New_York", hour = 3600000;
+        const spring = Date.parse("2026-03-08T06:30:00Z");
+        const fall = Date.parse("2026-11-01T05:30:00Z");
+        const label = (t, zone) => intervalLabel(t, t + hour, zone);
+        let invalidZone;
+        try { label(spring, "invalid/zone"); } catch (e) { invalidZone = e.name; }
+        return [label(spring, ny), label(spring, "UTC"), label(fall, ny),
+          intervalLabel(spring, spring + 23 * hour, ny),
+          intervalLabel(NaN, NaN, ny), invalidZone,
+          intervalLabel(spring, spring + 24 * hour, "invalid/zone") ===
+            intervalLabel(spring, spring + 24 * hour)];
+        """,
+    )
+    assert out == [
+        "Sun Mar 8 1:30 – 3:30\xa0AM",
+        "Sun Mar 8 6:30 – 7:30\xa0AM",
+        "Sun Nov 1 1:30 – 1:30\xa0AM",
+        "Mar 8 – 9",
+        "Invalid Date Invalid\xa0Date – Invalid\xa0Date",
+        "RangeError",
+        True,
+    ]
+
+
+def test_dashboard_formatters_follow_language_changes(tmp_path):
+    out = run_page(
+        tmp_path,
+        """
+        // Simulate a change to the webview's default locale without reloading the page.
+        let locale = "en-US", count = 0;
+        Intl.NumberFormat = class extends Intl.NumberFormat {
+          constructor(locales, options) { super(locales ?? locale, options); count++; }
+        };
+        Intl.DateTimeFormat = class extends Intl.DateTimeFormat {
+          constructor(locales, options) { super(locales?.length ? locales : locale, options); count++; }
+        };
+        const read = () => [fmtMoney(1234.56), h9Usd(1234.56),
+          wlMapWeekday("2026-12-07") === new Date("2026-12-07T12:00:00Z")
+            .toLocaleDateString(locale, { weekday: "short", timeZone: "UTC" }),
+          intervalLabel(Date.now(), Date.now() + 3600000, "UTC")];
+        const before = read(), first = count;
+        read();
+        const reused = first > 0 && count === first;
+        locale = "de-DE";
+        window.dispatchEvent(new Event("languagechange"));
+        return [before, reused, read()];
+        """,
+    )
+    assert out == [
+        ["$1,234.56", "$1,235", True, "12:00 – 1:00\xa0PM"],
+        True,
+        ["$1.234,56", "$1,235", True, "12:00 – 13:00"],
+    ]
 
 
 # ---- T8a-1: the headline of a period whose usage has no price ----------------------
