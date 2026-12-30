@@ -252,6 +252,7 @@
   "tests_spend/test_transcript_json.py": 0.01,
   "tests_spend/test_tray_lifecycle.py": 0.06,
   "tests_spend/test_traycer_opencode_overlap.py": 11.02,
+  "tests_spend/test_traycer_projection_cache.py": 3.56,
   "tests_spend/test_ui_bundle_freshness.py": 1.15,
   "tests_spend/test_unpriced_promotion_equivalence.py": 17.94,
   "tests_spend/test_unpriced_session_index.py": 1.14,
