@@ -33,44 +33,45 @@
    ]
   }
  },
- "published": "882908c3477afd06",
- "published_at": "2026-12-30T05:17:15Z",
+ "published": "1da8208606b10620",
+ "published_at": "2026-12-30T08:32:10Z",
  "schema": 1,
  "sources": {
   "anthropic": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-30T05:17:15Z"
+   "read_at": "2026-12-30T08:32:10Z"
   },
   "deepseek": {
    "listed": 2,
    "pending": {},
-   "read_at": "2026-12-30T05:17:15Z"
+   "read_at": "2026-12-30T08:32:10Z"
   },
   "google": {
    "listed": 11,
    "pending": {},
-   "read_at": "2026-12-30T05:17:15Z"
+   "read_at": "2026-12-30T08:32:10Z"
   },
   "openai": {
    "listed": 44,
    "pending": {},
-   "read_at": "2026-12-30T05:17:15Z"
+   "read_at": "2026-12-30T08:32:10Z"
   },
   "opencode-go": {
    "listed": 34,
    "pending": {},
-   "read_at": "2026-12-30T05:17:15Z"
+   "read_at": "2026-12-30T08:32:10Z"
   },
   "openrouter": {
    "listed": 311,
    "pending": {
     "openrouter:deepseek/deepseek-v4-pro": {
      "changes": {
-      "input_per_mtok": "0.89",
-      "output_per_mtok": "1.5069"
+      "cached_input_per_mtok": "0.08",
+      "input_per_mtok": "0.9",
+      "output_per_mtok": "1.7"
      },
-     "since": "2026-12-30T01:23:52Z"
+     "since": "2026-12-30T08:32:10Z"
     },
     "openrouter:deepseek/deepseek-v4.1-flash": {
      "changes": {
@@ -121,13 +122,21 @@
      },
      "since": "2026-12-29T12:19:49Z"
     },
+    "openrouter:google/gemma-4-26b-a4b-it": {
+     "changes": {
+      "cached_input_per_mtok": "0.0375",
+      "input_per_mtok": "0.075",
+      "output_per_mtok": "0.225"
+     },
+     "since": "2026-12-30T08:32:10Z"
+    },
     "openrouter:google/gemma-4-31b-it": {
      "changes": {
-      "cached_input_per_mtok": "0.039",
-      "input_per_mtok": "0.079",
-      "output_per_mtok": "0.132"
+      "cached_input_per_mtok": "0.019",
+      "input_per_mtok": "0.039",
+      "output_per_mtok": "0.065"
      },
-     "since": "2026-12-30T05:17:15Z"
+     "since": "2026-12-30T08:32:10Z"
     },
     "openrouter:inclusionai/ling-3.1-flash": {
      "changes": {
@@ -200,17 +209,17 @@
      "since": "2026-12-30T01:23:52Z"
     }
    },
-   "read_at": "2026-12-30T05:17:15Z"
+   "read_at": "2026-12-30T08:32:10Z"
   },
   "xai": {
    "listed": 7,
    "pending": {},
-   "read_at": "2026-12-30T05:17:15Z"
+   "read_at": "2026-12-30T08:32:10Z"
   },
   "zai": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-30T05:17:15Z"
+   "read_at": "2026-12-30T08:32:10Z"
   }
  },
  "watched": {
