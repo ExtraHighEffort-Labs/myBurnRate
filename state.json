@@ -65,34 +65,34 @@
    ]
   }
  },
- "published": "66611bc24b354ba3",
- "published_at": "2026-12-31T02:59:58Z",
+ "published": "ac7ad920c8894d11",
+ "published_at": "2026-12-31T10:36:11Z",
  "schema": 1,
  "sources": {
   "anthropic": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-31T02:59:58Z"
+   "read_at": "2026-12-31T10:36:11Z"
   },
   "deepseek": {
    "listed": 2,
    "pending": {},
-   "read_at": "2026-12-31T02:59:58Z"
+   "read_at": "2026-12-31T10:36:11Z"
   },
   "google": {
    "listed": 11,
    "pending": {},
-   "read_at": "2026-12-31T02:59:58Z"
+   "read_at": "2026-12-31T10:36:11Z"
   },
   "openai": {
    "listed": 44,
    "pending": {},
-   "read_at": "2026-12-31T02:59:58Z"
+   "read_at": "2026-12-31T10:36:11Z"
   },
   "opencode-go": {
    "listed": 32,
    "pending": {},
-   "read_at": "2026-12-31T02:59:58Z"
+   "read_at": "2026-12-31T10:36:11Z"
   },
   "openrouter": {
    "listed": 311,
@@ -156,11 +156,11 @@
     },
     "openrouter:google/gemma-4-31b-it": {
      "changes": {
-      "cached_input_per_mtok": "0.054",
-      "input_per_mtok": "0.107",
-      "output_per_mtok": "0.18"
+      "cached_input_per_mtok": "0.029",
+      "input_per_mtok": "0.059",
+      "output_per_mtok": "0.098"
      },
-     "since": "2026-12-31T02:59:58Z"
+     "since": "2026-12-31T10:36:11Z"
     },
     "openrouter:inclusionai/ling-3.1-flash": {
      "changes": {
@@ -208,6 +208,14 @@
      },
      "since": "2026-12-28T02:58:50Z"
     },
+    "openrouter:reflection/beam-1.0-501b-a23b": {
+     "changes": {
+      "cached_input_per_mtok": "0.04",
+      "input_per_mtok": "0.26",
+      "output_per_mtok": "1"
+     },
+     "since": "2026-12-31T10:36:11Z"
+    },
     "openrouter:thinkingmachines/inkling-2-small": {
      "changes": {
       "cached_input_per_mtok": "0.19",
@@ -225,17 +233,17 @@
      "since": "2026-12-30T01:23:52Z"
     }
    },
-   "read_at": "2026-12-31T02:59:58Z"
+   "read_at": "2026-12-31T10:36:11Z"
   },
   "xai": {
    "listed": 7,
    "pending": {},
-   "read_at": "2026-12-31T02:59:58Z"
+   "read_at": "2026-12-31T10:36:11Z"
   },
   "zai": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-31T02:59:58Z"
+   "read_at": "2026-12-31T10:36:11Z"
   }
  },
  "watched": {
