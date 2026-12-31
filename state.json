@@ -65,53 +65,53 @@
    ]
   }
  },
- "published": "4f25b14a3ab35b68",
- "published_at": "2026-12-30T22:24:57Z",
+ "published": "66611bc24b354ba3",
+ "published_at": "2026-12-31T02:59:58Z",
  "schema": 1,
  "sources": {
   "anthropic": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-30T22:24:57Z"
+   "read_at": "2026-12-31T02:59:58Z"
   },
   "deepseek": {
    "listed": 2,
    "pending": {},
-   "read_at": "2026-12-30T22:24:57Z"
+   "read_at": "2026-12-31T02:59:58Z"
   },
   "google": {
    "listed": 11,
    "pending": {},
-   "read_at": "2026-12-30T22:24:57Z"
+   "read_at": "2026-12-31T02:59:58Z"
   },
   "openai": {
    "listed": 44,
    "pending": {},
-   "read_at": "2026-12-30T22:24:57Z"
+   "read_at": "2026-12-31T02:59:58Z"
   },
   "opencode-go": {
-   "listed": 34,
+   "listed": 32,
    "pending": {},
-   "read_at": "2026-12-30T22:24:57Z"
+   "read_at": "2026-12-31T02:59:58Z"
   },
   "openrouter": {
    "listed": 311,
    "pending": {
     "openrouter:deepseek/deepseek-v4-pro": {
      "changes": {
-      "cached_input_per_mtok": "0.07448",
-      "input_per_mtok": "0.89908",
-      "output_per_mtok": "1.79816"
+      "cached_input_per_mtok": "0.1",
+      "input_per_mtok": "1.3",
+      "output_per_mtok": "2.6"
      },
-     "since": "2026-12-30T22:24:57Z"
+     "since": "2026-12-31T02:59:58Z"
     },
     "openrouter:deepseek/deepseek-v4.1-flash": {
      "changes": {
-      "cached_input_per_mtok": "0.018",
+      "cached_input_per_mtok": "0.024",
       "input_per_mtok": "0.05",
       "output_per_mtok": "0.24"
      },
-     "since": "2026-12-28T02:58:50Z"
+     "since": "2026-12-31T02:59:58Z"
     },
     "openrouter:deepseek/deepseek-v4.1-flash-1017": {
      "changes": {
@@ -156,11 +156,11 @@
     },
     "openrouter:google/gemma-4-31b-it": {
      "changes": {
-      "cached_input_per_mtok": "0.044",
-      "input_per_mtok": "0.087",
-      "output_per_mtok": "0.146"
+      "cached_input_per_mtok": "0.054",
+      "input_per_mtok": "0.107",
+      "output_per_mtok": "0.18"
      },
-     "since": "2026-12-30T16:28:46Z"
+     "since": "2026-12-31T02:59:58Z"
     },
     "openrouter:inclusionai/ling-3.1-flash": {
      "changes": {
@@ -225,17 +225,17 @@
      "since": "2026-12-30T01:23:52Z"
     }
    },
-   "read_at": "2026-12-30T22:24:57Z"
+   "read_at": "2026-12-31T02:59:58Z"
   },
   "xai": {
    "listed": 7,
    "pending": {},
-   "read_at": "2026-12-30T22:24:57Z"
+   "read_at": "2026-12-31T02:59:58Z"
   },
   "zai": {
    "listed": 23,
    "pending": {},
-   "read_at": "2026-12-30T22:24:57Z"
+   "read_at": "2026-12-31T02:59:58Z"
   }
  },
  "watched": {
