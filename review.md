@@ -20,4 +20,4 @@ The live feed did not apply these. Set the card in `pricing/*.yaml` from the off
 
 Compare the page with the cards.
 
-- opencode-zen: prices on https://opencode.ai/docs/console/models changed on 2026-12-28
+- opencode-zen: prices on https://opencode.ai/docs/console/models changed on 2027-01-01
