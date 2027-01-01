@@ -95,36 +95,52 @@
      "source_url": "https://openrouter.ai/api/v1/models?q=qwen/qwen4-35b-a3b"
     }
    ]
+  },
+  "openrouter:reflection/beam-1.0-501b-a23b": {
+   "base": "fc8160d2522eccd6",
+   "provider": "openrouter",
+   "rows": [
+    {
+     "cache_write_per_mtok": "0",
+     "cached_input_per_mtok": "0.04",
+     "effective_from": "2026-12-31T10:36:11Z",
+     "input_per_mtok": "0.26",
+     "model_key": "openrouter:reflection/beam-1.0-501b-a23b",
+     "observed_at": "2027-01-01T12:42:46Z",
+     "output_per_mtok": "1",
+     "source_url": "https://openrouter.ai/api/v1/models?q=reflection/beam-1.0-501b-a23b"
+    }
+   ]
   }
  },
- "published": "5998c6acedbe2808",
- "published_at": "2027-01-01T04:06:38Z",
+ "published": "b74efcd712392741",
+ "published_at": "2027-01-01T12:42:46Z",
  "schema": 1,
  "sources": {
   "anthropic": {
    "listed": 23,
    "pending": {},
-   "read_at": "2027-01-01T04:06:38Z"
+   "read_at": "2027-01-01T12:42:46Z"
   },
   "deepseek": {
    "listed": 2,
    "pending": {},
-   "read_at": "2027-01-01T04:06:38Z"
+   "read_at": "2027-01-01T12:42:46Z"
   },
   "google": {
    "listed": 11,
    "pending": {},
-   "read_at": "2027-01-01T04:06:38Z"
+   "read_at": "2027-01-01T12:42:46Z"
   },
   "openai": {
    "listed": 44,
    "pending": {},
-   "read_at": "2027-01-01T04:06:38Z"
+   "read_at": "2027-01-01T12:42:46Z"
   },
   "opencode-go": {
    "listed": 32,
    "pending": {},
-   "read_at": "2027-01-01T04:06:38Z"
+   "read_at": "2027-01-01T12:42:46Z"
   },
   "openrouter": {
    "listed": 309,
@@ -162,13 +178,40 @@
      },
      "since": "2026-12-30T01:23:52Z"
     },
+    "openrouter:google/gemini-3.6-flash": {
+     "changes": {
+      "cache_write_per_mtok": "0.0833333333333333",
+      "cached_input_per_mtok": "0.15",
+      "input_per_mtok": "1.5",
+      "output_per_mtok": "7.5"
+     },
+     "since": "2027-01-01T12:42:46Z"
+    },
+    "openrouter:google/gemini-3.7-flash": {
+     "changes": {
+      "cache_write_per_mtok": "0.0833333333333333",
+      "cached_input_per_mtok": "0.15",
+      "input_per_mtok": "1.5",
+      "output_per_mtok": "7.5"
+     },
+     "since": "2027-01-01T12:42:46Z"
+    },
+    "openrouter:google/gemini-3.8-flash": {
+     "changes": {
+      "cache_write_per_mtok": "0.0833333333333333",
+      "cached_input_per_mtok": "0.165",
+      "input_per_mtok": "1.65",
+      "output_per_mtok": "8.25"
+     },
+     "since": "2027-01-01T12:42:46Z"
+    },
     "openrouter:google/gemma-4-31b-it": {
      "changes": {
-      "cached_input_per_mtok": "0.039",
-      "input_per_mtok": "0.079",
-      "output_per_mtok": "0.132"
+      "cached_input_per_mtok": "0.029",
+      "input_per_mtok": "0.059",
+      "output_per_mtok": "0.098"
      },
-     "since": "2027-01-01T04:06:38Z"
+     "since": "2027-01-01T12:42:46Z"
     },
     "openrouter:inclusionai/ling-3.1-flash": {
      "changes": {
@@ -197,6 +240,14 @@
       "output_per_mtok": "0.36"
      },
      "since": "2026-12-28T02:58:50Z"
+    },
+    "openrouter:openai/gpt-oss-safeguard-20b": {
+     "changes": {
+      "cached_input_per_mtok": "0.07",
+      "input_per_mtok": "0.07",
+      "output_per_mtok": "0.2"
+     },
+     "since": "2027-01-01T12:42:46Z"
     },
     "openrouter:qwen/qwen3.5-27b": {
      "changes": {
@@ -231,14 +282,6 @@
      },
      "since": "2026-12-28T02:58:50Z"
     },
-    "openrouter:reflection/beam-1.0-501b-a23b": {
-     "changes": {
-      "cached_input_per_mtok": "0.04",
-      "input_per_mtok": "0.26",
-      "output_per_mtok": "1"
-     },
-     "since": "2026-12-31T10:36:11Z"
-    },
     "openrouter:thinkingmachines/inkling-2-small": {
      "changes": {
       "cached_input_per_mtok": "0.19",
@@ -256,7 +299,7 @@
      "since": "2026-12-30T01:23:52Z"
     }
    },
-   "read_at": "2027-01-01T04:06:38Z"
+   "read_at": "2027-01-01T12:42:46Z"
   },
   "xai": {
    "error": "PageChanged: unexpected model row 'grok-5-beta (Beta) (< 256k prompt tokens)'",
@@ -268,7 +311,7 @@
   "zai": {
    "listed": 23,
    "pending": {},
-   "read_at": "2027-01-01T04:06:38Z"
+   "read_at": "2027-01-01T12:42:46Z"
   }
  },
  "watched": {
