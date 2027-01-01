@@ -1,5 +1,5 @@
 /* Stay within the native sheet and the three existing panel widths. */
-.panel .wl-launch, .wl-links {
+.panel .wl-launch {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -15,8 +15,10 @@
 }
 .panel .wl-launch:hover { background: var(--hover); }
 .wl-launch span { flex: 1; text-align: start; }
-.wl-links { flex-wrap: wrap; justify-content: space-between; gap: 2px; padding: 2px; }
-.wl-links button { flex: 1 1 auto; padding-inline: 4px; min-height: 30px; font-size: 0.94rem; }
+.wl-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+.wl-links button { min-height: 28px; color: var(--ink-secondary); font-size: 0.9rem; font-weight: 560; }
+.wl-links button:hover { color: var(--ink); }
+@media (pointer: coarse) { .wl-links button { min-height: 40px; } }
 .sheet:has(#wlRoot) { width: min(548px, calc(100% - 16px)); scrollbar-gutter: stable; }
 .sheet:has(#wlRoot) .dialog-body { padding: 12px clamp(10px, 3vw, 18px) 16px; }
 #wlRoot { container-type: inline-size; font-size: 1rem; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }

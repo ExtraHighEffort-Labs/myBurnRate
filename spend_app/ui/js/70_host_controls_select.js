@@ -287,40 +287,79 @@ function pillLimitOptionsData() {
   return opts;
 }
 
-function buildCpSelectHtml({ id = "", name = "", labelledBy = "", value = "", disabled = false, inline = false, onSelectAction = "", options = [] }) {
-  const active = options.find(o => o.value === value) || options[0] || { value: "", label: "" };
+/* With `columns` ([name, figure]) the list shows a figure per option, keeps its height to the window and opens in
+   the top layer, so a dialog cannot cut it off. `placeholder` stands in while `value` matches no option. */
+function buildCpSelectHtml({ id = "", name = "", labelledBy = "", value = "", disabled = false, inline = false, onSelectAction = "", options = [], columns = null, placeholder = "" }) {
+  const active = options.find(o => o.value === value) || (placeholder ? { value: "", label: placeholder, empty: true } : options[0]) || { value: "", label: "" };
+  const listAttrs = `role="listbox"${labelledBy ? ` aria-labelledby="${esc(labelledBy)}"` : ""}`;
   const activeBadge = active.badge
     ? `<span class="cp-select-badge ${esc(active.badgeTone || "")}">${esc(active.badge)}</span>`
     : "";
   const hiddenInput = name ? `<input type="hidden" name="${esc(name)}" value="${esc(active.value)}">` : "";
   return `
-    <div class="cp-select${inline ? " is-inline" : ""}" data-cp-select="${esc(onSelectAction || name || id)}">
+    <div class="cp-select${inline ? " is-inline" : ""}${columns ? " has-figures" : ""}${active.empty ? " is-empty" : ""}" data-cp-select="${esc(onSelectAction || name || id)}">
       ${hiddenInput}
       <button class="cp-select-btn" type="button"${id ? ` id="${esc(id)}"` : ""}${labelledBy ? ` aria-labelledby="${esc(labelledBy)}"` : ""} role="combobox" aria-haspopup="listbox" aria-expanded="false" data-value="${esc(active.value)}" ${disabled ? "disabled" : ""}>
         <span class="cp-select-val">
           ${active.iconHtml || ""}
           <span class="cp-select-label" title="${esc(active.label)}">${esc(active.label)}</span>
         </span>
-        <span class="cp-select-right">${activeBadge}${CP_CHEVRON_SVG}</span>
+        <span class="cp-select-right">${activeBadge}${cpFigureHtml(active.figure)}${CP_CHEVRON_SVG}</span>
       </button>
-      <div class="cp-select-menu" role="listbox"${labelledBy ? ` aria-labelledby="${esc(labelledBy)}"` : ""}>
+      <div class="cp-select-menu" tabindex="-1" ${columns ? 'popover="manual"' : listAttrs}>
+        ${columns ? `<div class="cp-select-head" aria-hidden="true"><span>${esc(columns[0])}</span><span>${esc(columns[1])}</span></div><div ${listAttrs}>` : ""}
         ${options.map(opt => {
-          const isSel = opt.value === active.value;
+          const isSel = !active.empty && opt.value === active.value;
           return `
-            <button class="cp-select-opt${isSel ? " is-selected" : ""}" type="button" role="option" aria-selected="${isSel ? "true" : "false"}" data-cp-opt-value="${esc(opt.value)}" data-cp-opt-label="${esc(opt.label)}" data-cp-opt-badge="${esc(opt.badge || "")}" data-cp-opt-tone="${esc(opt.badgeTone || "")}">
+            <button class="cp-select-opt${isSel ? " is-selected" : ""}" type="button" role="option" tabindex="-1" aria-selected="${isSel ? "true" : "false"}" data-cp-opt-value="${esc(opt.value)}" data-cp-opt-label="${esc(opt.label)}" data-cp-opt-badge="${esc(opt.badge || "")}" data-cp-opt-tone="${esc(opt.badgeTone || "")}" data-cp-opt-figure="${esc(opt.figure || "")}">
               ${opt.iconHtml || ""}
               <span class="cp-select-opt-text">
                 <span class="cp-select-opt-main" title="${esc(opt.label)}">${esc(opt.label)}</span>
                 ${opt.sub ? `<span class="cp-select-opt-sub">${esc(opt.sub)}</span>` : ""}
               </span>
               ${opt.badge ? `<span class="cp-select-badge ${esc(opt.badgeTone || "")}">${esc(opt.badge)}</span>` : ""}
+              ${cpFigureHtml(opt.figure)}
               ${CP_CHECK_SVG}
             </button>
           `;
         }).join("")}
+        ${columns ? "</div>" : ""}
       </div>
     </div>
   `;
+}
+
+const cpFigureHtml = figure => figure ? `<span class="cp-select-figure">${esc(figure)}</span>` : "";
+
+/* Replace a select's markup without closing its open list or losing the focus. It is redrawn once the list closes. */
+function putCpSelect(slot, options) {
+  const markup = buildCpSelectHtml(options);
+  if (slot.querySelector(".cp-select.open")) {
+    slot._due = options;
+    return;
+  }
+  slot._due = null;
+  const focused = slot.contains(document.activeElement);
+  if (putHtml(slot, markup) && focused) slot.querySelector(".cp-select-btn")?.focus({ preventScroll: true });
+}
+
+/* Under the button, or above it where there is more room, and never past the window's edge. */
+function placeCpMenu(wrap) {
+  const menu = wrap.querySelector(".cp-select-menu");
+  const box = wrap.querySelector(".cp-select-btn").getBoundingClientRect();
+  const below = window.innerHeight - box.bottom - 12, above = box.top - 12;
+  const up = below < Math.min(menu.scrollHeight + 2, 240) && above > below;
+  menu.style.left = box.left + "px";
+  menu.style.width = box.width + "px";
+  menu.style.top = up ? "auto" : box.bottom + 4 + "px";
+  menu.style.bottom = up ? window.innerHeight - box.top + 4 + "px" : "auto";
+  menu.style.maxHeight = Math.max(80, up ? above : below) + "px";
+}
+for (const [target, event] of [[window, "resize"], [document, "scroll"]]) {
+  target.addEventListener(event, e => {
+    const wrap = document.querySelector(".cp-select.has-figures.open");
+    if (wrap && (e.target === window || !wrap.contains(e.target))) placeCpMenu(wrap);
+  }, true);
 }
 
 function closeCpSelect(restoreFocus = false) {
@@ -331,6 +370,12 @@ function closeCpSelect(restoreFocus = false) {
   if (btn) {
     btn.setAttribute("aria-expanded", "false");
     if (restoreFocus) btn.focus();
+  }
+  if (openEl.classList.contains("has-figures")) {
+    openEl.querySelector(".cp-select-menu").hidePopover();
+    const slot = openEl.parentElement;
+    // After the click or key that closed the list has done its work.
+    if (slot._due) setTimeout(() => { if (slot._due) putCpSelect(slot, slot._due); }, 0);
   }
   if (settingsRepaintDue) {
     // After the click or key that closed the menu has done its work.
@@ -371,7 +416,7 @@ document.addEventListener("click", (e) => {
       }
       const rightWrap = btn.querySelector(".cp-select-right");
       if (rightWrap) {
-        rightWrap.innerHTML = `${badge ? `<span class="cp-select-badge ${esc(tone)}">${esc(badge)}</span>` : ""}${CP_CHEVRON_SVG}`;
+        rightWrap.innerHTML = `${badge ? `<span class="cp-select-badge ${esc(tone)}">${esc(badge)}</span>` : ""}${cpFigureHtml(opt.dataset.cpOptFigure)}${CP_CHEVRON_SVG}`;
       }
     }
     wrap.querySelectorAll(".cp-select-opt").forEach(o => {
@@ -379,11 +424,16 @@ document.addEventListener("click", (e) => {
       o.classList.toggle("is-selected", sel);
       o.setAttribute("aria-selected", sel ? "true" : "false");
     });
+    wrap.classList.remove("is-empty");
     closeCpSelect(true);
     if (action === "pillLimit") {
       selectPillLimit(val);
     } else if (action === "quickPeekHotkey") {
       selectQuickPeekHotkey(val);
+    } else if (action === "whatIfModel") {
+      setReplay({ ...whatIf, key: val });
+    } else if (action === "replayFrom" || action === "replayTo") {
+      paintReplayResult();
     }
     return;
   }
@@ -400,6 +450,13 @@ document.addEventListener("click", (e) => {
       wrap.classList.toggle("open-up", spaceBelow < 240 && rect.top > spaceBelow);
       wrap.classList.add("open");
       btn.setAttribute("aria-expanded", "true");
+      if (wrap.classList.contains("has-figures")) {
+        wrap.querySelector(".cp-select-menu").showPopover();
+        placeCpMenu(wrap);
+        // Focus opens on the chosen option, so the keyboard carries on from there.
+        (wrap.querySelector(".cp-select-opt.is-selected") || wrap.querySelector(".cp-select-opt"))?.focus({ preventScroll: true });
+        wrap.querySelector(".cp-select-opt.is-selected")?.scrollIntoView({ block: "nearest" });
+      }
     }
     return;
   }
@@ -412,12 +469,36 @@ document.addEventListener("click", (e) => {
 document.addEventListener("keydown", (e) => {
   const wrap = e.target.closest && e.target.closest(".cp-select");
   if (!wrap) return;
+  const isOpen = wrap.classList.contains("open");
+  if (e.key === "Escape" && isOpen) {
+    // Only the list closes. A dialog around it stays.
+    e.preventDefault();
+    closeCpSelect(true);
+    return;
+  }
+  if (e.key === "Tab" && isOpen) {
+    // One stop: from the button, the browser then moves on to the next control.
+    closeCpSelect(true);
+    return;
+  }
+  const letter = e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey;
+  if (isOpen && (e.key === "Home" || e.key === "End" || letter)) {
+    const opts = [...wrap.querySelectorAll(".cp-select-opt")];
+    const from = opts.indexOf(document.activeElement);
+    const next = e.key === "Home" ? opts[0] : e.key === "End" ? opts.at(-1)
+      : [...opts.slice(from + 1), ...opts.slice(0, from + 1)].find(o => o.dataset.cpOptLabel.toLowerCase().startsWith(e.key.toLowerCase()));
+    e.preventDefault();
+    next?.focus();
+    return;
+  }
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     const opts = [...wrap.querySelectorAll(".cp-select-opt")];
     if (!opts.length) return;
     e.preventDefault();
-    if (!wrap.classList.contains("open")) {
+    if (!isOpen) {
       wrap.querySelector(".cp-select-btn")?.click();
+      // A list with figures has already put the focus on the chosen option.
+      if (wrap.classList.contains("has-figures")) return;
     }
     const cur = opts.indexOf(document.activeElement);
     const dir = e.key === "ArrowDown" ? 1 : -1;

@@ -71,7 +71,6 @@ opsMenu.addEventListener("close", () => {
 });
 document.getElementById("searchBtn").addEventListener("click", openSearch);
 document.getElementById("themeBtn").addEventListener("click", toggleTheme);
-document.getElementById("basisBtn").addEventListener("click", () => showCard(basisView()));
 document.getElementById("planBasisBtn").addEventListener("click", () => showCard(planBasisView()));
 document.getElementById("simulateBtn").addEventListener("click", () => openPauseTest());
 document.getElementById("savePlan").addEventListener("click", () => openPauseTest());

@@ -165,8 +165,7 @@
                 <span class="diff" id="heroDiff" hidden></span>
               </div>
               <div class="caption">
-                <span><span id="heroEyebrow">At API rates</span><span id="heroDot"> · </span><span id="heroTokens">Loading usage…</span></span>
-                <button class="icon-btn" id="basisBtn" type="button" title="About estimates" aria-label="About estimates"><svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-info"/></svg></button>
+                <span><span class="sim-tag" id="heroSimulated" hidden>Simulated</span> <span id="heroEyebrow">At API rates</span><span id="heroDot"> · </span><span id="heroTokens">Loading usage…</span></span>
                 <button class="text-btn included-btn" id="includedBtn" type="button" aria-haspopup="dialog">What’s included?</button>
               </div>
               <p class="help hero-credits" id="heroCredits" hidden></p>
@@ -174,6 +173,7 @@
             </div>
 
             <div class="activity">
+              <div class="chart-key" id="chartKey" hidden><span id="chartKeyText"></span><span id="chartPeak"></span></div>
               <div class="chart-wrap" id="chartWrap" tabindex="0" role="group" aria-label="Usage timeline. Use the left and right arrow keys to inspect each interval.">
                 <svg class="chart-svg" id="chartSvg" aria-hidden="true"></svg>
                 <div class="chart-empty" id="chartEmpty">No timeline</div>
@@ -188,11 +188,6 @@
             <button type="button" class="changes-line" id="changesBtn" aria-haspopup="dialog" hidden><span id="changesIcon"></span><span id="changesText">What changed</span><b>See why<svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-right"/></svg></b></button>
           </div>
 
-          <div class="wl-links" role="group" aria-label="Explore usage">
-            <button type="button" data-work="efficiency" aria-haspopup="dialog">Efficiency</button>
-            <button type="button" data-work="map" aria-haspopup="dialog">Heatmap</button>
-            <button type="button" data-work="week" id="wlWeekly" aria-haspopup="dialog">Weekly report</button>
-          </div>
           <div class="analysis-notice" id="analysisNotice" hidden>
             <span id="analysisMessage" role="status"></span>
             <button type="button" id="retryAnalysis" hidden>Try again</button>
@@ -200,9 +195,13 @@
 
           <section class="whatif" id="whatIfCard" aria-labelledby="whatIfTitle" hidden>
             <div class="between">
-              <h3 id="whatIfTitle">What if one model did it all?</h3>
-              <button type="button" class="text-btn" id="whatIfCustom">Customize</button>
+              <h3 id="whatIfTitle">What if you used another model?</h3>
+              <button type="button" class="link-btn" id="whatIfReset" hidden>Reset</button>
             </div>
-            <div class="choices" id="whatIfModels" role="group" aria-labelledby="whatIfTitle"></div>
-            <p class="help" id="whatIfNote"></p>
+            <div id="whatIfModels"></div>
+            <div id="whatIfResult"></div>
+            <div class="between whatif-foot">
+              <p class="help" id="whatIfNote"></p>
+              <button type="button" class="link-btn" id="whatIfCustom" aria-haspopup="dialog">Adjust</button>
+            </div>
           </section>

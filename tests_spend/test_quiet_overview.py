@@ -389,7 +389,7 @@ def test_the_newest_priced_version_of_each_family_is_compared(tmp_path):
         ("some-other-model", "2026-01-01", "0"),
     )
 
-    sol, haiku = comparison_rates(pricing, datetime(2026, 12, 7, tzinfo=UTC))
+    haiku, sol = comparison_rates(pricing, datetime(2026, 12, 7, tzinfo=UTC))
 
     # An explicit zero for writes is different from the fresh input price.
     assert sol == {
@@ -405,7 +405,7 @@ def test_the_shipped_price_cards_supply_a_model_per_family(tmp_path):
     models = client.get("/api/spend/rates").json()["models"]
 
     assert [m["name"].split()[0].split("-")[0] for m in models] == [
-        "Sonnet", "GPT", "GLM", "Haiku", "Opus", "GPT", "Gemini", "Grok", "DeepSeek",
+        "Haiku", "Sonnet", "Opus", "GPT", "GPT", "Gemini", "GLM", "Grok", "DeepSeek",
     ]
     assert all(0 < m["cached"] < m["input"] < m["output"] and m["write"] >= 0 for m in models)
     assert DesktopBridge(DemoClient(), demo=True).get_comparison_rates()["ok"] is True

@@ -175,7 +175,8 @@ function includedView() {
     state.tool !== "all" && included.freshness ? "Tools on this computer are all listed, not only the selected one." : ""].filter(Boolean);
   return { title: "What’s included?", sub, body: `<h2 class="verdict">${includedVerdict(checks)}</h2>
     <ul class="checks">${checks.map(checkHtml).join("")}</ul>${notes.map(note => `<p class="help">${esc(note)}</p>`).join("")}
-    <p class="included-limit">This covers recorded usage only. It cannot show usage that was never read.</p>` };
+    <p class="included-limit">This covers recorded usage only. It cannot show usage that was never read.</p>
+    ${cardRow("basis", "About estimates", icon("info"))}` };
 }
 
 /* The button beside the amount says so when the report itself shows a gap. An offline computer is not one:

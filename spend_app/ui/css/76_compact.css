@@ -340,35 +340,61 @@ body:not(.dragging-active) .tool:hover b { text-decoration: underline; text-deco
 .sp-filter { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
 .sp-filter .quiet-btn { font-weight: 570; }
 #heroToolReset { padding-inline: 7px; background: var(--press); color: var(--ink); }
-.sp-filter .picks { margin-left: auto; padding: 0; background: none; }
-.sp-filter .picks button { padding: 3px 7px; font-size: 0.84rem; box-shadow: none; }
-.sp-filter .picks button[aria-pressed="true"] { background: var(--press); }
+.sp-filter .picks { margin-left: auto; }
 .sp-head { margin-top: 3px; }
 .diff { flex-shrink: 0; color: var(--mint); font-size: 0.94rem; font-weight: 605; }
 .diff.is-higher { color: var(--ember); }
+.diff.is-same { color: var(--ink); }
+.sp-head .between { align-items: baseline; }
 .caption s { margin-left: 3px; }
+.caption .included-btn { margin-left: auto; color: var(--accent); font-weight: 600; }
+/* An amount that is not recorded usage always carries this word. */
+.sim-tag { padding: 0 6px; border-radius: 6px; background: var(--tint); color: var(--ink); font-size: 0.885rem; font-weight: 600; }
 .hero-credits { overflow-wrap: anywhere; }
-/* Where the figures come from sits behind the info button once they are here. */
+/* Where the figures come from is under “About estimates” once they are here. */
 .hero:not(.is-loading, .is-failed) .hero-note { display: none; }
 .activity { margin-top: 6px; }
+.chart-key { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 2px; color: var(--ink-secondary); font-size: 0.885rem; line-height: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chart-key #chartKeyText { display: flex; gap: 12px; }
+.chart-mark { display: inline-flex; align-items: center; gap: 6px; }
+.chart-mark::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: var(--fuel); }
+.chart-mark.is-was::before { border: 1px dashed var(--ink); background: none; }
 .chart-wrap { position: relative; height: clamp(84px, 23cqi, 110px); cursor: crosshair; border-radius: 4px; }
-.chart-wrap::before { content: ""; position: absolute; inset: 0 0 50%; border-block: 1px dashed var(--line); }
+.chart-wrap::before { content: ""; position: absolute; inset: 0 0 auto; border-top: 1px dashed var(--line); }
 .chart-wrap.no-series, .chart-wrap.is-flat { cursor: default; }
 .chart-wrap.is-flat::before { content: none; }
 .chart-svg { position: relative; display: block; width: 100%; height: 100%; overflow: visible; }
 .ch-bar { fill: var(--fuel); }
-.ch-was { fill: none; stroke: var(--ink-tertiary); stroke-width: 1; stroke-dasharray: 3 2.5; }
-.is-repriced .ch-bar { fill: color-mix(in srgb, var(--fuel) 83%, var(--bg-canvas)); }
+.ch-was { fill: none; stroke: var(--ink); stroke-width: 1; stroke-dasharray: 3 2.5; }
 .ch-slot.on .ch-bar { fill: var(--ink); }
 .chart-empty { position: absolute; inset: 0; display: none; place-items: center; color: var(--ink-secondary); font-size: 0.9rem; }
 .chart-wrap.no-series .chart-empty { display: grid; }
 .chart-tip { position: absolute; top: -10px; z-index: 1; padding: 5px 9px; border-radius: 7px; background: var(--ink); color: var(--bg-canvas); font-size: 0.89rem; font-weight: 620; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 .tickline { position: relative; display: flex; justify-content: space-between; min-height: 16px; margin-top: 4px; color: var(--ink-secondary); font-size: 0.87rem; font-variant-numeric: tabular-nums; }
 #chartAxisMid { position: absolute; translate: -50% 0; white-space: nowrap; }
-.whatif { margin-block: 7px 3px; padding-block: 6px; border-block: 1px solid var(--line); }
+.whatif { margin-block: 8px 4px; padding-block: 10px; border-block: 1px solid var(--line); }
+.whatif h3 { font-size: 1.077rem; }
+.whatif > .between:first-child { min-height: 24px; margin-bottom: 6px; }
+.whatif-foot { align-items: baseline; margin-top: 6px; }
+.whatif-foot .link-btn { min-height: 20px; }
+.replay-result { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: end; gap: 0 clamp(10px, 5cqi, 24px); margin-top: 8px; font-variant-numeric: tabular-nums; }
+.replay-result small { display: block; color: var(--ink-secondary); font-size: 0.885rem; }
+.replay-result b { font-size: 1.346rem; font-weight: 650; letter-spacing: -0.04em; line-height: 1.25; white-space: nowrap; }
+.replay-result .is-original b { color: var(--ink-secondary); font-weight: 520; }
+.replay-change { justify-self: end; font-weight: 625; line-height: 1.7; text-align: right; }
+.replay-change.is-lower { color: var(--mint); }
+.replay-change.is-higher { color: var(--ember); }
+.replay-note { display: flex; gap: 8px; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--press); color: var(--soft); font-size: 0.942rem; line-height: 1.4; }
+.replay-note > .i { flex-shrink: 0; margin-top: 2px; }
+.replay-note > span { min-width: 0; overflow-wrap: anywhere; }
+.replay-note.is-warn { background: var(--warn-bg); }
+.replay-note.is-warn > .i { color: var(--warn); }
+.replay-note .link-btn { flex-shrink: 0; align-self: center; margin-left: auto; }
+.replay-wait { display: flex; align-items: center; gap: 8px; min-height: 38px; margin-top: 8px; color: var(--ink-secondary); font-size: 0.942rem; }
+.replay-spin { flex-shrink: 0; width: 13px; height: 13px; border: 2px solid var(--rail); border-top-color: var(--fuel); border-radius: 50%; animation: replaySpin 0.8s linear infinite; }
+@keyframes replaySpin { to { transform: rotate(360deg); } }
 .choices { display: flex; gap: 5px; margin: 4px 0; }
 .choice { flex: auto; height: 29px; padding-inline: 4px; border: 1px solid var(--rail); font-size: 0.904rem; font-weight: 565; letter-spacing: -0.024em; white-space: nowrap; }
-.choice.is-more { flex: 0 0 35px; }
 .choice[aria-pressed="true"], .panel .choice[aria-pressed="true"]:hover { border-color: transparent; background: var(--fuel); color: var(--bg-canvas); font-weight: 660; }
 .breakdown { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .breakdown > .between { flex-shrink: 0; }
@@ -626,21 +652,14 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
   .more-tools { margin-top: 2px; padding-top: 5px; }
   .timehead { margin-bottom: 1px; }
   .today { min-height: 32px; }
-  .sp-filter { position: absolute; top: 44px; right: var(--pad); z-index: 2; gap: 7px; }
-  .sp-filter .picks button { padding-inline: 6px; }
   .sp-head { margin-top: 2px; }
   #paneSpend .headline:not([data-long="true"]), .plan-head .headline:not(.is-words) { font-size: 2.6rem; }
-  .sp-head .diff { position: absolute; top: 78px; right: var(--pad); }
   .activity { margin-top: 7px; }
   .chart-wrap { height: 70px; }
-  .whatif { margin-block: 4px 2px; padding-block: 4px; }
-  .choices { margin-block: 3px; }
   .plan-head { margin-bottom: 4px; }
 }
 @media (max-width: 382px) {
   .view-tab { gap: 5px; }
-  .sp-filter, .sp-head .diff { position: static; }
-  .sp-head { margin-top: 2px; }
 }
 @container panel (width < 412px) {
   .panel-inside { --pad: 12px; }
@@ -665,9 +684,6 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
   .picks.under button { font-size: 0.935rem; }
   .entry-top { gap: 6px; font-size: 0.921rem; }
   .entry-top small, .cost s { font-size: 0.81rem; }
-  .choices { gap: 4px; }
-  .choice { font-size: 0.845rem; }
-  .choice.is-more { flex-basis: 28px; }
   .help { font-size: 0.85rem; }
   .sp-filter { margin-bottom: 2px; }
   .mini-bars { gap: 2px; }
@@ -713,7 +729,6 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 }
 @container panel (width < 332px) {
   .picks.under { gap: 9px; }
-  .choice { font-size: 0.813rem; }
   .entry-top { gap: 4px; }
   .entry-top > small { display: none; }
   .mini-bars i { width: 2px; }
@@ -730,7 +745,7 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 }
 
 @media (pointer: coarse) {
-  .picks button, .text-btn, .quiet-btn, .link-btn, .choice, .h9-tool-pill, .decision { min-height: 40px; }
+  .picks button, .text-btn, .quiet-btn, .link-btn, .whatif-foot .link-btn, .choice, .h9-tool-pill, .decision { min-height: 40px; }
   .tool, .provider-lane, .entry { min-height: 44px; }
   .icon-btn, .scope-trigger { min-width: 36px; height: 40px; }
 }
@@ -739,5 +754,7 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
   .bar > :is(i, u), .runline, .gap, .gap > :is(i, u), .mini-bars i, .running-fill { forced-color-adjust: none; }
   .ch-bar { fill: Highlight; }
   .ch-was { stroke: CanvasText; }
+  .chart-mark::before { background: Highlight; forced-color-adjust: none; }
+  .chart-mark.is-was::before { border-color: CanvasText; background: none; }
   .picks button[aria-pressed="true"], .choice[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
