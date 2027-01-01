@@ -413,6 +413,32 @@
 }
 .cp-select-opt.is-selected .cp-select-check { opacity: 1; transform: scale(1); }
 
+/* A select whose options carry a figure: name left, figure right. Its list lies in the top layer. */
+.cp-select-figure { flex-shrink: 0; color: var(--ink-secondary); font-size: 0.942rem; font-weight: 450; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.has-figures .cp-select-btn { min-height: 34px; padding: 0 10px; font-size: 1rem; font-weight: 560; box-shadow: none; }
+.has-figures .cp-select-btn:hover:not(:disabled), .has-figures.open .cp-select-btn { border-color: var(--fuel); }
+.has-figures.open .cp-select-btn { box-shadow: var(--accent-glow); }
+.has-figures .cp-select-btn:active:not(:disabled) { transform: none; }
+.has-figures .cp-select-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.has-figures.is-empty .cp-select-label { color: var(--ink-secondary); font-weight: 500; }
+.has-figures .cp-select-menu { position: fixed; inset: auto; min-width: 0; margin: 0; padding: 4px; border-radius: 11px; background: var(--surface-raised); color: var(--ink); box-shadow: var(--shadow-pop); backdrop-filter: none; transform: none; transition: none; overscroll-behavior: contain; }
+.has-figures .cp-select-menu:not(:popover-open) { display: none; }
+.cp-select-head { display: flex; justify-content: space-between; gap: 8px; padding: 4px 8px 4px 30px; color: var(--ink-secondary); font-size: 0.885rem; }
+.has-figures .cp-select-opt { position: relative; flex-wrap: wrap; gap: 0 8px; min-height: 30px; padding: 4px 8px 4px 30px; border: 0; border-radius: 6px; font-size: 1rem; font-weight: 540; }
+.has-figures .cp-select-opt:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.has-figures .cp-select-opt:active { transform: none; }
+.has-figures .cp-select-opt.is-selected { background: var(--tint); font-weight: 650; }
+.has-figures .cp-select-opt-text { display: contents; }
+.has-figures .cp-select-opt-main { flex: 1; min-width: 0; }
+.has-figures .cp-select-opt-sub { order: 3; flex-basis: 100%; font-size: 0.885rem; font-weight: 450; font-variant-numeric: tabular-nums; }
+.has-figures .cp-select-check { position: absolute; top: 9px; left: 9px; }
+@media (pointer: coarse) {
+  .cp-select-btn, .cp-select-opt, .has-figures .cp-select-btn, .has-figures .cp-select-opt { min-height: 40px; }
+}
+@media (forced-colors: active) {
+  .has-figures .cp-select-opt.is-selected { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
 /* Desktop views */
 #appShell {
   transition: transform 0.32s var(--spring), opacity 0.26s var(--spring);

@@ -106,13 +106,17 @@
 .run small, .pay-line small { display: inline-block; margin-left: 6px; white-space: nowrap; color: var(--ink-secondary); font-size: 0.86rem; font-weight: 425; }
 .run summary > span:not(.logo-badge) { min-width: 0; overflow-wrap: anywhere; }
 .sheet label:not(.pay-line, .sr-only) { display: block; margin: 8px 0 3px; color: var(--soft); font-weight: 550; }
-.sheet label output { float: right; color: var(--accent); }
+.sheet label output { float: right; color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
 .sheet :is(select, input[type="search"]) { width: 100%; max-width: 100%; padding: 6px 8px; border: 1px solid var(--rail); border-radius: 8px; background: var(--bg-canvas); color: var(--ink); font: inherit; }
 .sheet input[type="range"] { width: 100%; margin: 0; accent-color: var(--fuel); }
 .sheet input[type="checkbox"] { flex-shrink: 0; width: 16px; height: 16px; margin: 0; accent-color: var(--fuel); cursor: pointer; }
 .sheet :is(input, select):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .comparison, .effects { padding: 7px 10px; border-radius: 8px; background: var(--press); }
-.comparison { margin-top: 8px; padding-block: 2px; }
+.comparison { margin-top: 12px; }
+.comparison > * { margin: 0; }
+.comparison > p { color: var(--soft); }
+.comparison > .replay-note { margin-top: 6px; padding: 6px 8px; }
+.comparison > .replay-note:first-child, .comparison > .replay-note.is-warn:first-child { margin: 0; padding: 0; background: none; }
 .effects { margin-bottom: 5px; }
 .effects .between { flex-wrap: wrap; }
 .effects b { color: var(--mint); }

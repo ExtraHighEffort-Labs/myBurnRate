@@ -3427,6 +3427,32 @@ html.is-diagnostics #scrollBody { display: none !important; }
 }
 .cp-select-opt.is-selected .cp-select-check { opacity: 1; transform: scale(1); }
 
+/* A select whose options carry a figure: name left, figure right. Its list lies in the top layer. */
+.cp-select-figure { flex-shrink: 0; color: var(--ink-secondary); font-size: 0.942rem; font-weight: 450; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.has-figures .cp-select-btn { min-height: 34px; padding: 0 10px; font-size: 1rem; font-weight: 560; box-shadow: none; }
+.has-figures .cp-select-btn:hover:not(:disabled), .has-figures.open .cp-select-btn { border-color: var(--fuel); }
+.has-figures.open .cp-select-btn { box-shadow: var(--accent-glow); }
+.has-figures .cp-select-btn:active:not(:disabled) { transform: none; }
+.has-figures .cp-select-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.has-figures.is-empty .cp-select-label { color: var(--ink-secondary); font-weight: 500; }
+.has-figures .cp-select-menu { position: fixed; inset: auto; min-width: 0; margin: 0; padding: 4px; border-radius: 11px; background: var(--surface-raised); color: var(--ink); box-shadow: var(--shadow-pop); backdrop-filter: none; transform: none; transition: none; overscroll-behavior: contain; }
+.has-figures .cp-select-menu:not(:popover-open) { display: none; }
+.cp-select-head { display: flex; justify-content: space-between; gap: 8px; padding: 4px 8px 4px 30px; color: var(--ink-secondary); font-size: 0.885rem; }
+.has-figures .cp-select-opt { position: relative; flex-wrap: wrap; gap: 0 8px; min-height: 30px; padding: 4px 8px 4px 30px; border: 0; border-radius: 6px; font-size: 1rem; font-weight: 540; }
+.has-figures .cp-select-opt:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.has-figures .cp-select-opt:active { transform: none; }
+.has-figures .cp-select-opt.is-selected { background: var(--tint); font-weight: 650; }
+.has-figures .cp-select-opt-text { display: contents; }
+.has-figures .cp-select-opt-main { flex: 1; min-width: 0; }
+.has-figures .cp-select-opt-sub { order: 3; flex-basis: 100%; font-size: 0.885rem; font-weight: 450; font-variant-numeric: tabular-nums; }
+.has-figures .cp-select-check { position: absolute; top: 9px; left: 9px; }
+@media (pointer: coarse) {
+  .cp-select-btn, .cp-select-opt, .has-figures .cp-select-btn, .has-figures .cp-select-opt { min-height: 40px; }
+}
+@media (forced-colors: active) {
+  .has-figures .cp-select-opt.is-selected { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
 /* Desktop views */
 #appShell {
   transition: transform 0.32s var(--spring), opacity 0.26s var(--spring);
@@ -4025,35 +4051,61 @@ body:not(.dragging-active) .tool:hover b { text-decoration: underline; text-deco
 .sp-filter { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
 .sp-filter .quiet-btn { font-weight: 570; }
 #heroToolReset { padding-inline: 7px; background: var(--press); color: var(--ink); }
-.sp-filter .picks { margin-left: auto; padding: 0; background: none; }
-.sp-filter .picks button { padding: 3px 7px; font-size: 0.84rem; box-shadow: none; }
-.sp-filter .picks button[aria-pressed="true"] { background: var(--press); }
+.sp-filter .picks { margin-left: auto; }
 .sp-head { margin-top: 3px; }
 .diff { flex-shrink: 0; color: var(--mint); font-size: 0.94rem; font-weight: 605; }
 .diff.is-higher { color: var(--ember); }
+.diff.is-same { color: var(--ink); }
+.sp-head .between { align-items: baseline; }
 .caption s { margin-left: 3px; }
+.caption .included-btn { margin-left: auto; color: var(--accent); font-weight: 600; }
+/* An amount that is not recorded usage always carries this word. */
+.sim-tag { padding: 0 6px; border-radius: 6px; background: var(--tint); color: var(--ink); font-size: 0.885rem; font-weight: 600; }
 .hero-credits { overflow-wrap: anywhere; }
-/* Where the figures come from sits behind the info button once they are here. */
+/* Where the figures come from is under “About estimates” once they are here. */
 .hero:not(.is-loading, .is-failed) .hero-note { display: none; }
 .activity { margin-top: 6px; }
+.chart-key { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 2px; color: var(--ink-secondary); font-size: 0.885rem; line-height: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chart-key #chartKeyText { display: flex; gap: 12px; }
+.chart-mark { display: inline-flex; align-items: center; gap: 6px; }
+.chart-mark::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: var(--fuel); }
+.chart-mark.is-was::before { border: 1px dashed var(--ink); background: none; }
 .chart-wrap { position: relative; height: clamp(84px, 23cqi, 110px); cursor: crosshair; border-radius: 4px; }
-.chart-wrap::before { content: ""; position: absolute; inset: 0 0 50%; border-block: 1px dashed var(--line); }
+.chart-wrap::before { content: ""; position: absolute; inset: 0 0 auto; border-top: 1px dashed var(--line); }
 .chart-wrap.no-series, .chart-wrap.is-flat { cursor: default; }
 .chart-wrap.is-flat::before { content: none; }
 .chart-svg { position: relative; display: block; width: 100%; height: 100%; overflow: visible; }
 .ch-bar { fill: var(--fuel); }
-.ch-was { fill: none; stroke: var(--ink-tertiary); stroke-width: 1; stroke-dasharray: 3 2.5; }
-.is-repriced .ch-bar { fill: color-mix(in srgb, var(--fuel) 83%, var(--bg-canvas)); }
+.ch-was { fill: none; stroke: var(--ink); stroke-width: 1; stroke-dasharray: 3 2.5; }
 .ch-slot.on .ch-bar { fill: var(--ink); }
 .chart-empty { position: absolute; inset: 0; display: none; place-items: center; color: var(--ink-secondary); font-size: 0.9rem; }
 .chart-wrap.no-series .chart-empty { display: grid; }
 .chart-tip { position: absolute; top: -10px; z-index: 1; padding: 5px 9px; border-radius: 7px; background: var(--ink); color: var(--bg-canvas); font-size: 0.89rem; font-weight: 620; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 .tickline { position: relative; display: flex; justify-content: space-between; min-height: 16px; margin-top: 4px; color: var(--ink-secondary); font-size: 0.87rem; font-variant-numeric: tabular-nums; }
 #chartAxisMid { position: absolute; translate: -50% 0; white-space: nowrap; }
-.whatif { margin-block: 7px 3px; padding-block: 6px; border-block: 1px solid var(--line); }
+.whatif { margin-block: 8px 4px; padding-block: 10px; border-block: 1px solid var(--line); }
+.whatif h3 { font-size: 1.077rem; }
+.whatif > .between:first-child { min-height: 24px; margin-bottom: 6px; }
+.whatif-foot { align-items: baseline; margin-top: 6px; }
+.whatif-foot .link-btn { min-height: 20px; }
+.replay-result { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: end; gap: 0 clamp(10px, 5cqi, 24px); margin-top: 8px; font-variant-numeric: tabular-nums; }
+.replay-result small { display: block; color: var(--ink-secondary); font-size: 0.885rem; }
+.replay-result b { font-size: 1.346rem; font-weight: 650; letter-spacing: -0.04em; line-height: 1.25; white-space: nowrap; }
+.replay-result .is-original b { color: var(--ink-secondary); font-weight: 520; }
+.replay-change { justify-self: end; font-weight: 625; line-height: 1.7; text-align: right; }
+.replay-change.is-lower { color: var(--mint); }
+.replay-change.is-higher { color: var(--ember); }
+.replay-note { display: flex; gap: 8px; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--press); color: var(--soft); font-size: 0.942rem; line-height: 1.4; }
+.replay-note > .i { flex-shrink: 0; margin-top: 2px; }
+.replay-note > span { min-width: 0; overflow-wrap: anywhere; }
+.replay-note.is-warn { background: var(--warn-bg); }
+.replay-note.is-warn > .i { color: var(--warn); }
+.replay-note .link-btn { flex-shrink: 0; align-self: center; margin-left: auto; }
+.replay-wait { display: flex; align-items: center; gap: 8px; min-height: 38px; margin-top: 8px; color: var(--ink-secondary); font-size: 0.942rem; }
+.replay-spin { flex-shrink: 0; width: 13px; height: 13px; border: 2px solid var(--rail); border-top-color: var(--fuel); border-radius: 50%; animation: replaySpin 0.8s linear infinite; }
+@keyframes replaySpin { to { transform: rotate(360deg); } }
 .choices { display: flex; gap: 5px; margin: 4px 0; }
 .choice { flex: auto; height: 29px; padding-inline: 4px; border: 1px solid var(--rail); font-size: 0.904rem; font-weight: 565; letter-spacing: -0.024em; white-space: nowrap; }
-.choice.is-more { flex: 0 0 35px; }
 .choice[aria-pressed="true"], .panel .choice[aria-pressed="true"]:hover { border-color: transparent; background: var(--fuel); color: var(--bg-canvas); font-weight: 660; }
 .breakdown { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .breakdown > .between { flex-shrink: 0; }
@@ -4311,21 +4363,14 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
   .more-tools { margin-top: 2px; padding-top: 5px; }
   .timehead { margin-bottom: 1px; }
   .today { min-height: 32px; }
-  .sp-filter { position: absolute; top: 44px; right: var(--pad); z-index: 2; gap: 7px; }
-  .sp-filter .picks button { padding-inline: 6px; }
   .sp-head { margin-top: 2px; }
   #paneSpend .headline:not([data-long="true"]), .plan-head .headline:not(.is-words) { font-size: 2.6rem; }
-  .sp-head .diff { position: absolute; top: 78px; right: var(--pad); }
   .activity { margin-top: 7px; }
   .chart-wrap { height: 70px; }
-  .whatif { margin-block: 4px 2px; padding-block: 4px; }
-  .choices { margin-block: 3px; }
   .plan-head { margin-bottom: 4px; }
 }
 @media (max-width: 382px) {
   .view-tab { gap: 5px; }
-  .sp-filter, .sp-head .diff { position: static; }
-  .sp-head { margin-top: 2px; }
 }
 @container panel (width < 412px) {
   .panel-inside { --pad: 12px; }
@@ -4350,9 +4395,6 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
   .picks.under button { font-size: 0.935rem; }
   .entry-top { gap: 6px; font-size: 0.921rem; }
   .entry-top small, .cost s { font-size: 0.81rem; }
-  .choices { gap: 4px; }
-  .choice { font-size: 0.845rem; }
-  .choice.is-more { flex-basis: 28px; }
   .help { font-size: 0.85rem; }
   .sp-filter { margin-bottom: 2px; }
   .mini-bars { gap: 2px; }
@@ -4398,7 +4440,6 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 }
 @container panel (width < 332px) {
   .picks.under { gap: 9px; }
-  .choice { font-size: 0.813rem; }
   .entry-top { gap: 4px; }
   .entry-top > small { display: none; }
   .mini-bars i { width: 2px; }
@@ -4415,7 +4456,7 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 }
 
 @media (pointer: coarse) {
-  .picks button, .text-btn, .quiet-btn, .link-btn, .choice, .h9-tool-pill, .decision { min-height: 40px; }
+  .picks button, .text-btn, .quiet-btn, .link-btn, .whatif-foot .link-btn, .choice, .h9-tool-pill, .decision { min-height: 40px; }
   .tool, .provider-lane, .entry { min-height: 44px; }
   .icon-btn, .scope-trigger { min-width: 36px; height: 40px; }
 }
@@ -4424,6 +4465,8 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
   .bar > :is(i, u), .runline, .gap, .gap > :is(i, u), .mini-bars i, .running-fill { forced-color-adjust: none; }
   .ch-bar { fill: Highlight; }
   .ch-was { stroke: CanvasText; }
+  .chart-mark::before { background: Highlight; forced-color-adjust: none; }
+  .chart-mark.is-was::before { border-color: CanvasText; background: none; }
   .picks button[aria-pressed="true"], .choice[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 
@@ -4535,13 +4578,17 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 .run small, .pay-line small { display: inline-block; margin-left: 6px; white-space: nowrap; color: var(--ink-secondary); font-size: 0.86rem; font-weight: 425; }
 .run summary > span:not(.logo-badge) { min-width: 0; overflow-wrap: anywhere; }
 .sheet label:not(.pay-line, .sr-only) { display: block; margin: 8px 0 3px; color: var(--soft); font-weight: 550; }
-.sheet label output { float: right; color: var(--accent); }
+.sheet label output { float: right; color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
 .sheet :is(select, input[type="search"]) { width: 100%; max-width: 100%; padding: 6px 8px; border: 1px solid var(--rail); border-radius: 8px; background: var(--bg-canvas); color: var(--ink); font: inherit; }
 .sheet input[type="range"] { width: 100%; margin: 0; accent-color: var(--fuel); }
 .sheet input[type="checkbox"] { flex-shrink: 0; width: 16px; height: 16px; margin: 0; accent-color: var(--fuel); cursor: pointer; }
 .sheet :is(input, select):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .comparison, .effects { padding: 7px 10px; border-radius: 8px; background: var(--press); }
-.comparison { margin-top: 8px; padding-block: 2px; }
+.comparison { margin-top: 12px; }
+.comparison > * { margin: 0; }
+.comparison > p { color: var(--soft); }
+.comparison > .replay-note { margin-top: 6px; padding: 6px 8px; }
+.comparison > .replay-note:first-child, .comparison > .replay-note.is-warn:first-child { margin: 0; padding: 0; background: none; }
 .effects { margin-bottom: 5px; }
 .effects .between { flex-wrap: wrap; }
 .effects b { color: var(--mint); }
@@ -4758,7 +4805,7 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 }
 
 /* Stay within the native sheet and the three existing panel widths. */
-.panel .wl-launch, .wl-links {
+.panel .wl-launch {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -4774,8 +4821,10 @@ button.entry:hover .entry-top b { text-decoration: underline; text-decoration-co
 }
 .panel .wl-launch:hover { background: var(--hover); }
 .wl-launch span { flex: 1; text-align: start; }
-.wl-links { flex-wrap: wrap; justify-content: space-between; gap: 2px; padding: 2px; }
-.wl-links button { flex: 1 1 auto; padding-inline: 4px; min-height: 30px; font-size: 0.94rem; }
+.wl-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+.wl-links button { min-height: 28px; color: var(--ink-secondary); font-size: 0.9rem; font-weight: 560; }
+.wl-links button:hover { color: var(--ink); }
+@media (pointer: coarse) { .wl-links button { min-height: 40px; } }
 .sheet:has(#wlRoot) { width: min(548px, calc(100% - 16px)); scrollbar-gutter: stable; }
 .sheet:has(#wlRoot) .dialog-body { padding: 12px clamp(10px, 3vw, 18px) 16px; }
 #wlRoot { container-type: inline-size; font-size: 1rem; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
@@ -5233,8 +5282,7 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
                 <span class="diff" id="heroDiff" hidden></span>
               </div>
               <div class="caption">
-                <span><span id="heroEyebrow">At API rates</span><span id="heroDot"> · </span><span id="heroTokens">Loading usage…</span></span>
-                <button class="icon-btn" id="basisBtn" type="button" title="About estimates" aria-label="About estimates"><svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-info"/></svg></button>
+                <span><span class="sim-tag" id="heroSimulated" hidden>Simulated</span> <span id="heroEyebrow">At API rates</span><span id="heroDot"> · </span><span id="heroTokens">Loading usage…</span></span>
                 <button class="text-btn included-btn" id="includedBtn" type="button" aria-haspopup="dialog">What’s included?</button>
               </div>
               <p class="help hero-credits" id="heroCredits" hidden></p>
@@ -5242,6 +5290,7 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
             </div>
 
             <div class="activity">
+              <div class="chart-key" id="chartKey" hidden><span id="chartKeyText"></span><span id="chartPeak"></span></div>
               <div class="chart-wrap" id="chartWrap" tabindex="0" role="group" aria-label="Usage timeline. Use the left and right arrow keys to inspect each interval.">
                 <svg class="chart-svg" id="chartSvg" aria-hidden="true"></svg>
                 <div class="chart-empty" id="chartEmpty">No timeline</div>
@@ -5256,11 +5305,6 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
             <button type="button" class="changes-line" id="changesBtn" aria-haspopup="dialog" hidden><span id="changesIcon"></span><span id="changesText">What changed</span><b>See why<svg class="i" width="13" height="13" aria-hidden="true"><use href="#i-right"/></svg></b></button>
           </div>
 
-          <div class="wl-links" role="group" aria-label="Explore usage">
-            <button type="button" data-work="efficiency" aria-haspopup="dialog">Efficiency</button>
-            <button type="button" data-work="map" aria-haspopup="dialog">Heatmap</button>
-            <button type="button" data-work="week" id="wlWeekly" aria-haspopup="dialog">Weekly report</button>
-          </div>
           <div class="analysis-notice" id="analysisNotice" hidden>
             <span id="analysisMessage" role="status"></span>
             <button type="button" id="retryAnalysis" hidden>Try again</button>
@@ -5268,11 +5312,15 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
 
           <section class="whatif" id="whatIfCard" aria-labelledby="whatIfTitle" hidden>
             <div class="between">
-              <h3 id="whatIfTitle">What if one model did it all?</h3>
-              <button type="button" class="text-btn" id="whatIfCustom">Customize</button>
+              <h3 id="whatIfTitle">What if you used another model?</h3>
+              <button type="button" class="link-btn" id="whatIfReset" hidden>Reset</button>
             </div>
-            <div class="choices" id="whatIfModels" role="group" aria-labelledby="whatIfTitle"></div>
-            <p class="help" id="whatIfNote"></p>
+            <div id="whatIfModels"></div>
+            <div id="whatIfResult"></div>
+            <div class="between whatif-foot">
+              <p class="help" id="whatIfNote"></p>
+              <button type="button" class="link-btn" id="whatIfCustom" aria-haspopup="dialog">Adjust</button>
+            </div>
           </section>
           <section class="breakdown" id="breakdown" aria-label="Breakdown" hidden>
             <div class="between">
@@ -5488,6 +5536,11 @@ html[data-glass="on"] :is(.dock-wrap, .diag-topbar) {
             </article>
             </section>
           </section>
+          <div class="wl-links" role="group" aria-label="Explore usage">
+            <button type="button" data-work="efficiency" aria-haspopup="dialog">Efficiency</button>
+            <button type="button" data-work="map" aria-haspopup="dialog">Heatmap</button>
+            <button type="button" data-work="week" id="wlWeekly" aria-haspopup="dialog">Weekly report</button>
+          </div>
         </div>
       </section>
 
@@ -6219,6 +6272,12 @@ function reportIsEmpty(data) {
   return Number(total.events || 0) === 0 && Number(total.tokens || 0) === 0 && Number(total.valueUsd || 0) === 0;
 }
 
+/* The intervals on screen, before any replay. */
+function chartSeries() {
+  const summary = filteredHeroSummary();
+  return state.tool === "all" && !isMoreWindowActive() ? getSeriesPoints(state.report) : summary ? filteredHeroSeries(summary) : [];
+}
+
 /* What the amount stands for: the report, or the analysis behind one tool or a More range. Null while that loads. */
 function heroFacts() {
   const report = state.report;
@@ -6248,12 +6307,16 @@ function paintHeroFigures(animate = false) {
   const facts = heroFacts();
   const view = whatIfView();
   const usd = spendUnit() === "usd";
+  // Nothing repriced means the recorded amount is on screen, so it is not called simulated.
+  const simulated = !!view?.changes.size && usd;
   const put = (id, text) => { const el = document.getElementById(id); if (el.textContent !== text) el.textContent = text; };
   const diff = document.getElementById("heroDiff");
-  diff.hidden = !view || !usd;
+  diff.hidden = !simulated;
+  document.getElementById("heroSimulated").hidden = !simulated;
   if (view && usd) {
     diff.textContent = whatIfChange(view.used, view.value);
     diff.classList.toggle("is-higher", view.value - view.used >= 0.005);
+    diff.classList.toggle("is-same", Math.abs(view.value - view.used) < 0.005);
   }
   let lead = "", line = "";
   if (!facts || facts.unavailable || facts.blank) {
@@ -6276,10 +6339,9 @@ function paintHeroFigures(animate = false) {
     }
     if (!facts.used) {
       line = state.tool !== "all" ? `No ${reportToolName()} usage in this period` : "No usage recorded " + (state.report.period === "all" ? "yet" : "this period");
-    } else if (view && usd) {
-      lead = "On " + view.rate.name;
-      line = Math.abs(view.value - view.used) < 0.005 ? `${esc(fmtTokens(facts.tokens))} tokens`
-        : `<s>${esc(heroMoney(view.used))}</s> original`;
+    } else if (simulated) {
+      lead = view.rate.name;
+      line = `<s>${esc(heroMoney(view.used))}</s> original`;
     } else if (usd) {
       lead = "At API rates";
       line = facts.total.creditEvents && !facts.tokens ? "Credit usage" : esc(`${fmtTokens(facts.tokens)} tokens`);
@@ -6325,7 +6387,12 @@ function renderChart() {
   wrap._hasValue = hasValue;
   wrap._unit = hasUsd ? "usd" : "tokens";
   const usable = !pending && !flat && !noSeries && measured.length >= 2 && (hasValue || hasTokens);
-  const repriced = hasUsd && usable ? replayAmounts(measured) : null;
+  // The same usage can fall into other bars as time passes. The simulated chart stays until its bars are priced again.
+  const moved = hasUsd && usable ? replayBarsMoved(measured) : "";
+  const pricedAs = JSON.stringify([scope, w, h, whatIf.key, whatIf.from, whatIf.share]);
+  if (moved === "loading" && wrap._repriced && wrap._pricedAs === pricedAs) return;
+  const repriced = hasUsd && usable && !moved ? replayAmounts(measured) : null;
+  wrap._pricedAs = pricedAs;
   wrap.tabIndex = usable ? 0 : -1;
   wrap._canOpen = usable && apiHas("fetch_runs");
   wrap.setAttribute("aria-label", usable ?
@@ -6348,6 +6415,7 @@ function renderChart() {
     wrap.classList.toggle("is-repriced", repriced !== null);
     wrap._repriced = repriced;
     wrap._coords = usable ? drawBars(svg, measured, hasUsd, w, h, repriced) : [];
+    paintChartKey(usable ? measured : [], hasUsd, repriced);
     if (!usable) {
       svg.innerHTML = "";
       endScrub();
@@ -6364,6 +6432,33 @@ function barPath(left, width, top, base, open = false) {
   const n = v => v.toFixed(1);
   return `M${n(left)} ${n(base - foot)}V${n(top + round)}q0 ${n(-round)} ${n(round)} ${n(-round)}h${n(width - 2 * round)}q${n(round)} 0 ${n(round)} ${n(round)}V${n(base - foot)}` +
     (open ? "" : `q0 ${n(foot)} ${n(-foot)} ${n(foot)}h${n(2 * foot - width)}q${n(-foot)} 0 ${n(-foot)} ${n(-foot)}z`);
+}
+
+/* "Every 12 hours", when most bars cover that long. The first and last can be cut short or stretched, and a
+   clock change moves one. With no usual length the line says nothing. */
+function chartStepText() {
+  const bars = document.getElementById("chartWrap")._coords?.length || 0;
+  const lengths = new Map();
+  for (let i = 0; i < bars; i++) {
+    const at = chartInterval(i);
+    const length = at ? Math.round((Date.parse(at.to) - Date.parse(at.from)) / 60000) : 0;
+    lengths.set(length, (lengths.get(length) || 0) + 1);
+  }
+  const [minutes, count] = [...lengths].reduce((best, next) => next[1] > best[1] ? next : best, [0, 0]);
+  if (!(minutes > 0) || count * 2 <= bars) return "";
+  const [size, unit] = minutes < 90 ? [1, "minute"] : minutes < 2160 && minutes !== 1440 ? [60, "hour"] : [1440, "day"];
+  const n = Number((minutes / size).toFixed(1));
+  return n === 1 ? "Every " + unit : `Every ${n} ${unit}s`;
+}
+
+/* The line over the bars: what a bar covers, or what solid and dashed mean, and the value of the top line. */
+function paintChartKey(series, hasUsd, repriced) {
+  const amounts = series.map((p, i) => Math.max(Number((hasUsd ? p.bucketUsd : p.tokens) || 0), repriced?.[i] || 0));
+  const top = Math.max(0, ...amounts);
+  const more = hasUsd && series[amounts.indexOf(top)]?.bucketUsdComplete === false ? "+" : "";
+  document.getElementById("chartKey").hidden = !(top > 0);
+  putHtml(document.getElementById("chartKeyText"), repriced ? '<span class="chart-mark">Simulated</span><span class="chart-mark is-was">Original</span>' : esc(chartStepText()));
+  document.getElementById("chartPeak").textContent = (hasUsd ? heroMoney(top) + more : fmtTokens(top) + " tokens") + " peak";
 }
 
 function drawBars(svg, series, hasUsd, w, h, repriced = null) {
@@ -8551,6 +8646,8 @@ const CARD_ACTIONS = {
   "target-retry": retryTargets,
   replay: openReplay,
   "apply-replay": applyReplay,
+  "replay-retry": retryReplay,
+  basis: () => showCard(basisView()),
   plan: openPlanCard,
   "other-price": openOtherPrice,
   "try-price": tryPrice,
@@ -9200,11 +9297,10 @@ function switchReportView(view) {
   if (view === "limits" && !h9NeedsSummary()) showAnalysisNotice();
 }
 
-/* ---------- "What if one model did it all?" ----------
+/* ---------- "What if you used another model?" ----------
    The same tokens at another model's list price, for all of the selection or for part of one model. Only usage whose
    token split and price are both known is moved. Everything else keeps its amount, so the total stays comparable. */
 const WHAT_IF_FRESH_MS = 6 * 3600000;
-const WHAT_IF_QUICK = 3;
 const whatIf = { rates: [], at: 0, loading: false, key: "", from: "", share: 100 };
 
 async function loadWhatIfRates() {
@@ -9238,19 +9334,46 @@ function demoAtRate(row, rate) {
 /* One comparison per target and report. Changing the share or source is local.
    Never apply an old account's result or replace missing request prices with a flat rate. */
 const previews = new Map();
-const replayScope = () => JSON.stringify([usageViewEpoch, h9ScopeKey(), state.period, state.report?.to,
-  state.report?.total?.tokens, state.report?.total?.valueUsd, filteredHeroSummary()?.window?.to]);
+/* The view and its usage, without the time of reading: a refresh that brings nothing new keeps every result. */
+const replayScope = () => JSON.stringify([usageViewEpoch, h9ScopeKey(), state.period,
+  state.report?.total?.tokens, state.report?.total?.valueUsd, usageModels().map(row => [usageId(row), row.tokens, row.used])]);
 const replayEntry = key => previews.get(key)?.scope === replayScope() ? previews.get(key) : null;
 const replayMessage = key => replayEntry(key)?.failed
   ? "Request prices unavailable. Refresh or update your sync server." : "Pricing each request…";
 
-async function loadReplay(key) {
-  if (!key || state.demo || replayEntry(key)) return;
-  const entry = { scope: replayScope() };
+const replayEnd = () => state.tool === "all" ? state.report?.to : filteredHeroSummary()?.window?.to;
+const barsKey = series => JSON.stringify(series.map(p => [p.tokens, p.bucketUsd]));
+
+/* A result whose bars no longer match the chart: "loading" until they are priced again, "failed" when that did not work. */
+function replayBarsMoved(series) {
+  const entry = state.demo ? null : replayEntry(whatIf.key);
+  const now = entry?.report ? barsKey(series) : "";
+  return !now || entry.bars === now ? "" : entry.triedBars === now ? "failed" : "loading";
+}
+
+/* Price a model once. Later reads only renew the bars, or try a failed one again, and leave what is on screen. */
+function keepReplay(key, view) {
+  const entry = replayEntry(key);
+  if (!entry) {
+    if (!view) loadReplay(key);
+    return;
+  }
+  const bars = key === whatIf.key ? replayBarsMoved(chartSeries()) : "";
+  // A failure of either kind waits for the next refresh, so one reading is never asked for twice.
+  const failed = entry.failed || bars === "failed";
+  if (bars === "loading" || (failed && entry.end !== replayEnd())) loadReplay(key, true);
+}
+
+async function loadReplay(key, again = false) {
+  const known = replayEntry(key);
+  if (!key || state.demo || known?.busy || (known && !again)) return;
+  const entry = known || { scope: replayScope() };
   previews.set(key, entry);
+  const bars = barsKey(chartSeries());
+  Object.assign(entry, { busy: true, end: replayEnd() });
   const query = runsQuery();
   const report = state.report;
-  const end = state.tool === "all" ? report?.to : filteredHeroSummary()?.window?.to;
+  const end = entry.end;
   let result;
   if (query && end && !isMoreWindowActive() && report?.period === state.period) {
     if (state.period === "all" && state.tool === "all") query.start = report.seriesFrom;
@@ -9258,7 +9381,9 @@ async function loadReplay(key) {
       result = await window.pywebview.api.fetch_runs({ ...query, end, compare: key, limit: 1 });
     } catch { /* Leave the recorded amounts visible. */ }
   }
+  entry.busy = false;
   if (replayEntry(key) !== entry) return;
+  entry.triedBars = bars;
   const data = result?.report;
   if (query && runsBelongHere(result) && data.comparison === key && data.period === query.period &&
       data.machine === query.machine && data.scope === report.scope && Date.parse(data.to) === Date.parse(end) &&
@@ -9271,15 +9396,16 @@ async function loadReplay(key) {
         Math.abs(model.valueUsd - row.used) < 1e-7 && Object.hasOwn(model, "changeUsd") &&
         row.split.every((n, i) => n === [model.input, model.cached, model.writes, model.output][i]);
     });
-    if (matches) Object.assign(entry, { report: data, models });
+    if (matches) Object.assign(entry, { report: data, models, bars });
   }
+  const was = entry.failed;
   entry.failed = !entry.report;
   if (whatIf.key === key) {
     repaintSpend(true);
     const view = whatIfView();
-    announce(view ? replayAnnouncement(view) : replayMessage(key));
+    if (!again || was !== entry.failed) announce(view ? replayAnnouncement(view) : replayMessage(key));
   }
-  if (cardOpen() && document.getElementById("replayTo")?.value === key) paintReplayResult();
+  if (cardOpen() && document.getElementById("replayTo")?.dataset.value === key) paintReplayResult();
 }
 
 /* A project uses its own part of the source model's change. */
@@ -9309,9 +9435,11 @@ function whatIfView(plan = { rate: whatIfRate(), from: whatIf.from, share: whatI
     changes.set(usageId(row), item);
     change += item.changeUsd * plan.share / 100;
   }
-  return { ...plan, used: facts.value, value: Math.max(0, facts.value + change),
+  const kept = [...switched.filter(row => !changes.has(usageId(row))),
+    ...(plan.from ? [] : rows.filter(row => !row.split && (row.tokens > 0 || row.used > 0)))];
+  return { ...plan, used: facts.value, value: Math.max(0, facts.value + change), mark: facts.complete === false ? "+" : "",
     changes, report: entry?.report, moved: selected.length > 0,
-    left: switched.length - changes.size + (plan.from ? 0 : rows.filter(row => !row.split && (row.tokens > 0 || row.used > 0)).length) };
+    already: selected.length > switched.length, missed: switched.length > changes.size, left: kept.length, kept: kept.map(row => row.name) };
 }
 
 /* Each bar gets only the changes from requests in that interval. */
@@ -9335,6 +9463,75 @@ function whatIfChange(used, value) {
   return `${Math.abs(gap) >= 100 ? "$" + Math.round(Math.abs(gap)).toLocaleString() : fmtMoney(Math.abs(gap))} ${gap > 0 ? "higher" : "lower"}`;
 }
 
+/* ---- the picker: every model with its rate, and a result where one was already priced ---- */
+const rateText = n => "$" + (Number.isInteger(n) ? n : n > 0 && n < 0.01 ? n.toPrecision(1) : n.toFixed(2));
+const ratePair = rate => `${rateText(rate.input)} / ${rateText(rate.output)}`;
+const replayMoney = (view, amount) => heroMoney(amount) + view.mark;
+
+/* Only comparisons already made for this view. A blank row is never filled from the flat rates. */
+function triedResult(rate, from, share) {
+  const entry = replayEntry(rate.key);
+  const view = entry && (state.demo || entry.report) ? whatIfView({ rate, from, share }) : null;
+  return view?.changes.size ? `${replayMoney(view, view.value)} · ${whatIfChange(view.used, view.value)}` : "";
+}
+
+const modelPicker = ({ key, from, share }, extra) => ({ value: key, placeholder: "Choose a model", columns: ["Model", "Input / output per 1M"],
+  options: whatIf.rates.map(rate => ({ value: rate.key, label: rate.name, figure: ratePair(rate), sub: triedResult(rate, from, share) })), ...extra });
+
+const workloadPicker = (from, extra) => {
+  const facts = heroFacts();
+  return { value: from, columns: ["Workload", "Original value"], ...extra,
+    options: [{ value: "", label: "All models", figure: heroMoney(facts.value) + (facts.complete === false ? "+" : "") },
+      ...usageModels().filter(movable).map(row => ({ value: usageId(row), label: row.name, figure: moneyText({ ...row, value: row.used }), sub: row.toolName }))] };
+};
+
+/* Original, simulated, change: always in this order, under the control that caused it. */
+function replayResultHtml(view) {
+  const gap = view.value - view.used;
+  const tone = Math.abs(gap) < 0.005 ? "" : gap > 0 ? " is-higher" : " is-lower";
+  return `<div class="replay-result"><span class="is-original"><small>Original</small><b>${esc(replayMoney(view, view.used))}</b></span>
+    <span><small>Simulated</small><b>${esc(replayMoney(view, view.value))}</b></span><span class="replay-change${tone}">${esc(whatIfChange(view.used, view.value))}</span></div>`;
+}
+
+const replayNote = (text, { warn = false, mark = "info", action = "" } = {}) =>
+  `<div class="replay-note${warn ? " is-warn" : ""}">${icon(mark, 14)}<span>${esc(text)}</span>${action}</div>`;
+const replayWaiting = '<div class="replay-wait"><i class="replay-spin" aria-hidden="true"></i>Pricing each request…</div>';
+const replayRetry = '<button type="button" class="link-btn" data-do="replay-retry">Try again</button>';
+
+function keptNote(view) {
+  const named = view.kept.length <= 2 ? ": " + view.kept.join(", ") : "";
+  return replayNote(view.left === 1 ? `1 model keeps its original value because its price or token details are incomplete${named}.`
+    : `${view.left} models keep their original values because their prices or token details are incomplete${named}.`, { warn: true });
+}
+
+/* What stands under the picker for a chosen model. */
+function replayStateHtml(view, rate) {
+  if (!view) {
+    return replayEntry(rate.key)?.failed
+      ? replayNote("Request prices couldn’t be loaded. Original values shown. If this continues, update your sync server.", { warn: true, action: replayRetry })
+      : replayWaiting;
+  }
+  if (!view.moved) return replayNote("The workload you chose has no usage in this period. Original values shown.");
+  if (!view.changes.size) {
+    // Usage on the chosen model is compared: it keeps its value. Other usage that cannot be priced is a separate matter.
+    if (view.already) {
+      const same = view.missed ? `Usage already on ${rate.name} keeps its value.`
+        : `${view.left ? "The priced usage" : "This usage"} is already on ${rate.name}, so its value stays the same.`;
+      return replayNote(same, { mark: "check" }) + (view.left ? keptNote(view) : "");
+    }
+    return replayNote("These requests lack the price or token details needed to compare. Original values shown.", { warn: true });
+  }
+  return replayResultHtml(view) + (view.left ? keptNote(view) : "");
+}
+
+function replayHelp(view) {
+  if (view && !view.moved) return "Choose another workload.";
+  if (view && !view.changes.size && !view.already) return "Try another workload.";
+  const from = whatIf.from && usageModels().find(row => usageId(row) === whatIf.from);
+  const moves = `Moves ${whatIf.share}% of ${from ? from.name : whatIf.from ? "one model" : view?.left ? "priced usage" : "all usage"}.`;
+  return view?.changes.size ? `${moves} Estimate, not your bill.${state.demo ? " The chart stays original." : ""}` : moves;
+}
+
 function paintWhatIf() {
   const card = document.getElementById("whatIfCard");
   const able = whatIf.rates.length > 0 && heroFacts()?.value > 0 && usageModels().some(movable);
@@ -9342,92 +9539,95 @@ function paintWhatIf() {
   if (!able) return;
   const view = whatIfView();
   const active = whatIfRate();
-  if (active && !view) loadReplay(active.key);
+  if (active) keepReplay(active.key, view);
   if (cardOpen() && document.getElementById("replayTo")) paintReplayResult();
-  const quick = whatIf.rates.slice(0, WHAT_IF_QUICK);
-  if (active && !quick.includes(active)) quick[WHAT_IF_QUICK - 1] = active;
-  const custom = document.getElementById("whatIfCustom");
-  custom.className = active ? "link-btn" : "text-btn";
-  putHtml(custom, active ? "Reset" : icon("filter", 14) + "Customize");
-  const list = document.getElementById("whatIfModels");
-  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.whatIf : null;
-  putHtml(list, quick.map(rate =>
-    `<button type="button" class="choice" data-what-if="${esc(rate.key)}" aria-pressed="${rate === active}">${esc(rate.name)}</button>`).join("") +
-    `<button type="button" class="choice is-more" data-what-if="" aria-label="Choose model and workload" title="Choose model and workload" aria-haspopup="dialog">${icon(active ? "filter" : "more")}</button>`);
-  if (focused !== null && !list.contains(document.activeElement)) {
-    Array.from(list.children).find(b => b.dataset.whatIf === focused)?.focus({ preventScroll: true });
-  }
-  const from = view?.from && usageModels().find(row => usageId(row) === view.from);
-  document.getElementById("whatIfNote").textContent = !active ? "Same tokens, different API rates."
-    : !view ? replayMessage(active.key)
-    : !view.moved ? "That model has no usage to replay in this period."
-    : !view.changes.size ? (view.left ? "No comparable requests. Original values shown." : "Already on this model. Same value.")
-    : `${view.share}% of ${from ? from.name : view.left ? "priced runs" : "all runs"} · ${state.demo ? "Chart shows original value" : "Outline shows original value"}`;
+  document.getElementById("whatIfReset").hidden = !active;
+  putCpSelect(document.getElementById("whatIfModels"), modelPicker(whatIf, { id: "whatIfModel", labelledBy: "whatIfTitle", onSelectAction: "whatIfModel" }));
+  putHtml(document.getElementById("whatIfResult"), active ? replayStateHtml(view, active) : "");
+  document.getElementById("whatIfNote").textContent = active ? replayHelp(view) : "Same tokens at another model’s API rates.";
 }
 
 const replayAnnouncement = view => `${fmtMoney(view.value)} on ${view.rate.name}, ${whatIfChange(view.used, view.value)}`;
 
+/* The sample needs no request, so this alone records that a model was tried. */
+function markTried(key) {
+  if (state.demo && key && !replayEntry(key)) previews.set(key, { scope: replayScope() });
+}
+
 /* `plan` is { key, from, share }. An empty key ends the replay. Nothing recorded changes. */
 function setReplay(plan) {
-  Object.assign(whatIf, { key: "", from: "", share: 100 }, plan);
+  const { key = "", from = "", share = 100 } = plan;
+  Object.assign(whatIf, { key, from, share });
   if (whatIf.key) state.chartUnit = "usd";
   if (replayEntry(whatIf.key)?.failed) previews.delete(whatIf.key);
+  markTried(whatIf.key);
   repaintSpend(true);
   const view = whatIfView();
   announce(view ? replayAnnouncement(view) : whatIf.key ? replayMessage(whatIf.key) : "Showing the original value");
 }
 
-document.getElementById("whatIfModels").addEventListener("click", e => {
-  const key = e.target.closest("[data-what-if]")?.dataset.whatIf;
-  if (key === undefined) return;
-  if (!key) openReplay();
-  else setReplay({ key: key === whatIf.key ? "" : key });
+const focusPicker = () => document.querySelector("#whatIfModels .cp-select-btn")?.focus({ preventScroll: true });
+document.getElementById("whatIfReset").addEventListener("click", () => {
+  setReplay({});
+  // The button leaves with the comparison.
+  focusPicker();
 });
-document.getElementById("whatIfCustom").addEventListener("click", () => {
-  if (whatIf.key) setReplay({});
-  else openReplay();
-});
+document.getElementById("whatIfCustom").addEventListener("click", () => openReplay());
+
+/* A failed comparison is asked for again, from the card on Spend or from the open sheet. */
+function retryReplay() {
+  const inSheet = cardOpen() && document.getElementById("replayTo");
+  const key = inSheet ? replayDraft().key : whatIf.key;
+  if (replayEntry(key)?.failed) previews.delete(key);
+  if (!inSheet) {
+    setReplay({ ...whatIf });
+    return focusPicker();
+  }
+  paintReplayResult();
+  document.getElementById("replayTo").focus({ preventScroll: true });
+}
 
 /* ---- choosing the workload, the model and how much of it to move ---- */
 function openReplay(arg = "") {
   if (!whatIf.rates.length) return showToast("Prices for a comparison are not available yet.");
   const rows = usageModels().filter(movable);
   if (!rows.length) return showToast("Nothing in this period has a price and a token split to replay.");
-  const from = arg.startsWith("model:") ? arg.slice(6) : whatIf.from;
-  const same = new Map();
-  for (const row of rows) same.set(row.name, (same.get(row.name) || 0) + 1);
-  const option = (value, text, on) => `<option value="${esc(value)}"${on ? " selected" : ""}>${esc(text)}</option>`;
-  const chosen = whatIfView()?.rate.key || whatIf.key || whatIf.rates[0].key;
-  showCard({ title: "Replay your usage", body: `<p>Choose a workload, then change the model or the share of tokens you’d move.</p>
-    <label for="replayFrom">Workload</label><select id="replayFrom">${option("", "All models", !from)}${rows.map(row =>
-      option(usageId(row), same.get(row.name) > 1 ? `${row.name} · ${row.toolName}` : row.name, usageId(row) === from)).join("")}</select>
-    <label for="replayTo">Reprice using</label><select id="replayTo">${whatIf.rates.map(r => option(r.key, r.name, r.key === chosen)).join("")}</select>
+  const wanted = arg.startsWith("model:") ? arg.slice(6) : whatIf.from;
+  const from = rows.some(row => usageId(row) === wanted) ? wanted : "";
+  showCard({ title: "Adjust the comparison", body: `<label id="replayFromLabel" for="replayFrom">Workload</label><div id="replayFromSlot"></div>
+    <label id="replayToLabel" for="replayTo">Model</label><div id="replayToSlot"></div>
     <label for="replayShare">Share to move <output id="replayPart" for="replayShare"></output></label>
     <input type="range" id="replayShare" min="5" max="100" step="5" value="${whatIf.share}">
     <div class="comparison" id="replayResult" aria-live="polite"></div>
-    <p class="disclaimer">Switched requests use current API rates. Requests already on this model keep their value. A different model may use more or fewer tokens.</p>
-    ${cardActions(cardAction("close", "Cancel", "quiet") + cardAction("apply-replay", "Apply preview"))}` });
+    <p class="help">An estimate at current API rates, not your bill. Another model may use more or fewer tokens.</p>
+    ${cardActions(cardAction("close", "Cancel", "quiet") + cardAction("apply-replay", "Show on Spend"))}` });
+  paintReplayPickers({ key: whatIf.key, from, share: whatIf.share });
   paintReplayResult();
 }
 
-const replayDraft = () => ({ key: document.getElementById("replayTo").value, from: document.getElementById("replayFrom").value,
+function paintReplayPickers(draft) {
+  putCpSelect(document.getElementById("replayFromSlot"), workloadPicker(draft.from, { id: "replayFrom", labelledBy: "replayFromLabel", onSelectAction: "replayFrom" }));
+  putCpSelect(document.getElementById("replayToSlot"), modelPicker(draft, { id: "replayTo", labelledBy: "replayToLabel", onSelectAction: "replayTo" }));
+}
+
+const replayDraft = () => ({ key: document.getElementById("replayTo").dataset.value, from: document.getElementById("replayFrom").dataset.value,
   share: Number(document.getElementById("replayShare").value) });
 
 function paintReplayResult() {
   const draft = replayDraft();
-  const view = whatIfView({ rate: whatIfRate(draft.key), from: draft.from, share: draft.share });
-  if (!view && draft.key) loadReplay(draft.key);
+  const rate = whatIfRate(draft.key);
+  markTried(draft.key);
+  const view = whatIfView({ rate, from: draft.from, share: draft.share });
+  if (!view && rate) keepReplay(draft.key, view);
   const apply = document.querySelector('[data-do="apply-replay"]');
   if (apply) apply.disabled = !view;
   document.getElementById("replayPart").textContent = draft.share + "%";
   document.getElementById("replayShare").setAttribute("aria-valuetext", draft.share + "% of these tokens");
-  putHtml(document.getElementById("replayResult"), !view ? `<p>${esc(replayMessage(draft.key))}</p>`
-    : datum("Original", fmtMoney(view.used)) + datum("Simulated", fmtMoney(view.value)) +
-      datum("Change", whatIfChange(view.used, view.value), "t-accent") +
-      (view.left ? `<p class="help">${view.left === 1 ? "1 model keeps its" : view.left + " models keep their"} original value because pricing or token details are incomplete.</p>` : ""));
+  putHtml(document.getElementById("replayResult"), rate ? replayStateHtml(view, rate) : "<p>Choose a model to see what would change.</p>");
+  paintReplayPickers(draft);
 }
 document.getElementById("sheet").addEventListener("input", e => {
-  if (["replayFrom", "replayTo", "replayShare"].includes(e.target.id)) paintReplayResult();
+  if (e.target.id === "replayShare") paintReplayResult();
 });
 
 function applyReplay() {
@@ -11291,7 +11491,8 @@ function includedView() {
     state.tool !== "all" && included.freshness ? "Tools on this computer are all listed, not only the selected one." : ""].filter(Boolean);
   return { title: "What’s included?", sub, body: `<h2 class="verdict">${includedVerdict(checks)}</h2>
     <ul class="checks">${checks.map(checkHtml).join("")}</ul>${notes.map(note => `<p class="help">${esc(note)}</p>`).join("")}
-    <p class="included-limit">This covers recorded usage only. It cannot show usage that was never read.</p>` };
+    <p class="included-limit">This covers recorded usage only. It cannot show usage that was never read.</p>
+    ${cardRow("basis", "About estimates", icon("info"))}` };
 }
 
 /* The button beside the amount says so when the report itself shows a gap. An offline computer is not one:
@@ -17048,40 +17249,79 @@ function pillLimitOptionsData() {
   return opts;
 }
 
-function buildCpSelectHtml({ id = "", name = "", labelledBy = "", value = "", disabled = false, inline = false, onSelectAction = "", options = [] }) {
-  const active = options.find(o => o.value === value) || options[0] || { value: "", label: "" };
+/* With `columns` ([name, figure]) the list shows a figure per option, keeps its height to the window and opens in
+   the top layer, so a dialog cannot cut it off. `placeholder` stands in while `value` matches no option. */
+function buildCpSelectHtml({ id = "", name = "", labelledBy = "", value = "", disabled = false, inline = false, onSelectAction = "", options = [], columns = null, placeholder = "" }) {
+  const active = options.find(o => o.value === value) || (placeholder ? { value: "", label: placeholder, empty: true } : options[0]) || { value: "", label: "" };
+  const listAttrs = `role="listbox"${labelledBy ? ` aria-labelledby="${esc(labelledBy)}"` : ""}`;
   const activeBadge = active.badge
     ? `<span class="cp-select-badge ${esc(active.badgeTone || "")}">${esc(active.badge)}</span>`
     : "";
   const hiddenInput = name ? `<input type="hidden" name="${esc(name)}" value="${esc(active.value)}">` : "";
   return `
-    <div class="cp-select${inline ? " is-inline" : ""}" data-cp-select="${esc(onSelectAction || name || id)}">
+    <div class="cp-select${inline ? " is-inline" : ""}${columns ? " has-figures" : ""}${active.empty ? " is-empty" : ""}" data-cp-select="${esc(onSelectAction || name || id)}">
       ${hiddenInput}
       <button class="cp-select-btn" type="button"${id ? ` id="${esc(id)}"` : ""}${labelledBy ? ` aria-labelledby="${esc(labelledBy)}"` : ""} role="combobox" aria-haspopup="listbox" aria-expanded="false" data-value="${esc(active.value)}" ${disabled ? "disabled" : ""}>
         <span class="cp-select-val">
           ${active.iconHtml || ""}
           <span class="cp-select-label" title="${esc(active.label)}">${esc(active.label)}</span>
         </span>
-        <span class="cp-select-right">${activeBadge}${CP_CHEVRON_SVG}</span>
+        <span class="cp-select-right">${activeBadge}${cpFigureHtml(active.figure)}${CP_CHEVRON_SVG}</span>
       </button>
-      <div class="cp-select-menu" role="listbox"${labelledBy ? ` aria-labelledby="${esc(labelledBy)}"` : ""}>
+      <div class="cp-select-menu" tabindex="-1" ${columns ? 'popover="manual"' : listAttrs}>
+        ${columns ? `<div class="cp-select-head" aria-hidden="true"><span>${esc(columns[0])}</span><span>${esc(columns[1])}</span></div><div ${listAttrs}>` : ""}
         ${options.map(opt => {
-          const isSel = opt.value === active.value;
+          const isSel = !active.empty && opt.value === active.value;
           return `
-            <button class="cp-select-opt${isSel ? " is-selected" : ""}" type="button" role="option" aria-selected="${isSel ? "true" : "false"}" data-cp-opt-value="${esc(opt.value)}" data-cp-opt-label="${esc(opt.label)}" data-cp-opt-badge="${esc(opt.badge || "")}" data-cp-opt-tone="${esc(opt.badgeTone || "")}">
+            <button class="cp-select-opt${isSel ? " is-selected" : ""}" type="button" role="option" tabindex="-1" aria-selected="${isSel ? "true" : "false"}" data-cp-opt-value="${esc(opt.value)}" data-cp-opt-label="${esc(opt.label)}" data-cp-opt-badge="${esc(opt.badge || "")}" data-cp-opt-tone="${esc(opt.badgeTone || "")}" data-cp-opt-figure="${esc(opt.figure || "")}">
               ${opt.iconHtml || ""}
               <span class="cp-select-opt-text">
                 <span class="cp-select-opt-main" title="${esc(opt.label)}">${esc(opt.label)}</span>
                 ${opt.sub ? `<span class="cp-select-opt-sub">${esc(opt.sub)}</span>` : ""}
               </span>
               ${opt.badge ? `<span class="cp-select-badge ${esc(opt.badgeTone || "")}">${esc(opt.badge)}</span>` : ""}
+              ${cpFigureHtml(opt.figure)}
               ${CP_CHECK_SVG}
             </button>
           `;
         }).join("")}
+        ${columns ? "</div>" : ""}
       </div>
     </div>
   `;
+}
+
+const cpFigureHtml = figure => figure ? `<span class="cp-select-figure">${esc(figure)}</span>` : "";
+
+/* Replace a select's markup without closing its open list or losing the focus. It is redrawn once the list closes. */
+function putCpSelect(slot, options) {
+  const markup = buildCpSelectHtml(options);
+  if (slot.querySelector(".cp-select.open")) {
+    slot._due = options;
+    return;
+  }
+  slot._due = null;
+  const focused = slot.contains(document.activeElement);
+  if (putHtml(slot, markup) && focused) slot.querySelector(".cp-select-btn")?.focus({ preventScroll: true });
+}
+
+/* Under the button, or above it where there is more room, and never past the window's edge. */
+function placeCpMenu(wrap) {
+  const menu = wrap.querySelector(".cp-select-menu");
+  const box = wrap.querySelector(".cp-select-btn").getBoundingClientRect();
+  const below = window.innerHeight - box.bottom - 12, above = box.top - 12;
+  const up = below < Math.min(menu.scrollHeight + 2, 240) && above > below;
+  menu.style.left = box.left + "px";
+  menu.style.width = box.width + "px";
+  menu.style.top = up ? "auto" : box.bottom + 4 + "px";
+  menu.style.bottom = up ? window.innerHeight - box.top + 4 + "px" : "auto";
+  menu.style.maxHeight = Math.max(80, up ? above : below) + "px";
+}
+for (const [target, event] of [[window, "resize"], [document, "scroll"]]) {
+  target.addEventListener(event, e => {
+    const wrap = document.querySelector(".cp-select.has-figures.open");
+    if (wrap && (e.target === window || !wrap.contains(e.target))) placeCpMenu(wrap);
+  }, true);
 }
 
 function closeCpSelect(restoreFocus = false) {
@@ -17092,6 +17332,12 @@ function closeCpSelect(restoreFocus = false) {
   if (btn) {
     btn.setAttribute("aria-expanded", "false");
     if (restoreFocus) btn.focus();
+  }
+  if (openEl.classList.contains("has-figures")) {
+    openEl.querySelector(".cp-select-menu").hidePopover();
+    const slot = openEl.parentElement;
+    // After the click or key that closed the list has done its work.
+    if (slot._due) setTimeout(() => { if (slot._due) putCpSelect(slot, slot._due); }, 0);
   }
   if (settingsRepaintDue) {
     // After the click or key that closed the menu has done its work.
@@ -17132,7 +17378,7 @@ document.addEventListener("click", (e) => {
       }
       const rightWrap = btn.querySelector(".cp-select-right");
       if (rightWrap) {
-        rightWrap.innerHTML = `${badge ? `<span class="cp-select-badge ${esc(tone)}">${esc(badge)}</span>` : ""}${CP_CHEVRON_SVG}`;
+        rightWrap.innerHTML = `${badge ? `<span class="cp-select-badge ${esc(tone)}">${esc(badge)}</span>` : ""}${cpFigureHtml(opt.dataset.cpOptFigure)}${CP_CHEVRON_SVG}`;
       }
     }
     wrap.querySelectorAll(".cp-select-opt").forEach(o => {
@@ -17140,11 +17386,16 @@ document.addEventListener("click", (e) => {
       o.classList.toggle("is-selected", sel);
       o.setAttribute("aria-selected", sel ? "true" : "false");
     });
+    wrap.classList.remove("is-empty");
     closeCpSelect(true);
     if (action === "pillLimit") {
       selectPillLimit(val);
     } else if (action === "quickPeekHotkey") {
       selectQuickPeekHotkey(val);
+    } else if (action === "whatIfModel") {
+      setReplay({ ...whatIf, key: val });
+    } else if (action === "replayFrom" || action === "replayTo") {
+      paintReplayResult();
     }
     return;
   }
@@ -17161,6 +17412,13 @@ document.addEventListener("click", (e) => {
       wrap.classList.toggle("open-up", spaceBelow < 240 && rect.top > spaceBelow);
       wrap.classList.add("open");
       btn.setAttribute("aria-expanded", "true");
+      if (wrap.classList.contains("has-figures")) {
+        wrap.querySelector(".cp-select-menu").showPopover();
+        placeCpMenu(wrap);
+        // Focus opens on the chosen option, so the keyboard carries on from there.
+        (wrap.querySelector(".cp-select-opt.is-selected") || wrap.querySelector(".cp-select-opt"))?.focus({ preventScroll: true });
+        wrap.querySelector(".cp-select-opt.is-selected")?.scrollIntoView({ block: "nearest" });
+      }
     }
     return;
   }
@@ -17173,12 +17431,36 @@ document.addEventListener("click", (e) => {
 document.addEventListener("keydown", (e) => {
   const wrap = e.target.closest && e.target.closest(".cp-select");
   if (!wrap) return;
+  const isOpen = wrap.classList.contains("open");
+  if (e.key === "Escape" && isOpen) {
+    // Only the list closes. A dialog around it stays.
+    e.preventDefault();
+    closeCpSelect(true);
+    return;
+  }
+  if (e.key === "Tab" && isOpen) {
+    // One stop: from the button, the browser then moves on to the next control.
+    closeCpSelect(true);
+    return;
+  }
+  const letter = e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey;
+  if (isOpen && (e.key === "Home" || e.key === "End" || letter)) {
+    const opts = [...wrap.querySelectorAll(".cp-select-opt")];
+    const from = opts.indexOf(document.activeElement);
+    const next = e.key === "Home" ? opts[0] : e.key === "End" ? opts.at(-1)
+      : [...opts.slice(from + 1), ...opts.slice(0, from + 1)].find(o => o.dataset.cpOptLabel.toLowerCase().startsWith(e.key.toLowerCase()));
+    e.preventDefault();
+    next?.focus();
+    return;
+  }
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     const opts = [...wrap.querySelectorAll(".cp-select-opt")];
     if (!opts.length) return;
     e.preventDefault();
-    if (!wrap.classList.contains("open")) {
+    if (!isOpen) {
       wrap.querySelector(".cp-select-btn")?.click();
+      // A list with figures has already put the focus on the chosen option.
+      if (wrap.classList.contains("has-figures")) return;
     }
     const cur = opts.indexOf(document.activeElement);
     const dir = e.key === "ArrowDown" ? 1 : -1;
@@ -18423,7 +18705,6 @@ opsMenu.addEventListener("close", () => {
 });
 document.getElementById("searchBtn").addEventListener("click", openSearch);
 document.getElementById("themeBtn").addEventListener("click", toggleTheme);
-document.getElementById("basisBtn").addEventListener("click", () => showCard(basisView()));
 document.getElementById("planBasisBtn").addEventListener("click", () => showCard(planBasisView()));
 document.getElementById("simulateBtn").addEventListener("click", () => openPauseTest());
 document.getElementById("savePlan").addEventListener("click", () => openPauseTest());

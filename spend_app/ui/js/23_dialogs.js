@@ -407,6 +407,8 @@ const CARD_ACTIONS = {
   "target-retry": retryTargets,
   replay: openReplay,
   "apply-replay": applyReplay,
+  "replay-retry": retryReplay,
+  basis: () => showCard(basisView()),
   plan: openPlanCard,
   "other-price": openOtherPrice,
   "try-price": tryPrice,

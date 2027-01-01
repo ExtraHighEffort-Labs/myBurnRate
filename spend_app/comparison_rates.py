@@ -9,15 +9,15 @@ from decimal import Decimal
 from spend_app.pricing import Price, PricingEngine, UnpricedModelError
 
 # One model per family. The newest version with a price wins, so a new release shows up with its rate card.
-# The first three are Spend's quick picks. The others wait under Customize.
+# Spend's model list keeps this order: by maker, then from the lowest rate to the highest.
 _FAMILIES = (
-    (re.compile(r"claude-sonnet-(\d+)-(\d+)"), "Sonnet {}.{}"),
-    (re.compile(r"gpt-(\d+)\.(\d+)-sol"), "GPT-{}.{} Sol"),
-    (re.compile(r"zcode:glm-(\d+)\.(\d+)"), "GLM-{}.{}"),
     (re.compile(r"claude-haiku-(\d+)-(\d+)"), "Haiku {}.{}"),
+    (re.compile(r"claude-sonnet-(\d+)-(\d+)"), "Sonnet {}.{}"),
     (re.compile(r"claude-opus-(\d+)-(\d+)"), "Opus {}.{}"),
+    (re.compile(r"gpt-(\d+)\.(\d+)-sol"), "GPT-{}.{} Sol"),
     (re.compile(r"gpt-(\d+)\.(\d+)-astra"), "GPT-{}.{} Astra"),
     (re.compile(r"antigravity:gemini-(\d+)\.(\d+)-flash"), "Gemini {}.{} Flash"),
+    (re.compile(r"zcode:glm-(\d+)\.(\d+)"), "GLM-{}.{}"),
     (re.compile(r"xai:grok-(\d+)\.(\d+)"), "Grok {}.{}"),
     (re.compile(r"openrouter:deepseek/deepseek-v(\d+)\.(\d+)-flash"), "DeepSeek V{}.{} Flash"),
 )

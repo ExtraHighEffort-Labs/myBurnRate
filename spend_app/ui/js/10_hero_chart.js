@@ -121,6 +121,12 @@ function reportIsEmpty(data) {
   return Number(total.events || 0) === 0 && Number(total.tokens || 0) === 0 && Number(total.valueUsd || 0) === 0;
 }
 
+/* The intervals on screen, before any replay. */
+function chartSeries() {
+  const summary = filteredHeroSummary();
+  return state.tool === "all" && !isMoreWindowActive() ? getSeriesPoints(state.report) : summary ? filteredHeroSeries(summary) : [];
+}
+
 /* What the amount stands for: the report, or the analysis behind one tool or a More range. Null while that loads. */
 function heroFacts() {
   const report = state.report;
@@ -150,12 +156,16 @@ function paintHeroFigures(animate = false) {
   const facts = heroFacts();
   const view = whatIfView();
   const usd = spendUnit() === "usd";
+  // Nothing repriced means the recorded amount is on screen, so it is not called simulated.
+  const simulated = !!view?.changes.size && usd;
   const put = (id, text) => { const el = document.getElementById(id); if (el.textContent !== text) el.textContent = text; };
   const diff = document.getElementById("heroDiff");
-  diff.hidden = !view || !usd;
+  diff.hidden = !simulated;
+  document.getElementById("heroSimulated").hidden = !simulated;
   if (view && usd) {
     diff.textContent = whatIfChange(view.used, view.value);
     diff.classList.toggle("is-higher", view.value - view.used >= 0.005);
+    diff.classList.toggle("is-same", Math.abs(view.value - view.used) < 0.005);
   }
   let lead = "", line = "";
   if (!facts || facts.unavailable || facts.blank) {
@@ -178,10 +188,9 @@ function paintHeroFigures(animate = false) {
     }
     if (!facts.used) {
       line = state.tool !== "all" ? `No ${reportToolName()} usage in this period` : "No usage recorded " + (state.report.period === "all" ? "yet" : "this period");
-    } else if (view && usd) {
-      lead = "On " + view.rate.name;
-      line = Math.abs(view.value - view.used) < 0.005 ? `${esc(fmtTokens(facts.tokens))} tokens`
-        : `<s>${esc(heroMoney(view.used))}</s> original`;
+    } else if (simulated) {
+      lead = view.rate.name;
+      line = `<s>${esc(heroMoney(view.used))}</s> original`;
     } else if (usd) {
       lead = "At API rates";
       line = facts.total.creditEvents && !facts.tokens ? "Credit usage" : esc(`${fmtTokens(facts.tokens)} tokens`);
@@ -227,7 +236,12 @@ function renderChart() {
   wrap._hasValue = hasValue;
   wrap._unit = hasUsd ? "usd" : "tokens";
   const usable = !pending && !flat && !noSeries && measured.length >= 2 && (hasValue || hasTokens);
-  const repriced = hasUsd && usable ? replayAmounts(measured) : null;
+  // The same usage can fall into other bars as time passes. The simulated chart stays until its bars are priced again.
+  const moved = hasUsd && usable ? replayBarsMoved(measured) : "";
+  const pricedAs = JSON.stringify([scope, w, h, whatIf.key, whatIf.from, whatIf.share]);
+  if (moved === "loading" && wrap._repriced && wrap._pricedAs === pricedAs) return;
+  const repriced = hasUsd && usable && !moved ? replayAmounts(measured) : null;
+  wrap._pricedAs = pricedAs;
   wrap.tabIndex = usable ? 0 : -1;
   wrap._canOpen = usable && apiHas("fetch_runs");
   wrap.setAttribute("aria-label", usable ?
@@ -250,6 +264,7 @@ function renderChart() {
     wrap.classList.toggle("is-repriced", repriced !== null);
     wrap._repriced = repriced;
     wrap._coords = usable ? drawBars(svg, measured, hasUsd, w, h, repriced) : [];
+    paintChartKey(usable ? measured : [], hasUsd, repriced);
     if (!usable) {
       svg.innerHTML = "";
       endScrub();
@@ -266,6 +281,33 @@ function barPath(left, width, top, base, open = false) {
   const n = v => v.toFixed(1);
   return `M${n(left)} ${n(base - foot)}V${n(top + round)}q0 ${n(-round)} ${n(round)} ${n(-round)}h${n(width - 2 * round)}q${n(round)} 0 ${n(round)} ${n(round)}V${n(base - foot)}` +
     (open ? "" : `q0 ${n(foot)} ${n(-foot)} ${n(foot)}h${n(2 * foot - width)}q${n(-foot)} 0 ${n(-foot)} ${n(-foot)}z`);
+}
+
+/* "Every 12 hours", when most bars cover that long. The first and last can be cut short or stretched, and a
+   clock change moves one. With no usual length the line says nothing. */
+function chartStepText() {
+  const bars = document.getElementById("chartWrap")._coords?.length || 0;
+  const lengths = new Map();
+  for (let i = 0; i < bars; i++) {
+    const at = chartInterval(i);
+    const length = at ? Math.round((Date.parse(at.to) - Date.parse(at.from)) / 60000) : 0;
+    lengths.set(length, (lengths.get(length) || 0) + 1);
+  }
+  const [minutes, count] = [...lengths].reduce((best, next) => next[1] > best[1] ? next : best, [0, 0]);
+  if (!(minutes > 0) || count * 2 <= bars) return "";
+  const [size, unit] = minutes < 90 ? [1, "minute"] : minutes < 2160 && minutes !== 1440 ? [60, "hour"] : [1440, "day"];
+  const n = Number((minutes / size).toFixed(1));
+  return n === 1 ? "Every " + unit : `Every ${n} ${unit}s`;
+}
+
+/* The line over the bars: what a bar covers, or what solid and dashed mean, and the value of the top line. */
+function paintChartKey(series, hasUsd, repriced) {
+  const amounts = series.map((p, i) => Math.max(Number((hasUsd ? p.bucketUsd : p.tokens) || 0), repriced?.[i] || 0));
+  const top = Math.max(0, ...amounts);
+  const more = hasUsd && series[amounts.indexOf(top)]?.bucketUsdComplete === false ? "+" : "";
+  document.getElementById("chartKey").hidden = !(top > 0);
+  putHtml(document.getElementById("chartKeyText"), repriced ? '<span class="chart-mark">Simulated</span><span class="chart-mark is-was">Original</span>' : esc(chartStepText()));
+  document.getElementById("chartPeak").textContent = (hasUsd ? heroMoney(top) + more : fmtTokens(top) + " tokens") + " peak";
 }
 
 function drawBars(svg, series, hasUsd, w, h, repriced = null) {

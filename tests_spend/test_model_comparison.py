@@ -161,7 +161,7 @@ def test_same_model_never_changes_even_before_loading_prices(tmp_path, workload)
     assert out == [2, "Same value", [[1.6, None], [0.4, None]], None]
 
 
-def test_desktop_preview_buttons_share_projects_and_intervals(tmp_path, workload):
+def test_desktop_preview_shares_projects_and_intervals(tmp_path, workload):
     out = run_page(tmp_path, SETUP + """
       const calls = [];
       window.pywebview.api.fetch_runs = async q => {
@@ -202,14 +202,14 @@ def test_custom_picker_only_applies_the_selected_model_after_pricing(tmp_path, w
       const apply = document.querySelector('[data-do="apply-replay"]');
       el("sheet").open = true;
       el("sheet").close = () => { el("sheet").open = false; };
-      el("replayTo").value = key;
-      el("replayFrom").value = "codex:" + key;
+      el("replayTo").dataset.value = key;
+      el("replayFrom").dataset.value = "codex:" + key;
       el("replayShare").value = "100";
       paintReplayResult();
-      const same = el("replayResult").innerHTML.includes("Same value");
+      const same = el("replayResult").innerHTML.includes("already on GPT-6.3 Astra");
       let finish;
       window.pywebview.api.fetch_runs = () => new Promise(resolve => { finish = resolve; });
-      el("replayFrom").value = "";
+      el("replayFrom").dataset.value = "";
       paintReplayResult();
       const waiting = apply.disabled;
       return (async () => {
@@ -266,16 +266,16 @@ def test_built_preview_changes_only_the_other_model_and_its_bar(tmp_path, worklo
       const find = s => document.querySelector(s);
       await until(() => find('#h9ModelBody .entry'));
       find('#viewNavBar [data-view="spend"]').click();
-      await until(() => find('#whatIfModels .is-more'));
-      find('#whatIfModels .is-more').click();
+      await until(() => find('#whatIfModel'));
+      find('#whatIfCustom').click();
+      const blank = find('[data-do="apply-replay"]').disabled;
       const choose = (id, value) => {
-        const el = document.getElementById(id);
-        el.value = value;
-        el.dispatchEvent(new Event('input', {bubbles: true}));
+        document.getElementById(id).click();
+        find(`#${id}Slot [data-cp-opt-value="${value}"]`).click();
       };
       choose('replayFrom', 'codex:gpt-6.3-astra');
       choose('replayTo', 'gpt-6.3-astra');
-      const same = find('#replayResult').textContent.includes('Same value');
+      const same = find('#replayResult').textContent.includes('already on GPT-6.3 Astra');
       choose('replayFrom', '');
       await until(() => !find('[data-do="apply-replay"]').disabled);
       find('[data-do="apply-replay"]').click();
@@ -283,11 +283,14 @@ def test_built_preview_changes_only_the_other_model_and_its_bar(tmp_path, worklo
       const rows = [...document.querySelectorAll('#h9ModelBody .cost')];
       const wrap = find('#chartWrap');
       const values = wrap._repriced?.filter(Boolean);
-      const result = {same, total: find('#heroValue').textContent, values,
-        changed: rows.map(r => !!r.querySelector('s')), note: find('#whatIfNote').textContent};
-      find('#whatIfCustom').click();
+      const result = {blank, same, total: find('#heroValue').textContent, values,
+        changed: rows.map(r => !!r.querySelector('s')), note: find('#whatIfNote').textContent,
+        card: find('#whatIfResult').textContent.replace(/\\s+/g, ' ').trim(), tag: !find('#heroSimulated').hidden,
+        key: find('#chartKeyText').textContent, tried: find('#whatIfModels .is-selected .cp-select-opt-sub').textContent};
+      find('#whatIfReset').click();
       await until(() => find('#heroValue').textContent === '$2.00');
       result.reset = find('#heroValue').textContent;
+      result.after = [find('#whatIfReset').hidden, find('#heroSimulated').hidden, document.activeElement.id];
       report(result);
     """
     html = build_page(report=workload["report"], init={"demo": False}, probe=scenario, api_js=api, extra_css=FAST)
@@ -295,3 +298,307 @@ def test_built_preview_changes_only_the_other_model_and_its_bar(tmp_path, worklo
     assert result["same"] and result["changed"] == [False, True]
     assert result["total"] == "$3.20" and result["values"] == [1.6, 1.6]
     assert result["reset"] == "$2.00"
+    assert result["blank"] and result["tag"] and result["key"] == "SimulatedOriginal"
+    assert result["card"] == "Original$2.00 Simulated$3.20$1.20 higher"
+    assert result["tried"] == "$3.20 · $1.20 higher"
+    assert result["note"] == "Moves 100% of all usage. Estimate, not your bill."
+    assert result["after"] == [True, True, "whatIfModel"]
+
+
+def test_models_are_listed_by_maker_then_rate(pricing_engine):
+    rates = comparison_rates(pricing_engine, NOW)
+    makers = ("Haiku", "Sonnet", "Opus", "GPT", "GPT", "Gemini", "GLM", "Grok", "DeepSeek")
+    assert [rate["name"].split("-")[0].split(" ")[0] for rate in rates] == list(makers)
+    for family in (rates[:3], rates[3:5]):
+        assert [rate["input"] for rate in family] == sorted(rate["input"] for rate in family)
+
+
+STATES = SETUP + """
+  const text = id => document.getElementById(id).innerHTML.replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ").trim();
+  const shown = [];
+  const look = () => {
+    paintWhatIf();
+    paintHeroFigures();
+    shown.push([text("whatIfResult"), document.getElementById("whatIfNote").textContent,
+                !document.getElementById("heroSimulated").hidden]);
+  };
+"""
+
+
+def test_each_state_says_what_is_on_screen(tmp_path, workload):
+    out = run_page(tmp_path, STATES + """
+      let answer = () => new Promise(() => {});
+      window.pywebview.api.fetch_runs = () => answer();
+      return (async () => {
+        look();
+        whatIf.key = key;
+        look();
+        previews.clear();
+        answer = async () => ({ok: false});
+        await loadReplay(key);
+        look();
+        previews.clear();
+        answer = async () => ({ok: true, report: fixture.preview});
+        await loadReplay(key);
+        look();
+        whatIf.from = "codex:" + key;
+        look();
+        whatIf.from = "codex:gone";
+        look();
+        return shown;
+      })();
+    """, fixture=workload, api=("fetch_runs",))
+    none, pricing, failed, higher, already, gone = out
+    assert none == ["", "Same tokens at another model’s API rates.", False]
+    assert pricing == ["Pricing each request…", "Moves 100% of all usage.", False]
+    assert failed[0].startswith("Request prices couldn’t be loaded. Original values shown.") and "Try again" in failed[0]
+    assert higher[0] == "Original $2.00 Simulated $3.20 $1.20 higher" and higher[2]
+    assert already == ["This usage is already on GPT-6.3 Astra, so its value stays the same.", "Moves 100% of GPT-6.3 Astra.", False]
+    assert gone == ["The workload you chose has no usage in this period. Original values shown.", "Choose another workload.", False]
+
+
+def test_usage_already_on_the_model_is_told_apart_from_usage_without_a_price(tmp_path, settings, pricing_engine):
+    with connect(settings.database_path) as db:
+        record(db, "existing", ASTRA, 1)
+        record(db, "unpriced", "no-such-price", 1)
+    text, note, simulated, value = run_page(tmp_path, STATES + """
+      window.pywebview.api.fetch_runs = async () => ({ok: true, report: fixture.preview});
+      return (async () => {
+        whatIf.key = key;
+        await loadReplay(key);
+        look();
+        return [...shown[0], document.getElementById("heroValue").textContent];
+      })();
+    """, fixture={
+        "report": usage_report(settings, pricing_engine, now=NOW),
+        "preview": runs_report(settings, pricing_engine, now=NOW, compare=ASTRA),
+        "rates": comparison_rates(pricing_engine, NOW), "key": ASTRA,
+    }, api=("fetch_runs",))
+    assert text.startswith("The priced usage is already on GPT-6.3 Astra, so its value stays the same. 1 model keeps its original value")
+    assert "lack the price" not in text and note == "Moves 100% of priced usage."
+    assert not simulated and value == "$1.60"
+
+
+@pytest.mark.parametrize("window, first_hours, caption", [("1w", 10, "Every 6 hours"), ("30d", 34, "Every day")])
+def test_the_chart_caption_gives_the_usual_interval_not_the_first(
+    tmp_path, settings, pricing_engine, window, first_hours, caption
+):
+    with connect(settings.database_path) as db:
+        record(db, "old", ASTRA, 35)
+        record(db, "new", SOL, 1)
+    summary = aggregate.aggregate_summary(
+        database_path=settings.database_path, pricing=pricing_engine, window_key=window, tool="codex",
+        timezone="America/New_York", cache_threshold=settings.cache_hit_threshold, now=NOW,
+    )
+    starts = [datetime.fromisoformat(bucket["bucketStart"]) for bucket in summary["series"]]
+    assert starts[1] - starts[0] == timedelta(hours=first_hours)
+    out = run_page(tmp_path, """
+      state.report = {period: "week"};
+      state.tool = "codex";
+      state.h9Summary = fixture.summary;
+      state.h9SummaryScope = h9ScopeKey();
+      const wrap = document.getElementById("chartWrap");
+      wrap._coords = fixture.summary.series.map(() => 0);
+      const usual = chartStepText();
+      // Three bars of three different lengths have no usual one.
+      fixture.summary.series = [0, 1, 3].map(h => ({bucketStart: new Date(Date.UTC(2026, 11, 21, h)).toISOString()}));
+      fixture.summary.window = {to: new Date(Date.UTC(2026, 11, 21, 6)).toISOString()};
+      wrap._coords = [0, 0, 0];
+      return [usual, chartStepText()];
+    """, fixture={"summary": summary})
+    assert out == [caption, ""]
+
+
+def test_models_without_a_result_show_only_their_rate(tmp_path, workload):
+    out = run_page(tmp_path, SETUP + """
+      window.pywebview.api.fetch_runs = async () => ({ok: true, report: fixture.preview});
+      return (async () => {
+        await loadReplay(key);
+        const options = modelPicker({key: "", from: "", share: 100}).options;
+        const half = modelPicker({key: "", from: "", share: 50}).options.find(o => o.value === key).sub;
+        return [options.filter(o => o.sub).map(o => [o.value, o.sub]), options.find(o => o.value === key).figure, half];
+      })();
+    """, fixture=workload, api=("fetch_runs",))
+    assert out == [[[ASTRA, "$3.20 · $1.20 higher"]], "$8 / $40", "$2.60 · $0.60 higher"]
+
+
+def test_workloads_show_their_original_value(tmp_path, workload):
+    out = run_page(tmp_path, SETUP + "return workloadPicker('', {}).options.map(o => [o.label, o.figure]);", fixture=workload)
+    assert out == [["All models", "$2.00"], ["GPT-6.3 Astra", "$1.60"], ["GPT-6.2 Sol", "$0.40"]]
+
+
+@needs_chrome
+@pytest.mark.browser
+@pytest.mark.parametrize("width", [304, 380, 440])
+def test_the_model_list_works_by_keyboard_and_stays_in_the_window(tmp_path, workload, width):
+    api = """
+      const rates = %s;
+      api.get_comparison_rates = async () => ({ok: true, models: rates});
+      api.fetch_runs = async () => ({ok: false});
+    """ % json.dumps(workload["rates"])
+    scenario = """
+      const find = s => document.querySelector(s);
+      const press = key => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}));
+      const name = () => document.activeElement.dataset.cpOptLabel;
+      await until(() => find('#h9ModelBody .entry'));
+      find('#viewNavBar [data-view="spend"]').click();
+      await until(() => find('#whatIfModel'));
+      find('#whatIfCustom').click();
+      find('#replayTo').focus();
+      const seen = [];
+      for (const key of ['ArrowDown', 'End', 'ArrowDown', 'ArrowUp', 'Home', 'g', 'g']) { press(key); seen.push(name()); }
+      const box = find('#replayToSlot .cp-select-menu').getBoundingClientRect();
+      const inside = box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth;
+      const notCut = document.elementFromPoint(box.left + 20, box.bottom - 12)?.closest('.cp-select-menu') !== null;
+      const held = !press('Escape');
+      report({seen, inside, notCut, held, sheet: find('#sheet').open, list: !!find('.cp-select.open'), focus: document.activeElement.id,
+        wide: find('#sheet').scrollWidth <= find('#sheet').clientWidth && find('#paneSpend').scrollWidth <= find('#paneSpend').clientWidth});
+    """
+    html = build_page(report=workload["report"], init={"demo": False}, probe=scenario, api_js=api, extra_css=FAST)
+    result = probe(html, width, tmp_path, height=520)
+    names = [rate["name"] for rate in workload["rates"]]
+    assert result == {"seen": [names[0], names[-1], names[0], names[-1], names[0], names[3], names[4]], "inside": True, "notCut": True,
+                      "held": True, "sheet": True, "list": False, "focus": "replayTo", "wide": True}
+
+
+POLL = SETUP + """
+  const calls = [];
+  let answer = async () => ({ok: true, report: fixture.preview});
+  window.pywebview.api.fetch_runs = q => { calls.push(q.end); return answer(q); };
+  // Each poll brings a new reading time. `move` puts the same usage into other bars.
+  const poll = (to, move = false) => {
+    const series = [...state.report.series];
+    if (move) series.unshift(series.pop());
+    state.report = {...state.report, to, series};
+  };
+  const at = to => ({...fixture.preview, to});
+  const tick = async () => { for (let i = 0; i < 6; i++) await null; };
+  const card = () => document.getElementById("whatIfResult").innerHTML.replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ").trim();
+"""
+
+
+def test_a_refresh_without_new_usage_keeps_every_result(tmp_path, workload):
+    out = run_page(tmp_path, POLL + """
+      return (async () => {
+        whatIf.key = key;
+        // The reading time moves on while the first request is still out.
+        const first = loadReplay(key);
+        poll("2026-12-28T19:00:15Z");
+        await first;
+        paintWhatIf();
+        poll("2026-12-28T19:00:30Z");
+        paintWhatIf();
+        const tried = modelPicker(whatIf).options.find(o => o.value === key).sub;
+        const kept = [calls.length, card(), tried, replayBarsMoved(chartSeries())];
+        // New usage is a new question.
+        state.report.tools[0].models[0].tokens += 1;
+        return [...kept, whatIfView()];
+      })();
+    """, fixture=workload, api=("fetch_runs",))
+    assert out == [1, "Original $2.00 Simulated $3.20 $1.20 higher", "$3.20 · $1.20 higher", "", None]
+
+
+def test_moved_bars_are_priced_again_without_taking_the_result_away(tmp_path, workload):
+    out = run_page(tmp_path, POLL + """
+      return (async () => {
+        whatIf.key = key;
+        await loadReplay(key);
+        renderChart();
+        const before = document.getElementById("chartWrap")._repriced;
+        let finish;
+        answer = () => new Promise(resolve => { finish = resolve; });
+        const later = "2026-12-28T19:00:15Z";
+        poll(later, true);
+        paintWhatIf();
+        renderChart();
+        const during = [card(), replayBarsMoved(chartSeries()), document.getElementById("chartWrap")._repriced === before];
+        paintWhatIf();
+        finish({ok: true, report: at(later)});
+        await tick();
+        const after = [card(), replayBarsMoved(chartSeries()), calls.length];
+        // A renewal that fails keeps the totals, shows the recorded bars, and waits for the next refresh.
+        answer = async () => ({ok: false});
+        poll("2026-12-28T19:00:30Z", true);
+        paintWhatIf();
+        await tick();
+        paintWhatIf();
+        renderChart();
+        const failed = [card(), replayBarsMoved(chartSeries()), calls.length, document.getElementById("chartWrap")._repriced];
+        // The next refresh brings the same bars, and the simulated chart comes back.
+        const last = "2026-12-28T19:00:45Z";
+        answer = async () => ({ok: true, report: at(last)});
+        poll(last);
+        paintWhatIf();
+        await tick();
+        paintWhatIf();
+        renderChart();
+        return [during, after, failed, [card(), replayBarsMoved(chartSeries()), calls.length, document.getElementById("chartWrap")._repriced !== null]];
+      })();
+    """, fixture=workload, api=("fetch_runs",))
+    result = "Original $2.00 Simulated $3.20 $1.20 higher"
+    assert out == [[result, "loading", True], [result, "", 2], [result, "failed", 3, None], [result, "", 4, True]]
+
+
+def test_failed_prices_are_tried_again_at_the_next_refresh(tmp_path, workload):
+    out = run_page(tmp_path, POLL + """
+      return (async () => {
+        whatIf.key = key;
+        answer = async () => ({ok: false});
+        await loadReplay(key);
+        paintWhatIf();
+        const failed = [calls.length, card().slice(0, 14)];
+        const later = "2026-12-28T19:00:15Z";
+        answer = async () => ({ok: true, report: at(later)});
+        poll(later);
+        paintWhatIf();
+        const waiting = card().slice(0, 14);
+        await tick();
+        paintWhatIf();
+        return [...failed, waiting, calls.length, card()];
+      })();
+    """, fixture=workload, api=("fetch_runs",))
+    assert out == [1, "Request prices", "Request prices", 2, "Original $2.00 Simulated $3.20 $1.20 higher"]
+
+
+@needs_chrome
+@pytest.mark.browser
+def test_an_open_list_follows_a_resize_and_tab_leaves_it(tmp_path, workload):
+    api = """
+      const rates = %s, costs = %s;
+      api.get_comparison_rates = async () => ({ok: true, models: rates});
+      api.fetch_runs = async q => ({ok: true, report: q.compare ? {...costs, comparison: q.compare, models: costs.models.map(m => ({...m, changeUsd: 0}))} : costs});
+    """ % (json.dumps(workload["rates"]), json.dumps(workload["preview"]))
+    scenario = """
+      const find = s => document.querySelector(s);
+      const frame = window.parent.document.getElementById('f');
+      const inside = menu => { const b = menu.getBoundingClientRect(); return b.top >= 0 && b.left >= 0 && b.bottom <= innerHeight && b.right <= innerWidth; };
+      const resize = async (w, h) => { frame.style.width = w + 'px'; frame.style.height = h + 'px'; await wait(80); };
+      const out = {};
+      await until(() => find('#h9ModelBody .entry'));
+      find('#viewNavBar [data-view="spend"]').click();
+      await until(() => find('#whatIfModel'));
+      out.adjust = find('#whatIfCustom').getBoundingClientRect().height >= 40;
+      for (const [name, button] of [['card', '#whatIfModel'], ['sheet', '#replayTo']]) {
+        await resize(440, 640);
+        if (name === 'sheet') find('#whatIfCustom').click();
+        find(button).click();
+        const menu = find(button).closest('.cp-select').querySelector('.cp-select-menu');
+        await resize(380, 520);
+        out[name] = [innerHeight, inside(menu)];
+        const tab = new KeyboardEvent('keydown', {key: 'Tab', bubbles: true, cancelable: true});
+        // The browser moves on by itself, so the key must stay live and no option may be a stop.
+        out[name].push(document.activeElement.dispatchEvent(tab), !!find('.cp-select.open'), '#' + document.activeElement.id === button,
+          [...menu.querySelectorAll('button')].every(o => o.tabIndex === -1));
+      }
+      closeCard();
+      find('#whatIfModel').click();
+      find('#whatIfModels [data-cp-opt-value="gpt-6.3-astra"]').click();
+      await until(() => !find('#heroDiff').hidden);
+      out.same = [find('#heroDiff').textContent, getComputedStyle(find('#heroDiff')).color === getComputedStyle(find('#heroValue')).color];
+      report(out);
+    """
+    html = build_page(report=workload["report"], init={"demo": False}, probe=scenario, api_js=api, extra_css=FAST)
+    assert "(pointer: coarse)" in html
+    result = probe(html.replace("(pointer: coarse)", "all"), 440, tmp_path, height=640)
+    assert result["card"] == result["sheet"] == [520, True, True, False, True, True]
+    assert result["adjust"] and result["same"] == ["Same value", True]
