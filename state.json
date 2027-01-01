@@ -20,46 +20,38 @@
    ]
   }
  },
- "published": "3ed3f08a124e60da",
- "published_at": "2027-01-01T17:02:42Z",
+ "published": "fcf6562d2650e8ca",
+ "published_at": "2027-01-01T20:34:24Z",
  "schema": 1,
  "sources": {
   "anthropic": {
    "listed": 23,
    "pending": {},
-   "read_at": "2027-01-01T17:02:42Z"
+   "read_at": "2027-01-01T20:34:24Z"
   },
   "deepseek": {
    "listed": 2,
    "pending": {},
-   "read_at": "2027-01-01T17:02:42Z"
+   "read_at": "2027-01-01T20:34:24Z"
   },
   "google": {
    "listed": 11,
    "pending": {},
-   "read_at": "2027-01-01T17:02:42Z"
+   "read_at": "2027-01-01T20:34:24Z"
   },
   "openai": {
    "listed": 44,
    "pending": {},
-   "read_at": "2027-01-01T17:02:42Z"
+   "read_at": "2027-01-01T20:34:24Z"
   },
   "opencode-go": {
    "listed": 32,
    "pending": {},
-   "read_at": "2027-01-01T17:02:42Z"
+   "read_at": "2027-01-01T20:34:24Z"
   },
   "openrouter": {
    "listed": 310,
    "pending": {
-    "openrouter:deepseek/deepseek-v4.1-flash": {
-     "changes": {
-      "cached_input_per_mtok": "0.024",
-      "input_per_mtok": "0.05",
-      "output_per_mtok": "0.24"
-     },
-     "since": "2027-01-01T17:02:42Z"
-    },
     "openrouter:deepseek/deepseek-v4.1-flash-1017": {
      "changes": {
       "cached_input_per_mtok": "0.0111",
@@ -122,11 +114,11 @@
     },
     "openrouter:google/gemma-4-31b-it": {
      "changes": {
-      "cached_input_per_mtok": "0.021",
-      "input_per_mtok": "0.041",
-      "output_per_mtok": "0.069"
+      "cached_input_per_mtok": "0.015",
+      "input_per_mtok": "0.029",
+      "output_per_mtok": "0.049"
      },
-     "since": "2027-01-01T17:02:42Z"
+     "since": "2027-01-01T20:34:24Z"
     },
     "openrouter:inclusionai/ling-3.1-flash": {
      "changes": {
@@ -149,6 +141,14 @@
       "output_per_mtok": "0.48"
      },
      "since": "2027-01-01T17:02:42Z"
+    },
+    "openrouter:mistralai/mistral-5-nano": {
+     "changes": {
+      "cached_input_per_mtok": "0.01",
+      "input_per_mtok": "0.084",
+      "output_per_mtok": "0.24"
+     },
+     "since": "2027-01-01T20:34:24Z"
     },
     "openrouter:mistralai/mistral-large-2512": {
      "changes": {
@@ -222,7 +222,7 @@
      "since": "2026-12-30T01:23:52Z"
     }
    },
-   "read_at": "2027-01-01T17:02:42Z"
+   "read_at": "2027-01-01T20:34:24Z"
   },
   "xai": {
    "error": "PageChanged: unexpected model row 'grok-5-beta (Beta) (< 256k prompt tokens)'",
@@ -234,7 +234,7 @@
   "zai": {
    "listed": 23,
    "pending": {},
-   "read_at": "2027-01-01T17:02:42Z"
+   "read_at": "2027-01-01T20:34:24Z"
   }
  },
  "watched": {
