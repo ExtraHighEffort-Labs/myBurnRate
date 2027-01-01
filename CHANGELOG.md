@@ -9,6 +9,15 @@ This project is licensed under Apache-2.0.
 
 ## [Unreleased]
 
+## [0.7.1] - Unreleased
+
+### Changed
+
+- **Spend** puts the model comparisons in one list. See input and output rates and your previous results for this view. Use **Adjust** to compare part of one model’s workload. Simulated amounts sit beside their originals.
+- Spend keeps comparisons through a refresh when usage is unchanged. The chart labels the time interval and peak. The filters have their own row and the reports are below the breakdown.
+- In Settings lists, press a letter to jump to an option, Home or End to reach the first or last option, and Tab to leave the list.
+- Included the dated OpenRouter prices already published in the price feed for seven models.
+
 ## [0.7.0] - 2026-12-30
 
 ### Changed
