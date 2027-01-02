@@ -1,5 +1,69 @@
 {
  "automatic": {
+  "openrouter:google/gemini-3.6-flash": {
+   "base": "2a9b7b264dc23142",
+   "provider": "openrouter",
+   "rows": [
+    {
+     "cache_write_per_mtok": "0.0833333333333333",
+     "cached_input_per_mtok": "0.15",
+     "effective_from": "2027-01-01T12:42:46Z",
+     "input_per_mtok": "1.5",
+     "model_key": "openrouter:google/gemini-3.6-flash",
+     "observed_at": "2027-01-02T15:46:18Z",
+     "output_per_mtok": "7.5",
+     "source_url": "https://openrouter.ai/api/v1/models?q=google/gemini-3.6-flash"
+    }
+   ]
+  },
+  "openrouter:google/gemini-3.7-flash": {
+   "base": "80ddaff76ceacc1b",
+   "provider": "openrouter",
+   "rows": [
+    {
+     "cache_write_per_mtok": "0.0833333333333333",
+     "cached_input_per_mtok": "0.15",
+     "effective_from": "2027-01-01T12:42:46Z",
+     "input_per_mtok": "1.5",
+     "model_key": "openrouter:google/gemini-3.7-flash",
+     "observed_at": "2027-01-02T15:46:18Z",
+     "output_per_mtok": "7.5",
+     "source_url": "https://openrouter.ai/api/v1/models?q=google/gemini-3.7-flash"
+    }
+   ]
+  },
+  "openrouter:google/gemini-3.8-flash": {
+   "base": "1fe9e41dc15b64a2",
+   "provider": "openrouter",
+   "rows": [
+    {
+     "cache_write_per_mtok": "0.0833333333333333",
+     "cached_input_per_mtok": "0.165",
+     "effective_from": "2027-01-01T12:42:46Z",
+     "input_per_mtok": "1.65",
+     "model_key": "openrouter:google/gemini-3.8-flash",
+     "observed_at": "2027-01-02T15:46:18Z",
+     "output_per_mtok": "8.25",
+     "source_url": "https://openrouter.ai/api/v1/models?q=google/gemini-3.8-flash"
+    }
+   ]
+  },
+  "openrouter:openai/gpt-oss-safeguard-20b": {
+   "base": "431044977cc9fec4",
+   "provider": "openrouter",
+   "rows": [
+    {
+     "cache_write_per_mtok": "0",
+     "cached_input_per_mtok": "0.07",
+     "effective_from": "2027-01-01T12:42:46Z",
+     "input_per_mtok": "0.07",
+     "model_key": "openrouter:openai/gpt-oss-safeguard-20b",
+     "observed_at": "2027-01-02T15:46:18Z",
+     "output_per_mtok": "0.2",
+     "source_url": "https://openrouter.ai/api/v1/models?q=openai/gpt-oss-safeguard-20b"
+    }
+   ]
+  },
   "openrouter:qwen/qwen3.5-27b": {
    "base": "4b9a627bbd06aac2",
    "provider": "openrouter",
@@ -55,38 +119,46 @@
    ]
   }
  },
- "published": "358aa2f43839a53e",
- "published_at": "2027-01-02T08:28:44Z",
+ "published": "25815f77193cf4ea",
+ "published_at": "2027-01-02T15:46:18Z",
  "schema": 1,
  "sources": {
   "anthropic": {
    "listed": 23,
    "pending": {},
-   "read_at": "2027-01-02T08:28:44Z"
+   "read_at": "2027-01-02T15:46:18Z"
   },
   "deepseek": {
    "listed": 2,
    "pending": {},
-   "read_at": "2027-01-02T08:28:44Z"
+   "read_at": "2027-01-02T15:46:18Z"
   },
   "google": {
    "listed": 11,
    "pending": {},
-   "read_at": "2027-01-02T08:28:44Z"
+   "read_at": "2027-01-02T15:46:18Z"
   },
   "openai": {
    "listed": 44,
    "pending": {},
-   "read_at": "2027-01-02T08:28:44Z"
+   "read_at": "2027-01-02T15:46:18Z"
   },
   "opencode-go": {
    "listed": 32,
    "pending": {},
-   "read_at": "2027-01-02T08:28:44Z"
+   "read_at": "2027-01-02T15:46:18Z"
   },
   "openrouter": {
    "listed": 311,
    "pending": {
+    "openrouter:deepseek/deepseek-v4.1-flash": {
+     "changes": {
+      "cached_input_per_mtok": "0.024",
+      "input_per_mtok": "0.05",
+      "output_per_mtok": "0.24"
+     },
+     "since": "2027-01-02T15:46:18Z"
+    },
     "openrouter:deepseek/deepseek-v4.1-flash-1017": {
      "changes": {
       "cached_input_per_mtok": "0.0111",
@@ -120,40 +192,13 @@
      },
      "since": "2026-12-30T01:23:52Z"
     },
-    "openrouter:google/gemini-3.6-flash": {
-     "changes": {
-      "cache_write_per_mtok": "0.0833333333333333",
-      "cached_input_per_mtok": "0.15",
-      "input_per_mtok": "1.5",
-      "output_per_mtok": "7.5"
-     },
-     "since": "2027-01-01T12:42:46Z"
-    },
-    "openrouter:google/gemini-3.7-flash": {
-     "changes": {
-      "cache_write_per_mtok": "0.0833333333333333",
-      "cached_input_per_mtok": "0.15",
-      "input_per_mtok": "1.5",
-      "output_per_mtok": "7.5"
-     },
-     "since": "2027-01-01T12:42:46Z"
-    },
-    "openrouter:google/gemini-3.8-flash": {
-     "changes": {
-      "cache_write_per_mtok": "0.0833333333333333",
-      "cached_input_per_mtok": "0.165",
-      "input_per_mtok": "1.65",
-      "output_per_mtok": "8.25"
-     },
-     "since": "2027-01-01T12:42:46Z"
-    },
     "openrouter:google/gemma-4-31b-it": {
      "changes": {
-      "cached_input_per_mtok": "0.029",
-      "input_per_mtok": "0.059",
-      "output_per_mtok": "0.098"
+      "cached_input_per_mtok": "0.042",
+      "input_per_mtok": "0.083",
+      "output_per_mtok": "0.14"
      },
-     "since": "2027-01-02T08:28:44Z"
+     "since": "2027-01-02T15:46:18Z"
     },
     "openrouter:inclusionai/ling-3.1-flash": {
      "changes": {
@@ -199,14 +244,6 @@
      },
      "since": "2026-12-28T02:58:50Z"
     },
-    "openrouter:openai/gpt-oss-safeguard-20b": {
-     "changes": {
-      "cached_input_per_mtok": "0.07",
-      "input_per_mtok": "0.07",
-      "output_per_mtok": "0.2"
-     },
-     "since": "2027-01-01T12:42:46Z"
-    },
     "openrouter:qwen/qwen3.5-plus-20260420": {
      "changes": {
       "cached_input_per_mtok": "0.03"
@@ -249,7 +286,7 @@
      "since": "2026-12-30T01:23:52Z"
     }
    },
-   "read_at": "2027-01-02T08:28:44Z"
+   "read_at": "2027-01-02T15:46:18Z"
   },
   "xai": {
    "error": "PageChanged: unexpected model row 'grok-5-beta (Beta) (< 256k prompt tokens)'",
@@ -261,7 +298,7 @@
   "zai": {
    "listed": 23,
    "pending": {},
-   "read_at": "2027-01-02T08:28:44Z"
+   "read_at": "2027-01-02T15:46:18Z"
   }
  },
  "watched": {
